@@ -3,12 +3,6 @@ namespace Anonymizer.Infrastructure.Postgres;
 /// <summary>
 /// Представляет ошибку использования транзакционных примитивов PostgreSQL.
 /// </summary>
-/// <remarks>
-/// Наследуется от <see cref="InvalidOperationException"/>, чтобы не менять контракт
-/// <see cref="Anonymizer.BuildingBlocks.Persistence.ITransactionScope"/> и
-/// <see cref="Anonymizer.BuildingBlocks.Persistence.IUnitOfWork"/>.
-/// Ошибки PostgreSQL и отмена операции этим типом не оборачиваются.
-/// </remarks>
 public sealed class PostgresTransactionException : InvalidOperationException
 {
     /// <summary>
