@@ -2,4 +2,10 @@
   <Folder Name="/BuildingBlocks/">
     <Project Path="BuildingBlocks/Anonymizer.BuildingBlocks/Anonymizer.BuildingBlocks.csproj" />
   </Folder>
+  <Folder Name="/Infrastructure/">
+    <Project Path="Infrastructure/Anonymizer.Infrastructure.Postgres/Anonymizer.Infrastructure.Postgres.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Anonymizer.Integration.Tests/Anonymizer.Integration.Tests.csproj" />
+  </Folder>
 </Solution>
