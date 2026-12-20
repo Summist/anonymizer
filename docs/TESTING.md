@@ -35,6 +35,9 @@
 # Бэкенд
 dotnet test src/Anonymizer.slnx --no-build -v:q
 
+# Интеграционные тесты PostgreSQL (нужен Docker Desktop)
+dotnet test src/Anonymizer.slnx --no-build -v:q --filter "Category=Integration"
+
 # Один модуль
 dotnet test src/tests/Anonymizer.Anonymization.Tests --no-build --filter "FullyQualifiedName~SourceText"
 
@@ -46,6 +49,37 @@ npm --prefix frontend run e2e
 pwsh ./scripts/check.ps1 -Quick
 pwsh ./scripts/check.ps1 -Full
 ```
+
+`check.ps1 -Quick` исключает тесты с `Category=Integration` и `Category=E2E`,
+поэтому Docker для него не нужен. Для `Category=Integration` и
+`check.ps1 -Full` нужен запущенный Docker Desktop.
+
+## Интеграционные тесты PostgreSQL
+
+Сейчас в `src/tests/Anonymizer.Integration.Tests` находятся 19 интеграционных
+тестов транзакционных примитивов PostgreSQL. Они используют
+`Testcontainers.PostgreSql 4.17.0` и образ `postgres:18`:
+
+- фикстура `PostgresDatabaseFixture` сама поднимает контейнер, ждёт готовности
+  PostgreSQL, создаёт `NpgsqlDataSource`, схему `anonymizer_integration` и
+  таблицу `transaction_probes`, а после тестов останавливает контейнер;
+- локальный PostgreSQL, ручное создание базы и переменные окружения с паролями
+  не нужны; нужен только Docker Desktop;
+- при недоступном Docker или ошибке запуска контейнера тесты падают с ошибкой,
+  а не пропускаются молча;
+- все тесты помечены `[Trait("Category", "Integration")]`, поэтому `-Quick` их
+  не запускает, а `-Full` и фильтр `Category=Integration` запускают;
+- образ закреплён по тегу `postgres:18`; первый запуск требует загрузки образа,
+  дальше используется локальный кэш Docker.
+
+Тесты проверяют сырой Npgsql, EF Core на общем соединении, Dapper-контракт
+`IDbConnection`/`IDbTransaction`, фиксацию и откат, повторное использование
+`UnitOfWork`, отмену, серверный отказ `COMMIT` с состоянием `Faulted`, а также
+одновременные `DisposeAsync`, `CommitAsync` и `BeginTransactionAsync`.
+Отдельный регрессионный тест проверяет, что освобождение упавшей области не
+снимает пару, уже занятую другой областью на общем контексте, а параллельные
+`BeginTransactionAsync` двух `UnitOfWork` с одним контекстом занимают его ровно
+один раз.
 
 ## Протокол TDD
 
@@ -102,5 +136,7 @@ Golden-корпус — набор синтетических документо
 - Поведение описано в имени теста.
 - Тест падает без реализации.
 - Тест проходит с реализацией.
-- Тест детерминирован и не зависит от машины и сети.
+- Тест детерминирован. Интеграционные тесты требуют Docker и доступного образа
+  `postgres:18` (первый запуск может скачать его из сети), но не зависят от
+  локальной СУБД и данных на машине.
 - Тестовые данные синтетические и не содержат реальных персональных данных.
