@@ -34,11 +34,7 @@ public sealed class PostgresTransactionContext : IDbTransactionContext
                 PostgresTransactionErrorCode.NoActiveTransaction,
                 "Активная транзакция отсутствует: соединение доступно только внутри области.");
         }
-        private set
-        {
-            // Приватный сеттер вызывают только Attach и Detach; снаружи соединение не подменить.
-            field = value;
-        }
+        private set;
     }
 
     /// <summary>
@@ -56,11 +52,7 @@ public sealed class PostgresTransactionContext : IDbTransactionContext
                 PostgresTransactionErrorCode.NoActiveTransaction,
                 "Активная транзакция отсутствует: транзакция доступна только внутри области.");
         }
-        private set
-        {
-            // Приватный сеттер используют только Attach и Detach, чтобы не нарушить парность пары.
-            field = value;
-        }
+        private set;
     }
 
     /// <summary>
