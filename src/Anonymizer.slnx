@@ -1,2 +1,5 @@
 <Solution>
+  <Folder Name="/BuildingBlocks/">
+    <Project Path="BuildingBlocks/Anonymizer.BuildingBlocks/Anonymizer.BuildingBlocks.csproj" />
+  </Folder>
 </Solution>

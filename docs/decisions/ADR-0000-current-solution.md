@@ -135,7 +135,7 @@ ADR-0001 и фиксируют только значимые изменения 
 
 Один минимальный общий проект. Допустимо:
 
-- `Cqrs/` — собственные интерфейсы `ICommand`, `ICommandHandler`, `IQuery`,
+- `CQRS/` — собственные интерфейсы `ICommand`, `ICommandHandler`, `IQuery`,
   `IQueryHandler` без MediatR, автопоиска и pipeline behaviors;
 - `Persistence/` — `IUnitOfWork`/`ITransactionScope` для общей транзакционной
   границы;
