@@ -45,11 +45,12 @@ public sealed class PostgresDatabaseFixture : IAsyncLifetime
 
         // Создаём только тестовую схему и таблицу; роль и базу создаёт сам контейнер.
         await using NpgsqlConnection connection = await _dataSource.OpenConnectionAsync().ConfigureAwait(false);
+        // Первичный ключ отложенный: T15 вставляет дубликат и ждёт ошибки именно на COMMIT.
         await using var command = new NpgsqlCommand(
             """
             CREATE SCHEMA anonymizer_integration;
             CREATE TABLE anonymizer_integration.transaction_probes (
-                id integer PRIMARY KEY,
+                id integer PRIMARY KEY DEFERRABLE INITIALLY DEFERRED,
                 payload text NOT NULL
             );
             """,
