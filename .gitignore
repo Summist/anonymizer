@@ -1,0 +1,79 @@
+# Build output
+**/bin/
+**/obj/
+**/TestResults/
+**/BenchmarkDotNet.Artifacts/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Coverage and test artifacts
+coverage/
+coverage.*.xml
+*.coverage
+*.cobertura.xml
+*.trx
+*.received.*
+
+# Logs
+*.log
+logs/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.swp
+*~
+*.orig
+*.rej
+
+# .NET
+*.nupkg
+*.snupkg
+project.lock.json
+project.fragment.lock.json
+artifacts/
+
+# Node / frontend
+node_modules/
+frontend/dist/
+frontend/coverage/
+frontend/.vite/
+frontend/.turbo/
+frontend/.cache/
+frontend/playwright-report/
+frontend/test-results/
+*.tsbuildinfo
+pnpm-lock.yaml.bak
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+appsettings.*.local.json
+secrets.json
+*.pfx
+*.snk
+*.key
+*.pem
+*.p12
+*.jks
+secrets/
+
+# Private material (never commit real documents)
+fixtures/real/
+fixtures/private/
+
+# Local deployment data
+deploy/data/
+deploy/.local/
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini

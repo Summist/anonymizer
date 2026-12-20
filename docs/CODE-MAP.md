@@ -1,0 +1,145 @@
+# Карта кода
+
+> Навигация по целевой структуре. Кода, `.csproj` и README модулей ещё
+> нет; существуют документация и пустое решение. Каноническое описание
+> архитектуры — [ARCHITECTURE.md](ARCHITECTURE.md), решения —
+> [ADR-0000](decisions/ADR-0000-current-solution.md).
+
+## Целевое дерево
+
+```text
+src/
+├── Anonymizer.slnx
+├── BuildingBlocks/
+│   ├── README.md
+│   └── Anonymizer.BuildingBlocks/      Cqrs/, Persistence/
+├── Modules/
+│   ├── Identity/
+│   │   ├── README.md
+│   │   ├── Identity.Contracts/
+│   │   └── Identity/                   Domain/, Application/, Infrastructure/, Presentation/
+│   ├── Projects/
+│   │   ├── README.md
+│   │   ├── Projects.Contracts/
+│   │   └── Projects/                   Domain/, Application/, Infrastructure/, Presentation/
+│   ├── Anonymization/
+│   │   ├── README.md
+│   │   ├── Anonymization.Contracts/
+│   │   └── Anonymization/              Domain/, Application/, Infrastructure/, Presentation/
+│   ├── Jobs/
+│   │   ├── README.md
+│   │   ├── Jobs.Contracts/
+│   │   └── Jobs/                       Application/, Infrastructure/, Presentation/
+│   └── Audit/
+│       ├── README.md
+│       ├── Audit.Contracts/
+│       └── Audit/                      Domain/, Application/, Infrastructure/, Presentation/
+├── Hosts/
+│   ├── Anonymizer.Web.Api/
+│   ├── Anonymizer.Worker/
+│   └── Anonymizer.Migrator/
+├── tests/
+│   ├── Anonymizer.Identity.Tests/
+│   ├── Anonymizer.Projects.Tests/
+│   ├── Anonymizer.Anonymization.Tests/
+│   ├── Anonymizer.Jobs.Tests/
+│   ├── Anonymizer.Audit.Tests/
+│   ├── Anonymizer.Architecture.Tests/
+│   ├── Anonymizer.Integration.Tests/
+│   └── Anonymizer.Security.Tests/
+└── benchmarks/Anonymizer.Benchmarks/
+
+frontend/                               React, TypeScript, Vite
+deploy/                                 Docker Compose, updater, прокси
+fixtures/corpus/                        синтетические документы
+docs/                                   документация и ADR
+```
+
+Целевой набор — 23 проекта: 14 production, 8 тестовых, 1 бенчмарк.
+`Domain`, `Application`, `Infrastructure`, `Presentation` внутри модуля —
+папки; `Jobs` и `Audit` могут быть проще и не содержать все слои.
+
+## С чего начинать чтение
+
+Когда появится код:
+
+1. `src/Modules/Identity/` — пользователи, вход, роли и будущий README.
+2. `src/Modules/Projects/` — проекты, файлы, ревизии, ключи и антивирус.
+3. `src/Modules/Anonymization/` — ядро: форматы, находки, ревью, маркеры,
+   экспорт, остатки, восстановление.
+4. `src/Modules/Jobs/` — очередь и Worker.
+5. `src/Modules/Audit/` — журнал действий.
+6. `src/BuildingBlocks/` — общие технические примитивы.
+7. `src/Hosts/Anonymizer.Web.Api/Program.cs` — HTTP, WebSocket, DI.
+8. `src/Hosts/Anonymizer.Worker/Program.cs` — обработка заданий.
+9. `src/Hosts/Anonymizer.Migrator/Program.cs` — одноразовое применение
+   миграций.
+
+## Плановые области кода
+
+| Область | Где искать |
+|---|---|
+| CQRS-контракты и транзакции | `src/BuildingBlocks/Anonymizer.BuildingBlocks/` |
+| Вход, сессии, роли | `src/Modules/Identity/` |
+| Проекты, документы, ревизии | `src/Modules/Projects/Domain/`, `Application/` |
+| MinIO, KMS/Vault, ClamAV, карантин | `src/Modules/Projects/Infrastructure/` |
+| Текст, диапазоны, сущности, маркеры | `src/Modules/Anonymization/Domain/` |
+| Команды и запросы обезличивания | `src/Modules/Anonymization/Application/` |
+| DOCX, XLSX, CSV, TXT/MD | `src/Modules/Anonymization/Infrastructure/Formats/` |
+| NER и правила | `src/Modules/Anonymization/Infrastructure/Ner/`, `Detection/` |
+| Очередь PostgreSQL | `src/Modules/Jobs/Infrastructure/PostgresQueue/` |
+| Журнал действий | `src/Modules/Audit/` |
+| HTTP, SignalR/WebSocket, SPA | `src/Hosts/Anonymizer.Web.Api/` |
+| Обработчики заданий в Worker | `src/Hosts/Anonymizer.Worker/` |
+| Миграции всех модулей | `src/Hosts/Anonymizer.Migrator/` |
+| UI проекта | `frontend/src/features/project/` |
+| UI ревью | `frontend/src/features/review/` |
+| UI результата | `frontend/src/features/result/` |
+| UI восстановления | `frontend/src/features/restore/` |
+| Локализация | `frontend/src/i18n/` |
+
+## Как читать запрос
+
+```text
+HTTP endpoint модуля (Web.Api)
+  → команда или запрос Application этого модуля
+    → домен модуля
+    → порт → Infrastructure своего модуля
+      → PostgreSQL (своя схема) / MinIO / KMS / ClamAV
+    → при необходимости контракт другого модуля и IUnitOfWork
+```
+
+Длительная операция:
+
+```text
+Web.Api → команда → состояние + Jobs.Contracts + Audit.Contracts (одна транзакция)
+Web.Api → 202 Accepted + job_id
+Worker → Jobs → обработчик модуля → результат, прогресс, аудит
+Web.Api → WebSocket/SignalR → браузер
+```
+
+## Где искать ответы
+
+| Вопрос | Куда смотреть |
+|---|---|
+| Как устроены модули и границы? | [ARCHITECTURE.md](ARCHITECTURE.md), ADR-0000 |
+| Кто пользователь и как войти? | `src/Modules/Identity/`, ADR-0000 |
+| Как хранятся файлы, ревизии и ключи? | `src/Modules/Projects/`, ADR-0000 |
+| Как находится ИНН/СНИЛС/телефон? | `Anonymization/Infrastructure/Detection/` |
+| Как устроен маркер? | `Anonymization/Domain/Markers/`, ADR-0000 |
+| Как восстанавливаются оригиналы? | `Anonymization/Application/Commands/RestoreDocument/`, ADR-0000 |
+| Как проверяются остатки? | `Anonymization/Domain/Documents/`, адаптеры форматов |
+| Как шифруется проект? | `Projects/Infrastructure/Encryption/`, ADR-0000 |
+| Как работает антивирус? | `Projects/Infrastructure/Scanning/`, `SECURITY.md` |
+| Как устроена очередь и прогресс? | `src/Modules/Jobs/`, ADR-0000 |
+| Где история действий и ошибки? | `src/Modules/Audit/`, ADR-0000 |
+| Как обновляется приложение? | [DEVOPS.md](DEVOPS.md), ADR-0000 |
+| Почему так решили? | [docs/decisions/](decisions/) |
+| Что сейчас в работе? | [STATUS.md](STATUS.md) |
+
+## Правило
+
+Когда появится код, у каждого модуля будет короткий README. Если файл
+переехал или появился новый ключевой тип — обнови эту карту и README
+затронутого модуля в том же PR. Карта должна отвечать на вопрос «с чего
+начать», а не пересказывать код.
