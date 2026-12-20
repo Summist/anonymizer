@@ -1,8 +1,11 @@
 # Карта кода
 
-> Навигация по целевой структуре. Кода, `.csproj` и README модулей ещё
-> нет; существуют документация и пустое решение. Каноническое описание
-> архитектуры — [ARCHITECTURE.md](ARCHITECTURE.md), решения —
+> Навигация по структуре проекта. Сейчас существует только библиотека
+> `Anonymizer.BuildingBlocks`: в каталоге `CQRS/` объявлены четыре интерфейса,
+> в каталоге `Persistence/` — три контракта транзакций; реализаций и классов
+> нет. Остальные проекты и каталоги из дерева ниже — целевые. Каноническое
+> описание архитектуры —
+> [ARCHITECTURE.md](ARCHITECTURE.md), решения —
 > [ADR-0000](decisions/ADR-0000-current-solution.md).
 
 ## Целевое дерево
@@ -12,7 +15,7 @@ src/
 ├── Anonymizer.slnx
 ├── BuildingBlocks/
 │   ├── README.md
-│   └── Anonymizer.BuildingBlocks/      Cqrs/, Persistence/
+│   └── Anonymizer.BuildingBlocks/      CQRS/, Persistence/
 ├── Modules/
 │   ├── Identity/
 │   │   ├── README.md
@@ -61,7 +64,7 @@ docs/                                   документация и ADR
 
 ## С чего начинать чтение
 
-Когда появится код:
+По мере появления кода:
 
 1. `src/Modules/Identity/` — пользователи, вход, роли и будущий README.
 2. `src/Modules/Projects/` — проекты, файлы, ревизии, ключи и антивирус.
@@ -75,11 +78,12 @@ docs/                                   документация и ADR
 9. `src/Hosts/Anonymizer.Migrator/Program.cs` — одноразовое применение
    миграций.
 
-## Плановые области кода
+## Области кода
 
 | Область | Где искать |
 |---|---|
-| CQRS-контракты и транзакции | `src/BuildingBlocks/Anonymizer.BuildingBlocks/` |
+| CQRS-контракты | `src/BuildingBlocks/Anonymizer.BuildingBlocks/CQRS/` |
+| Контракты транзакций | `src/BuildingBlocks/Anonymizer.BuildingBlocks/Persistence/` |
 | Вход, сессии, роли | `src/Modules/Identity/` |
 | Проекты, документы, ревизии | `src/Modules/Projects/Domain/`, `Application/` |
 | MinIO, KMS/Vault, ClamAV, карантин | `src/Modules/Projects/Infrastructure/` |
