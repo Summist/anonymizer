@@ -5,7 +5,7 @@ namespace Anonymizer.BuildingBlocks.CQRS;
 /// </summary>
 /// <typeparam name="TResult">Конкретный тип результата выполнения команды.</typeparam>
 /// <remarks>
-/// Команда является типом-маркером и не содержит поведения.
+/// Команда является <b>типом-маркером</b> и не содержит поведения.
 /// Ожидаемые исходы сценария описываются вариантами типа <typeparamref name="TResult"/>.
 /// </remarks>
 public interface ICommand<TResult>
