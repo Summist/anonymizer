@@ -12,6 +12,7 @@ namespace Anonymizer.Integration.Tests;
 public sealed class PostgresDatabaseFixture : IAsyncLifetime
 {
     private PostgreSqlContainer? _container;
+    private string? _connectionString;
     private NpgsqlDataSource? _dataSource;
 
     /// <summary>
@@ -29,6 +30,20 @@ public sealed class PostgresDatabaseFixture : IAsyncLifetime
     }
 
     /// <summary>
+    /// Возвращает строку подключения запущенного тестового контейнера.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Фикстура ещё не запущена или уже освобождена.</exception>
+    public string ConnectionString
+    {
+        get
+        {
+            // Строка подключения относится к контейнеру и существует только между его запуском и освобождением.
+            return _connectionString ?? throw new InvalidOperationException(
+                "Строка подключения доступна только после запуска фикстуры и до её освобождения.");
+        }
+    }
+
+    /// <summary>
     /// Запускает контейнер PostgreSQL 18 и создаёт тестовую схему с таблицей.
     /// </summary>
     /// <returns>Задача запуска контейнера и подготовки схемы.</returns>
@@ -41,7 +56,8 @@ public sealed class PostgresDatabaseFixture : IAsyncLifetime
         await _container.StartAsync().ConfigureAwait(false);
 
         // Строка подключения содержит динамический порт контейнера и не хранится в репозитории.
-        _dataSource = NpgsqlDataSource.Create(_container.GetConnectionString());
+        _connectionString = _container.GetConnectionString();
+        _dataSource = NpgsqlDataSource.Create(_connectionString);
 
         // Создаём только тестовую схему и таблицу; роль и базу создаёт сам контейнер.
         await using NpgsqlConnection connection = await _dataSource.OpenConnectionAsync().ConfigureAwait(false);
@@ -74,6 +90,9 @@ public sealed class PostgresDatabaseFixture : IAsyncLifetime
         }
         finally
         {
+            // Строка подключения относится к остановленному контейнеру и больше не должна отдаваться.
+            _connectionString = null;
+
             // Контейнер останавливаем даже при ошибке освобождения источника данных.
             if (_container is not null)
             {
