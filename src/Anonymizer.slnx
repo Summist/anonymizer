@@ -12,8 +12,16 @@
     <File Path="Infrastructure/Anonymizer.Infrastructure/README.md" />
     <File Path="Infrastructure/Anonymizer.Infrastructure/Postgres/README.md" />
   </Folder>
+  <Folder Name="/Modules/Anonymization/">
+    <File Path="Modules/Anonymization/README.md" />
+    <Project Path="Modules/Anonymization/Anonymization/Anonymizer.Anonymization.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <File Path="tests/README.md" />
+    <Project Path="tests/Anonymizer.Anonymization.Tests/Anonymizer.Anonymization.Tests.csproj" />
     <Project Path="tests/Anonymizer.Integration.Tests/Anonymizer.Integration.Tests.csproj" />
+  </Folder>
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/Anonymizer.Benchmarks/Anonymizer.Benchmarks.csproj" />
   </Folder>
 </Solution>

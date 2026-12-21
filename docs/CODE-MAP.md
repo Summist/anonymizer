@@ -3,11 +3,14 @@
 > Навигация по структуре проекта. Сейчас существуют `Anonymizer.BuildingBlocks`
 > с контрактами CQRS, `Anonymizer.Infrastructure` с общей инфраструктурой
 > PostgreSQL и DI-регистрацией, минимальный хост `Anonymizer.Web.Api` с
-> health-check и `Anonymizer.Integration.Tests` с интеграционными тестами на
-> Testcontainers. Остальные проекты и каталоги из дерева ниже — целевые.
+> health-check, `Anonymizer.Integration.Tests` с интеграционными тестами на
+> Testcontainers, а в ветке T-0008 — `Anonymizer.Anonymization` с доменным
+> ядром, `Anonymizer.Anonymization.Tests` и стенд `Anonymizer.Benchmarks`.
+> Остальные проекты и каталоги из дерева ниже — целевые.
 > Каноническое описание архитектуры — [ARCHITECTURE.md](ARCHITECTURE.md),
 > решения — [ADR-0000](decisions/ADR-0000-current-solution.md) и
-> [ADR-0002](decisions/ADR-0002-identity-local-auth.md); ADR-0001 исторический.
+> [ADR-0002](decisions/ADR-0002-identity-local-auth.md); ADR-0001 исторический;
+> [ADR-0003](decisions/ADR-0003-anonymization-domain.md) — домен и стенд.
 
 ## Целевое дерево
 
@@ -32,7 +35,7 @@ src/
 │   ├── Anonymization/
 │   │   ├── README.md
 │   │   ├── Anonymization.Contracts/
-│   │   └── Anonymization/              Domain/, Application/, Infrastructure/, Presentation/
+│   │   └── Anonymization/              Domain/ (Text/, Categories/, Findings/, Exceptions/); Application/, Infrastructure/, Presentation/ — целевые
 │   ├── Jobs/
 │   │   ├── README.md
 │   │   ├── Jobs.Contracts/
@@ -54,7 +57,7 @@ src/
 │   ├── Anonymizer.Architecture.Tests/
 │   ├── Anonymizer.Integration.Tests/    HealthEndpointsTests, WebApiDependencyInjectionTests, WebApiStartupTests, PostgresDatabaseFixture, WebApiTestFactory*
 │   └── Anonymizer.Security.Tests/
-└── benchmarks/Anonymizer.Benchmarks/
+└── benchmarks/Anonymizer.Benchmarks/   Program.cs, Values/, Text/, Serialization/, Gc/, Shared/
 
 frontend/                               React, TypeScript, Vite
 deploy/                                 Docker Compose, updater, прокси
@@ -73,8 +76,10 @@ docs/                                   документация и ADR
 
 1. `src/Modules/Identity/` — пользователи, вход, роли и будущий README.
 2. `src/Modules/Projects/` — проекты, файлы, ревизии, ключи и антивирус.
-3. `src/Modules/Anonymization/` — ядро: форматы, находки, ревью, маркеры,
-   экспорт, остатки, восстановление.
+3. `src/Modules/Anonymization/` — доменное ядро: `TextRange`, `SourceText`,
+   `Finding`, `EntityCategory`, доменные ошибки; README модуля описывает
+   контракты, ограничения и результаты замеров. Форматы, детекторы, ревью,
+   маркеры, экспорт, остатки и восстановление — целевые.
 4. `src/Modules/Jobs/` — очередь и Worker.
 5. `src/Modules/Audit/` — журнал действий.
 6. `src/BuildingBlocks/` — общие технические примитивы и контракты.
@@ -89,6 +94,10 @@ docs/                                   документация и ADR
 10. `src/Hosts/Anonymizer.Worker/Program.cs` — обработка заданий.
 11. `src/Hosts/Anonymizer.Migrator/Program.cs` — одноразовое применение
    миграций.
+12. `src/benchmarks/Anonymizer.Benchmarks/` — стенд BenchmarkDotNet: README с
+    таблицами и ограничениями, `Program.cs` (штатный `BenchmarkSwitcher` и
+    команда `gc`), папки `Values/`, `Text/`, `Serialization/`, `Gc/`,
+    `Shared/`.
 
 ## Области кода
 
@@ -100,6 +109,9 @@ docs/                                   документация и ADR
 | Health-check | `src/Hosts/Anonymizer.Web.Api/Endpoints/Health/` |
 | Композиция Web.Api и OpenAPI в Development | `src/Hosts/Anonymizer.Web.Api/Program.cs` |
 | Интеграционные тесты PostgreSQL и Web.Api | `src/tests/Anonymizer.Integration.Tests/` |
+| Текст, диапазоны, окно `SourceText`, кандидаты-находки | `src/Modules/Anonymization/Anonymization/Domain/` |
+| Доменные тесты `Anonymization` | `src/tests/Anonymizer.Anonymization.Tests/Domain/` |
+| Замеры значений, текста, JSON и GC-проба | `src/benchmarks/Anonymizer.Benchmarks/` |
 | Вход, сессии, роли | `src/Modules/Identity/` |
 | Проекты, документы, ревизии | `src/Modules/Projects/Domain/`, `Application/` |
 | MinIO, KMS/Vault, ClamAV, карантин | `src/Modules/Projects/Infrastructure/` |
@@ -157,6 +169,8 @@ Web.Api → WebSocket/SignalR → браузер
 | Где история действий и ошибки? | `src/Modules/Audit/`, ADR-0000 |
 | Как обновляется приложение? | [DEVOPS.md](DEVOPS.md), ADR-0000 |
 | Почему так решили? | [docs/decisions/](decisions/) |
+| Как устроены `TextRange`, `SourceText`, `Finding` и почему структуры? | `src/Modules/Anonymization/README.md`, [ADR-0003](decisions/ADR-0003-anonymization-domain.md) |
+| Как запустить замеры и `gc`-пробу? | `src/benchmarks/Anonymizer.Benchmarks/README.md` |
 | Что сейчас в работе? | [STATUS.md](STATUS.md) |
 
 ## Правило

@@ -1,0 +1,82 @@
+using Anonymizer.Anonymization.Domain.Categories;
+using Anonymizer.Anonymization.Domain.Exceptions;
+using Anonymizer.Anonymization.Domain.Text;
+
+namespace Anonymizer.Anonymization.Domain.Findings;
+
+/// <summary>
+/// Представляет неизменяемого кандидата-находку: диапазон текста и категорию возможных персональных данных.
+/// </summary>
+/// <remarks>
+/// Находка — это предположение алгоритма, которое пользователь позже подтверждает или отклоняет в ревью.<br/>
+/// Она не хранит исходный текст или его значение: только глобальный диапазон и категорию, поэтому не может раскрыть ПДн<br/>
+/// через своё текстовое представление. Идентификатор, статус ревью, уверенность и причина появятся в следующих срезах,<br/>
+/// когда будут реальные детекторы и сценарии ревью.<br/>
+/// Это неизменяемая структура-значение: она хранится в массиве или списке без отдельного объекта в куче, а равенство<br/>
+/// выполняется по значению. Значение по умолчанию (<see langword="default"/>) невалидно: у него пустой диапазон<br/>
+/// и неопределённая категория. Фабрика <see cref="Create"/> отклоняет такой диапазон и категорию, поэтому находки<br/>
+/// следует создавать только через неё.<br/>
+/// Границы диапазона относительно конкретного <see cref="SourceText"/> проверяются при чтении текста, а не в фабрике.
+/// </remarks>
+public readonly record struct Finding
+{
+    /// <summary>
+    /// Возвращает диапазон текста, в котором алгоритм предполагает персональные данные.
+    /// </summary>
+    public TextRange Range { get; }
+
+    /// <summary>
+    /// Возвращает категорию возможных персональных данных.
+    /// </summary>
+    public EntityCategory Category { get; }
+
+    /// <summary>
+    /// Создаёт кандидата-находку с уже проверенными диапазоном и категорией.
+    /// </summary>
+    /// <param name="range">Проверенный диапазон текста.</param>
+    /// <param name="category">Проверенная поддерживаемая категория сущности.</param>
+    private Finding(TextRange range, EntityCategory category)
+    {
+        // Конструктор закрыт: снаружи находка создаётся только фабричным методом, проверяющим инварианты.
+        Range = range;
+        Category = category;
+    }
+
+    /// <summary>
+    /// Создаёт кандидата-находку для диапазона и поддерживаемой категории.
+    /// </summary>
+    /// <param name="range">Непустой диапазон текста; значение по умолчанию недопустимо.</param>
+    /// <param name="category">Категория из фиксированного набора <see cref="EntityCategory"/>.</param>
+    /// <returns>Новый неизменяемый кандидат-находка.</returns>
+    /// <exception cref="AnonymizationDomainException">
+    /// Диапазон не инициализирован или пуст (код <see cref="AnonymizationDomainErrorCode.InvalidRange"/>) либо<br/>
+    /// значение <paramref name="category"/> не определено в <see cref="EntityCategory"/><br/>
+    /// (код <see cref="AnonymizationDomainErrorCode.InvalidCategory"/>).
+    /// </exception>
+    /// <remarks>
+    /// Фабрика не проверяет, помещается ли диапазон в конкретный текст и не разрезает ли он суррогатную пару:<br/>
+    /// для этого нужен <see cref="SourceText"/>, которого у находки нет. Эти границы проверяет чтение текста.<br/>
+    /// Проверка диапазона также защищает от <see langword="default"/>, который структура может получить в обход конструктора.
+    /// </remarks>
+    public static Finding Create(TextRange range, EntityCategory category)
+    {
+        // default(TextRange) и иное пустое значение дают Length <= 0; такая находка не указывает на место в тексте.
+        if (range.Start < 0 || range.Length <= 0)
+        {
+            throw new AnonymizationDomainException(
+                AnonymizationDomainErrorCode.InvalidRange,
+                "Диапазон находки не инициализирован или имеет недопустимые координаты.");
+        }
+
+        // Неизвестное значение enum могло появиться из приведения числа; такую находку нельзя корректно обработать.
+        if (!Enum.IsDefined(category))
+        {
+            throw new AnonymizationDomainException(
+                AnonymizationDomainErrorCode.InvalidCategory,
+                "Категория сущности не входит в поддерживаемый набор категорий.");
+        }
+
+        // Оба значения проверены, поэтому создаём неизменяемую находку-значение.
+        return new Finding(range, category);
+    }
+}

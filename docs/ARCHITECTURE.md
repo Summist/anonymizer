@@ -3,10 +3,12 @@
 **Статус:** живой контракт. Документ — каноническое описание целевой
 архитектуры. Сейчас в решении есть `Anonymizer.BuildingBlocks` с контрактами
 CQRS, `Anonymizer.Infrastructure` с общей инфраструктурой PostgreSQL,
-минимальный хост `Anonymizer.Web.Api` с health-check и
-`Anonymizer.Integration.Tests`; остальные проекты появятся при реализации.
-Действующие решения зафиксированы в ADR-0000, ADR-0002 и этом документе;
-ADR-0001 является историческим.
+минимальный хост `Anonymizer.Web.Api` с health-check,
+`Anonymizer.Integration.Tests`, а в ветке T-0008 — `Anonymizer.Anonymization`
+с доменным ядром, `Anonymizer.Anonymization.Tests` и стенд
+`Anonymizer.Benchmarks`; остальные проекты появятся при реализации.
+Действующие решения зафиксированы в ADR-0000, ADR-0002, ADR-0003 и этом
+документе; ADR-0001 является историческим.
 
 ## Контекст
 
@@ -73,11 +75,12 @@ flowchart LR
 бенчмарков. Внутренние слои модуля — папки, а не отдельные `.csproj`. Сейчас в
 решении есть `Anonymizer.BuildingBlocks` с контрактами CQRS,
 `Anonymizer.Infrastructure` с общей инфраструктурой PostgreSQL и регистрацией
-в DI, минимальный хост `Anonymizer.Web.Api` с health-check и
-`Anonymizer.Integration.Tests`; остальные проекты появятся при реализации.
-README есть у `BuildingBlocks`, слоя `src/Infrastructure/`, проекта
-`Anonymizer.Infrastructure` и `Web.Api`; README модулей будут созданы вместе с
-кодом.
+в DI, минимальный хост `Anonymizer.Web.Api` с health-check,
+`Anonymizer.Integration.Tests`, а в ветке T-0008 — `Anonymizer.Anonymization`
+с доменным ядром `Domain`, `Anonymizer.Anonymization.Tests` и
+`Anonymizer.Benchmarks`; остальные проекты появятся при реализации. README
+есть у `BuildingBlocks`, слоя `src/Infrastructure/`, проектов
+`Infrastructure` и `Web.Api` и модуля `Anonymization`.
 
 ## Модули
 
@@ -334,6 +337,10 @@ sequenceDiagram
 ## Тестирование и бенчмарки
 
 - Unit и property-based тесты — в тестовом проекте каждого модуля.
+- Сейчас `Anonymizer.Anonymization.Tests` содержит 77 доменных тестов
+  `TextRange`, `SourceText` и `Finding`; слоёв `Application`, `Infrastructure`
+  и `Presentation` у модуля пока нет. Решения по домену и стенду закреплены в
+  [ADR-0003](decisions/ADR-0003-anonymization-domain.md).
 - Contract и golden — для форматов, маркеров и каталожных контрактов.
 - `Anonymizer.Integration.Tests` — API, PostgreSQL, MinIO, ClamAV,
   WebSocket и сквозные сценарии с реальными зависимостями. Сейчас в нём
@@ -345,7 +352,10 @@ sequenceDiagram
 - `Anonymizer.Security.Tests` — остатки, PII в логах, fail-closed,
   инъекции, path traversal, подмена проекта и маркеров.
 - Оптимизация — только после BenchmarkDotNet, нагрузочных замеров и
-  сравнения с базовой линией. См. [TESTING.md](TESTING.md).
+  сравнения с базовой линией. Стенд `Anonymizer.Benchmarks` содержит замеры
+  значений, списков, `ArrayPool`/арены, чтения текста, JSON-сериализации и
+  ручную `gc`-пробу; он не входит в продуктовые проекты. См.
+  [TESTING.md](TESTING.md) и README стенда.
 
 ## Решения
 
@@ -357,6 +367,9 @@ sequenceDiagram
   общий UnitOfWork и примитивы удалены, актуальная инфраструктура описана
   выше. Полезная часть ADR-0001 — выбор Testcontainers для интеграционных
   тестов.
+- [ADR-0003](decisions/ADR-0003-anonymization-domain.md) — доменное ядро
+  `Anonymization` на структурах, стенд BenchmarkDotNet и границы T-0008 без
+  `Application`.
 
 ## Открытые вопросы
 
