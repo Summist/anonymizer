@@ -1,0 +1,263 @@
+# ADR-0002: Локальный вход Identity и серверные сессии
+
+**Статус:** принято
+**Дата:** 2026-12-21
+
+## Контекст
+
+Модуль `Identity` начинает локальный режим: первый администратор, вход по email и
+паролю, выход и текущий пользователь. Внешние провайдеры (AD/Negotiate, OIDC,
+LDAP), восстановление пароля, регистрация пользователей, rate limiting и
+аудит в этот срез не входят. `Web.Api` и DI-расширение PostgreSQL развиваются
+параллельно в T-0005; подключение Identity к хосту выполняет T-0007.
+
+Требования по безопасности: пароли хранятся только в виде стойкого хеша; сессия
+использует случайный непрозрачный токен, в БД хранится только его хеш; cookie
+имеет флаги `HttpOnly`, `Secure`, `SameSite`; сессия имеет абсолютный срок и
+может быть отозвана; первый администратор создаётся только при пустой таблице
+пользователей, включая гонку параллельных запросов; изменяющие запросы
+защищены от CSRF.
+
+## Решения
+
+### 1. ASP.NET Core Identity Core, а не полный Identity
+
+Используем ASP.NET Core Identity в объёме ядра:
+
+- `AddIdentityCore<User>()` + `.AddRoles<Role>()` + EF-хранилище
+  (`Microsoft.AspNetCore.Identity.EntityFrameworkCore 11.0.1`);
+- `UserManager<User>`, `RoleManager<Role>`, `PasswordHasher<User>` и стандартные
+  таблицы Identity;
+- cookie-аутентификация Identity, `SignInManager`, UI, 2FA, подтверждение email
+  и восстановление пароля **не используются**.
+
+Полный `AddIdentity`/`AddDefaultIdentity` отклонён: его cookie-аутентификация
+выдаёт зашифрованный `AuthenticationTicket`, а не непрозрачный случайный токен
+с хешем в БД; для мгновенного отзыва и хранения только хеша пришлось бы
+переопределять его cookie-схему или писать `ITicketStore`. Кроме того, полный
+Identity тянет UI/2FA/восстановление пароля и редиректы вместо JSON-ответов.
+Identity Core закрывает учётные записи, пароли, нормализацию и роли; серверные
+сессии остаются нашим небольшим слоем.
+
+### 2. Домен и осознанная зависимость от Identity
+
+`User : IdentityUser<Guid>` и `Role : IdentityRole<Guid>` живут в `Domain`.
+Это осознанное исключение из правила «домен не зависит от ASP.NET Core»:
+- `User` добавляет `IsActive`, `CreatedAtUtc`, `CanSignIn()`, `Deactivate()`;
+- `Role` создаётся только через `Role.Create(UserRole)` и выводит имя и
+  нормализованное имя из фиксированного enum;
+- `Session` — полностью доменная сущность без зависимостей от ASP.NET/EF:
+  `Create`, `IsActiveAt`, `Revoke`;
+- у `User`, `Role` и `Session` закрытые конструкторы и фабричные методы;
+  инварианты проверяются в домене;
+- нарушения инвариантов выражаются `IdentityDomainException` с
+  `IdentityDomainErrorCode` в `Domain/Exceptions/`.
+
+Ограничение: публичные сеттеры `IdentityUser`/`IdentityRole` унаследованы и
+нужны Identity и EF Core; полностью инкапсулировать их нельзя без отказа от
+Identity Core. Домен не содержит `UserManager`, `DbContext`, HTTP и cookie.
+
+Фиксированные роли описаны enum `UserRole` (`Admin`, `User`). Преобразование
+enum в строку и обратно выполняется явными `switch`-методами
+`UserRoleExtensions.ToRoleName`/`TryParseRoleName` через константы `nameof`,
+без `Enum.ToString()`/`Enum.Parse()` и без аллокаций строк. Имена ролей в БД
+совпадают с именами членов enum; переименование члена требует миграции данных.
+
+### 3. Email и профиль
+
+- Email — логин; вход без учёта регистра.
+- В `identity.users` хранятся `email` (исходный, после `Trim()`) и
+  `normalized_email` (нормализация Identity, верхний регистр) с UNIQUE-индексом;
+  `UserName` равен email, поэтому стандартный уникальный индекс Identity по
+  `normalized_user_name` также действует.
+- Пароль: `PasswordHasher<User>` через `UserManager`; политика длины 12–128
+  символов, без обязательных классов символов; plaintext не сохраняется и не
+  логируется.
+- ФИО и `display_name` в этот срез не входят; добавляются аддитивной миграцией,
+  когда появится карточка пользователя или синхронизация с каталогом.
+- `Identity.Contracts` пока не создаётся: внешних потребителей у модуля нет.
+
+### 4. Схема `identity` и миграции
+
+Схема принадлежит модулю; чужие схемы не затрагиваются. Таблицы и колонки —
+snake_case; история миграций EF — в схеме `identity`.
+
+Стандартные таблицы Identity Core:
+- `identity.users` — пользователи, включая `is_active`, `created_at_utc`;
+- `identity.roles` — роли; начальная миграция засевает `Admin` и `User`;
+- `identity.user_roles`, `identity.user_claims`, `identity.role_claims`,
+  `identity.user_logins`, `identity.user_tokens` — стандартные таблицы Identity;
+  последние две сейчас пустые и оставлены заделом под внешние входы.
+
+Собственная таблица сессий:
+- `identity.sessions`: `id uuid PK`, `user_id uuid NOT NULL` → `users(id)` с
+  `ON DELETE CASCADE`, `token_hash char(64) NOT NULL UNIQUE`,
+  `created_at_utc timestamptz NOT NULL`, `expires_at_utc timestamptz NOT NULL`,
+  `revoked_at_utc timestamptz NULL`;
+- CHECK `expires_at_utc > created_at_utc` и
+  `revoked_at_utc IS NULL OR revoked_at_utc >= created_at_utc`;
+- индекс по `user_id`.
+
+Миграции — EF Core (`IdentityDbContext<User, Role, Guid>`), история — таблица
+`__EFMigrationsHistory` в схеме `identity`. Для генерации нужны
+`Microsoft.EntityFrameworkCore.Design 11.0.1` (`PrivateAssets=all`) и локальный
+`dotnet-ef 11.0.1` в `.config/dotnet-tools.json`; глобальный `dotnet-ef 10.0.10`
+не используется. Применение миграций выполняет отдельный `Migrator` в T-0007
+через расширение модуля `MigrateIdentityModuleAsync`; `Web.Api` миграции при
+старте не применяет. `EnsureCreated` не используется.
+
+### 5. Сессии
+
+- Каждый успешный вход создаёт новую строку `identity.sessions`; несколько
+  сессий пользователя (разные браузеры/устройства) допустимы.
+- Токен — 32 случайных байта CSPRNG в base64url. В БД хранится только SHA-256
+  в нижнем регистре hex (64 символа); исходный токен не логируется и не
+  возвращается в JSON.
+- TTL — **12 часов**, абсолютный, без скользящего продления. Cookie получает
+  `Expires`/`MaxAge` на тот же момент (persistent cookie).
+- Cookie: `__Host-anonymizer.session`, `HttpOnly`, `Secure`,
+  `SameSite=Strict`, `Path=/`, без `Domain`.
+- Аутентификация — собственный `AuthenticationHandler`: на каждом запросе
+  читает cookie, ищет сессию по хешу, проверяет `RevokedAtUtc is null`,
+  `now < ExpiresAtUtc` и `User.IsActive`, после чего формирует claims
+  (`NameIdentifier`, `Email`, `Role`, `SessionId`). Мгновенный отзыв и
+  деактивация пользователя действуют сразу.
+- `POST /api/auth/logout` отзывает только текущую сессию и удаляет cookie;
+  сессии в других браузерах продолжают жить до своего TTL.
+- Скользящего продления, refresh-токенов и «запомнить меня» нет.
+
+### 6. Пароли и вход
+
+- Хеширование и проверка — `UserManager`/`PasswordHasher<User>`, без собственной
+  криптографии.
+- Неизвестный email, неверный пароль и неактивный пользователь дают один и тот
+  же ответ `401` с одинаковым телом и кодом `identity.invalid_credentials`, без
+  cookie. Для неизвестного email выполняется фиктивная проверка пароля, чтобы
+  уменьшить различимость по времени.
+- Пароль и email не попадают в логи, `ProblemDetails` и ответы, кроме
+  собственного email в успешном `/me`.
+- Rate limiting, lockout и ограничение попыток входа в срез не входят.
+
+### 7. Первый администратор
+
+- `POST /api/auth/setup` доступен анонимно, только пока `identity.users` пуста.
+- Создание атомарное: EF-транзакция → `LOCK TABLE identity.users IN EXCLUSIVE
+  MODE` → проверка отсутствия пользователей → создание `User` через
+  `UserManager` → назначение роли `Admin` → commit.
+- Параллельные запросы сериализуются блокировкой: ровно один получает `201`,
+  остальные — `409 identity.setup_already_completed`; в БД остаётся один
+  администратор. При откате первой транзакции следующий запрос может стать
+  первым.
+- Автовхода после `setup` нет: ответ `201` не ставит cookie сессии; клиент
+  затем вызывает `POST /api/auth/login`. Так `setup` только создаёт
+  администратора, а `login` только аутентифицирует.
+- Пароль администратора задаёт пользователь; дефолтных паролей и секретов в
+  репозитории нет.
+- Остаточный риск: до создания первого администратора `setup` открыт любому,
+  кто достучался до API. В срезе он ограничивается периметром развёртывания;
+  одноразовый bootstrap-токен из окружения и rate limiting — возможное
+  расширение позже.
+
+### 8. CSRF
+
+Используется встроенный ASP.NET Core Antiforgery в дополнение к
+`SameSite=Strict`:
+
+- `GET /api/auth/csrf` (анонимный) выдаёт request-токен и ставит cookie
+  `__Host-anonymizer.csrf` (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`);
+- все `POST` (`setup`, `login`, `logout`) требуют заголовок `X-CSRF-TOKEN`;
+- проверка — `IAntiforgery.ValidateRequestAsync` в фильтре эндпоинта; ошибка
+  даёт `403 identity.csrf_rejected`;
+- CORS в модуле не разрешён;
+- после входа/выхода request-токен привязан к сменившемуся пользователю,
+  поэтому фронтенд T-0007 получает свежий токен через `GET /api/auth/csrf`
+  перед изменяющими запросами;
+- для развёртывания с несколькими экземплярами или перезапусками контейнеров
+  нужно сохранять общий key ring Data Protection; это задача T-0007/DevOps.
+
+### 9. HTTP API
+
+Базовый путь — `/api/auth`. Ошибки — `ProblemDetails` с расширением `code`,
+русскими сообщениями и без стектрейсов/PII.
+
+| Метод и путь | Доступ | Успех | Ошибки |
+|---|---|---|---|
+| `GET /api/auth/csrf` | анонимно | `200 { token }` + cookie CSRF | — |
+| `POST /api/auth/setup` | анонимно + CSRF | `201 { id, email, role: "Admin" }`, без cookie сессии | `400` валидация; `409 identity.setup_already_completed`; `403` CSRF |
+| `POST /api/auth/login` | анонимно + CSRF | `200 { id, email, role }` + cookie сессии | `401 identity.invalid_credentials`; `400`; `403` CSRF |
+| `POST /api/auth/logout` | сессия + CSRF | `204`, cookie сессии истекает, сессия отозвана | `401`; `403` CSRF |
+| `GET /api/auth/me` | сессия | `200 { id, email, role }` | `401 identity.unauthenticated` |
+
+Роль в JSON — строка `"Admin"` или `"User"`. В этом срезе у пользователя одна
+роль; схема Identity допускает несколько на будущее.
+
+Эндпоинты — вертикальные слайсы Carter (`ICarterModule`) с request/response
+моделями рядом; `MapIdentityEndpoints` подключает только слайсы Identity.
+`AddIdentityModule(IServiceCollection, string connectionString)` регистрирует
+DbContext, репозитории, обработчики, Identity, аутентификацию, авторизацию,
+Antiforgery и `TimeProvider`. Подключение к `Web.Api` и вызовы
+`UseAuthentication`/`UseAuthorization` выполняет T-0007; сам модуль хосты не
+меняет.
+
+### 10. Роли и permissions
+
+- В срезе фиксированы роли `Admin` и `User`; permissions и таблицы разрешений
+  не проектируются и не реализуются.
+- `Admin` получает полный доступ к системе и всем данным, включая проекты и
+  документы. Это осознанное продуктовое решение; число администраторов следует
+  ограничивать, а их действия — аудировать в будущем.
+- `User` получает доступ к проектам через членство и права в модуле `Projects`;
+  Identity не владеет project ACL.
+- Когда появится первая реально ограничиваемая возможность, permissions можно
+  добавить через role claims Identity и политики ASP.NET Core; произвольные
+  роли потребуют заменить enum `UserRole` на строковые имена/сущности.
+
+### 11. Транзакционная граница
+
+В этом срезе Identity использует EF-транзакции на собственном `IdentityDbContext`
+(включая атомарный bootstrap). `IUnitOfWork`/`IDbTransactionContext` из
+`BuildingBlocks` не задействованы: общая транзакция понадобится, когда
+появится `Audit.Contracts` и запись аудита входа/выхода в ту же границу.
+Контракты Application при этом менять не потребуется.
+
+### 12. Зависимости
+
+Добавляются:
+- `Carter 11.0.0` (транзитивно `Carter.Analyzers 11.0.0` → Roslyn
+  `Microsoft.CodeAnalysis.CSharp 5.9.0`, `FluentValidation 12.2.0`,
+  `Microsoft.Extensions.DependencyModel 11.0.0`); вес Roslyn в рантайме принят
+  осознанно;
+- `Microsoft.AspNetCore.Identity.EntityFrameworkCore 11.0.1`;
+- `Microsoft.EntityFrameworkCore.Design 11.0.1` (`PrivateAssets=all`);
+- `Microsoft.AspNetCore.Mvc.Testing 11.0.1` для HTTP-тестов;
+- локальный инструмент `dotnet-ef 11.0.1`.
+
+Существующие версии: EF Core 11.0.1, Npgsql 11.0.0,
+Npgsql.EntityFrameworkCore.PostgreSQL 11.0.0, Testcontainers.PostgreSql 4.17.0,
+xunit 2.9.3, Test SDK 18.13.0.
+
+## Последствия
+
+- Пользователи, пароли, роли и claims — на ASP.NET Core Identity;
+  непрозрачные серверные сессии и CSRF-интеграция — небольшая собственная
+  обвязка, покрытая тестами.
+- Домен Identity осознанно зависит от `IdentityUser`/`IdentityRole`;
+  архитектурные тесты будущего должны учитывать это исключение.
+- Logout и деактивация действуют мгновенно; утерянная cookie живёт не дольше
+  TTL 12 часов и может быть отозвана в БД.
+- В схеме `identity` появляются стандартные таблицы Identity, часть из них
+  пока не используется.
+- Аудит входа/выхода пока не пишется: `Audit.Contracts` отсутствует.
+- Истёкшие и отозванные строки `identity.sessions` не очищаются фоновой
+  задачей; это будущая эксплуатационная задача.
+
+## Открытые вопросы
+
+- Когда и в каком составе добавлять `Identity.Contracts` для других модулей.
+- Нужны ли `display_name` или раздельные `last_name`/`first_name`/`middle_name`
+  и когда.
+- Нужен ли одноразовый bootstrap-токен для `setup` и rate limiting/lockout.
+- Момент перехода на общую транзакционную границу `IUnitOfWork` при появлении
+  аудита.
+- Стратегия очистки истёкших сессий и ограничение числа активных сессий.
+- Обновление `THIRD_PARTY_NOTICES.md` под новые runtime-зависимости.
