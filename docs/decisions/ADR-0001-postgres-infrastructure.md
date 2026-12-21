@@ -1,7 +1,18 @@
 # ADR-0001: Инфраструктурный проект PostgreSQL и транзакционные примитивы
 
-**Статус:** принято
+**Статус:** заменено (исторический документ)
 **Дата:** 2026-12-21
+
+> Решение в части общих транзакционных контрактов и примитивов отменено:
+> `BuildingBlocks.Persistence` (`IUnitOfWork`, `ITransactionScope`,
+> `IDbTransactionContext`) и реализации `PostgresUnitOfWork`,
+> `PostgresTransactionScope`, `PostgresTransactionContext` удалены.
+> Инфраструктурный проект переименован в `Anonymizer.Infrastructure` и сейчас
+> содержит только регистрацию `NpgsqlDataSource` в каталоге `Postgres/`.
+> Актуальное описание — в [ARCHITECTURE.md](../../ARCHITECTURE.md) и
+> [README проекта](../../../src/Infrastructure/Anonymizer.Infrastructure/README.md).
+> Из этого ADR сохраняет силу выбор Testcontainers и PostgreSQL 18 для
+> интеграционных тестов.
 
 ## Контекст
 

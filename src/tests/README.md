@@ -9,7 +9,7 @@
 
 | Проект | Назначение | Особенности запуска |
 |---|---|---|
-| `Anonymizer.Integration.Tests` | Интеграционные тесты PostgreSQL: транзакционные примитивы, в дальнейшем API и сквозные сценарии | Нужен Docker Desktop; PostgreSQL 18 поднимается через Testcontainers |
+| `Anonymizer.Integration.Tests` | Интеграционные тесты PostgreSQL и `Web.Api`: health-check, DI, запуск хоста; в дальнейшем API и сквозные сценарии | Нужен Docker Desktop; PostgreSQL 18 поднимается через Testcontainers |
 
 По мере развития модулей появятся их тестовые проекты
 (`Anonymizer.Identity.Tests`, `Anonymizer.Projects.Tests`,
@@ -45,8 +45,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Full
 и образ `postgres:18`:
 
 - `PostgresDatabaseFixture` поднимает контейнер, ждёт готовности PostgreSQL,
-  создаёт `NpgsqlDataSource`, схему `anonymizer_integration` и тестовую таблицу
-  `transaction_probes`, а после тестов останавливает и удаляет контейнер;
+  создаёт `NpgsqlDataSource`, а после тестов останавливает и удаляет контейнер;
 - локальный PostgreSQL, ручное создание базы и переменные окружения с паролями
   не нужны; достаточно Docker Desktop;
 - при недоступном Docker или ошибке запуска контейнера тесты падают с ошибкой,
@@ -57,13 +56,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Full
 
 Файлы текущего интеграционного набора:
 
-- `Anonymizer.Integration.Tests/PostgresTransactionsTests.cs` — тесты
-  транзакционных примитивов PostgreSQL;
 - `Anonymizer.Integration.Tests/PostgresDatabaseFixture.cs` — фикстура
   Testcontainers;
-- `Anonymizer.Integration.Tests/TransactionProbe.cs` и
-  `Anonymizer.Integration.Tests/TransactionProbeDbContext.cs` — синтетическая
-  модель для проверки сырого Npgsql и EF Core на одной транзакции.
+- `Anonymizer.Integration.Tests/HealthEndpointsTests.cs`,
+  `WebApiDependencyInjectionTests.cs`, `WebApiStartupTests.cs` — проверки
+  `Web.Api`;
+- `Anonymizer.Integration.Tests/WebApiTestFactory.cs` — фабрика тестового
+  хоста.
 
 ## Правила
 

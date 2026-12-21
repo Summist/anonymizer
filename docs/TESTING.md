@@ -56,15 +56,14 @@ pwsh ./scripts/check.ps1 -Full
 
 ## Интеграционные тесты PostgreSQL и Web.Api
 
-Сейчас в `src/tests/Anonymizer.Integration.Tests` находятся 31 интеграционный
-тест: 19 тестов транзакционных примитивов PostgreSQL и 12 тестовых случаев
+Сейчас в `src/tests/Anonymizer.Integration.Tests` находятся 12 тестовых случаев
 минимального хоста `Anonymizer.Web.Api`. Они используют
 `Testcontainers.PostgreSql 4.17.0` и образ `postgres:18`:
 
 - фикстура `PostgresDatabaseFixture` сама поднимает контейнер, ждёт готовности
-  PostgreSQL, создаёт `NpgsqlDataSource`, схему `anonymizer_integration` и
-  таблицу `transaction_probes`, а после тестов останавливает контейнер; свойство
-  `ConnectionString` отдаёт строку подключения для `WebApplicationFactory`;
+  PostgreSQL, создаёт `NpgsqlDataSource`, а после тестов останавливает
+  контейнер; свойство `ConnectionString` отдаёт строку подключения для
+  `WebApplicationFactory`;
 - локальный PostgreSQL, ручное создание базы и переменные окружения с паролями
   не нужны; нужен только Docker Desktop;
 - при недоступном Docker или ошибке запуска контейнера тесты падают с ошибкой,
@@ -74,14 +73,9 @@ pwsh ./scripts/check.ps1 -Full
 - образ закреплён по тегу `postgres:18`; первый запуск требует загрузки образа,
   дальше используется локальный кэш Docker.
 
-Тесты проверяют сырой Npgsql, EF Core на общем соединении, Dapper-контракт
-`IDbConnection`/`IDbTransaction`, фиксацию и откат, повторное использование
-`UnitOfWork`, отмену, серверный отказ `COMMIT` с состоянием `Faulted`, а также
-одновременные `DisposeAsync`, `CommitAsync` и `BeginTransactionAsync`.
-Отдельный регрессионный тест проверяет, что освобождение упавшей области не
-снимает пару, уже занятую другой областью на общем контексте, а параллельные
-`BeginTransactionAsync` двух `UnitOfWork` с одним контекстом занимают его ровно
-один раз.
+Общего UnitOfWork в решении нет: транзакции и сохранение принадлежат
+инфраструктуре модулей. Интеграционные тесты проверяют health-check, DI
+`NpgsqlDataSource` и запуск хоста `Anonymizer.Web.Api`.
 
 ### Интеграционные тесты Web.Api
 
@@ -99,11 +93,8 @@ readiness и DI поднимается той же фикстурой `PostgresD
   `/health/ready`, а в Production этот маршрут даёт `404`.
 - `WebApiDependencyInjectionTests` (5 тестовых случаев): `Theory` с `null`,
   пустой и пробельной строкой отклоняет `AddPostgresInfrastructure`; в scope
-  `NpgsqlDataSource` один на контейнер, `IDbTransactionContext` и
-  `PostgresTransactionContext` — один экземпляр, `IUnitOfWork` —
-  `PostgresUnitOfWork`, а разные scope получают разные контексты; через
-  `IUnitOfWork` и `IDbTransactionContext` выполняется `SELECT 1`, фиксация и
-  освобождение транзакции.
+  из DI разрешается `NpgsqlDataSource`, который является singleton и общим для
+  всех scope; через него открывается соединение и выполняется `SELECT 1`.
 - `WebApiStartupTests` (1 тест): без строки подключения `CreateClient()`
   падает с `InvalidOperationException`, в сообщении есть
   `ConnectionStrings:Postgres` и нет секрета.

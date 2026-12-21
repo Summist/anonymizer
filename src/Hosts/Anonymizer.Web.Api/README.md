@@ -78,15 +78,14 @@ Health-маршруты регистрируются отдельной груп
 | Сервис | Время жизни | Реализация |
 |---|---|---|
 | `NpgsqlDataSource` | singleton | создаётся из строки подключения, освобождается DI-контейнером |
-| `PostgresTransactionContext` | scoped | конкретный контекст транзакции |
-| `IDbTransactionContext` | scoped | тот же экземпляр `PostgresTransactionContext` |
-| `IUnitOfWork` | scoped | `PostgresUnitOfWork` |
 
 Инфраструктурный проект не читает `IConfiguration`: ключ
 `ConnectionStrings:Postgres` и проверка его наличия — забота хоста. В .NET 11
 `Microsoft.Extensions.DependencyInjection.Abstractions` входит в базовый
 `Microsoft.NETCore.App`, поэтому отдельный пакет для DI в
-`Anonymizer.Infrastructure.Postgres` не подключается.
+`Anonymizer.Infrastructure` не подключается. Общего UnitOfWork в инфраструктуре
+нет: модульные `DbContext` и транзакции регистрируются в инфраструктуре
+конкретных модулей.
 
 ## OpenAPI
 
