@@ -7,12 +7,14 @@ using Npgsql;
 namespace Anonymizer.Infrastructure.Postgres;
 
 /// <summary>
-/// Хранит общую пару соединения и транзакции текущей области и предоставляет её инфраструктуре.
+/// Хранит общую пару соединения и транзакции текущей области<br/>
+/// и предоставляет её инфраструктуре.
 /// </summary>
 /// <remarks>
-/// Экземпляр создаётся в области видимости хоста или теста и передаётся в <see cref="PostgresUnitOfWork"/>.
-/// Пара появляется только после начала транзакции и снимается при её завершении.
-/// Контекст не является потокобезопасным и не предназначен для параллельной работы с соединением.
+/// Экземпляр создаётся в области видимости хоста или теста<br/>
+/// и передаётся в <see cref="PostgresUnitOfWork"/>.<br/>
+/// Пара появляется только после начала транзакции и снимается при её завершении.<br/>
+/// Контекст <b>не является потокобезопасным</b> и не предназначен для параллельной работы с соединением.
 /// </remarks>
 public sealed class PostgresTransactionContext : IDbTransactionContext
 {
@@ -20,10 +22,12 @@ public sealed class PostgresTransactionContext : IDbTransactionContext
     private bool _isAttached;
 
     /// <summary>
-    /// Возвращает открытое соединение текущей области транзакции.
+    /// Возвращает открытое соединение<br/>
+    /// текущей области транзакции.
     /// </summary>
     /// <exception cref="PostgresTransactionException">
-    /// Активная область отсутствует; код ошибки — <see cref="PostgresTransactionErrorCode.NoActiveTransaction"/>.
+    /// Активная область отсутствует.<br/>
+    /// Код ошибки — <see cref="PostgresTransactionErrorCode.NoActiveTransaction"/>.
     /// </exception>
     public DbConnection Connection
     {
@@ -38,10 +42,12 @@ public sealed class PostgresTransactionContext : IDbTransactionContext
     }
 
     /// <summary>
-    /// Возвращает активную транзакцию текущей области.
+    /// Возвращает активную транзакцию<br/>
+    /// текущей области.
     /// </summary>
     /// <exception cref="PostgresTransactionException">
-    /// Активная область отсутствует; код ошибки — <see cref="PostgresTransactionErrorCode.NoActiveTransaction"/>.
+    /// Активная область отсутствует.<br/>
+    /// Код ошибки — <see cref="PostgresTransactionErrorCode.NoActiveTransaction"/>.
     /// </exception>
     public DbTransaction Transaction
     {
@@ -56,12 +62,16 @@ public sealed class PostgresTransactionContext : IDbTransactionContext
     }
 
     /// <summary>
-    /// Связывает контекст с открытой парой соединения и транзакции.
+    /// Связывает контекст с открытой парой<br/>
+    /// соединения и транзакции.
     /// </summary>
     /// <param name="connection">Открытое соединение новой области.</param>
     /// <param name="transaction">Активная транзакция, открытая на этом соединении.</param>
     /// <exception cref="ArgumentNullException">Хотя бы один аргумент равен <see langword="null"/>.</exception>
-    /// <exception cref="PostgresTransactionException">Контекст уже связан с другой активной областью.</exception>
+    /// <exception cref="PostgresTransactionException">
+    /// Контекст уже связан с другой активной областью.<br/>
+    /// Код ошибки — <see cref="PostgresTransactionErrorCode.NestedTransactionNotSupported"/>.
+    /// </exception>
     internal void Attach(NpgsqlConnection connection, NpgsqlTransaction transaction)
     {
         // Проверяем аргументы до изменения состояния, чтобы не оставить контекст наполовину связанным.
@@ -86,7 +96,8 @@ public sealed class PostgresTransactionContext : IDbTransactionContext
     }
 
     /// <summary>
-    /// Снимает с контекста пару, только если она всё ещё принадлежит завершающейся области.
+    /// Снимает с контекста пару,<br/>
+    /// только если она всё ещё принадлежит завершающейся области.
     /// </summary>
     /// <param name="connection">Соединение завершающейся области.</param>
     /// <param name="transaction">Транзакция завершающейся области.</param>

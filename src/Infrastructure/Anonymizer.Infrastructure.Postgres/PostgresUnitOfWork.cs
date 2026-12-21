@@ -5,11 +5,13 @@ using Npgsql;
 namespace Anonymizer.Infrastructure.Postgres;
 
 /// <summary>
-/// Открывает общую транзакцию PostgreSQL и выдаёт область для управления её завершением.
+/// Открывает общую транзакцию PostgreSQL<br/>
+/// и выдаёт область для управления её завершением.
 /// </summary>
 /// <remarks>
-/// Экземпляр рассчитан на последовательное использование: одновременно допускается только одна
-/// активная область. После её освобождения тот же экземпляр может открыть следующую транзакцию.
+/// Экземпляр рассчитан на последовательное использование:<br/>
+/// одновременно допускается <b>только одна</b> активная область.<br/>
+/// После её освобождения тот же экземпляр может открыть следующую транзакцию.<br/>
 /// Источник данных принадлежит хосту или тесту и не освобождается этим классом.
 /// </remarks>
 public sealed class PostgresUnitOfWork : IUnitOfWork
@@ -20,7 +22,8 @@ public sealed class PostgresUnitOfWork : IUnitOfWork
     private bool _scopeInUse;
 
     /// <summary>
-    /// Создаёт UnitOfWork для указанного источника данных и контекста транзакции.
+    /// Создаёт UnitOfWork для указанного источника данных<br/>
+    /// и контекста транзакции.
     /// </summary>
     /// <param name="dataSource">Источник данных PostgreSQL, из которого открываются соединения.</param>
     /// <param name="context">Контекст, в который публикуется активная пара соединения и транзакции.</param>
@@ -37,14 +40,16 @@ public sealed class PostgresUnitOfWork : IUnitOfWork
     }
 
     /// <summary>
-    /// Асинхронно открывает общую транзакцию и возвращает область для управления её завершением.
+    /// Асинхронно открывает общую транзакцию<br/>
+    /// и возвращает область для управления её завершением.
     /// </summary>
     /// <param name="cancellationToken">Токен для отмены открытия соединения и начала транзакции.</param>
     /// <returns>Задача, результатом которой является область открытой транзакции.</returns>
     /// <exception cref="OperationCanceledException">Операция отменена через <paramref name="cancellationToken"/>.</exception>
     /// <exception cref="PostgresTransactionException">
-    /// Предыдущая область этого экземпляра ещё не освобождена или контекст уже связан с другой активной областью;
-    /// код ошибки — <see cref="PostgresTransactionErrorCode.NestedTransactionNotSupported"/>.
+    /// Предыдущая область этого экземпляра ещё не освобождена<br/>
+    /// или контекст уже связан с другой активной областью.<br/>
+    /// Код ошибки — <see cref="PostgresTransactionErrorCode.NestedTransactionNotSupported"/>.
     /// </exception>
     /// <exception cref="NpgsqlException">Не удалось открыть соединение или начать транзакцию на сервере.</exception>
     public async Task<ITransactionScope> BeginTransactionAsync(CancellationToken cancellationToken)
@@ -119,7 +124,8 @@ public sealed class PostgresUnitOfWork : IUnitOfWork
     }
 
     /// <summary>
-    /// Освобождает слот активной области после завершения её очистки.
+    /// Освобождает слот активной области<br/>
+    /// после завершения её очистки.
     /// </summary>
     private void ReleaseScope()
     {
