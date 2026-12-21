@@ -1,5 +1,4 @@
 using Anonymizer.BuildingBlocks.CQRS;
-using Anonymizer.BuildingBlocks.Persistence;
 using Anonymizer.Identity.Application.Abstractions;
 using Anonymizer.Identity.Application.Common;
 using Anonymizer.Identity.Domain.Exceptions;
@@ -15,16 +14,15 @@ namespace Anonymizer.Identity.Application.Features.Setup;
 /// Обрабатывает команду первичной настройки: создаёт первого администратора, пока пользователей нет.
 /// </summary>
 /// <remarks>
-/// Обработчик валидирует входные данные, открывает транзакцию через <see cref="IUnitOfWork"/><br/>
-/// и вызывает <see cref="IInitialSetupService"/>, который выполняет блокировку и создание администратора<br/>
-/// внутри этой транзакции. Сохранение и фиксацию выполняет <see cref="ITransactionScope.CommitAsync"/>.<br/>
+/// Обработчик валидирует входные данные и вызывает <see cref="IInitialSetupService"/>.<br/>
+/// Транзакцией, блокировкой таблицы пользователей и сохранением управляет сервис внутри<br/>
+/// инфраструктуры Identity; Application не открывает транзакцию и не зависит от EF Core.<br/>
 /// Сессия не создаётся: после setup клиент отдельно вызывает login.
 /// </remarks>
 public sealed class SetupCommandHandler : ICommandHandler<SetupCommand, SetupResult>
 {
     private readonly IValidator<SetupCommand> _validator;
     private readonly IInitialSetupService _setup;
-    private readonly IUnitOfWork _unitOfWork;
     private readonly TimeProvider _timeProvider;
 
     /// <summary>
@@ -32,25 +30,21 @@ public sealed class SetupCommandHandler : ICommandHandler<SetupCommand, SetupRes
     /// </summary>
     /// <param name="validator">Валидатор входных данных команды.</param>
     /// <param name="setup">Порт атомарного создания первого администратора.</param>
-    /// <param name="unitOfWork">Единица работы для открытия и фиксации транзакции.</param>
     /// <param name="timeProvider">Источник текущего момента времени для создания учётной записи.</param>
     /// <exception cref="ArgumentNullException">Хотя бы одна зависимость равна <see langword="null"/>.</exception>
     public SetupCommandHandler(
         IValidator<SetupCommand> validator,
         IInitialSetupService setup,
-        IUnitOfWork unitOfWork,
         TimeProvider timeProvider)
     {
         // Проверяем зависимости до сохранения, чтобы ошибка конфигурации была явной.
         ArgumentNullException.ThrowIfNull(validator);
         ArgumentNullException.ThrowIfNull(setup);
-        ArgumentNullException.ThrowIfNull(unitOfWork);
         ArgumentNullException.ThrowIfNull(timeProvider);
 
         // Сохраняем порты и источник времени: конкретные реализации подставляет DI-контейнер.
         _validator = validator;
         _setup = setup;
-        _unitOfWork = unitOfWork;
         _timeProvider = timeProvider;
     }
 
@@ -76,33 +70,30 @@ public sealed class SetupCommandHandler : ICommandHandler<SetupCommand, SetupRes
         // Проверяем контракт вызова до валидации и любых обращений к БД.
         ArgumentNullException.ThrowIfNull(command);
 
-        // Заранее отменённый вызов не должен доходить до валидации и открытия транзакции.
+        // Заранее отменённый вызов не должен доходить до валидации и создания администратора.
         cancellationToken.ThrowIfCancellationRequested();
 
-        // Валидируем формат и длину полей; при ошибках не открываем транзакцию и не создаём пользователя.
+        // Валидируем формат и длину полей; при ошибках не вызываем сервис и не создаём пользователя.
         ValidationResult validation = await _validator.ValidateAsync(command, cancellationToken).ConfigureAwait(false);
         if (!validation.IsValid)
         {
             return ValidationFailed.From(validation.Errors);
         }
 
-        // Фиксируем момент создания до открытия транзакции, чтобы время не зависело от блокировки.
+        // Фиксируем момент создания до вызова сервиса; транзакцию и блокировку открывает сам сервис.
         DateTimeOffset createdAtUtc = _timeProvider.GetUtcNow();
 
-        // Открываем транзакцию: InitialSetupService добавит пользователя и роль в её рамках.
-        await using ITransactionScope scope = await _unitOfWork.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-
-        // Атомарно пытаемся создать администратора; null означает, что пользователи уже существуют.
+        // Сервис атомарно пытается создать администратора; null означает, что пользователи уже существуют.
         User? administrator = await _setup
             .TryCreateAdministratorAsync(command.Email, command.Password, createdAtUtc, cancellationToken)
             .ConfigureAwait(false);
         if (administrator is null)
         {
-            // Выходим без CommitAsync: await using откатит пустую транзакцию и освободит ресурсы.
+            // Ожидаемый исход: транзакция и необходимый откат уже выполнены внутри сервиса.
             return new SetupAlreadyInitialized();
         }
 
-        // Проверяем email созданной учётной записи до коммита, чтобы не зафиксировать несогласованные данные.
+        // Проверяем email созданной учётной записи до возврата результата клиенту.
         string? email = administrator.Email;
         if (string.IsNullOrWhiteSpace(email))
         {
@@ -111,13 +102,7 @@ public sealed class SetupCommandHandler : ICommandHandler<SetupCommand, SetupRes
                 "Учётная запись администратора не содержит email.");
         }
 
-        // Формируем результат до фиксации: при ошибке транзакция будет откачена при освобождении области.
-        var result = new UserDto(administrator.Id, email, UserRole.Admin);
-
-        // Сохраняем изменения EF и фиксируем транзакцию только после успешного создания администратора.
-        await scope.CommitAsync(cancellationToken).ConfigureAwait(false);
-
-        // Возвращаем снимок администратора; неявное преобразование в union выполнит компилятор.
-        return result;
+        // Возвращаем снимок созданного администратора; неявное преобразование в union выполнит компилятор.
+        return new UserDto(administrator.Id, email, UserRole.Admin);
     }
 }
