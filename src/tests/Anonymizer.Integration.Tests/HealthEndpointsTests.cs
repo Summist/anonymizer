@@ -13,7 +13,7 @@ namespace Anonymizer.Integration.Tests;
 /// Проверяет health-эндпоинты и OpenAPI-документ минимального хоста Web.Api на реальном PostgreSQL.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection(PostgresWebApiCollection.Name)]
+[Collection(PostgresWebApiCollectionDefinition.Name)]
 public sealed class HealthEndpointsTests
 {
     private readonly PostgresDatabaseFixture _fixture;
@@ -75,7 +75,7 @@ public sealed class HealthEndpointsTests
     public async Task GetHealthReady_WhenDatabaseIsUnavailable_ReturnsServiceUnavailableWithoutSecretsOrExceptionDetails()
     {
         // Сохраняем пароль контейнера в строке подключения, чтобы проверить его отсутствие в ответе и логах.
-        NpgsqlConnectionStringBuilder fixtureBuilder = new NpgsqlConnectionStringBuilder(_fixture.ConnectionString);
+        var fixtureBuilder = new NpgsqlConnectionStringBuilder(_fixture.ConnectionString);
         string password = fixtureBuilder.Password ?? throw new InvalidOperationException("Строка подключения фикстуры не содержит пароль.");
         string unavailableConnectionString = CreateUnavailableConnectionString();
         var logs = new RecordingLoggerProvider();
@@ -132,7 +132,7 @@ public sealed class HealthEndpointsTests
         using HttpClient client = factory.CreateClient();
 
         // Замеряем время запроса: собственный лимит readiness должен сработать примерно через две секунды.
-        Stopwatch stopwatch = Stopwatch.StartNew();
+        var stopwatch = Stopwatch.StartNew();
         using HttpResponseMessage response = await client.GetAsync("/health/ready", CancellationToken.None);
         stopwatch.Stop();
         string body = await response.Content.ReadAsStringAsync(CancellationToken.None);
@@ -158,7 +158,7 @@ public sealed class HealthEndpointsTests
         // Документ должен быть JSON и описывать оба health-маршрута методом GET.
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
-        using JsonDocument document = JsonDocument.Parse(body);
+        using var document = JsonDocument.Parse(body);
         JsonElement paths = document.RootElement.GetProperty("paths");
         Assert.True(paths.TryGetProperty("/health/live", out JsonElement livePath));
         Assert.True(paths.TryGetProperty("/health/ready", out JsonElement readyPath));
@@ -199,7 +199,7 @@ public sealed class HealthEndpointsTests
     private string CreateConnectionStringForPort(int port)
     {
         // Берём логин и пароль контейнера, но меняем адрес на loopback и подставляем нужный порт.
-        NpgsqlConnectionStringBuilder builder = new NpgsqlConnectionStringBuilder(_fixture.ConnectionString)
+        var builder = new NpgsqlConnectionStringBuilder(_fixture.ConnectionString)
         {
             Host = IPAddress.Loopback.ToString(),
             Port = port,

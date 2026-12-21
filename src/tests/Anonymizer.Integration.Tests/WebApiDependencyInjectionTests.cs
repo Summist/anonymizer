@@ -17,7 +17,7 @@ namespace Anonymizer.Integration.Tests;
 /// Проверяет регистрацию инфраструктуры PostgreSQL в DI и работу транзакции через разрешённые из контейнера сервисы.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection(PostgresWebApiCollection.Name)]
+[Collection(PostgresWebApiCollectionDefinition.Name)]
 public sealed class WebApiDependencyInjectionTests
 {
     private readonly PostgresDatabaseFixture _fixture;

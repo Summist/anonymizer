@@ -15,6 +15,9 @@
 - `PostgresTransactionException` и `PostgresTransactionErrorCode` — типизированная
   ошибка жизненного цикла с машиночитаемым кодом. Наследуется от
   `InvalidOperationException`, поэтому контракт `ITransactionScope` не меняется.
+- `PostgresServiceCollectionExtensions` в каталоге `DependencyInjection/` —
+  расширение `AddPostgresInfrastructure` для регистрации источника данных,
+  контекста и `UnitOfWork` в DI-контейнере.
 
 Ошибки PostgreSQL и `OperationCanceledException` не оборачиваются в
 `PostgresTransactionException`: исходное исключение провайдера или отмены
@@ -98,18 +101,44 @@ await scope.CommitAsync(cancellationToken);
 транзакция передаётся в каждый вызов. Пакет Dapper в этот проект не входит и
 будет добавлен только после отдельного решения по бенчмарку.
 
-Пример ручной регистрации в DI (расширение регистрации в эту задачу не входит):
+## Регистрация в DI
 
-- `NpgsqlDataSource` — singleton, принадлежит хосту;
-- `PostgresTransactionContext` и `PostgresUnitOfWork` — scoped;
-- `IDbTransactionContext` и `IUnitOfWork` разрешаются в те же scoped-экземпляры.
+Расширение `AddPostgresInfrastructure` лежит в каталоге `DependencyInjection/`
+и использует пространство имён
+`Anonymizer.Infrastructure.Postgres.DependencyInjection`:
+
+```csharp
+using Anonymizer.Infrastructure.Postgres.DependencyInjection;
+
+builder.Services.AddPostgresInfrastructure(connectionString);
+```
+
+Расширение регистрирует:
+
+- `NpgsqlDataSource` — singleton; создаётся из строки подключения и
+  освобождается DI-контейнером при остановке хоста;
+- `PostgresTransactionContext` — scoped;
+- `IDbTransactionContext` — scoped и возвращает тот же экземпляр
+  `PostgresTransactionContext`;
+- `IUnitOfWork` — scoped, реализация `PostgresUnitOfWork`.
+
+Перед регистрацией проверяются аргументы: `null` для коллекции сервисов или
+строки подключения даёт `ArgumentNullException`, пустая или пробельная строка
+подключения — `ArgumentException`. Строку подключения читает композиционный
+хост и передаёт готовой; инфраструктура не зависит от `IConfiguration` и не
+знает имён ключей настройки. В .NET 11
+`Microsoft.Extensions.DependencyInjection.Abstractions` входит в базовый
+`Microsoft.NETCore.App`, поэтому отдельный пакет для расширения не
+подключается.
 
 ## Тесты
 
 Интеграционные тесты лежат в `src/tests/Anonymizer.Integration.Tests` и
 используют `Testcontainers.PostgreSql 4.17.0` с образом `postgres:18`. Локальный
 PostgreSQL не требуется, но нужен запущенный Docker Desktop: контейнер
-поднимается фикстурой и удаляется после тестов.
+поднимается фикстурой и удаляется после тестов. Кроме транзакционных
+примитивов тесты проверяют регистрацию расширения в DI и работу health-check
+хоста `Anonymizer.Web.Api`.
 
 ```powershell
 dotnet test src/Anonymizer.slnx --no-build -v:q --filter "Category=Integration"
@@ -121,7 +150,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Quick
 
 ## Границы
 
-Здесь нет DI-расширений, миграций, SQL модулей, репозиториев, `DbContext`,
-настроек наблюдаемости и пакета Dapper. Модули владеют своими схемами,
-миграциями и `DbContext`; общий проект предоставляет только транзакционную
-пару и типизированные ошибки её жизненного цикла.
+Здесь нет миграций, SQL модулей, репозиториев, `DbContext`, настроек
+наблюдаемости и пакета Dapper. DI-расширение ограничено регистрацией источника
+данных и транзакционных примитивов. Модули владеют своими схемами, миграциями
+и `DbContext`; общий проект предоставляет только транзакционную пару,
+типизированные ошибки её жизненного цикла и их регистрацию в контейнере.

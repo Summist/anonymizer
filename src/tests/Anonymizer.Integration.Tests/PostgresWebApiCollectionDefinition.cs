@@ -6,7 +6,7 @@ namespace Anonymizer.Integration.Tests;
 /// Определяет общую коллекцию тестов Web.Api, которая поднимает один контейнер PostgreSQL.
 /// </summary>
 [CollectionDefinition("Postgres Web API")]
-public sealed class PostgresWebApiCollection : ICollectionFixture<PostgresDatabaseFixture>
+public sealed class PostgresWebApiCollectionDefinition : ICollectionFixture<PostgresDatabaseFixture>
 {
     /// <summary>
     /// Имя коллекции, которым помечаются тестовые классы Web.Api.
