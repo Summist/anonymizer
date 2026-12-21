@@ -2,8 +2,8 @@
 
 **Обновлено:** 2026-12-21
 **Этап:** 0 — каркас и правила игры
-**Ветка:** feat/T-0005-web-api-postgres-di (локально, не смержена)
-**Общее состояние:** единый ADR и документация готовы; оболочка переведена на .NET 11, SDK 11.0.101 установлен, линтер проверен; в `BuildingBlocks` объявлены контракты CQRS и транзакций; реализованы транзакционные примитивы PostgreSQL и их регистрация в DI в `Anonymizer.Infrastructure.Postgres`; добавлен минимальный хост `Anonymizer.Web.Api` с health-check, DI PostgreSQL и OpenAPI в Development; в `Anonymizer.Integration.Tests` 31 интеграционный тест на Testcontainers; модулей, `Worker`, `Migrator` и фронтенда пока нет
+**Ветка:** chore/remove-common-unit-of-work (локально, не смержена)
+**Общее состояние:** единый ADR и документация готовы; оболочка переведена на .NET 11, SDK 11.0.101 установлен, линтер проверен; в `BuildingBlocks` объявлены только контракты CQRS; общий UnitOfWork и транзакционные примитивы удалены; общая инфраструктура переименована в `Anonymizer.Infrastructure` и содержит регистрацию `NpgsqlDataSource` для health-check и будущих технических адаптеров; минимальный хост `Anonymizer.Web.Api` с health-check и OpenAPI в Development работает; в `Anonymizer.Integration.Tests` 12 интеграционных тестов на Testcontainers; модулей, `Worker`, `Migrator` и фронтенда пока нет
 
 ## Что работает
 
@@ -22,15 +22,15 @@
   23 физических проекта, CQRS-lite, очередь и аудит, .NET 11, стиль и
   линтер, ключи, обновления, безопасность и процесс. Прежние дробные ADR
   удалены до первого коммита.
-- [ADR-0001](../docs/decisions/ADR-0001-postgres-infrastructure.md) — общий
-  инфраструктурный проект PostgreSQL, транзакционные примитивы, типизированные
-  ошибки, Testcontainers для интеграционных тестов и уточнение состава решения
-  с 23 до 24 проектов.
+- [ADR-0001](../docs/decisions/ADR-0001-postgres-infrastructure.md) — исторический
+  документ: общие транзакционные контракты и примитивы удалены; из него
+  сохраняет силу выбор Testcontainers и PostgreSQL 18 для интеграционных
+  тестов.
 - [ARCHITECTURE.md](../docs/ARCHITECTURE.md) описывает module-first монолит:
   `Identity`, `Projects`, `Anonymization`, `Jobs`, `Audit`,
   `BuildingBlocks`; хосты `Web.Api`, `Worker`, `Migrator`.
 - Зафиксирован физический состав: 23 `.csproj` по ADR-0000; с появлением
-  `Anonymizer.Infrastructure.Postgres` по ADR-0001 целевой состав — 24 проекта:
+  `Anonymizer.Infrastructure` по ADR-0001 целевой состав — 24 проекта:
   12 production-библиотек классов, 3 исполняемых хоста, 8 тестовых проектов и
   1 исполняемый проект бенчмарков. Внутренние слои модулей — папки, а не
   отдельные проекты.
@@ -97,45 +97,37 @@
   остаётся в Git. ADR-0000 хранит только крупные решения, детальные правила
   стиля и документации методов находятся в `CONVENTIONS.md`.
 - `src/Anonymizer.slnx` подключает четыре проекта: `Anonymizer.BuildingBlocks`,
-  `Anonymizer.Infrastructure.Postgres`, `Anonymizer.Web.Api` (папка `/Hosts/`) и
+  `Anonymizer.Infrastructure`, `Anonymizer.Web.Api` (папка `/Hosts/`) и
   `Anonymizer.Integration.Tests`.
   В `BuildingBlocks` в каталоге `CQRS/` объявлены четыре интерфейса:
   `ICommand<TResult>`, `ICommandHandler<in TCommand, TResult>`,
   `IQuery<TResult>` и `IQueryHandler<in TQuery, TResult>`. Обработчики
   возвращают `Task<TResult>` и получают обязательный `CancellationToken`;
-  универсального `Result<T>` и диспетчера нет. В каталоге `Persistence/`
-  объявлены три контракта: `IUnitOfWork`, `ITransactionScope` и
-  `IDbTransactionContext`. Первый открывает общую транзакцию, второй управляет
-  её завершением, третий предоставляет инфраструктуре общие соединение и
-  транзакцию через базовые типы `System.Data.Common`. Реализаций, внешних
-  пакетов и ссылок на другие проекты в `BuildingBlocks` нет; обычных
-  комментариев `//` в этих файлах нет: весь контракт описан
-  XML-документацией. Настройки .NET 11, C# 15, nullable, анализаторов и
-  документации проект наследует из `Directory.Build.props`. README модуля лежит
-  в `src/BuildingBlocks/README.md`.
-- В `Anonymizer.Infrastructure.Postgres` реализованы `PostgresUnitOfWork`,
-  `PostgresTransactionScope` и `PostgresTransactionContext`. Они отдают
-  инфраструктуре одну пару `NpgsqlConnection` + `NpgsqlTransaction`; EF Core
-  подключается к ней через `UseTransactionAsync` на том же экземпляре
-  соединения, сырой Npgsql использует `NpgsqlCommand`, а Dapper-контракт
-  обеспечен базовыми `IDbConnection`/`IDbTransaction` без пакета Dapper.
-  Ошибки жизненного цикла представлены `PostgresTransactionException :
-  InvalidOperationException` с кодами `PostgresTransactionErrorCode`;
-  контракты `BuildingBlocks` не изменены. Управляющие вызовы
-  `CommitAsync`/`DisposeAsync` сериализуются асинхронным шлюзом, одновременный
-  `DisposeAsync` безопасен, а операции с соединением и `DbContext` остаются
-  строго последовательными. Описание, владение ресурсами и примеры — в
-  `src/Infrastructure/Anonymizer.Infrastructure.Postgres/README.md`.
-- `Anonymizer.Integration.Tests` содержит 31 интеграционный тест на реальном
-  PostgreSQL 18 через `Testcontainers.PostgreSql 4.17.0`: 19 тестов
-  транзакционных примитивов (сырой Npgsql, EF Core, Dapper-контракт, фиксация,
-  откат, отмена, серверный отказ `COMMIT`, повторное использование
-  `UnitOfWork`, конкурентные сценарии и сохранность контекста при позднем
-  освобождении упавшей области) и 12 тестовых случаев `Web.Api`, описанных
-  выше. Фикстура сама поднимает и удаляет контейнер, создаёт схему
-  `anonymizer_integration` и таблицу `transaction_probes`; локальный PostgreSQL
-  не используется. Для прогона нужен Docker Desktop; `scripts/check.ps1 -Quick`
-  интеграционные тесты исключает и Docker не требует.
+  универсального `Result<T>` и диспетчера нет. Общего UnitOfWork и
+  транзакционных контрактов в `BuildingBlocks` больше нет: сохранением и
+  транзакциями управляет инфраструктура конкретного модуля (`DbContext` для EF
+  Core; явная транзакция — только для нескольких шагов, блокировки или гонки).
+  Настройки .NET 11, C# 15, nullable, анализаторов и документации проект
+  наследует из `Directory.Build.props`. README модуля лежит в
+  `src/BuildingBlocks/README.md`.
+- `Anonymizer.Infrastructure` — общая техническая инфраструктура. Сейчас в
+  каталоге `Postgres/DependencyInjection/` есть расширение
+  `AddPostgresInfrastructure(this IServiceCollection, string connectionString)`:
+  оно проверяет аргументы и регистрирует `NpgsqlDataSource` как singleton.
+  Источник данных используется health-check `Web.Api` и пригодится будущим
+  техническим адаптерам (например, Dapper). Модульные `DbContext`, миграции,
+  репозитории и транзакции остаются в инфраструктуре модулей; будущие общие
+  адаптеры (Redis, Outbox) добавляются каталогами внутри
+  `Anonymizer.Infrastructure` по мере реальной потребности. Описание — в
+  `src/Infrastructure/Anonymizer.Infrastructure/README.md`.
+- `Anonymizer.Integration.Tests` содержит 12 тестовых случаев `Web.Api` на
+  реальном PostgreSQL 18 через `Testcontainers.PostgreSql 4.17.0`: health-check
+  (live, ready 200/503, таймаут, OpenAPI в Development и его отсутствие вне
+  Development), DI (`AddPostgresInfrastructure`, singleton `NpgsqlDataSource`,
+  `SELECT 1`) и ошибка старта без строки подключения. Фикстура сама поднимает и
+  удаляет контейнер; локальный PostgreSQL не используется. Для прогона нужен
+  Docker Desktop; `scripts/check.ps1 -Quick` интеграционные тесты исключает и
+  Docker не требует.
 - Ветка `chore/T-0003-using-directive-groups` (локальный коммит `a333fd7`)
   включает `dotnet_separate_import_directive_groups = true` в `.editorconfig`
   и правило группировки `using` по корневым пространствам имён в
@@ -145,19 +137,18 @@
 - `scripts/dev.ps1 -NoDocker` завершается успешно и печатает будущие команды
   запуска. Оба скрипта сохранены в UTF-8 с BOM, чтобы Windows PowerShell 5.1
   правильно читал русский текст.
-- В `Anonymizer.Infrastructure.Postgres` добавлено расширение
+- В `Anonymizer.Infrastructure` добавлено расширение
   `AddPostgresInfrastructure(this IServiceCollection, string connectionString)` в
-  `DependencyInjection/PostgresServiceCollectionExtensions.cs` (пространство имён
+  `Postgres/DependencyInjection/PostgresServiceCollectionExtensions.cs` (пространство имён
   `Anonymizer.Infrastructure.Postgres.DependencyInjection`). Оно проверяет
-  непустую строку подключения и регистрирует `NpgsqlDataSource` как singleton,
-  `PostgresTransactionContext`, `IDbTransactionContext` (возвращает тот же
-  экземпляр контекста) и `IUnitOfWork` (`PostgresUnitOfWork`) как scoped.
-  Поведение транзакционных примитивов и контракты `BuildingBlocks` не
-  менялись. Пакет `Microsoft.Extensions.DependencyInjection.Abstractions`
+  непустую строку подключения и регистрирует `NpgsqlDataSource` как singleton.
+  Транзакционные контексты и UnitOfWork из инфраструктуры удалены; контракты
+  `BuildingBlocks.Persistence` также удалены. Пакет
+  `Microsoft.Extensions.DependencyInjection.Abstractions`
   отдельно не подключается: в .NET 11 его сборка входит в базовый
   `Microsoft.NETCore.App`, а явная ссылка отклоняется restore с `NU1510`.
   Добавлен `src/Infrastructure/README.md` о слое инфраструктуры и будущих
-  адаптерах; README проекта описывает регистрацию в DI.
+  адаптерах; README проекта описывает регистрацию источника данных в DI.
 - Добавлен `src/Hosts/Anonymizer.Web.Api` (`Microsoft.NET.Sdk.Web`, `net11.0`):
   тонкий композиционный корень без MVC-контроллеров, Carter/FastEndpoints,
   Identity, rate limiting, Scalar/Swagger UI и бизнес-эндпоинтов. `Program.cs`
@@ -181,12 +172,12 @@
   предупреждение с типом исключения. Health-маршруты регистрируются отдельной
   группой и не зависят от будущего rate limiting. Модель ответа типизирована:
   `HealthStatus` (`Ok`/`Unavailable`) сериализуется строками `ok`/`unavailable`.
-- В `Anonymizer.Integration.Tests` добавлено 12 тестовых случаев Web.Api
-  (всего 31): `HealthEndpointsTests` (live без БД, ready 200, ready 503 с
+- В `Anonymizer.Integration.Tests` 12 тестовых случаев Web.Api:
+  `HealthEndpointsTests` (live без БД, ready 200, ready 503 с
   проверкой тела и логов, таймаут около двух секунд через молчащий TCP-приёмник,
   OpenAPI в Development и его отсутствие вне Development),
-  `WebApiDependencyInjectionTests` (пустая строка, времена жизни сервисов,
-  `SELECT 1` → commit → dispose через `IUnitOfWork` и `IDbTransactionContext`)
+  `WebApiDependencyInjectionTests` (пустая строка подключения, singleton
+  `NpgsqlDataSource`, `SELECT 1` через разрешённый из DI источник данных)
   и `WebApiStartupTests` (ошибка старта без строки подключения). Тесты
   используют `WebApplicationFactory<Program>`, общую фикстуру
   `PostgresDatabaseFixture` (у неё появилось свойство `ConnectionString`) и
@@ -195,12 +186,11 @@
 
 ## В процессе и ещё не сделано
 
-- В репозитории есть `Anonymizer.BuildingBlocks`, `Anonymizer.Infrastructure.Postgres`,
+- В репозитории есть `Anonymizer.BuildingBlocks`, `Anonymizer.Infrastructure`,
   `Anonymizer.Web.Api` и `Anonymizer.Integration.Tests`; реализаций обработчиков
   CQRS, модулей, `Anonymizer.Worker`, `Anonymizer.Migrator`, остальных типов и
-  README модулей пока нет. Ветка T-0005 локальная, не смержена и не отправлена в
-  origin; следующий шаг — ревью и подтверждение понимания мейнтейнером, затем
-  merge делает человек.
+  README модулей пока нет. Ветка `chore/remove-common-unit-of-work` локальная;
+  следующий шаг — ревью, затем merge делает человек.
 - Установленная Visual Studio 18.10.12224.181 содержит MSBuild 18.10.1, а
   .NET SDK 11.0.101 требует MSBuild не ниже 18.11.0. Поэтому Visual Studio
   не может разрешить `Microsoft.NET.Sdk` для `net11.0` (`MSB4236`, `MSB4276`)
@@ -229,8 +219,9 @@
    `chore/T-0003-using-directive-groups`, затем
    `feat/T-0002-postgres-transactions` (merge и push выполняет мейнтейнер по
    отдельной команде).
-2. Использовать `AddPostgresInfrastructure` в будущих `Worker` и `Migrator`;
-   Dapper подключать только после отдельного решения по бенчмарку.
+2. В будущих `Worker` и `Migrator` использовать EF Core и собственные
+   `DbContext` модулей; `AddPostgresInfrastructure` при необходимости даёт им
+   `NpgsqlDataSource` для health-check и точечного Dapper/сырого SQL.
 3. Установить .NET 11 SDK 11.0.101 в CI и обновить Visual Studio до версии,
    поддерживающей `net11.0`.
 4. Начать `Identity` и `Projects` по TDD с падающих тестов.
@@ -249,10 +240,8 @@
   ([Roslyn #84272](https://github.com/dotnet/roslyn/pull/84272)).
   `.editorconfig` открывается как текст; это единственный формат настройки.
   Для визуальной проверки диагностик использован внешний демо-проект.
-- Ветки `chore/T-0003-using-directive-groups` и
-  `feat/T-0002-postgres-transactions` пока локальные: merge и push выполняет
-  мейнтейнер по отдельной команде. До merge `main` не содержит ни правила
-  группировки `using`, ни транзакционной инфраструктуры.
+- Ветка `chore/remove-common-unit-of-work` пока локальная: merge и push
+  выполняет мейнтейнер по отдельной команде.
 - Интеграционные тесты требуют запущенного Docker Desktop (Testcontainers);
   без него `Category=Integration` и `check.ps1 -Full` не пройдут. `-Quick`
   работает без Docker.
@@ -272,7 +261,6 @@
   выполняет только по явной команде мейнтейнера.
 - Реальные документы хранятся вне репозитория.
 - `LICENSE` остаётся на английском: это юридический текст Apache-2.0.
-- Production-реализации пока есть только у транзакционных контрактов:
-  `Anonymizer.Infrastructure.Postgres` с тремя классами и типизированными
-  ошибками. Остальные модули, хосты, обработчики CQRS и README модулей ещё
-  предстоит создать по целевому дереву.
+- Production-реализация общей инфраструктуры сейчас — только регистрация
+  `NpgsqlDataSource` в `Anonymizer.Infrastructure`. Остальные модули, хосты,
+  обработчики CQRS и README модулей ещё предстоит создать по целевому дереву.

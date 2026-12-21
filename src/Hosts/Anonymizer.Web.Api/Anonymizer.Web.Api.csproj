@@ -6,7 +6,7 @@
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\Infrastructure\Anonymizer.Infrastructure.Postgres\Anonymizer.Infrastructure.Postgres.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\Anonymizer.Infrastructure\Anonymizer.Infrastructure.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Anonymizer.Integration.Tests" />
