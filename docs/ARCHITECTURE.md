@@ -1,9 +1,10 @@
 # Архитектура
 
 **Статус:** живой контракт. Документ — каноническое описание целевой
-архитектуры. В решении пока только библиотека `Anonymizer.BuildingBlocks` с
-контрактами CQRS и транзакций без реализаций; все действующие решения
-зафиксированы в ADR-0000.
+архитектуры. Сейчас в решении есть `Anonymizer.BuildingBlocks` с контрактами,
+`Anonymizer.Infrastructure.Postgres` с транзакционными примитивами и
+`Anonymizer.Integration.Tests`; остальные проекты появятся при реализации.
+Действующие решения зафиксированы в ADR-0000 и ADR-0001.
 
 ## Контекст
 
@@ -52,11 +53,13 @@ flowchart LR
 
 ## Состав решения
 
-Одно решение `src/Anonymizer.slnx` объединяет **23 проекта**:
+Одно решение `src/Anonymizer.slnx` объединяет **24 проекта** с учётом
+инфраструктурного проекта по ADR-0001:
 
 | Группа | Проекты | Количество |
 |---|---|---:|
 | Общие примитивы | `Anonymizer.BuildingBlocks` | 1 |
+| Общая инфраструктура | `Anonymizer.Infrastructure.Postgres` | 1 |
 | Контракты модулей | `Anonymizer.Identity.Contracts`, `Anonymizer.Projects.Contracts`, `Anonymizer.Anonymization.Contracts`, `Anonymizer.Jobs.Contracts`, `Anonymizer.Audit.Contracts` | 5 |
 | Реализации модулей | `Anonymizer.Identity`, `Anonymizer.Projects`, `Anonymizer.Anonymization`, `Anonymizer.Jobs`, `Anonymizer.Audit` | 5 |
 | Хосты | `Anonymizer.Web.Api`, `Anonymizer.Worker`, `Anonymizer.Migrator` | 3 |
@@ -64,11 +67,13 @@ flowchart LR
 | Сквозные тесты | `Anonymizer.Architecture.Tests`, `Anonymizer.Integration.Tests`, `Anonymizer.Security.Tests` | 3 |
 | Бенчмарки | `Anonymizer.Benchmarks` | 1 |
 
-14 production-проектов, 8 тестовых проектов и 1 проект бенчмарков.
-Внутренние слои модуля — папки, а не отдельные `.csproj`. Сейчас в решении
-есть только библиотека `Anonymizer.BuildingBlocks` с контрактами CQRS и
-Persistence; остальные проекты появятся при реализации. README `BuildingBlocks`
-уже создан, остальные README модулей будут созданы вместе с кодом.
+15 production-проектов (12 библиотек и 3 хоста), 8 тестовых проектов и 1 проект
+бенчмарков. Внутренние слои модуля — папки, а не отдельные `.csproj`. Сейчас в
+решении есть `Anonymizer.BuildingBlocks` с контрактами CQRS и Persistence,
+`Anonymizer.Infrastructure.Postgres` с реализацией транзакционных контрактов и
+`Anonymizer.Integration.Tests`; остальные проекты появятся при реализации.
+README `BuildingBlocks` и `Infrastructure.Postgres` уже созданы, README модулей
+будут созданы вместе с кодом.
 
 ## Модули
 
@@ -108,8 +113,8 @@ Persistence; остальные проекты появятся при реал�
 завершением, а `IDbTransactionContext` предоставляет инфраструктуре общие
 соединение и транзакцию. Последний использует только `DbConnection` и
 `DbTransaction` из `System.Data.Common`. Реализации этих контрактов и ссылок
-на Npgsql, EF Core или Dapper в `BuildingBlocks` нет: они должны находиться в
-инфраструктурном слое вне общего проекта.
+на Npgsql, EF Core или Dapper в `BuildingBlocks` нет: реализация находится в
+инфраструктурном проекте `Anonymizer.Infrastructure.Postgres`.
 
 Типизированные идентификаторы при реальной необходимости допустимы, но сейчас
 не добавляются. Универсального `Result<T>` нет: ожидаемые исходы сценариев
@@ -118,6 +123,29 @@ Persistence; остальные проекты появятся при реал�
 логирование и настройки мониторинга. README `BuildingBlocks` описывает
 назначение, состав CQRS и Persistence, а также границы проекта; следующие типы
 добавляются отдельными задачами по мере реальной потребности.
+
+## Инфраструктура PostgreSQL
+
+`Anonymizer.Infrastructure.Postgres` — общий проект для технических адаптеров
+PostgreSQL вне модулей. Сейчас в нём реализованы транзакционные примитивы:
+
+- `PostgresUnitOfWork` открывает соединение из `NpgsqlDataSource`, начинает
+  транзакцию и публикует её в `PostgresTransactionContext`;
+- `PostgresTransactionScope` владеет парой соединения и транзакции, фиксирует
+  или откатывает её и освобождает ресурсы;
+- `PostgresTransactionContext` реализует `IDbTransactionContext` и отдаёт
+  инфраструктуре `NpgsqlConnection` и `NpgsqlTransaction` через базовые типы
+  `DbConnection` и `DbTransaction`.
+
+EF Core подключается к этой паре через `DbContext`, созданный на том же
+экземпляре соединения, и `UseTransactionAsync`; сырой Npgsql использует
+`NpgsqlCommand` с явной транзакцией; Dapper получит `IDbConnection` и
+`IDbTransaction` без отдельной зависимости. Пакет Dapper пока не входит в
+решение. Ошибки жизненного цикла представлены `PostgresTransactionException :
+InvalidOperationException` с кодами `PostgresTransactionErrorCode`, поэтому
+контракты `BuildingBlocks` не меняются. Управляющие вызовы области
+сериализуются, а операции с соединением и `DbContext` остаются строго
+последовательными. Границы и примеры — в README проекта и ADR-0001.
 
 ## Правила модульного монолита
 
@@ -273,7 +301,10 @@ sequenceDiagram
 - Unit и property-based тесты — в тестовом проекте каждого модуля.
 - Contract и golden — для форматов, маркеров и каталожных контрактов.
 - `Anonymizer.Integration.Tests` — API, PostgreSQL, MinIO, ClamAV,
-  WebSocket и сквозные сценарии с реальными зависимостями.
+  WebSocket и сквозные сценарии с реальными зависимостями. Сейчас в нём 19
+  интеграционных тестов транзакционных примитивов PostgreSQL; тестовая база
+  поднимается в Docker через `Testcontainers.PostgreSql`, локальный PostgreSQL
+  не требуется.
 - `Anonymizer.Architecture.Tests` — границы модулей, слоёв и владение
   схемами.
 - `Anonymizer.Security.Tests` — остатки, PII в логах, fail-closed,
@@ -286,6 +317,10 @@ sequenceDiagram
 - [ADR-0000](decisions/ADR-0000-current-solution.md) — единый снимок всех
   действующих решений: продукт, модули, 23 проекта, CQRS-lite, очередь и
   аудит, .NET 11, стиль и линтер, ключи, обновления и инженерные правила.
+- [ADR-0001](decisions/ADR-0001-postgres-infrastructure.md) — инфраструктурный
+  проект PostgreSQL, транзакционные примитивы, типизированные ошибки,
+  Testcontainers для интеграционных тестов и уточнение состава решения до 24
+  проектов.
 
 ## Открытые вопросы
 

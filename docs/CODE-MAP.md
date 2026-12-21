@@ -1,12 +1,13 @@
 # Карта кода
 
-> Навигация по структуре проекта. Сейчас существует только библиотека
-> `Anonymizer.BuildingBlocks`: в каталоге `CQRS/` объявлены четыре интерфейса,
-> в каталоге `Persistence/` — три контракта транзакций; реализаций и классов
-> нет. Остальные проекты и каталоги из дерева ниже — целевые. Каноническое
-> описание архитектуры —
+> Навигация по структуре проекта. Сейчас существуют `Anonymizer.BuildingBlocks`
+> с контрактами CQRS и Persistence, `Anonymizer.Infrastructure.Postgres` с
+> транзакционными примитивами и `Anonymizer.Integration.Tests` с интеграционными
+> тестами на Testcontainers. Остальные проекты и каталоги из дерева ниже —
+> целевые. Каноническое описание архитектуры —
 > [ARCHITECTURE.md](ARCHITECTURE.md), решения —
-> [ADR-0000](decisions/ADR-0000-current-solution.md).
+> [ADR-0000](decisions/ADR-0000-current-solution.md) и
+> [ADR-0001](decisions/ADR-0001-postgres-infrastructure.md).
 
 ## Целевое дерево
 
@@ -16,6 +17,8 @@ src/
 ├── BuildingBlocks/
 │   ├── README.md
 │   └── Anonymizer.BuildingBlocks/      CQRS/, Persistence/
+├── Infrastructure/
+│   └── Anonymizer.Infrastructure.Postgres/   README.md, Postgres*.cs, исключения
 ├── Modules/
 │   ├── Identity/
 │   │   ├── README.md
@@ -48,7 +51,7 @@ src/
 │   ├── Anonymizer.Jobs.Tests/
 │   ├── Anonymizer.Audit.Tests/
 │   ├── Anonymizer.Architecture.Tests/
-│   ├── Anonymizer.Integration.Tests/
+│   ├── Anonymizer.Integration.Tests/    PostgresTransactionsTests, PostgresDatabaseFixture, TransactionProbe*
 │   └── Anonymizer.Security.Tests/
 └── benchmarks/Anonymizer.Benchmarks/
 
@@ -58,7 +61,8 @@ fixtures/corpus/                        синтетические докуме�
 docs/                                   документация и ADR
 ```
 
-Целевой набор — 23 проекта: 14 production, 8 тестовых, 1 бенчмарк.
+Целевой набор — 24 проекта: 15 production (12 библиотек и 3 хоста), 8 тестовых,
+1 бенчмарк.
 `Domain`, `Application`, `Infrastructure`, `Presentation` внутри модуля —
 папки; `Jobs` и `Audit` могут быть проще и не содержать все слои.
 
@@ -72,10 +76,15 @@ docs/                                   документация и ADR
    экспорт, остатки, восстановление.
 4. `src/Modules/Jobs/` — очередь и Worker.
 5. `src/Modules/Audit/` — журнал действий.
-6. `src/BuildingBlocks/` — общие технические примитивы.
-7. `src/Hosts/Anonymizer.Web.Api/Program.cs` — HTTP, WebSocket, DI.
-8. `src/Hosts/Anonymizer.Worker/Program.cs` — обработка заданий.
-9. `src/Hosts/Anonymizer.Migrator/Program.cs` — одноразовое применение
+6. `src/BuildingBlocks/` — общие технические примитивы и контракты.
+7. `src/Infrastructure/Anonymizer.Infrastructure.Postgres/` — транзакционные
+   примитивы PostgreSQL: `PostgresUnitOfWork`, `PostgresTransactionScope`,
+   `PostgresTransactionContext` и типизированные ошибки.
+8. `src/tests/Anonymizer.Integration.Tests/` — интеграционные тесты на реальном
+   PostgreSQL в контейнере Testcontainers.
+9. `src/Hosts/Anonymizer.Web.Api/Program.cs` — HTTP, WebSocket, DI.
+10. `src/Hosts/Anonymizer.Worker/Program.cs` — обработка заданий.
+11. `src/Hosts/Anonymizer.Migrator/Program.cs` — одноразовое применение
    миграций.
 
 ## Области кода
@@ -84,6 +93,8 @@ docs/                                   документация и ADR
 |---|---|
 | CQRS-контракты | `src/BuildingBlocks/Anonymizer.BuildingBlocks/CQRS/` |
 | Контракты транзакций | `src/BuildingBlocks/Anonymizer.BuildingBlocks/Persistence/` |
+| Транзакционные примитивы PostgreSQL | `src/Infrastructure/Anonymizer.Infrastructure.Postgres/` |
+| Интеграционные тесты PostgreSQL | `src/tests/Anonymizer.Integration.Tests/` |
 | Вход, сессии, роли | `src/Modules/Identity/` |
 | Проекты, документы, ревизии | `src/Modules/Projects/Domain/`, `Application/` |
 | MinIO, KMS/Vault, ClamAV, карантин | `src/Modules/Projects/Infrastructure/` |
