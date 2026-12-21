@@ -73,10 +73,11 @@ flowchart LR
 решении есть `Anonymizer.BuildingBlocks` с контрактами CQRS и Persistence,
 `Anonymizer.Infrastructure.Postgres` с реализацией транзакционных контрактов и
 регистрацией в DI, минимальный хост `Anonymizer.Web.Api` с health-check и
-`Anonymizer.Integration.Tests`; остальные проекты появятся при реализации.
-README есть у `BuildingBlocks`, слоя `src/Infrastructure/`, проектов
-`Infrastructure.Postgres` и `Web.Api`; README модулей будут созданы вместе с
-кодом.
+`Anonymizer.Integration.Tests`, а в ветке T-0008 — `Anonymizer.Anonymization`
+с доменным ядром, `Anonymizer.Anonymization.Tests` и
+`Anonymizer.Benchmarks`; остальные проекты появятся при реализации. README
+есть у `BuildingBlocks`, слоя `src/Infrastructure/`, проектов
+`Infrastructure.Postgres`, `Web.Api` и модуля `Anonymization`.
 
 ## Модули
 
@@ -347,6 +348,10 @@ sequenceDiagram
 ## Тестирование и бенчмарки
 
 - Unit и property-based тесты — в тестовом проекте каждого модуля.
+- Сейчас `Anonymizer.Anonymization.Tests` содержит 77 доменных тестов
+  `TextRange`, `SourceText` и `Finding`; слоёв `Application`, `Infrastructure`
+  и `Presentation` у модуля пока нет. Решения по домену и стенду закреплены в
+  [ADR-0003](decisions/ADR-0003-anonymization-domain.md).
 - Contract и golden — для форматов, маркеров и каталожных контрактов.
 - `Anonymizer.Integration.Tests` — API, PostgreSQL, MinIO, ClamAV,
   WebSocket и сквозные сценарии с реальными зависимостями. Сейчас в нём 31
@@ -359,7 +364,10 @@ sequenceDiagram
 - `Anonymizer.Security.Tests` — остатки, PII в логах, fail-closed,
   инъекции, path traversal, подмена проекта и маркеров.
 - Оптимизация — только после BenchmarkDotNet, нагрузочных замеров и
-  сравнения с базовой линией. См. [TESTING.md](TESTING.md).
+  сравнения с базовой линией. Стенд `Anonymizer.Benchmarks` содержит замеры
+  значений, списков, `ArrayPool`/арены, чтения текста, JSON-сериализации и
+  ручную `gc`-пробу; он не входит в продуктовые проекты. См.
+  [TESTING.md](TESTING.md) и README стенда.
 
 ## Решения
 
@@ -370,6 +378,8 @@ sequenceDiagram
   проект PostgreSQL, транзакционные примитивы, типизированные ошибки,
   Testcontainers для интеграционных тестов и уточнение состава решения до 24
   проектов.
+- [ADR-0003](decisions/ADR-0003-anonymization-domain.md) — доменное ядро
+  `Anonymization` на структурах, стенд BenchmarkDotNet и границы T-0008.
 
 ## Открытые вопросы
 

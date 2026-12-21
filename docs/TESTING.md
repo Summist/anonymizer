@@ -29,6 +29,12 @@
 используется для микробенчмарков; нагрузочные тесты API и очереди идут
 отдельно и не смешиваются с unit-тестами.
 
+Сейчас в ветке T-0008 работают 77 доменных тестов
+`Anonymizer.Anonymization.Tests` и 31 интеграционный тест
+`Anonymizer.Integration.Tests`. Стенд `Anonymizer.Benchmarks` содержит 16
+методов BenchmarkDotNet (75 случаев с учётом `Params`) и ручную `gc`-пробу;
+его замеры не входят в unit-тесты и не требуют Docker.
+
 ## Команды
 
 ```bash
@@ -48,11 +54,33 @@ npm --prefix frontend run e2e
 # Локальная проверка
 pwsh ./scripts/check.ps1 -Quick
 pwsh ./scripts/check.ps1 -Full
+
+# Стенд: список замеров, группа, один метод, ручная GC-проба
+dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- --list flat
+dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- --filter "*Values*"
+dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- --filter "*FindingCreationBenchmarks*"
+dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- gc
 ```
 
 `check.ps1 -Quick` исключает тесты с `Category=Integration` и `Category=E2E`,
 поэтому Docker для него не нужен. Для `Category=Integration` и
 `check.ps1 -Full` нужен запущенный Docker Desktop.
+
+## Доменные тесты Anonymization
+
+`src/tests/Anonymizer.Anonymization.Tests/Domain` содержит 77 тестов:
+
+- `Text/TextRangeTests.cs` — инварианты непустого полуоткрытого диапазона,
+  координаты `long`, вложенность и пересечение, невалидный `default`;
+- `Text/SourceTextTests.cs` — окно над строкой, глобальные координаты,
+  переводы строк, суррогатные пары и отсутствие исходного текста в ошибках;
+- `Findings/FindingTests.cs` — `Finding`, проверка категории и невалидный
+  `default`.
+
+Слоёв `Application`, `Infrastructure` и `Presentation` у `Anonymization` пока
+нет; продуктовые `ArrayPool`-буферы и JSON-writer в T-0008 не добавлялись.
+Замеры и обоснования решений — в `src/benchmarks/Anonymizer.Benchmarks/README.md`
+и [ADR-0003](decisions/ADR-0003-anonymization-domain.md).
 
 ## Интеграционные тесты PostgreSQL и Web.Api
 

@@ -2,8 +2,8 @@
 
 **Обновлено:** 2026-12-21
 **Этап:** 0 — каркас и правила игры
-**Ветка:** feat/T-0005-web-api-postgres-di (локально, не смержена)
-**Общее состояние:** единый ADR и документация готовы; оболочка переведена на .NET 11, SDK 11.0.101 установлен, линтер проверен; в `BuildingBlocks` объявлены контракты CQRS и транзакций; реализованы транзакционные примитивы PostgreSQL и их регистрация в DI в `Anonymizer.Infrastructure.Postgres`; добавлен минимальный хост `Anonymizer.Web.Api` с health-check, DI PostgreSQL и OpenAPI в Development; в `Anonymizer.Integration.Tests` 31 интеграционный тест на Testcontainers; модулей, `Worker`, `Migrator` и фронтенда пока нет
+**Ветка:** feat/T-0008-anonymization-domain (локально, не смержена; коммиты поверх `main` `51c06de`)
+**Общее состояние:** в `main` (`51c06de`) есть `BuildingBlocks` с контрактами CQRS и транзакций, `Anonymizer.Infrastructure.Postgres`, минимальный хост `Anonymizer.Web.Api` с health-check и `Anonymizer.Integration.Tests` (31 тест). В ветке T-0008 добавлены модуль `Anonymizer.Anonymization` с доменным ядром текста и находок (77 unit-тестов) и проект замеров `Anonymizer.Benchmarks`; слоёв `Application`, `Infrastructure`, `Presentation` у `Anonymization`, остальных модулей, `Worker`, `Migrator` и фронтенда пока нет
 
 ## Что работает
 
@@ -26,6 +26,10 @@
   инфраструктурный проект PostgreSQL, транзакционные примитивы, типизированные
   ошибки, Testcontainers для интеграционных тестов и уточнение состава решения
   с 23 до 24 проектов.
+- [ADR-0003](../docs/decisions/ADR-0003-anonymization-domain.md) — доменное
+  ядро `Anonymization` (`TextRange` и `Finding` как структуры, `SourceText`,
+  `EntityCategory`, доменные ошибки), стенд BenchmarkDotNet, отказ от
+  продуктовой арены для `Finding[]` и границы T-0008 без `Application`.
 - [ARCHITECTURE.md](../docs/ARCHITECTURE.md) описывает module-first монолит:
   `Identity`, `Projects`, `Anonymization`, `Jobs`, `Audit`,
   `BuildingBlocks`; хосты `Web.Api`, `Worker`, `Migrator`.
@@ -96,9 +100,11 @@
 - `CHANGELOG.md` очищен до первого релиза; история подготовительной работы
   остаётся в Git. ADR-0000 хранит только крупные решения, детальные правила
   стиля и документации методов находятся в `CONVENTIONS.md`.
-- `src/Anonymizer.slnx` подключает четыре проекта: `Anonymizer.BuildingBlocks`,
-  `Anonymizer.Infrastructure.Postgres`, `Anonymizer.Web.Api` (папка `/Hosts/`) и
-  `Anonymizer.Integration.Tests`.
+- `src/Anonymizer.slnx` в ветке T-0008 подключает семь проектов:
+  `Anonymizer.BuildingBlocks`, `Anonymizer.Infrastructure.Postgres`,
+  `Anonymizer.Web.Api` (папка `/Hosts/`), `Anonymizer.Integration.Tests`,
+  `Anonymizer.Anonymization`, `Anonymizer.Anonymization.Tests` и
+  `Anonymizer.Benchmarks` (папка `/benchmarks/`).
   В `BuildingBlocks` в каталоге `CQRS/` объявлены четыре интерфейса:
   `ICommand<TResult>`, `ICommandHandler<in TCommand, TResult>`,
   `IQuery<TResult>` и `IQueryHandler<in TQuery, TResult>`. Обработчики
@@ -192,15 +198,41 @@
   `PostgresDatabaseFixture` (у неё появилось свойство `ConnectionString`) и
   xUnit-коллекцию `PostgresWebApiCollectionDefinition` с одним контейнером на
   два класса.
+- В ветке `feat/T-0008-anonymization-domain` добавлен модуль
+  `src/Modules/Anonymization`: проект `Anonymizer.Anonymization` без пакетов и
+  ссылок на другие проекты, в `Domain/` — `TextRange`, `SourceText`,
+  `Finding`, `EntityCategory`, `AnonymizationDomainErrorCode` и
+  `AnonymizationDomainException`. `TextRange` и `Finding` — `readonly record
+  struct`; `default` невалиден, `Finding.Create` проверяет непустой диапазон и
+  известную категорию. Подробности и обоснование — в
+  `src/Modules/Anonymization/README.md` и ADR-0003. Модуль пока не подключён к
+  БД, HTTP или фоновым заданиям; `Application`, `Infrastructure`,
+  `Presentation` и `Anonymization.Contracts` не создавались.
+- В `src/tests/Anonymizer.Anonymization.Tests` — 77 доменных unit-тестов
+  (`TextRange`, `SourceText`, `Finding`), все входят в `check.ps1 -Quick`.
+  `check.ps1 -Quick` в ветке T-0008 проходит: сборка — 0 предупреждений и
+  0 ошибок, 77 тестов модуля.
+- В `src/benchmarks/Anonymizer.Benchmarks` добавлен стенд замеров
+  BenchmarkDotNet `0.16.0-preview.2` (единственная новая зависимость, только
+  стенд): тематические папки `Values`, `Text`, `Serialization`, `Gc`,
+  `Shared`; замеры классов против структур, списков, `ArrayPool`/арены,
+  чтения сниппетов, JSON-сериализации и ручная `gc`-проба поколений GC/LOH.
+  `Program.cs` вызывает штатный `BenchmarkSwitcher`, кроме команды `gc`.
+  Результаты, обоснования и ограничения — в README стенда; в T-0008
+  продуктовые `ArrayPool`-буфер и JSON-writer в `Application` не добавлялись.
 
 ## В процессе и ещё не сделано
 
-- В репозитории есть `Anonymizer.BuildingBlocks`, `Anonymizer.Infrastructure.Postgres`,
-  `Anonymizer.Web.Api` и `Anonymizer.Integration.Tests`; реализаций обработчиков
-  CQRS, модулей, `Anonymizer.Worker`, `Anonymizer.Migrator`, остальных типов и
-  README модулей пока нет. Ветка T-0005 локальная, не смержена и не отправлена в
-  origin; следующий шаг — ревью и подтверждение понимания мейнтейнером, затем
-  merge делает человек.
+- В репозитории есть `Anonymizer.BuildingBlocks`,
+  `Anonymizer.Infrastructure.Postgres`, `Anonymizer.Web.Api`,
+  `Anonymizer.Integration.Tests`, а в ветке T-0008 — `Anonymizer.Anonymization`
+  (только доменное ядро), `Anonymizer.Anonymization.Tests` и
+  `Anonymizer.Benchmarks`. Реализаций обработчиков CQRS, слоёв `Application`,
+  `Infrastructure`, `Presentation` и контрактов `Anonymization`, остальных
+  модулей, `Anonymizer.Worker`, `Anonymizer.Migrator`, фронтенда и README
+  остальных модулей пока нет. Ветка T-0008 локальная, не смержена и не
+  отправлена в origin; следующий шаг — ревью и подтверждение понимания
+  мейнтейнером, затем merge делает человек.
 - Установленная Visual Studio 18.10.12224.181 содержит MSBuild 18.10.1, а
   .NET SDK 11.0.101 требует MSBuild не ниже 18.11.0. Поэтому Visual Studio
   не может разрешить `Microsoft.NET.Sdk` для `net11.0` (`MSB4236`, `MSB4276`)
@@ -210,6 +242,8 @@
   воспроизводит правила в демо на `net10.0`.
 - [Directory.Packages.props](../Directory.Packages.props) содержит только
   версии пакетов, используемых текущими проектами:
+  `BenchmarkDotNet` `0.16.0-preview.2` (только стенд: стабильная `0.15.8` ещё
+  не знает .NET 11),
   `Microsoft.AspNetCore.Mvc.Testing` `11.0.1`,
   `Microsoft.AspNetCore.OpenApi` `11.0.1`, EF Core `11.0.1`,
   `Microsoft.EntityFrameworkCore.Relational` `11.0.1`,
@@ -225,17 +259,21 @@
 
 ## Дальше
 
-1. Проверить и согласовать T-0002; влить сначала
+1. Проверить и согласовать T-0008: доменное ядро `Anonymization` и стенд
+   замеров; merge и push выполняет мейнтейнер по отдельной команде.
+2. Проверить и согласовать T-0002; влить сначала
    `chore/T-0003-using-directive-groups`, затем
    `feat/T-0002-postgres-transactions` (merge и push выполняет мейнтейнер по
    отдельной команде).
-2. Использовать `AddPostgresInfrastructure` в будущих `Worker` и `Migrator`;
+3. Использовать `AddPostgresInfrastructure` в будущих `Worker` и `Migrator`;
    Dapper подключать только после отдельного решения по бенчмарку.
-3. Установить .NET 11 SDK 11.0.101 в CI и обновить Visual Studio до версии,
+4. Установить .NET 11 SDK 11.0.101 в CI и обновить Visual Studio до версии,
    поддерживающей `net11.0`.
-4. Начать `Identity` и `Projects` по TDD с падающих тестов.
-5. Создать каркас фронтенда с русскими ресурсами.
-6. Подключить CI и первый сквозной сценарий; реализовать релизный манифест и
+5. Начать `Identity` и `Projects` по TDD с падающих тестов; следующие срезы
+   `Anonymization` (форматы, детекторы, `Application`-сценарии) планировать
+   отдельными задачами по ADR-0003.
+6. Создать каркас фронтенда с русскими ресурсами.
+7. Подключить CI и первый сквозной сценарий; реализовать релизный манифест и
    безопасное обновление.
 
 ## Блокеры
@@ -272,7 +310,7 @@
   выполняет только по явной команде мейнтейнера.
 - Реальные документы хранятся вне репозитория.
 - `LICENSE` остаётся на английском: это юридический текст Apache-2.0.
-- Production-реализации пока есть только у транзакционных контрактов:
-  `Anonymizer.Infrastructure.Postgres` с тремя классами и типизированными
-  ошибками. Остальные модули, хосты, обработчики CQRS и README модулей ещё
-  предстоит создать по целевому дереву.
+- Production-реализации сейчас есть у транзакционных контрактов
+  (`Anonymizer.Infrastructure.Postgres`), health-check/хоста `Anonymizer.Web.Api`
+  и доменного ядра `Anonymization` (в ветке T-0008). Остальные модули, хосты,
+  обработчики CQRS и README модулей ещё предстоит создать по целевому дереву.
