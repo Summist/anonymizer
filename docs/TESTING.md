@@ -54,15 +54,17 @@ pwsh ./scripts/check.ps1 -Full
 поэтому Docker для него не нужен. Для `Category=Integration` и
 `check.ps1 -Full` нужен запущенный Docker Desktop.
 
-## Интеграционные тесты PostgreSQL
+## Интеграционные тесты PostgreSQL и Web.Api
 
-Сейчас в `src/tests/Anonymizer.Integration.Tests` находятся 19 интеграционных
-тестов транзакционных примитивов PostgreSQL. Они используют
+Сейчас в `src/tests/Anonymizer.Integration.Tests` находятся 31 интеграционный
+тест: 19 тестов транзакционных примитивов PostgreSQL и 12 тестовых случаев
+минимального хоста `Anonymizer.Web.Api`. Они используют
 `Testcontainers.PostgreSql 4.17.0` и образ `postgres:18`:
 
 - фикстура `PostgresDatabaseFixture` сама поднимает контейнер, ждёт готовности
   PostgreSQL, создаёт `NpgsqlDataSource`, схему `anonymizer_integration` и
-  таблицу `transaction_probes`, а после тестов останавливает контейнер;
+  таблицу `transaction_probes`, а после тестов останавливает контейнер; свойство
+  `ConnectionString` отдаёт строку подключения для `WebApplicationFactory`;
 - локальный PostgreSQL, ручное создание базы и переменные окружения с паролями
   не нужны; нужен только Docker Desktop;
 - при недоступном Docker или ошибке запуска контейнера тесты падают с ошибкой,
@@ -80,6 +82,38 @@ pwsh ./scripts/check.ps1 -Full
 снимает пару, уже занятую другой областью на общем контексте, а параллельные
 `BeginTransactionAsync` двух `UnitOfWork` с одним контекстом занимают его ровно
 один раз.
+
+### Интеграционные тесты Web.Api
+
+Хост `Anonymizer.Web.Api` проверяется в памяти через
+`WebApplicationFactory<Program>` (`WebApiTestFactory`), а PostgreSQL для
+readiness и DI поднимается той же фикстурой `PostgresDatabaseFixture`:
+
+- `HealthEndpointsTests` (6 тестов): `GET /health/live` отвечает `200` и
+  `{"status":"ok"}` при заведомо недоступной БД (закрытый loopback-порт);
+  `GET /health/ready` отвечает `200` при доступном контейнере и `503` с телом
+  `{"status":"unavailable"}` при недоступном; тело и перехваченные логи не
+  содержат пароля, строки подключения и стектрейса; запрос к молчащему
+  TCP-приёмнику (`NonRespondingTcpServer`) завершается `503` примерно за две
+  секунды; в Development `/openapi/v1.json` содержит `/health/live` и
+  `/health/ready`, а в Production этот маршрут даёт `404`.
+- `WebApiDependencyInjectionTests` (5 тестовых случаев): `Theory` с `null`,
+  пустой и пробельной строкой отклоняет `AddPostgresInfrastructure`; в scope
+  `NpgsqlDataSource` один на контейнер, `IDbTransactionContext` и
+  `PostgresTransactionContext` — один экземпляр, `IUnitOfWork` —
+  `PostgresUnitOfWork`, а разные scope получают разные контексты; через
+  `IUnitOfWork` и `IDbTransactionContext` выполняется `SELECT 1`, фиксация и
+  освобождение транзакции.
+- `WebApiStartupTests` (1 тест): без строки подключения `CreateClient()`
+  падает с `InvalidOperationException`, в сообщении есть
+  `ConnectionStrings:Postgres` и нет секрета.
+
+`HealthEndpointsTests` и `WebApiDependencyInjectionTests` входят в
+xUnit-коллекцию `PostgresWebApiCollectionDefinition` и делят один контейнер.
+Для проверки отсутствия утечек в логи используется `RecordingLoggerProvider`.
+Тесты помечены `[Trait("Category", "Integration")]`, поэтому запускаются
+фильтром `Category=Integration` и `check.ps1 -Full`; для них нужен Docker
+Desktop.
 
 ## Протокол TDD
 

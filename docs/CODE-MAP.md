@@ -2,9 +2,10 @@
 
 > Навигация по структуре проекта. Сейчас существуют `Anonymizer.BuildingBlocks`
 > с контрактами CQRS и Persistence, `Anonymizer.Infrastructure.Postgres` с
-> транзакционными примитивами и `Anonymizer.Integration.Tests` с интеграционными
-> тестами на Testcontainers. Остальные проекты и каталоги из дерева ниже —
-> целевые. Каноническое описание архитектуры —
+> транзакционными примитивами и DI-регистрацией, минимальный хост
+> `Anonymizer.Web.Api` с health-check и `Anonymizer.Integration.Tests` с
+> интеграционными тестами на Testcontainers. Остальные проекты и каталоги из
+> дерева ниже — целевые. Каноническое описание архитектуры —
 > [ARCHITECTURE.md](ARCHITECTURE.md), решения —
 > [ADR-0000](decisions/ADR-0000-current-solution.md) и
 > [ADR-0001](decisions/ADR-0001-postgres-infrastructure.md).
@@ -18,7 +19,8 @@ src/
 │   ├── README.md
 │   └── Anonymizer.BuildingBlocks/      CQRS/, Persistence/
 ├── Infrastructure/
-│   └── Anonymizer.Infrastructure.Postgres/   README.md, Postgres*.cs, исключения
+│   ├── README.md                        назначение слоя и будущие адаптеры
+│   └── Anonymizer.Infrastructure.Postgres/   README.md, Postgres*.cs, исключения, DependencyInjection/
 ├── Modules/
 │   ├── Identity/
 │   │   ├── README.md
@@ -41,7 +43,7 @@ src/
 │       ├── Audit.Contracts/
 │       └── Audit/                      Domain/, Application/, Infrastructure/, Presentation/
 ├── Hosts/
-│   ├── Anonymizer.Web.Api/
+│   ├── Anonymizer.Web.Api/              README.md, Program.cs, Endpoints/Health/, Properties/
 │   ├── Anonymizer.Worker/
 │   └── Anonymizer.Migrator/
 ├── tests/
@@ -51,7 +53,7 @@ src/
 │   ├── Anonymizer.Jobs.Tests/
 │   ├── Anonymizer.Audit.Tests/
 │   ├── Anonymizer.Architecture.Tests/
-│   ├── Anonymizer.Integration.Tests/    PostgresTransactionsTests, PostgresDatabaseFixture, TransactionProbe*
+│   ├── Anonymizer.Integration.Tests/    PostgresTransactionsTests, HealthEndpointsTests, WebApiDependencyInjectionTests, WebApiStartupTests, PostgresDatabaseFixture, WebApiTestFactory*
 │   └── Anonymizer.Security.Tests/
 └── benchmarks/Anonymizer.Benchmarks/
 
@@ -77,12 +79,16 @@ docs/                                   документация и ADR
 4. `src/Modules/Jobs/` — очередь и Worker.
 5. `src/Modules/Audit/` — журнал действий.
 6. `src/BuildingBlocks/` — общие технические примитивы и контракты.
-7. `src/Infrastructure/Anonymizer.Infrastructure.Postgres/` — транзакционные
-   примитивы PostgreSQL: `PostgresUnitOfWork`, `PostgresTransactionScope`,
-   `PostgresTransactionContext` и типизированные ошибки.
+7. `src/Infrastructure/README.md` и
+   `src/Infrastructure/Anonymizer.Infrastructure.Postgres/` — слой общих
+   инфраструктурных адаптеров; транзакционные примитивы PostgreSQL
+   (`PostgresUnitOfWork`, `PostgresTransactionScope`,
+   `PostgresTransactionContext`, типизированные ошибки) и расширение
+   `AddPostgresInfrastructure` в `DependencyInjection/`.
 8. `src/tests/Anonymizer.Integration.Tests/` — интеграционные тесты на реальном
-   PostgreSQL в контейнере Testcontainers.
-9. `src/Hosts/Anonymizer.Web.Api/Program.cs` — HTTP, WebSocket, DI.
+   PostgreSQL в контейнере Testcontainers: транзакции и хост Web.Api.
+9. `src/Hosts/Anonymizer.Web.Api/Program.cs` — композиция минимального хоста;
+   `Endpoints/Health/` — health-check; README хоста — запуск, DI и OpenAPI.
 10. `src/Hosts/Anonymizer.Worker/Program.cs` — обработка заданий.
 11. `src/Hosts/Anonymizer.Migrator/Program.cs` — одноразовое применение
    миграций.
@@ -94,7 +100,10 @@ docs/                                   документация и ADR
 | CQRS-контракты | `src/BuildingBlocks/Anonymizer.BuildingBlocks/CQRS/` |
 | Контракты транзакций | `src/BuildingBlocks/Anonymizer.BuildingBlocks/Persistence/` |
 | Транзакционные примитивы PostgreSQL | `src/Infrastructure/Anonymizer.Infrastructure.Postgres/` |
-| Интеграционные тесты PostgreSQL | `src/tests/Anonymizer.Integration.Tests/` |
+| Регистрация PostgreSQL в DI | `src/Infrastructure/Anonymizer.Infrastructure.Postgres/DependencyInjection/` |
+| Health-check | `src/Hosts/Anonymizer.Web.Api/Endpoints/Health/` |
+| Композиция Web.Api и OpenAPI в Development | `src/Hosts/Anonymizer.Web.Api/Program.cs` |
+| Интеграционные тесты PostgreSQL и Web.Api | `src/tests/Anonymizer.Integration.Tests/` |
 | Вход, сессии, роли | `src/Modules/Identity/` |
 | Проекты, документы, ревизии | `src/Modules/Projects/Domain/`, `Application/` |
 | MinIO, KMS/Vault, ClamAV, карантин | `src/Modules/Projects/Infrastructure/` |
@@ -137,6 +146,8 @@ Web.Api → WebSocket/SignalR → браузер
 
 | Вопрос | Куда смотреть |
 |---|---|
+| Как запустить Web.Api и настроить строку подключения? | `src/Hosts/Anonymizer.Web.Api/README.md` |
+| Как устроены health-check и DI PostgreSQL? | `src/Hosts/Anonymizer.Web.Api/Endpoints/Health/`, `src/Infrastructure/Anonymizer.Infrastructure.Postgres/DependencyInjection/PostgresServiceCollectionExtensions.cs` |
 | Как устроены модули и границы? | [ARCHITECTURE.md](ARCHITECTURE.md), ADR-0000 |
 | Кто пользователь и как войти? | `src/Modules/Identity/`, ADR-0000 |
 | Как хранятся файлы, ревизии и ключи? | `src/Modules/Projects/`, ADR-0000 |
