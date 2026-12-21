@@ -3,6 +3,7 @@
 **Статус:** живой контракт. Документ — каноническое описание целевой
 архитектуры. Сейчас в решении есть `Anonymizer.BuildingBlocks` с контрактами,
 `Anonymizer.Infrastructure.Postgres` с транзакционными примитивами и
+DI-регистрацией, минимальный хост `Anonymizer.Web.Api` с health-check и
 `Anonymizer.Integration.Tests`; остальные проекты появятся при реализации.
 Действующие решения зафиксированы в ADR-0000 и ADR-0001.
 
@@ -71,9 +72,11 @@ flowchart LR
 бенчмарков. Внутренние слои модуля — папки, а не отдельные `.csproj`. Сейчас в
 решении есть `Anonymizer.BuildingBlocks` с контрактами CQRS и Persistence,
 `Anonymizer.Infrastructure.Postgres` с реализацией транзакционных контрактов и
+регистрацией в DI, минимальный хост `Anonymizer.Web.Api` с health-check и
 `Anonymizer.Integration.Tests`; остальные проекты появятся при реализации.
-README `BuildingBlocks` и `Infrastructure.Postgres` уже созданы, README модулей
-будут созданы вместе с кодом.
+README есть у `BuildingBlocks`, слоя `src/Infrastructure/`, проектов
+`Infrastructure.Postgres` и `Web.Api`; README модулей будут созданы вместе с
+кодом.
 
 ## Модули
 
@@ -146,6 +149,51 @@ InvalidOperationException` с кодами `PostgresTransactionErrorCode`, по�
 контракты `BuildingBlocks` не меняются. Управляющие вызовы области
 сериализуются, а операции с соединением и `DbContext` остаются строго
 последовательными. Границы и примеры — в README проекта и ADR-0001.
+
+Регистрация в DI вынесена в инфраструктурный слой:
+`AddPostgresInfrastructure(this IServiceCollection, string connectionString)` в
+`DependencyInjection/PostgresServiceCollectionExtensions.cs` проверяет, что
+строка подключения не пуста, и регистрирует `NpgsqlDataSource` как singleton,
+`PostgresTransactionContext`, `IDbTransactionContext` (возвращает тот же
+экземпляр контекста) и `IUnitOfWork` (`PostgresUnitOfWork`) как scoped.
+Строку подключения читает и передаёт композиционный хост; инфраструктура не
+зависит от `IConfiguration` и не знает имён ключей настройки. В .NET 11
+`Microsoft.Extensions.DependencyInjection.Abstractions` входит в базовый
+`Microsoft.NETCore.App`, поэтому отдельный пакет для расширения не нужен.
+Каталог `src/Infrastructure` предназначен для общих адаптеров к внешним
+системам (например, будущего Redis); его состав и правила описаны в
+`src/Infrastructure/README.md`.
+
+## Web.Api
+
+`Anonymizer.Web.Api` — минимальный запускаемый HTTP-хост и композиционный
+корень. В T-0005 он умеет только health-check, регистрацию
+PostgreSQL-инфраструктуры и отдачу OpenAPI-документа в Development. Identity,
+rate limiting, бизнес-эндпоинты, MVC-контроллеры, Carter/FastEndpoints и
+Scalar/Swagger UI не подключены.
+
+- `Program.cs` содержит только композицию: чтение `ConnectionStrings:Postgres`,
+  `AddPostgresInfrastructure`, условные `AddOpenApi()`/`MapOpenApi()` в
+  Development, `MapHealthEndpoints` и запуск.
+- Строка подключения обязательна. При её отсутствии или пробельном значении
+  хост падает на старте с `InvalidOperationException`, которая называет ключ и
+  способы настройки, но не печатает значение. Секретов в репозитории нет:
+  `appsettings.json` содержит только логирование, для разработки используются
+  user-secrets или переменная окружения `ConnectionStrings__Postgres`.
+- `Endpoints/Health/` — вертикальный слайс: `HealthEndpoints`, `HealthResponse`
+  и `HealthStatus`. `GET /health/live` отвечает `200 {"status":"ok"}` без
+  обращения к БД. `GET /health/ready` открывает соединение через
+  `NpgsqlDataSource`, выполняет `SELECT 1` с лимитом около двух секунд,
+  учитывает `HttpContext.RequestAborted` и возвращает `200 {"status":"ok"}`
+  либо `503 {"status":"unavailable"}`. Строка подключения, пароль и стек
+  исключения не попадают в ответ и логи: в лог пишется только предупреждение с
+  типом исключения. Health-маршруты регистрируются отдельной группой и не
+  должны зависеть от будущего rate limiting.
+- OpenAPI (`/openapi/v1.json`) включается только в Development; UI не
+  подключается.
+- `WebApplicationFactory<Program>` в интеграционных тестах использует
+  internal-класс `Program`, видимый тестовой сборке через
+  `InternalsVisibleTo`; публичная поверхность хоста не расширяется.
 
 ## Правила модульного монолита
 
@@ -301,10 +349,11 @@ sequenceDiagram
 - Unit и property-based тесты — в тестовом проекте каждого модуля.
 - Contract и golden — для форматов, маркеров и каталожных контрактов.
 - `Anonymizer.Integration.Tests` — API, PostgreSQL, MinIO, ClamAV,
-  WebSocket и сквозные сценарии с реальными зависимостями. Сейчас в нём 19
-  интеграционных тестов транзакционных примитивов PostgreSQL; тестовая база
-  поднимается в Docker через `Testcontainers.PostgreSql`, локальный PostgreSQL
-  не требуется.
+  WebSocket и сквозные сценарии с реальными зависимостями. Сейчас в нём 31
+  интеграционный тест: 19 тестов транзакционных примитивов PostgreSQL и 12
+  тестовых случаев `Web.Api` (health-check, DI, OpenAPI, ошибка старта без
+  строки подключения). Тестовая база поднимается в Docker через
+  `Testcontainers.PostgreSql`, локальный PostgreSQL не требуется.
 - `Anonymizer.Architecture.Tests` — границы модулей, слоёв и владение
   схемами.
 - `Anonymizer.Security.Tests` — остатки, PII в логах, fail-closed,

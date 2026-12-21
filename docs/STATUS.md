@@ -2,8 +2,8 @@
 
 **Обновлено:** 2026-12-21
 **Этап:** 0 — каркас и правила игры
-**Ветка:** feat/T-0002-postgres-transactions (локально, не смержена)
-**Общее состояние:** единый ADR и документация готовы; оболочка переведена на .NET 11, SDK 11.0.101 установлен, линтер проверен; в `BuildingBlocks` объявлены контракты CQRS и транзакций; реализованы транзакционные примитивы PostgreSQL в `Anonymizer.Infrastructure.Postgres` и 19 интеграционных тестов на Testcontainers; отдельная ветка `chore/T-0003-using-directive-groups` настраивает группировку `using`; модулей, хостов и фронтенда пока нет
+**Ветка:** feat/T-0005-web-api-postgres-di (локально, не смержена)
+**Общее состояние:** единый ADR и документация готовы; оболочка переведена на .NET 11, SDK 11.0.101 установлен, линтер проверен; в `BuildingBlocks` объявлены контракты CQRS и транзакций; реализованы транзакционные примитивы PostgreSQL и их регистрация в DI в `Anonymizer.Infrastructure.Postgres`; добавлен минимальный хост `Anonymizer.Web.Api` с health-check, DI PostgreSQL и OpenAPI в Development; в `Anonymizer.Integration.Tests` 31 интеграционный тест на Testcontainers; модулей, `Worker`, `Migrator` и фронтенда пока нет
 
 ## Что работает
 
@@ -96,8 +96,9 @@
 - `CHANGELOG.md` очищен до первого релиза; история подготовительной работы
   остаётся в Git. ADR-0000 хранит только крупные решения, детальные правила
   стиля и документации методов находятся в `CONVENTIONS.md`.
-- `src/Anonymizer.slnx` подключает три проекта: `Anonymizer.BuildingBlocks`,
-  `Anonymizer.Infrastructure.Postgres` и `Anonymizer.Integration.Tests`.
+- `src/Anonymizer.slnx` подключает четыре проекта: `Anonymizer.BuildingBlocks`,
+  `Anonymizer.Infrastructure.Postgres`, `Anonymizer.Web.Api` (папка `/Hosts/`) и
+  `Anonymizer.Integration.Tests`.
   В `BuildingBlocks` в каталоге `CQRS/` объявлены четыре интерфейса:
   `ICommand<TResult>`, `ICommandHandler<in TCommand, TResult>`,
   `IQuery<TResult>` и `IQueryHandler<in TQuery, TResult>`. Обработчики
@@ -125,15 +126,16 @@
   `DisposeAsync` безопасен, а операции с соединением и `DbContext` остаются
   строго последовательными. Описание, владение ресурсами и примеры — в
   `src/Infrastructure/Anonymizer.Infrastructure.Postgres/README.md`.
-- `Anonymizer.Integration.Tests` содержит 19 интеграционных тестов на реальном
-  PostgreSQL 18 через `Testcontainers.PostgreSql 4.17.0`: сырой Npgsql,
-  EF Core, Dapper-контракт, фиксация, откат, отмена, серверный отказ `COMMIT`,
-  повторное использование `UnitOfWork`, конкурентные сценарии и сохранность
-  контекста при позднем освобождении упавшей области. Фикстура сама поднимает и
-  удаляет контейнер, создаёт схему `anonymizer_integration` и таблицу
-  `transaction_probes`; локальный PostgreSQL не используется. Для прогона нужен
-  Docker Desktop; `scripts/check.ps1 -Quick` интеграционные тесты исключает и
-  Docker не требует.
+- `Anonymizer.Integration.Tests` содержит 31 интеграционный тест на реальном
+  PostgreSQL 18 через `Testcontainers.PostgreSql 4.17.0`: 19 тестов
+  транзакционных примитивов (сырой Npgsql, EF Core, Dapper-контракт, фиксация,
+  откат, отмена, серверный отказ `COMMIT`, повторное использование
+  `UnitOfWork`, конкурентные сценарии и сохранность контекста при позднем
+  освобождении упавшей области) и 12 тестовых случаев `Web.Api`, описанных
+  выше. Фикстура сама поднимает и удаляет контейнер, создаёт схему
+  `anonymizer_integration` и таблицу `transaction_probes`; локальный PostgreSQL
+  не используется. Для прогона нужен Docker Desktop; `scripts/check.ps1 -Quick`
+  интеграционные тесты исключает и Docker не требует.
 - Ветка `chore/T-0003-using-directive-groups` (локальный коммит `a333fd7`)
   включает `dotnet_separate_import_directive_groups = true` в `.editorconfig`
   и правило группировки `using` по корневым пространствам имён в
@@ -143,14 +145,62 @@
 - `scripts/dev.ps1 -NoDocker` завершается успешно и печатает будущие команды
   запуска. Оба скрипта сохранены в UTF-8 с BOM, чтобы Windows PowerShell 5.1
   правильно читал русский текст.
+- В `Anonymizer.Infrastructure.Postgres` добавлено расширение
+  `AddPostgresInfrastructure(this IServiceCollection, string connectionString)` в
+  `DependencyInjection/PostgresServiceCollectionExtensions.cs` (пространство имён
+  `Anonymizer.Infrastructure.Postgres.DependencyInjection`). Оно проверяет
+  непустую строку подключения и регистрирует `NpgsqlDataSource` как singleton,
+  `PostgresTransactionContext`, `IDbTransactionContext` (возвращает тот же
+  экземпляр контекста) и `IUnitOfWork` (`PostgresUnitOfWork`) как scoped.
+  Поведение транзакционных примитивов и контракты `BuildingBlocks` не
+  менялись. Пакет `Microsoft.Extensions.DependencyInjection.Abstractions`
+  отдельно не подключается: в .NET 11 его сборка входит в базовый
+  `Microsoft.NETCore.App`, а явная ссылка отклоняется restore с `NU1510`.
+  Добавлен `src/Infrastructure/README.md` о слое инфраструктуры и будущих
+  адаптерах; README проекта описывает регистрацию в DI.
+- Добавлен `src/Hosts/Anonymizer.Web.Api` (`Microsoft.NET.Sdk.Web`, `net11.0`):
+  тонкий композиционный корень без MVC-контроллеров, Carter/FastEndpoints,
+  Identity, rate limiting, Scalar/Swagger UI и бизнес-эндпоинтов. `Program.cs`
+  читает `ConnectionStrings:Postgres`, вызывает `AddPostgresInfrastructure` и
+  только в Development включает `AddOpenApi()`/`MapOpenApi()`
+  (`/openapi/v1.json`). При отсутствии или пробельной строке подключения хост
+  падает на старте с `InvalidOperationException`, называющей ключ и способы
+  настройки и не печатающей значение. Секретов в репозитории нет:
+  `appsettings.json` содержит только логирование, для разработки
+  предусмотрены user-secrets (`UserSecretsId = anonymizer-web-api`) и
+  `ConnectionStrings__Postgres`; профиль `http` запускает хост в Development на
+  `http://localhost:5080`. Для `WebApplicationFactory<Program>` internal-класс
+  `Program` открыт тестовой сборке через `InternalsVisibleTo`.
+- Health-check оформлен вертикальным слайсом `Endpoints/Health/`
+  (`HealthEndpoints`, `HealthResponse`, `HealthStatus`): `GET /health/live`
+  отвечает `200 {"status":"ok"}` без обращения к БД; `GET /health/ready`
+  открывает соединение через `NpgsqlDataSource`, выполняет `SELECT 1` с
+  лимитом около двух секунд и учётом `HttpContext.RequestAborted`, возвращает
+  `200 {"status":"ok"}` или `503 {"status":"unavailable"}`. Строка подключения,
+  пароль и стек исключения не попадают в ответ и логи: в лог пишется только
+  предупреждение с типом исключения. Health-маршруты регистрируются отдельной
+  группой и не зависят от будущего rate limiting. Модель ответа типизирована:
+  `HealthStatus` (`Ok`/`Unavailable`) сериализуется строками `ok`/`unavailable`.
+- В `Anonymizer.Integration.Tests` добавлено 12 тестовых случаев Web.Api
+  (всего 31): `HealthEndpointsTests` (live без БД, ready 200, ready 503 с
+  проверкой тела и логов, таймаут около двух секунд через молчащий TCP-приёмник,
+  OpenAPI в Development и его отсутствие вне Development),
+  `WebApiDependencyInjectionTests` (пустая строка, времена жизни сервисов,
+  `SELECT 1` → commit → dispose через `IUnitOfWork` и `IDbTransactionContext`)
+  и `WebApiStartupTests` (ошибка старта без строки подключения). Тесты
+  используют `WebApplicationFactory<Program>`, общую фикстуру
+  `PostgresDatabaseFixture` (у неё появилось свойство `ConnectionString`) и
+  xUnit-коллекцию `PostgresWebApiCollectionDefinition` с одним контейнером на
+  два класса.
 
 ## В процессе и ещё не сделано
 
-- В репозитории есть `Anonymizer.BuildingBlocks`, `Anonymizer.Infrastructure.Postgres`
-  и `Anonymizer.Integration.Tests`; реализаций обработчиков CQRS, модулей,
-  хостов, остальных типов и README модулей пока нет. Ветки T-0002 и chore
-  локальные, не смержены и не отправлены в origin; следующий шаг — ревью и
-  подтверждение понимания мейнтейнером, затем merge делает человек.
+- В репозитории есть `Anonymizer.BuildingBlocks`, `Anonymizer.Infrastructure.Postgres`,
+  `Anonymizer.Web.Api` и `Anonymizer.Integration.Tests`; реализаций обработчиков
+  CQRS, модулей, `Anonymizer.Worker`, `Anonymizer.Migrator`, остальных типов и
+  README модулей пока нет. Ветка T-0005 локальная, не смержена и не отправлена в
+  origin; следующий шаг — ревью и подтверждение понимания мейнтейнером, затем
+  merge делает человек.
 - Установленная Visual Studio 18.10.12224.181 содержит MSBuild 18.10.1, а
   .NET SDK 11.0.101 требует MSBuild не ниже 18.11.0. Поэтому Visual Studio
   не может разрешить `Microsoft.NET.Sdk` для `net11.0` (`MSB4236`, `MSB4276`)
@@ -159,15 +209,18 @@
   версии с MSBuild не ниже 18.11.0; один и тот же `.editorconfig` уже
   воспроизводит правила в демо на `net10.0`.
 - [Directory.Packages.props](../Directory.Packages.props) содержит только
-  версии пакетов, используемых текущими проектами: EF Core `11.0.1`,
+  версии пакетов, используемых текущими проектами:
+  `Microsoft.AspNetCore.Mvc.Testing` `11.0.1`,
+  `Microsoft.AspNetCore.OpenApi` `11.0.1`, EF Core `11.0.1`,
   `Microsoft.EntityFrameworkCore.Relational` `11.0.1`,
   `Microsoft.NET.Test.Sdk` `18.13.0`, `Npgsql` `11.0.0`,
   `Npgsql.EntityFrameworkCore.PostgreSQL` `11.0.0`,
   `Testcontainers.PostgreSql` `4.17.0`, `xunit` `2.9.3` и
-  `xunit.runner.visualstudio` `3.1.5`. Неиспользуемые черновые записи
-  (`BenchmarkDotNet`, `coverlet.collector`, `Microsoft.AspNetCore.*`,
-  `Microsoft.Extensions.Hosting`, `NetArchTest.Rules`) удалены; версии для
-  будущих проектов добавляются при их появлении.
+  `xunit.runner.visualstudio` `3.1.5`.
+  `Microsoft.Extensions.DependencyInjection.Abstractions` отдельно не
+  подключается: в .NET 11 его сборка входит в базовый `Microsoft.NETCore.App`,
+  а явная ссылка даёт `NU1510`. Версии для будущих проектов добавляются при их
+  появлении.
 - Каркас фронтенда, CI, подписанный релизный манифест и updater.
 
 ## Дальше
@@ -176,7 +229,7 @@
    `chore/T-0003-using-directive-groups`, затем
    `feat/T-0002-postgres-transactions` (merge и push выполняет мейнтейнер по
    отдельной команде).
-2. Добавить DI-регистрацию транзакционных примитивов при сборке хостов;
+2. Использовать `AddPostgresInfrastructure` в будущих `Worker` и `Migrator`;
    Dapper подключать только после отдельного решения по бенчмарку.
 3. Установить .NET 11 SDK 11.0.101 в CI и обновить Visual Studio до версии,
    поддерживающей `net11.0`.
