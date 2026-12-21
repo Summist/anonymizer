@@ -1,11 +1,13 @@
 <Solution>
   <Folder Name="/BuildingBlocks/">
+    <File Path="BuildingBlocks/README.md" />
     <Project Path="BuildingBlocks/Anonymizer.BuildingBlocks/Anonymizer.BuildingBlocks.csproj" />
   </Folder>
   <Folder Name="/Infrastructure/">
     <Project Path="Infrastructure/Anonymizer.Infrastructure.Postgres/Anonymizer.Infrastructure.Postgres.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <File Path="tests/README.md" />
     <Project Path="tests/Anonymizer.Integration.Tests/Anonymizer.Integration.Tests.csproj" />
   </Folder>
 </Solution>
