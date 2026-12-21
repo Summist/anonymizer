@@ -7,6 +7,7 @@
     <Project Path="Infrastructure/Anonymizer.Infrastructure.Postgres/Anonymizer.Infrastructure.Postgres.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <File Path="tests/README.md" />
     <Project Path="tests/Anonymizer.Integration.Tests/Anonymizer.Integration.Tests.csproj" />
   </Folder>
 </Solution>
