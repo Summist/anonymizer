@@ -7,7 +7,10 @@
     <Project Path="Hosts/Anonymizer.Web.Api/Anonymizer.Web.Api.csproj" />
   </Folder>
   <Folder Name="/Infrastructure/">
-    <Project Path="Infrastructure/Anonymizer.Infrastructure.Postgres/Anonymizer.Infrastructure.Postgres.csproj" />
+    <File Path="Infrastructure/README.md" />
+    <Project Path="Infrastructure/Anonymizer.Infrastructure/Anonymizer.Infrastructure.csproj" />
+    <File Path="Infrastructure/Anonymizer.Infrastructure/README.md" />
+    <File Path="Infrastructure/Anonymizer.Infrastructure/Postgres/README.md" />
   </Folder>
   <Folder Name="/Modules/Anonymization/">
     <File Path="Modules/Anonymization/README.md" />

@@ -14,7 +14,7 @@ if (string.IsNullOrWhiteSpace(connectionString))
         "или переменную окружения ConnectionStrings__Postgres.");
 }
 
-// Регистрируем инфраструктуру PostgreSQL; источник данных, контекст и UnitOfWork создаёт DI-контейнер.
+// Регистрируем инфраструктуру PostgreSQL; источник данных создаёт DI-контейнер.
 builder.Services.AddPostgresInfrastructure(connectionString);
 
 // OpenAPI-документ формируется только в Development; в остальных окружениях сервисы не добавляются.
