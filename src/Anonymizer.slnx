@@ -9,8 +9,13 @@
   <Folder Name="/Infrastructure/">
     <Project Path="Infrastructure/Anonymizer.Infrastructure.Postgres/Anonymizer.Infrastructure.Postgres.csproj" />
   </Folder>
+  <Folder Name="/Modules/Anonymization/">
+    <File Path="Modules/Anonymization/README.md" />
+    <Project Path="Modules/Anonymization/Anonymization/Anonymizer.Anonymization.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <File Path="tests/README.md" />
+    <Project Path="tests/Anonymizer.Anonymization.Tests/Anonymizer.Anonymization.Tests.csproj" />
     <Project Path="tests/Anonymizer.Integration.Tests/Anonymizer.Integration.Tests.csproj" />
   </Folder>
 </Solution>
