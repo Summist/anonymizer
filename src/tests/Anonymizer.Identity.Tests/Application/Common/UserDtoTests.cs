@@ -1,0 +1,31 @@
+using Anonymizer.Identity.Application.Common;
+using Anonymizer.Identity.Domain.Roles;
+
+using Xunit;
+
+namespace Anonymizer.Identity.Tests.Application.Common;
+
+/// <summary>
+/// Проверяет свойства application DTO пользователя.
+/// </summary>
+public sealed class UserDtoTests
+{
+    /// <summary>
+    /// Проверяет, что строковое представление DTO содержит идентификатор и роль, но не содержит email.
+    /// </summary>
+    [Fact]
+    public void ToString_WithEmail_ContainsIdAndRoleButNotEmail()
+    {
+        // Создаём DTO с синтетическим email, который легко найти в строке.
+        var userId = Guid.Parse("11111111-1111-4111-8111-111111111111");
+        var dto = new UserDto(userId, "admin@example.test", UserRole.Admin);
+
+        // Получаем строковое представление, которое может попасть в лог или сообщение об ошибке.
+        string text = dto.ToString();
+
+        // Проверяем, что безопасные поля остались, а персональные данные скрыты.
+        Assert.Contains(userId.ToString(), text);
+        Assert.Contains(nameof(UserRole.Admin), text);
+        Assert.DoesNotContain("admin@example.test", text);
+    }
+}
