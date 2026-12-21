@@ -8,7 +8,7 @@ namespace Anonymizer.BuildingBlocks.CQRS;
 /// <typeparam name="TResult">Конкретный тип результата выполнения запроса.</typeparam>
 /// <remarks>
 /// Ожидаемые исходы сценария выражаются вариантами типа <typeparamref name="TResult"/>.
-/// Исключения предназначены для неожиданных сбоев и отмены операции.
+/// Исключения предназначены для <b>неожиданных сбоев</b> и отмены операции.
 /// </remarks>
 public interface IQueryHandler<in TQuery, TResult>
     where TQuery : IQuery<TResult>

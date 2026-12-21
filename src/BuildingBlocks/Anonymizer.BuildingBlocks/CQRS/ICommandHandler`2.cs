@@ -8,7 +8,7 @@ namespace Anonymizer.BuildingBlocks.CQRS;
 /// <typeparam name="TResult">Конкретный тип результата выполнения команды.</typeparam>
 /// <remarks>
 /// Ожидаемые исходы сценария выражаются вариантами типа <typeparamref name="TResult"/>.
-/// Исключения предназначены для неожиданных сбоев и отмены операции.
+/// Исключения предназначены для <b>неожиданных сбоев</b> и отмены операции.
 /// </remarks>
 public interface ICommandHandler<in TCommand, TResult>
     where TCommand : ICommand<TResult>
