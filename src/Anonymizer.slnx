@@ -1,14 +1,22 @@
 <Solution>
   <Folder Name="/BuildingBlocks/">
+    <File Path="BuildingBlocks/README.md" />
     <Project Path="BuildingBlocks/Anonymizer.BuildingBlocks/Anonymizer.BuildingBlocks.csproj" />
   </Folder>
+  <Folder Name="/Hosts/">
+    <Project Path="Hosts/Anonymizer.Web.Api/Anonymizer.Web.Api.csproj" />
+  </Folder>
   <Folder Name="/Infrastructure/">
-    <Project Path="Infrastructure/Anonymizer.Infrastructure.Postgres/Anonymizer.Infrastructure.Postgres.csproj" />
+    <File Path="Infrastructure/README.md" />
+    <Project Path="Infrastructure/Anonymizer.Infrastructure/Anonymizer.Infrastructure.csproj" />
+    <File Path="Infrastructure/Anonymizer.Infrastructure/README.md" />
+    <File Path="Infrastructure/Anonymizer.Infrastructure/Postgres/README.md" />
   </Folder>
   <Folder Name="/Modules/Identity/">
     <Project Path="Modules/Identity/Identity/Anonymizer.Identity.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <File Path="tests/README.md" />
     <Project Path="tests/Anonymizer.Identity.Tests/Anonymizer.Identity.Tests.csproj" />
     <Project Path="tests/Anonymizer.Integration.Tests/Anonymizer.Integration.Tests.csproj" />
   </Folder>

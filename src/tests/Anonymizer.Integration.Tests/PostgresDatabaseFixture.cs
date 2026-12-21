@@ -7,11 +7,12 @@ using Xunit;
 namespace Anonymizer.Integration.Tests;
 
 /// <summary>
-/// Поднимает изолированный PostgreSQL 18 в Docker и готовит тестовую схему с таблицей.
+/// Поднимает изолированный PostgreSQL 18 в Docker для интеграционных тестов.
 /// </summary>
 public sealed class PostgresDatabaseFixture : IAsyncLifetime
 {
     private PostgreSqlContainer? _container;
+    private string? _connectionString;
     private NpgsqlDataSource? _dataSource;
 
     /// <summary>
@@ -29,9 +30,23 @@ public sealed class PostgresDatabaseFixture : IAsyncLifetime
     }
 
     /// <summary>
-    /// Запускает контейнер PostgreSQL 18 и создаёт тестовую схему с таблицей.
+    /// Возвращает строку подключения запущенного тестового контейнера.
     /// </summary>
-    /// <returns>Задача запуска контейнера и подготовки схемы.</returns>
+    /// <exception cref="InvalidOperationException">Фикстура ещё не запущена или уже освобождена.</exception>
+    public string ConnectionString
+    {
+        get
+        {
+            // Строка подключения относится к контейнеру и существует только между его запуском и освобождением.
+            return _connectionString ?? throw new InvalidOperationException(
+                "Строка подключения доступна только после запуска фикстуры и до её освобождения.");
+        }
+    }
+
+    /// <summary>
+    /// Запускает контейнер PostgreSQL 18 и создаёт источник данных.
+    /// </summary>
+    /// <returns>Задача запуска контейнера и создания источника данных.</returns>
     public async Task InitializeAsync()
     {
         // Передаём образ в конструктор: в Testcontainers 4.17 параметризованный конструктор заменяет устаревший пустой.
@@ -41,21 +56,8 @@ public sealed class PostgresDatabaseFixture : IAsyncLifetime
         await _container.StartAsync().ConfigureAwait(false);
 
         // Строка подключения содержит динамический порт контейнера и не хранится в репозитории.
-        _dataSource = NpgsqlDataSource.Create(_container.GetConnectionString());
-
-        // Создаём только тестовую схему и таблицу; роль и базу создаёт сам контейнер.
-        await using NpgsqlConnection connection = await _dataSource.OpenConnectionAsync().ConfigureAwait(false);
-        // Первичный ключ отложенный: T15 вставляет дубликат и ждёт ошибки именно на COMMIT.
-        await using var command = new NpgsqlCommand(
-            """
-            CREATE SCHEMA anonymizer_integration;
-            CREATE TABLE anonymizer_integration.transaction_probes (
-                id integer PRIMARY KEY DEFERRABLE INITIALLY DEFERRED,
-                payload text NOT NULL
-            );
-            """,
-            connection);
-        await command.ExecuteNonQueryAsync().ConfigureAwait(false);
+        _connectionString = _container.GetConnectionString();
+        _dataSource = NpgsqlDataSource.Create(_connectionString);
     }
 
     /// <summary>
@@ -74,6 +76,9 @@ public sealed class PostgresDatabaseFixture : IAsyncLifetime
         }
         finally
         {
+            // Строка подключения относится к остановленному контейнеру и больше не должна отдаваться.
+            _connectionString = null;
+
             // Контейнер останавливаем даже при ошибке освобождения источника данных.
             if (_container is not null)
             {
