@@ -14,6 +14,8 @@ namespace Anonymizer.Integration.Tests.Identity;
 [Trait("Category", "Integration")]
 public sealed class IdentityDatabaseTests : IClassFixture<PostgresDatabaseFixture>
 {
+    private static readonly string[] _expectedRoles = ["Admin", "User"];
+
     private readonly PostgresDatabaseFixture _fixture;
 
     /// <summary>
@@ -35,7 +37,7 @@ public sealed class IdentityDatabaseTests : IClassFixture<PostgresDatabaseFixtur
     public async Task Migrate_CreatesIdentitySchemaAndSeedsRoles()
     {
         // Настраиваем контекст так же, как будет настраивать инфраструктура модуля.
-        var options = new DbContextOptionsBuilder<IdentityDbContext>()
+        DbContextOptions<IdentityDbContext> options = new DbContextOptionsBuilder<IdentityDbContext>()
             .UseNpgsql(
                 _fixture.ConnectionString,
                 npgsql => npgsql.MigrationsHistoryTable("__EFMigrationsHistory", "identity"))
@@ -51,7 +53,7 @@ public sealed class IdentityDatabaseTests : IClassFixture<PostgresDatabaseFixtur
             .OrderBy(role => role.Name)
             .Select(role => role.Name!)
             .ToListAsync();
-        Assert.Equal(new[] { "Admin", "User" }, roles);
+        Assert.Equal(_expectedRoles, roles);
 
         // Проверяем, что таблицы пользователей, ролей и сессий созданы в схеме identity.
         await using NpgsqlConnection connection = await _fixture.DataSource.OpenConnectionAsync();
@@ -60,12 +62,12 @@ public sealed class IdentityDatabaseTests : IClassFixture<PostgresDatabaseFixtur
             SELECT to_regclass('identity.users') IS NOT NULL
                AND to_regclass('identity.roles') IS NOT NULL
                AND to_regclass('identity.sessions') IS NOT NULL
-               AND to_regclass('identity.__EFMigrationsHistory') IS NOT NULL;
+               AND to_regclass('identity."__EFMigrationsHistory"') IS NOT NULL;
             """,
             connection);
         object? schemaExists = await command.ExecuteScalarAsync();
 
         // Все четыре объекта должны существовать после применения миграции.
-        Assert.Equal(true, Assert.IsType<bool>(schemaExists));
+        Assert.True(Assert.IsType<bool>(schemaExists));
     }
 }
