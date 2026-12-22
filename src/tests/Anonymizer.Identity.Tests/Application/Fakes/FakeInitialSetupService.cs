@@ -1,4 +1,5 @@
 using Anonymizer.Identity.Application.Abstractions;
+using Anonymizer.Identity.Application.Features.Setup;
 using Anonymizer.Identity.Domain.Users;
 
 namespace Anonymizer.Identity.Tests.Application.Fakes;
@@ -24,6 +25,15 @@ public sealed class FakeInitialSetupService : IInitialSetupService
     /// Возвращает или задаёт учётную запись, которую вернёт сервис.
     /// </summary>
     public User? Administrator { get; set; }
+
+    /// <summary>
+    /// Возвращает или задаёт причину отказа, которую вернёт сервис.
+    /// </summary>
+    /// <remarks>
+    /// Если значение задано, сервис возвращает <see cref="InitialSetupFailed"/> с этой причиной<br/>
+    /// вместо учётной записи или исхода «уже инициализировано».
+    /// </remarks>
+    public InitialSetupFailureReason? FailureReason { get; set; }
 
     /// <summary>
     /// Возвращает или задаёт исключение, выбрасываемое при вызове сервиса.
@@ -62,8 +72,8 @@ public sealed class FakeInitialSetupService : IInitialSetupService
     /// <param name="password">Пароль будущего администратора.</param>
     /// <param name="createdAtUtc">Момент создания учётной записи в UTC.</param>
     /// <param name="cancellationToken">Токен отмены операции.</param>
-    /// <returns>Задача с заранее заданной учётной записью или <see langword="null"/>.</returns>
-    public Task<User?> TryCreateAdministratorAsync(
+    /// <returns>Задача с заранее заданным вариантом <see cref="InitialSetupResult"/>.</returns>
+    public Task<InitialSetupResult> TryCreateAdministratorAsync(
         string email,
         string password,
         DateTimeOffset createdAtUtc,
@@ -85,7 +95,22 @@ public sealed class FakeInitialSetupService : IInitialSetupService
             throw ExceptionToThrow;
         }
 
-        // Возвращаем управляемый результат без обращения к базе данных.
-        return Task.FromResult(Administrator);
+        // Возвращаем ожидаемый отказ, если тест задал его причину.
+        if (FailureReason is { } reason)
+        {
+            InitialSetupResult failedResult = new InitialSetupFailed(reason);
+            return Task.FromResult(failedResult);
+        }
+
+        // Возвращаем созданную учётную запись, если тест задал её для успешного исхода.
+        if (Administrator is not null)
+        {
+            InitialSetupResult successResult = Administrator;
+            return Task.FromResult(successResult);
+        }
+
+        // По умолчанию имитируем уже выполненную настройку, как реальный сервис при существующих пользователях.
+        InitialSetupResult alreadyInitializedResult = new SetupAlreadyInitialized();
+        return Task.FromResult(alreadyInitializedResult);
     }
 }

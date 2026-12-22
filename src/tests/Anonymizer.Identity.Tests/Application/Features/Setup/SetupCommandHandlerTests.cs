@@ -1,7 +1,6 @@
 using Anonymizer.Identity.Application.Abstractions;
 using Anonymizer.Identity.Application.Common;
 using Anonymizer.Identity.Application.Features.Setup;
-using Anonymizer.Identity.Domain.Exceptions;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Tests.Application.Fakes;
@@ -63,7 +62,7 @@ public sealed class SetupCommandHandlerTests
     [Fact]
     public async Task HandleAsync_UsersAlreadyExist_ReturnsSetupAlreadyInitialized()
     {
-        // Сервис setup возвращает null, что по контракту означает уже выполненную настройку.
+        // Сервис setup возвращает исход «уже инициализировано», когда пользователи существуют.
         var setup = new FakeInitialSetupService { Administrator = null };
         SetupCommandHandler handler = CreateHandler(setup);
 
@@ -72,6 +71,28 @@ public sealed class SetupCommandHandlerTests
 
         // Ожидаем соответствующий исход; откат транзакции выполняет сервис.
         Assert.IsType<SetupAlreadyInitialized>(result.Value);
+        Assert.Equal(1, setup.CallCount);
+    }
+
+    /// <summary>
+    /// Проверяет, что ожидаемый отказ сервиса setup возвращается как InitialSetupFailed без исключения.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_SetupServiceReturnsFailure_ReturnsSameFailure()
+    {
+        // Сервис сообщает, что не смог назначить роль, ожидаемым вариантом union-результата.
+        var setup = new FakeInitialSetupService
+        {
+            FailureReason = InitialSetupFailureReason.RoleAssignmentFailed
+        };
+        SetupCommandHandler handler = CreateHandler(setup);
+
+        // Выполняем команду и проверяем, что причина отказа дошла до результата сценария.
+        SetupResult result = await handler.HandleAsync(new SetupCommand(_validEmail, _validPassword), CancellationToken.None);
+
+        // Исключения нет, а причина отказа сохранена без изменений.
+        InitialSetupFailed failed = Assert.IsType<InitialSetupFailed>(result.Value);
+        Assert.Equal(InitialSetupFailureReason.RoleAssignmentFailed, failed.Reason);
         Assert.Equal(1, setup.CallCount);
     }
 
@@ -128,14 +149,14 @@ public sealed class SetupCommandHandlerTests
     }
 
     /// <summary>
-    /// Проверяет, что отсутствие email у созданного администратора приводит к InvalidEmail до возврата DTO.
+    /// Проверяет, что отсутствие email у созданного администратора даёт отказ InvalidEmail до возврата DTO.
     /// </summary>
     /// <param name="email">Отсутствующее или пробельное значение email.</param>
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public async Task HandleAsync_CreatedAdministratorWithoutEmail_ThrowsInvalidEmail(string? email)
+    public async Task HandleAsync_CreatedAdministratorWithoutEmail_ReturnsInvalidEmailFailure(string? email)
     {
         // Подменяем email созданной учётной записи, имитируя несогласованность данных из хранилища.
         var setup = new FakeInitialSetupService();
@@ -144,12 +165,12 @@ public sealed class SetupCommandHandlerTests
         setup.Administrator = administrator;
         SetupCommandHandler handler = CreateHandler(setup);
 
-        // Ожидаем типизированную доменную ошибку до формирования DTO.
-        IdentityDomainException exception = await Assert.ThrowsAsync<IdentityDomainException>(
-            () => handler.HandleAsync(new SetupCommand(_validEmail, _validPassword), CancellationToken.None));
+        // Ожидаем ожидаемый отказ до формирования DTO, без исключения.
+        SetupResult result = await handler.HandleAsync(new SetupCommand(_validEmail, _validPassword), CancellationToken.None);
 
-        // Проверяем код ошибки и факт вызова сервиса.
-        Assert.Equal(IdentityDomainErrorCode.InvalidEmail, exception.Code);
+        // Проверяем причину отказа и факт вызова сервиса.
+        InitialSetupFailed failed = Assert.IsType<InitialSetupFailed>(result.Value);
+        Assert.Equal(InitialSetupFailureReason.InvalidEmail, failed.Reason);
         Assert.Equal(1, setup.CallCount);
     }
 

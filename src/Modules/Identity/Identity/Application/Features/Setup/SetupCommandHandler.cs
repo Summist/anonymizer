@@ -1,7 +1,6 @@
 using Anonymizer.BuildingBlocks.CQRS;
 using Anonymizer.Identity.Application.Abstractions;
 using Anonymizer.Identity.Application.Common;
-using Anonymizer.Identity.Domain.Exceptions;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
 
@@ -55,15 +54,14 @@ public sealed class SetupCommandHandler : ICommandHandler<SetupCommand, SetupRes
     /// <param name="cancellationToken">Токен отмены операции.</param>
     /// <returns>
     /// <see cref="UserDto"/> созданного администратора, <see cref="SetupAlreadyInitialized"/> при уже существующих пользователях<br/>
-    /// или <see cref="ValidationFailed"/> при некорректном вводе.
+    /// <see cref="ValidationFailed"/> при некорректном вводе или <see cref="InitialSetupFailed"/> при ожидаемом отказе сервиса.
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="command"/> равен <see langword="null"/>.</exception>
-    /// <exception cref="IdentityDomainException">
-    /// Созданная учётная запись не содержит email.<br/>
-    /// Код ошибки — <see cref="IdentityDomainErrorCode.InvalidEmail"/>.
-    /// </exception>
     /// <exception cref="OperationCanceledException">
     /// Операция отменена через <paramref name="cancellationToken"/>.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// Сервис первичной настройки вернул вариант результата, неизвестный контракту <see cref="InitialSetupResult"/>.
     /// </exception>
     public async Task<SetupResult> HandleAsync(SetupCommand command, CancellationToken cancellationToken)
     {
@@ -83,23 +81,35 @@ public sealed class SetupCommandHandler : ICommandHandler<SetupCommand, SetupRes
         // Фиксируем момент создания до вызова сервиса; транзакцию и блокировку открывает сам сервис.
         DateTimeOffset createdAtUtc = _timeProvider.GetUtcNow();
 
-        // Сервис атомарно пытается создать администратора; null означает, что пользователи уже существуют.
-        User? administrator = await _setup
+        // Сервис атомарно пытается создать администратора и возвращает ожидаемый исход вариантом union-результата.
+        InitialSetupResult setupResult = await _setup
             .TryCreateAdministratorAsync(command.Email, command.Password, createdAtUtc, cancellationToken)
             .ConfigureAwait(false);
-        if (administrator is null)
+
+        // Ожидаемый отказ UserManager или доменной проверки возвращаем вызывающему коду без исключения.
+        if (setupResult.Value is InitialSetupFailed failed)
         {
-            // Ожидаемый исход: транзакция и необходимый откат уже выполнены внутри сервиса.
-            return new SetupAlreadyInitialized();
+            return failed;
         }
 
-        // Проверяем email созданной учётной записи до возврата результата клиенту.
+        // Пользователи уже существуют: возвращаем соответствующий исход для HTTP-границы.
+        if (setupResult.Value is SetupAlreadyInitialized alreadyInitialized)
+        {
+            return alreadyInitialized;
+        }
+
+        // Защищает от нарушения контракта сервиса: любой другой исход должен быть созданной учётной записью.
+        if (setupResult.Value is not User administrator)
+        {
+            throw new InvalidOperationException(
+                "Сервис первичной настройки вернул неизвестный вариант результата.");
+        }
+
+        // Не отдаём DTO с пустым email: такой результат возможен только при нарушении доменного инварианта.
         string? email = administrator.Email;
         if (string.IsNullOrWhiteSpace(email))
         {
-            throw new IdentityDomainException(
-                IdentityDomainErrorCode.InvalidEmail,
-                "Учётная запись администратора не содержит email.");
+            return new InitialSetupFailed(InitialSetupFailureReason.InvalidEmail);
         }
 
         // Возвращаем снимок созданного администратора; неявное преобразование в union выполнит компилятор.
