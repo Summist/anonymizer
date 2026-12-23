@@ -9,7 +9,8 @@ namespace Anonymizer.Identity.Application.Abstractions;
 /// <remarks>
 /// Успешный исход содержит созданную доменную учётную запись <see cref="User"/>;<br/>
 /// если пользователи уже существуют, возвращается <see cref="SetupAlreadyInitialized"/>;<br/>
-/// ожидаемый отказ <c>UserManager</c> или доменной проверки даёт <see cref="InitialSetupFailed"/>.<br/>
+/// ожидаемый отказ <c>UserManager</c> или доменной проверки профиля даёт <see cref="InitialSetupFailed"/><br/>
+/// с причиной из <see cref="InitialSetupFailureReason"/>.<br/>
 /// Тип объявлен <see langword="readonly"/>: синтезируемая компилятором структура не изменяется после создания.
 /// </remarks>
 public readonly union InitialSetupResult(User, SetupAlreadyInitialized, InitialSetupFailed);

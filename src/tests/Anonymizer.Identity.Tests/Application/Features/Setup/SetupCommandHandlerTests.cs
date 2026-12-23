@@ -341,13 +341,16 @@ public sealed class SetupCommandHandlerTests
     private static User CreateAdministrator()
     {
         // Домен создаёт администратора с тем же профилем, что и команда по умолчанию.
-        return User.Create(
+        UserCreateResult result = User.Create(
             _validEmail,
             _validUsername,
             _validFirstName,
             _validLastName,
             _validPatronymic,
             _createdAtUtc);
+
+        // Фейку нужен созданный администратор; успешный вариант фабрики должен содержать сущность User.
+        return Assert.IsType<User>(result.Value);
     }
 
     /// <summary>

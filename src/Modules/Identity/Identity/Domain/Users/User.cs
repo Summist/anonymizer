@@ -88,16 +88,16 @@ public sealed class User : IdentityUser<Guid>
     /// Отчество пользователя или <see langword="null"/>; пустая или пробельная строка становится <see langword="null"/>.
     /// </param>
     /// <param name="createdAtUtc">Момент создания учётной записи в UTC.</param>
-    /// <returns>Новая активная учётная запись с идентификатором версии 7.</returns>
-    /// <exception cref="IdentityDomainException">
-    /// Нарушен доменный инвариант одного из полей профиля.<br/>
-    /// Коды ошибок — <see cref="IdentityDomainErrorCode.InvalidEmail"/>,
-    /// <see cref="IdentityDomainErrorCode.InvalidUsername"/>,
-    /// <see cref="IdentityDomainErrorCode.InvalidFirstName"/>,
-    /// <see cref="IdentityDomainErrorCode.InvalidLastName"/> и
-    /// <see cref="IdentityDomainErrorCode.InvalidPatronymic"/>.
-    /// </exception>
-    public static User Create(
+    /// <returns>
+    /// <see cref="UserCreateResult"/>: новая активная учётная запись с идентификатором версии 7<br/>
+    /// или <see cref="UserValidationFailed"/> с кодом нарушенного правила профиля.
+    /// </returns>
+    /// <remarks>
+    /// Ожидаемый невалидный профиль возвращается вариантом <see cref="UserValidationFailed"/> и не выражается<br/>
+    /// исключением или <see langword="null"/>. Проверяются email, username, имя, фамилия и необязательное<br/>
+    /// отчество; при нескольких нарушениях возвращается код первого проверенного правила.
+    /// </remarks>
+    public static UserCreateResult Create(
         string email,
         string username,
         string firstName,
@@ -108,18 +108,14 @@ public sealed class User : IdentityUser<Guid>
         // Проверяем базовый доменный инвариант email до создания Identity-сущности.
         if (string.IsNullOrWhiteSpace(email))
         {
-            throw new IdentityDomainException(
-                IdentityDomainErrorCode.InvalidEmail,
-                "Email пользователя не может быть пустым.");
+            return new UserValidationFailed(IdentityDomainErrorCode.InvalidEmail);
         }
 
         // Email обрезаем по краям и ограничиваем длиной, согласованной со схемой БД.
         string trimmedEmail = email.Trim();
         if (trimmedEmail.Length > MaxEmailLength)
         {
-            throw new IdentityDomainException(
-                IdentityDomainErrorCode.InvalidEmail,
-                $"Email пользователя не может быть длиннее {MaxEmailLength} символов.");
+            return new UserValidationFailed(IdentityDomainErrorCode.InvalidEmail);
         }
 
         // Username обрезаем и проверяем длину вместе с разрешённым латинским набором символов.
@@ -127,22 +123,29 @@ public sealed class User : IdentityUser<Guid>
         if (trimmedUsername.Length is < MinUsernameLength or > MaxUsernameLength
             || !trimmedUsername.All(AllowedUsernameCharacters.Contains))
         {
-            throw new IdentityDomainException(
-                IdentityDomainErrorCode.InvalidUsername,
-                $"Username должен содержать от {MinUsernameLength} до {MaxUsernameLength} символов "
-                + "и состоять только из латинских букв, цифр, точки, дефиса и подчёркивания.");
+            return new UserValidationFailed(IdentityDomainErrorCode.InvalidUsername);
         }
 
-        // Имя и фамилия обязательны; отчество необязательно и нормализуется в null при отсутствии.
-        string normalizedFirstName = NormalizeAndValidateName(
-            firstName,
-            IdentityDomainErrorCode.InvalidFirstName,
-            "Имя");
-        string normalizedLastName = NormalizeAndValidateName(
-            lastName,
-            IdentityDomainErrorCode.InvalidLastName,
-            "Фамилия");
-        string? normalizedPatronymic = NormalizeOptionalName(patronymic);
+        // Имя обязательно: нормализуем пробелы и проверяем длину с допустимыми символами.
+        string normalizedFirstName = NormalizeName(firstName);
+        if (!IsValidName(normalizedFirstName, required: true))
+        {
+            return new UserValidationFailed(IdentityDomainErrorCode.InvalidFirstName);
+        }
+
+        // Фамилия обязательна и проверяется по тем же правилам, что имя.
+        string normalizedLastName = NormalizeName(lastName);
+        if (!IsValidName(normalizedLastName, required: true))
+        {
+            return new UserValidationFailed(IdentityDomainErrorCode.InvalidLastName);
+        }
+
+        // Отчество необязательно: пустое значение допустимо, заданное проверяется как имя и фамилия.
+        string normalizedPatronymic = NormalizeName(patronymic);
+        if (!IsValidName(normalizedPatronymic, required: false))
+        {
+            return new UserValidationFailed(IdentityDomainErrorCode.InvalidPatronymic);
+        }
 
         // Создаём учётную запись с заданными идентификатором, полями профиля и активностью.
         return new User
@@ -152,7 +155,7 @@ public sealed class User : IdentityUser<Guid>
             UserName = trimmedUsername,
             FirstName = normalizedFirstName,
             LastName = normalizedLastName,
-            Patronymic = normalizedPatronymic,
+            Patronymic = normalizedPatronymic.Length == 0 ? null : normalizedPatronymic,
             IsActive = true,
             CreatedAtUtc = createdAtUtc
         };
@@ -182,92 +185,18 @@ public sealed class User : IdentityUser<Guid>
     }
 
     /// <summary>
-    /// Нормализует обязательное имя или фамилию и проверяет допустимые символы.
+    /// Нормализует значение ФИО: обрезает пробелы по краям и схлопывает повторные пробелы внутри.
     /// </summary>
-    /// <param name="value">Исходное значение имени или фамилии.</param>
-    /// <param name="errorCode">Код доменной ошибки для этого поля.</param>
-    /// <param name="fieldName">Название поля для понятного сообщения об ошибке.</param>
-    /// <returns>Обрезанное значение со схлопнутыми пробелами.</returns>
-    /// <exception cref="IdentityDomainException">
-    /// Поле пустое, длиннее предела или содержит недопустимые символы;<br/>
-    /// код ошибки — <paramref name="errorCode"/>.
-    /// </exception>
-    private static string NormalizeAndValidateName(
-        string value,
-        IdentityDomainErrorCode errorCode,
-        string fieldName)
+    /// <param name="value">Исходное значение поля ФИО или <see langword="null"/>.</param>
+    /// <returns>Нормализованная строка; пустая строка, если значение отсутствует или состоит из пробелов.</returns>
+    private static string NormalizeName(string? value)
     {
-        // Отсутствующее, пробельное или слишком длинное значение отклоняем до нормализации.
+        // Отсутствующее или пробельное значение приводим к пустой строке для единой проверки длины.
         if (string.IsNullOrWhiteSpace(value))
         {
-            throw new IdentityDomainException(errorCode, $"{fieldName} не может быть пустым.");
+            return string.Empty;
         }
 
-        // Обрезаем края и схлопываем повторные пробелы, чтобы в БД попадало каноническое значение.
-        string normalized = NormalizeName(value);
-        if (normalized.Length > MaxNameLength)
-        {
-            throw new IdentityDomainException(
-                errorCode,
-                $"{fieldName} не может быть длиннее {MaxNameLength} символов.");
-        }
-
-        // Допускаем буквы Unicode, обычный пробел, дефис и апостроф; остальные символы отклоняем.
-        if (!normalized.All(IsAllowedNameCharacter))
-        {
-            throw new IdentityDomainException(
-                errorCode,
-                $"{fieldName} может содержать только буквы, пробелы, дефис и апостроф.");
-        }
-
-        // Возвращаем каноническое значение для сохранения в сущности.
-        return normalized;
-    }
-
-    /// <summary>
-    /// Нормализует необязательное отчество и проверяет допустимые символы, если оно задано.
-    /// </summary>
-    /// <param name="value">Исходное значение отчества или <see langword="null"/>.</param>
-    /// <returns>Каноническое отчество или <see langword="null"/>, если оно не задано.</returns>
-    /// <exception cref="IdentityDomainException">
-    /// Заданное отчество длиннее предела или содержит недопустимые символы;<br/>
-    /// код ошибки — <see cref="IdentityDomainErrorCode.InvalidPatronymic"/>.
-    /// </exception>
-    private static string? NormalizeOptionalName(string? value)
-    {
-        // Пустая или пробельная строка означает отсутствие отчества.
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return null;
-        }
-
-        // Непустое отчество нормализуем и проверяем по тем же правилам, что имя и фамилию.
-        string normalized = NormalizeName(value);
-        if (normalized.Length > MaxNameLength)
-        {
-            throw new IdentityDomainException(
-                IdentityDomainErrorCode.InvalidPatronymic,
-                $"Отчество не может быть длиннее {MaxNameLength} символов.");
-        }
-
-        // Запрещаем цифры, знаки препинания и управляющие символы в отчестве.
-        if (!normalized.All(IsAllowedNameCharacter))
-        {
-            throw new IdentityDomainException(
-                IdentityDomainErrorCode.InvalidPatronymic,
-                "Отчество может содержать только буквы, пробелы, дефис и апостроф.");
-        }
-
-        return normalized;
-    }
-
-    /// <summary>
-    /// Обрезает пробелы по краям и заменяет последовательности обычных пробелов одним пробелом.
-    /// </summary>
-    /// <param name="value">Уже проверенная непустая строка.</param>
-    /// <returns>Нормализованная строка для сохранения.</returns>
-    private static string NormalizeName(string value)
-    {
         // Сначала убираем пробелы по краям; внутренние управляющие символы не маскируем.
         string trimmed = value.Trim();
         var builder = new StringBuilder(trimmed.Length);
@@ -292,6 +221,27 @@ public sealed class User : IdentityUser<Guid>
         }
 
         return builder.ToString();
+    }
+
+    /// <summary>
+    /// Проверяет длину и допустимые символы нормализованного значения ФИО.
+    /// </summary>
+    /// <param name="normalized">Нормализованное значение, полученное из <see cref="NormalizeName"/>.</param>
+    /// <param name="required">Обязательно ли непустое значение.</param>
+    /// <returns>
+    /// <see langword="true"/>, если значение допустимо: непустое для обязательного поля,<br/>
+    /// не длиннее <see cref="MaxNameLength"/> и содержит только буквы Unicode, пробел, дефис или апостроф.
+    /// </returns>
+    private static bool IsValidName(string normalized, bool required)
+    {
+        // Пустая строка допустима только для необязательного отчества.
+        if (normalized.Length == 0)
+        {
+            return !required;
+        }
+
+        // Проверяем границу длины и запрещаем цифры, знаки препинания и управляющие символы.
+        return normalized.Length <= MaxNameLength && normalized.All(IsAllowedNameCharacter);
     }
 
     /// <summary>

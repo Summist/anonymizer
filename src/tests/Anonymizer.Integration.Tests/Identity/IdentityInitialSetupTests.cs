@@ -230,6 +230,86 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
     }
 
     /// <summary>
+    /// Проверяет, что невалидный профиль возвращает отказ с причиной нарушения и откатывает транзакцию.
+    /// </summary>
+    /// <param name="email">Email будущего администратора.</param>
+    /// <param name="username">Username будущего администратора.</param>
+    /// <param name="firstName">Имя будущего администратора.</param>
+    /// <param name="lastName">Фамилия будущего администратора.</param>
+    /// <param name="patronymic">Отчество будущего администратора или <see langword="null"/>.</param>
+    /// <param name="expectedReason">Ожидаемая причина отказа в варианте <see cref="InitialSetupFailed"/>.</param>
+    /// <returns>Задача асинхронной проверки доменного отказа профиля и отката.</returns>
+    [Theory]
+    [InlineData(
+        "",
+        _adminUsername,
+        _adminFirstName,
+        _adminLastName,
+        _adminPatronymic,
+        InitialSetupFailureReason.InvalidEmail)]
+    [InlineData(
+        _adminEmail,
+        "ab",
+        _adminFirstName,
+        _adminLastName,
+        _adminPatronymic,
+        InitialSetupFailureReason.InvalidUsername)]
+    [InlineData(
+        _adminEmail,
+        _adminUsername,
+        "Иван2",
+        _adminLastName,
+        _adminPatronymic,
+        InitialSetupFailureReason.InvalidFirstName)]
+    [InlineData(
+        _adminEmail,
+        _adminUsername,
+        _adminFirstName,
+        "Иванов2",
+        _adminPatronymic,
+        InitialSetupFailureReason.InvalidLastName)]
+    [InlineData(
+        _adminEmail,
+        _adminUsername,
+        _adminFirstName,
+        _adminLastName,
+        "Петрович2",
+        InitialSetupFailureReason.InvalidPatronymic)]
+    public async Task TryCreateAdministratorAsync_InvalidProfile_ReturnsMappedFailureAndRollsBack(
+        string email,
+        string username,
+        string firstName,
+        string lastName,
+        string? patronymic,
+        InitialSetupFailureReason expectedReason)
+    {
+        // Готовим отдельную пустую БД, чтобы проверить и отказ, и отсутствие сохранённых строк.
+        string connectionString = await CreateDatabaseAsync();
+        await using ServiceProvider provider = CreateProvider(connectionString);
+        await MigrateAsync(provider);
+
+        // Вызываем setup с невалидным профилем: доменная фабрика возвращает UserValidationFailed.
+        InitialSetupResult result = await RunSetupAsync(
+            provider,
+            email,
+            username,
+            _adminPassword,
+            firstName,
+            lastName,
+            patronymic);
+
+        // Ожидаем ожидаемый отказ с сопоставленной причиной без исключения и без создания пользователя.
+        InitialSetupFailed failed = Assert.IsType<InitialSetupFailed>(result.Value);
+        Assert.Equal(expectedReason, failed.Reason);
+        await using AsyncServiceScope verificationScope = provider.CreateAsyncScope();
+        IdentityDbContext verificationContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        int userCount = await verificationContext.Users.AsNoTracking().CountAsync();
+        int userRoleCount = await verificationContext.UserRoles.AsNoTracking().CountAsync();
+        Assert.Equal(0, userCount);
+        Assert.Equal(0, userRoleCount);
+    }
+
+    /// <summary>
     /// Проверяет, что email с апострофом, допустимый валидатором Setup, успешно создаёт администратора.
     /// </summary>
     /// <returns>Задача асинхронной проверки согласованности email-политики Application и Identity.</returns>

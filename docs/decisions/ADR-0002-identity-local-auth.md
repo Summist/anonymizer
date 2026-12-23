@@ -50,8 +50,14 @@ Identity Core закрывает учётные записи, пароли, но
   `Create`, `IsActiveAt`, `Revoke`;
 - у `User`, `Role` и `Session` закрытые конструкторы и фабричные методы;
   инварианты проверяются в домене;
-- нарушения инвариантов выражаются `IdentityDomainException` с
-  `IdentityDomainErrorCode` в `Domain/Exceptions/`.
+- невалидный пользовательский ввод в доменной фабрике `User.Create` возвращает
+  union `UserCreateResult(User, UserValidationFailed)` с `IdentityDomainErrorCode`
+  в варианте отказа; бизнес-отказ не выражается исключением;
+- `IdentityDomainException` с `IdentityDomainErrorCode` остаётся для ошибок
+  программирования и внутренних инвариантов (`Session.Create`/`Revoke`,
+  `Role.Create`/`ToRoleName`), а также для повреждённых данных при чтении
+  (`GetCurrentUser`, `IUserRepository.GetRoleAsync`); технические сбои БД, EF,
+  сети и отмена остаются исключениями.
 
 Ограничение: публичные сеттеры `IdentityUser`/`IdentityRole` унаследованы и
 нужны Identity и EF Core; полностью инкапсулировать их нельзя без отказа от

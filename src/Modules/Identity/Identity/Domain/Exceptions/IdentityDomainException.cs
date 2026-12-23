@@ -4,8 +4,12 @@ namespace Anonymizer.Identity.Domain.Exceptions;
 /// Представляет нарушение доменного инварианта модуля Identity.
 /// </summary>
 /// <remarks>
-/// Исключение предназначено для ошибок программирования и некорректного состояния домена.<br/>
-/// Ожидаемые ошибки пользовательского ввода выражаются вариантами результатов сценариев.
+/// Исключение предназначено только для ошибок программирования, внутренних инвариантов<br/>
+/// (<see cref="Anonymizer.Identity.Domain.Sessions.Session"/>, <see cref="Anonymizer.Identity.Domain.Roles.Role"/>)
+/// и некорректного состояния домена.<br/>
+/// Ожидаемые бизнес-отказы пользовательского ввода, включая невалидный профиль в<br/>
+/// <see cref="Anonymizer.Identity.Domain.Users.User.Create"/>, выражаются вариантами union-результатов,
+/// а не этим исключением.
 /// </remarks>
 public sealed class IdentityDomainException : InvalidOperationException
 {
