@@ -125,7 +125,7 @@
   репозитории и транзакции остаются в инфраструктуре модулей; будущие общие
   адаптеры (Redis, Outbox) добавляются каталогами внутри
   `Anonymizer.Infrastructure` по мере реальной потребности. Описание — в
-  `src/Infrastructure/Anonymizer.Infrastructure/README.md`.
+  `src/Infrastructure/README.md`.
 - `Anonymizer.Integration.Tests` содержит 12 тестовых случаев `Web.Api` на
   реальном PostgreSQL 18 через `Testcontainers.PostgreSql 4.17.0`: health-check
   (live, ready 200/503, таймаут, OpenAPI в Development и его отсутствие вне
@@ -153,8 +153,8 @@
   `Microsoft.Extensions.DependencyInjection.Abstractions`
   отдельно не подключается: в .NET 11 его сборка входит в базовый
   `Microsoft.NETCore.App`, а явная ссылка отклоняется restore с `NU1510`.
-  Добавлен `src/Infrastructure/README.md` о слое инфраструктуры и будущих
-  адаптерах; README проекта описывает регистрацию источника данных в DI.
+  `src/Infrastructure/README.md` описывает слой инфраструктуры, будущие
+  адаптеры, состав проекта и регистрацию источника данных в DI.
 - Добавлен `src/Hosts/Anonymizer.Web.Api` (`Microsoft.NET.Sdk.Web`, `net11.0`):
   тонкий композиционный корень без MVC-контроллеров, Carter/FastEndpoints,
   Identity, rate limiting, Scalar/Swagger UI и бизнес-эндпоинтов. `Program.cs`

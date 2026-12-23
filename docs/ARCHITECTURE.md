@@ -79,8 +79,8 @@ flowchart LR
 `Anonymizer.Integration.Tests`, а в ветке T-0008 — `Anonymizer.Anonymization`
 с доменным ядром `Domain`, `Anonymizer.Anonymization.Tests` и
 `Anonymizer.Benchmarks`; остальные проекты появятся при реализации. README
-есть у `BuildingBlocks`, слоя `src/Infrastructure/`, проектов
-`Infrastructure` и `Web.Api` и модуля `Anonymization`.
+есть у `BuildingBlocks`, слоя `src/Infrastructure/`, проекта `Web.Api` и
+модуля `Anonymization`.
 
 ## Модули
 
@@ -150,7 +150,7 @@ flowchart LR
 инфраструктуре соответствующих модулей. Будущие общие адаптеры (например,
 `Redis/`, `Outbox/`) добавляются каталогами внутри `Anonymizer.Infrastructure`
 по мере реальной потребности. Состав и правила слоя описаны в
-`src/Infrastructure/README.md` и README проекта.
+`src/Infrastructure/README.md`.
 
 ## Web.Api
 

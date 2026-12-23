@@ -92,7 +92,7 @@ Health-маршруты регистрируются отдельной груп
 `AddOpenApi()` и `MapOpenApi()` вызываются только при
 `builder.Environment.IsDevelopment()` / `app.Environment.IsDevelopment()`.
 Документ доступен по `/openapi/v1.json` и содержит health-маршруты.
-Scalar/Swagger UI в T-0005 не подключаются.
+Scalar/Swagger UI не подключены.
 
 ## Тесты
 
@@ -110,7 +110,7 @@ dotnet test src/Anonymizer.slnx --no-build -v:q --filter "Category=Integration"
 
 ## Границы
 
-В T-0005 не входят: Identity, аутентификация и авторизация, rate limiting,
-бизнес-эндпоинты и модули, Scalar/Swagger UI, MVC-контроллеры,
-Carter/FastEndpoints, фоновые задания и SPA. `Program.cs` остаётся только
-композицией: конфигурация, сервисы, middleware и карта эндпоинтов.
+Сейчас в хосте нет: Identity, аутентификации и авторизации, rate limiting,
+бизнес-эндпоинтов и подключённых модулей, Scalar/Swagger UI,
+MVC-контроллеров, Carter/FastEndpoints, фоновых заданий и SPA. `Program.cs`
+остаётся только композицией: конфигурация, сервисы и карта эндпоинтов.

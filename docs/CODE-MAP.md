@@ -4,12 +4,12 @@
 > с контрактами CQRS, `Anonymizer.Infrastructure` с общей инфраструктурой
 > PostgreSQL и DI-регистрацией, минимальный хост `Anonymizer.Web.Api` с
 > health-check, `Anonymizer.Integration.Tests` с интеграционными тестами на
-> Testcontainers, а в ветке T-0008 — `Anonymizer.Anonymization` с доменным
-> ядром, `Anonymizer.Anonymization.Tests` и стенд `Anonymizer.Benchmarks`.
+> Testcontainers, `Anonymizer.Anonymization` с доменным ядром,
+> `Anonymizer.Anonymization.Tests` и стенд `Anonymizer.Benchmarks`.
 > Остальные проекты и каталоги из дерева ниже — целевые.
 > Каноническое описание архитектуры — [ARCHITECTURE.md](ARCHITECTURE.md),
-> решения — [ADR-0000](decisions/ADR-0000-current-solution.md) и
-> [ADR-0002](decisions/ADR-0002-identity-local-auth.md); ADR-0001 исторический;
+> решения — [ADR-0000](decisions/ADR-0000-current-solution.md),
+> [ADR-0001](decisions/ADR-0001-postgres-infrastructure.md) (исторический) и
 > [ADR-0003](decisions/ADR-0003-anonymization-domain.md) — домен и стенд.
 
 ## Целевое дерево
@@ -21,8 +21,8 @@ src/
 │   ├── README.md
 │   └── Anonymizer.BuildingBlocks/      CQRS/
 ├── Infrastructure/
-│   ├── README.md                        назначение слоя и будущие адаптеры
-│   └── Anonymizer.Infrastructure/        README.md, Postgres/README.md, Postgres/DependencyInjection/
+│   ├── README.md                        назначение, состав, DI и границы инфраструктуры
+│   └── Anonymizer.Infrastructure/        Postgres/DependencyInjection/
 ├── Modules/
 │   ├── Identity/
 │   │   ├── README.md
@@ -83,9 +83,9 @@ docs/                                   документация и ADR
 4. `src/Modules/Jobs/` — очередь и Worker.
 5. `src/Modules/Audit/` — журнал действий.
 6. `src/BuildingBlocks/` — общие технические примитивы и контракты.
-7. `src/Infrastructure/README.md` и
-   `src/Infrastructure/Anonymizer.Infrastructure/` — слой общих технических
-   адаптеров; `Postgres/DependencyInjection/` с расширением
+7. `src/Infrastructure/README.md` — назначение, состав и границы слоя общих
+   технических адаптеров; `src/Infrastructure/Anonymizer.Infrastructure/` —
+   проект с каталогом `Postgres/DependencyInjection/` и расширением
    `AddPostgresInfrastructure`, которое регистрирует `NpgsqlDataSource`.
 8. `src/tests/Anonymizer.Integration.Tests/` — интеграционные тесты на реальном
    PostgreSQL в контейнере Testcontainers: health-check, DI и хост Web.Api.

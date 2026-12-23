@@ -9,8 +9,6 @@
   <Folder Name="/Infrastructure/">
     <File Path="Infrastructure/README.md" />
     <Project Path="Infrastructure/Anonymizer.Infrastructure/Anonymizer.Infrastructure.csproj" />
-    <File Path="Infrastructure/Anonymizer.Infrastructure/README.md" />
-    <File Path="Infrastructure/Anonymizer.Infrastructure/Postgres/README.md" />
   </Folder>
   <Folder Name="/Modules/Anonymization/">
     <File Path="Modules/Anonymization/README.md" />

@@ -9,8 +9,8 @@
 > `PostgresTransactionScope`, `PostgresTransactionContext` удалены.
 > Инфраструктурный проект переименован в `Anonymizer.Infrastructure` и сейчас
 > содержит только регистрацию `NpgsqlDataSource` в каталоге `Postgres/`.
-> Актуальное описание — в [ARCHITECTURE.md](../../ARCHITECTURE.md) и
-> [README проекта](../../../src/Infrastructure/Anonymizer.Infrastructure/README.md).
+> Актуальное описание — в [ARCHITECTURE.md](../ARCHITECTURE.md) и
+> [README инфраструктуры](../../src/Infrastructure/README.md).
 > Из этого ADR сохраняет силу выбор Testcontainers и PostgreSQL 18 для
 > интеграционных тестов.
 

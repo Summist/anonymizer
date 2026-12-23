@@ -9,14 +9,14 @@
 
 | Проект | Назначение | Особенности запуска |
 |---|---|---|
+| `Anonymizer.Anonymization.Tests` | Доменные unit-тесты `Anonymization`: `TextRange`, `SourceText`, `Finding` | Без Docker; входят в `check.ps1 -Quick` |
 | `Anonymizer.Integration.Tests` | Интеграционные тесты PostgreSQL и `Web.Api`: health-check, DI, запуск хоста; в дальнейшем API и сквозные сценарии | Нужен Docker Desktop; PostgreSQL 18 поднимается через Testcontainers |
 
-По мере развития модулей появятся их тестовые проекты
-(`Anonymizer.Identity.Tests`, `Anonymizer.Projects.Tests`,
-`Anonymizer.Anonymization.Tests`, `Anonymizer.Jobs.Tests`,
-`Anonymizer.Audit.Tests`), а также `Anonymizer.Architecture.Tests` и
-`Anonymizer.Security.Tests`. Каждый новый проект добавляется в
-`src/Anonymizer.slnx` в папку `/tests/`.
+Сейчас в решении два тестовых проекта. По мере развития модулей появятся
+`Anonymizer.Identity.Tests`, `Anonymizer.Projects.Tests`,
+`Anonymizer.Jobs.Tests`, `Anonymizer.Audit.Tests`, а также
+`Anonymizer.Architecture.Tests` и `Anonymizer.Security.Tests`. Каждый новый
+проект добавляется в `src/Anonymizer.slnx` в папку `/tests/`.
 
 ## Запуск
 
@@ -25,6 +25,12 @@
 ```powershell
 dotnet restore src/Anonymizer.slnx
 dotnet build src/Anonymizer.slnx -c Debug --no-restore --nologo -v:m
+
+# Доменные unit-тесты Anonymization (без Docker)
+dotnet test src/tests/Anonymizer.Anonymization.Tests --no-build -v:q
+
+# Все тесты без интеграционных (без Docker)
+dotnet test src/Anonymizer.slnx --no-build -v:q --filter "Category!=Integration&Category!=E2E"
 
 # Только интеграционные тесты (нужен Docker Desktop)
 dotnet test src/Anonymizer.slnx --no-build -v:q --filter "Category=Integration"
@@ -38,6 +44,21 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Full
 
 `check.ps1 -Quick` исключает тесты с `Category=Integration` и `Category=E2E`.
 `check.ps1 -Full` запускает все тесты и требует запущенного Docker Desktop.
+
+## Доменные тесты Anonymization
+
+`Anonymizer.Anonymization.Tests/Domain` содержит 77 тестов:
+
+- `Domain/Text/TextRangeTests.cs` — инварианты непустого полуоткрытого
+  диапазона, координаты `long`, вложенность и пересечение, невалидный
+  `default`;
+- `Domain/Text/SourceTextTests.cs` — окно над строкой, глобальные координаты,
+  переводы строк, суррогатные пары и отсутствие исходного текста в ошибках;
+- `Domain/Findings/FindingTests.cs` — `Finding`, проверка категории и
+  невалидный `default`.
+
+Слоёв `Application`, `Infrastructure` и `Presentation` у модуля пока нет;
+тесты сценариев появятся в этом же проекте.
 
 ## Интеграционные тесты PostgreSQL
 
@@ -58,11 +79,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Full
 
 - `Anonymizer.Integration.Tests/PostgresDatabaseFixture.cs` — фикстура
   Testcontainers;
+- `Anonymizer.Integration.Tests/PostgresWebApiCollectionDefinition.cs` — общая
+  коллекция тестов с одним контейнером;
 - `Anonymizer.Integration.Tests/HealthEndpointsTests.cs`,
   `WebApiDependencyInjectionTests.cs`, `WebApiStartupTests.cs` — проверки
   `Web.Api`;
 - `Anonymizer.Integration.Tests/WebApiTestFactory.cs` — фабрика тестового
-  хоста.
+  хоста;
+- `Anonymizer.Integration.Tests/NonRespondingTcpServer.cs`,
+  `RecordingLoggerProvider.cs` — вспомогательные компоненты для проверки
+  таймаута и отсутствия утечек в логи.
 
 ## Правила
 

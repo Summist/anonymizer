@@ -21,7 +21,7 @@
   <img alt="Русский язык" src="https://img.shields.io/badge/язык-русский-2EA44F?style=for-the-badge" />
   <img alt="Российский продукт" src="https://img.shields.io/badge/продукт-российский-1F5FA8?style=for-the-badge" />
   <img alt="Лицензия Apache 2.0" src="https://img.shields.io/badge/лицензия-Apache--2.0-blue?style=for-the-badge&logo=apache&logoColor=white" />
-  <img alt="Статус: ранний каркас" src="https://img.shields.io/badge/статус-ранний%20каркас-orange?style=for-the-badge" />
+  <img alt="Статус: ранняя разработка" src="https://img.shields.io/badge/статус-ранняя%20разработка-orange?style=for-the-badge" />
 </p>
 
 <p>
@@ -41,9 +41,12 @@
 Единственный пользовательский интерфейс — **WebUI в браузере**. Загрузка, ревью находок, экспорт и восстановление оригиналов выполняются в одном веб-интерфейсе; отдельный десктоп-клиент не планируется.
 
 > [!IMPORTANT]
-> Сейчас этап 0: готовы документация и архитектурные решения, создан первый проект — библиотека `Anonymizer.BuildingBlocks` с контрактами CQRS и транзакций; production-реализаций пока нет. Актуальное состояние — в [docs/STATUS.md](docs/STATUS.md).
+> Сейчас ранний этап разработки. В `main` уже есть доменное ядро `Anonymization` (`TextRange`, `SourceText`, `Finding`), контракты CQRS в `BuildingBlocks`, общая инфраструктура PostgreSQL, минимальный `Web.Api` с health-check, тесты и стенд замеров. Слоя `Application`, адаптеров форматов, NER, ревью, маркеров, экспорта, восстановления, `Worker`, `Migrator`, WebUI и деплоя ещё нет. Подробности — в разделе [«Статус проекта»](#статус-проекта).
 
 ## Возможности
+
+Ниже — целевые возможности продукта; реализованное состояние описано в разделе
+[«Статус проекта»](#статус-проекта).
 
 | Возможность | Что даёт |
 |---|---|
@@ -56,6 +59,8 @@
 | **Безопасные умолчания** | Нет скрытых сетевых вызовов и телеметрии; обязательный антивирус работает по принципу fail-closed. |
 
 ## Как это работает
+
+Целевой сквозной поток; в текущем `main` он ещё не реализован целиком:
 
 ```mermaid
 flowchart LR
@@ -74,6 +79,8 @@ flowchart LR
 
 ## Стек
 
+Целевой стек:
+
 | Слой | Технологии |
 |---|---|
 | **WebUI** | React 19, TypeScript в строгом режиме, Vite |
@@ -82,9 +89,22 @@ flowchart LR
 | **Безопасность** | ClamAV, корпоративные AV-адаптеры и KMS/Vault — по плану |
 | **Документы** | TXT/MD, DOCX, XLSX, CSV; PDF и OCR — позже |
 
-Архитектура — модульный монолит по бизнес-модулям. `Web.Api` и `Worker` — тонкие хосты, `Migrator` применяет миграции; логика и данные разделены между `Identity`, `Projects`, `Anonymization`, `Jobs` и `Audit`. Каждый модуль публикует только контракты, владеет своей схемой PostgreSQL и имеет собственный README. CQRS-lite использует собственные абстракции, а фоновые задания и прогресс хранятся в PostgreSQL. Подробности — в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Архитектура — модульный монолит по бизнес-модулям. В целевом составе:
+модули `Identity`, `Projects`, `Anonymization`, `Jobs`, `Audit`; общие
+проекты `BuildingBlocks` и `Infrastructure`; хосты `Web.Api`, `Worker` и
+`Migrator`. Сейчас в решении есть `BuildingBlocks` (только CQRS-контракты),
+`Infrastructure` (регистрация `NpgsqlDataSource`), минимальный `Web.Api` и
+`Anonymization` с доменным ядром; остальные модули и хосты ещё не созданы.
+Каждый модуль публикует только контракты, владеет своей схемой PostgreSQL и
+имеет собственный README. CQRS-lite использует собственные абстракции, а
+фоновые задания и прогресс будут храниться в PostgreSQL. Подробности — в
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-**Модули:** `Identity` · `Projects` · `Anonymization` · `Jobs` · `Audit` · `BuildingBlocks`. У `BuildingBlocks` уже есть README с назначением и границами; README остальных модулей появятся вместе с их кодом.
+**Модули:** `Identity` · `Projects` · `Anonymization` · `Jobs` · `Audit`.
+Сейчас код есть только у `Anonymization` (доменное ядро); `BuildingBlocks` и
+`Infrastructure` — общие библиотеки, а не бизнес-модули. README есть у
+`Anonymization`, `BuildingBlocks`, `Infrastructure`, `Web.Api`, тестов и стенда
+замеров.
 
 <!--
   Демонстрация: после первого сквозного сценария добавить сюда GIF интерфейса,
@@ -93,28 +113,65 @@ flowchart LR
 
 ## Статус проекта
 
-Проект находится на **этапе 0 — «Каркас и правила игры»**. Уже есть документация, единый ADR-0000, архитектурные решения, оболочка сборки под .NET 11, строгий `.editorconfig` и первый проект — библиотека `Anonymizer.BuildingBlocks` с контрактами CQRS и транзакций. Остальные проекты, реализации модулей, WebUI, тесты, CI и деплой появятся на следующих этапах. План развития — в [docs/ROADMAP.md](docs/ROADMAP.md).
+Проект в ранней разработке. В текущем `main`:
+
+- решение `.NET 11` / C# 15 из семи проектов: `BuildingBlocks`,
+  `Infrastructure`, `Web.Api`, `Anonymization`, два тестовых проекта и
+  `Benchmarks`;
+- `Anonymizer.BuildingBlocks` — только контракты CQRS (`ICommand`,
+  `ICommandHandler`, `IQuery`, `IQueryHandler`); общего UnitOfWork,
+  диспетчера и реализаций нет;
+- `Anonymizer.Anonymization` — доменное ядро текста и находок (`TextRange`,
+  `SourceText`, `Finding`, `EntityCategory`), 77 доменных unit-тестов; слоёв
+  `Application`, `Infrastructure`, `Presentation`, адаптеров форматов, NER,
+  ревью, маркеров, экспорта и восстановления пока нет;
+- `Anonymizer.Infrastructure` — общая инфраструктура с регистрацией
+  `NpgsqlDataSource` для PostgreSQL; модульных `DbContext`, миграций и
+  транзакций ещё нет;
+- `Anonymizer.Web.Api` — минимальный HTTP-хост с `/health/live`,
+  `/health/ready`, OpenAPI в Development и 12 интеграционными тестами на
+  PostgreSQL 18 через Testcontainers;
+- `Anonymizer.Benchmarks` — отдельный стенд замеров доменных значений,
+  памяти, `ArrayPool`/арены и JSON; в продукт не входит.
+
+Ещё не созданы `Identity`, `Projects`, `Jobs`, `Audit`, `Worker`, `Migrator`,
+WebUI (`frontend/`), `deploy/`, адаптеры форматов, NER, `Anonymization.Contracts`
+и сквозной пользовательский сценарий. План развития — в
+[docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Быстрый старт
 
-> [!WARNING]
-> Команды ниже описывают целевой рабочий процесс. Сейчас собирается только библиотека `Anonymizer.BuildingBlocks` с контрактами CQRS и транзакций; остальные проекты, `frontend/` и `deploy/` ещё не созданы, поэтому команды запуска приложения, WebUI и инфраструктуры пока не выполнятся. Для `dotnet`-команд нужен установленный .NET 11 SDK 11.0.101.
+> [!NOTE]
+> Команды ниже соответствуют текущему составу репозитория. Для `dotnet`
+> нужен .NET 11 SDK `11.0.101`; `check.ps1 -Quick` не требует Docker, а
+> интеграционные тесты и `-Full` требуют запущенный Docker Desktop. WebUI и
+> `deploy/` ещё не созданы.
 
 ```bash
-# Инфраструктура — после появления deploy/docker-compose.yml
-docker compose -f deploy/docker-compose.yml up -d
-
-# Бэкенд — после появления проекта Web.Api
+# Сборка решения
 dotnet restore src/Anonymizer.slnx
-dotnet run --project src/Hosts/Anonymizer.Web.Api
+dotnet build src/Anonymizer.slnx -c Debug --no-restore --nologo -v:m
 
-# WebUI — после появления frontend/
-npm --prefix frontend install
-npm --prefix frontend run dev
+# Доменные unit-тесты Anonymization (без Docker)
+dotnet test src/tests/Anonymizer.Anonymization.Tests --no-build -v:q
 
-# Локальная проверка
+# Быстрая локальная проверка без Docker
 pwsh ./scripts/check.ps1 -Quick
+
+# Полная проверка с интеграционными тестами (нужен Docker Desktop)
+pwsh ./scripts/check.ps1 -Full
 ```
+
+Минимальный `Web.Api` можно запустить командой:
+
+```bash
+dotnet run --project src/Hosts/Anonymizer.Web.Api
+```
+
+Для `/health/ready` нужен доступный PostgreSQL и строка подключения
+`ConnectionStrings:Postgres`; настройка user-secrets или переменной окружения
+описана в [README хоста](src/Hosts/Anonymizer.Web.Api/README.md). Бизнес-эндпоинтов,
+WebUI и `deploy/docker-compose.yml` пока нет.
 
 ## Документация
 
@@ -123,7 +180,7 @@ pwsh ./scripts/check.ps1 -Quick
 | **О продукте** | [Видение](docs/VISION.md) · [Роадмап](docs/ROADMAP.md) · [Статус](docs/STATUS.md) |
 | **Разработка** | [Архитектура](docs/ARCHITECTURE.md) · [Конвенции](docs/CONVENTIONS.md) · [Тестирование](docs/TESTING.md) · [Карта кода](docs/CODE-MAP.md) · [Словарь терминов](docs/GLOSSARY.md) |
 | **Эксплуатация** | [DevOps](docs/DEVOPS.md) · [Наблюдаемость](docs/OBSERVABILITY.md) · [Runbook'и](docs/RUNBOOKS.md) · [Безопасность](SECURITY.md) |
-| **Решения** | [ADR-0000 — все действующие решения](docs/decisions/ADR-0000-current-solution.md) · [Все документы](docs/README.md) |
+| **Решения** | [ADR-0000 — исходные архитектурные решения](docs/decisions/ADR-0000-current-solution.md) · [ADR-0003 — домен Anonymization](docs/decisions/ADR-0003-anonymization-domain.md) · [Все документы](docs/README.md) |
 
 ## Участие
 

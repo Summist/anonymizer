@@ -20,27 +20,56 @@
 
 ## Состав
 
-- [`Anonymizer.Infrastructure`](Anonymizer.Infrastructure/README.md) — общая
-  инфраструктура. Сейчас в ней каталог [`Postgres/`](Anonymizer.Infrastructure/Postgres/README.md)
-  с расширением `AddPostgresInfrastructure`, которое регистрирует
-  `NpgsqlDataSource` как singleton. У слоя, проекта и технологического каталога
-  есть собственные README; для новых каталогов README добавляется вместе с
-  кодом.
+- `Anonymizer.Infrastructure/` — проект общей инфраструктуры. Сейчас в нём
+  каталог `Postgres/`.
+- `Postgres/DependencyInjection/PostgresServiceCollectionExtensions.cs` —
+  расширение `AddPostgresInfrastructure(this IServiceCollection, string
+  connectionString)` проверяет аргументы и регистрирует `NpgsqlDataSource` как
+  singleton. Источник данных используется health-check `GET /health/ready` в
+  `Anonymizer.Web.Api`: хост открывает соединение и выполняет `SELECT 1`.
+  В будущем тот же singleton может получать точечный Dapper или сырой Npgsql
+  для технических задач, не требующих EF-контекста модуля.
 
-## Правила
+## Регистрация в DI
 
-- Каждая технология — отдельный каталог внутри `Anonymizer.Infrastructure`
-  (например, `Postgres/`, будущие `Redis/`, `Outbox/`).
-- Новые пакеты добавляются в `Directory.Packages.props`; при появлении
-  отдельных инфраструктурных проектов они добавляются в `src/Anonymizer.slnx`
-  в папку `/Infrastructure/`.
+```csharp
+using Anonymizer.Infrastructure.Postgres.DependencyInjection;
+
+builder.Services.AddPostgresInfrastructure(connectionString);
+```
+
+`null` для коллекции сервисов или строки подключения даёт
+`ArgumentNullException`, пустая или пробельная строка подключения —
+`ArgumentException`. `NpgsqlDataSource` освобождается DI-контейнером при
+остановке хоста. Строку подключения читает и передаёт композиционный хост;
+инфраструктура не зависит от `IConfiguration`, не хранит секреты и не знает
+имён ключей настройки. В .NET 11
+`Microsoft.Extensions.DependencyInjection.Abstractions` входит в базовый
+`Microsoft.NETCore.App`, поэтому отдельный пакет для расширения не нужен.
+
+## Границы
+
+- Здесь нет общего UnitOfWork, транзакционных контекстов, `DbContext`,
+  миграций, репозиториев и SQL модулей. Модули владеют своими схемами и
+  контекстами: обычное сохранение выполняет `DbContext.SaveChangesAsync`, а
+  явная транзакция открывается только для нескольких шагов, блокировки или
+  гонки.
 - Инфраструктура не ссылается на модули и хосты; хосты и модули ссылаются на
   неё.
-- Строку подключения и другие настройки передаёт композиционный хост:
-  инфраструктурный проект не читает конфигурацию приложения и не знает имён
-  её ключей.
+- Каждая технология — отдельный каталог внутри `Anonymizer.Infrastructure`
+  (например, `Postgres/`, будущие `Redis/`, `Outbox/`). Новые пакеты
+  добавляются в `Directory.Packages.props`; при появлении отдельных
+  инфраструктурных проектов они добавляются в `src/Anonymizer.slnx` в папку
+  `/Infrastructure/`.
 - Секреты и строки подключения не хранятся в репозитории и не попадают в
   ответы и логи.
+
+## Тесты
+
+Регистрация и работоспособность источника данных проверяются в
+`src/tests/Anonymizer.Integration.Tests/WebApiDependencyInjectionTests.cs`;
+health-check — в `HealthEndpointsTests.cs`. Для запуска нужен Docker Desktop
+(Testcontainers, PostgreSQL 18).
 
 ## Сборка
 
