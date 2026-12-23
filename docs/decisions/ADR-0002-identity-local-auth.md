@@ -63,18 +63,24 @@ enum в строку и обратно выполняется явными `swit
 без `Enum.ToString()`/`Enum.Parse()` и без аллокаций строк. Имена ролей в БД
 совпадают с именами членов enum; переименование члена требует миграции данных.
 
-### 3. Email и профиль
+### 3. Email, username и профиль
 
 - Email — логин; вход без учёта регистра.
 - В `identity.users` хранятся `email` (исходный, после `Trim()`) и
-  `normalized_email` (нормализация Identity, верхний регистр) с UNIQUE-индексом;
-  `UserName` равен email, поэтому стандартный уникальный индекс Identity по
-  `normalized_user_name` также действует.
+  `normalized_email` (нормализация Identity, верхний регистр) с UNIQUE-индексом.
+- Username — отдельное обязательное уникальное поле; в Identity это `UserName`.
+  Допустимы 3–50 символов: латинские буквы, цифры, точка, дефис и подчёркивание;
+  хранится в `user_name`/`normalized_user_name` с UNIQUE-индексом. Логин в этом
+  срезе остаётся по email, username не является вторым логином.
+- ФИО хранится в отдельных колонках: `first_name` и `last_name` обязательны,
+  `patronymic` необязателен (`NULL`, если не задан); длина каждого поля — до 100
+  символов. Допустимы буквы Unicode, пробел, дефис и апостроф; пробелы по краям
+  обрезаются, повторные пробелы внутри схлопываются, управляющие символы и цифры
+  отклоняются. Email, username и ФИО — персональные данные и не выводятся в
+  `ToString` DTO и read-моделей.
 - Пароль: `PasswordHasher<User>` через `UserManager`; политика длины 12–128
   символов, без обязательных классов символов; plaintext не сохраняется и не
   логируется.
-- ФИО и `display_name` в этот срез не входят; добавляются аддитивной миграцией,
-  когда появится карточка пользователя или синхронизация с каталогом.
 - `Identity.Contracts` пока не создаётся: внешних потребителей у модуля нет.
 
 ### 4. Схема `identity` и миграции
@@ -83,7 +89,8 @@ enum в строку и обратно выполняется явными `swit
 snake_case; история миграций EF — в схеме `identity`.
 
 Стандартные таблицы Identity Core:
-- `identity.users` — пользователи, включая `is_active`, `created_at_utc`;
+- `identity.users` — пользователи, включая `is_active`, `created_at_utc`,
+  `first_name`, `last_name`, `patronymic`;
 - `identity.roles` — роли; начальная миграция засевает `Admin` и `User`;
 - `identity.user_roles`, `identity.user_claims`, `identity.role_claims`,
   `identity.user_logins`, `identity.user_tokens` — стандартные таблицы Identity;
@@ -98,6 +105,8 @@ snake_case; история миграций EF — в схеме `identity`.
   `revoked_at_utc IS NULL OR revoked_at_utc >= created_at_utc`;
 - индекс по `user_id`.
 
+Начальная миграция `InitialIdentity` создаёт схему и seed ролей; аддитивная
+`AddUserProfileFields` добавляет колонки ФИО и не сужает существующие колонки.
 Миграции — EF Core (`IdentityDbContext<User, Role, Guid>`), история — таблица
 `__EFMigrationsHistory` в схеме `identity`. Для генерации нужны
 `Microsoft.EntityFrameworkCore.Design 11.0.1` (`PrivateAssets=all`) и локальный
@@ -254,10 +263,9 @@ xunit 2.9.3, Test SDK 18.13.0.
 ## Открытые вопросы
 
 - Когда и в каком составе добавлять `Identity.Contracts` для других модулей.
-- Нужны ли `display_name` или раздельные `last_name`/`first_name`/`middle_name`
-  и когда.
+- Нужен ли отдельный `display_name` и когда.
 - Нужен ли одноразовый bootstrap-токен для `setup` и rate limiting/lockout.
-- Момент перехода на общую транзакционную границу `IUnitOfWork` при появлении
-  аудита.
+- Когда понадобится outbox для межмодульной согласованности; локальные
+  транзакции остаются на EF `DbContext`.
 - Стратегия очистки истёкших сессий и ограничение числа активных сессий.
 - Обновление `THIRD_PARTY_NOTICES.md` под новые runtime-зависимости.

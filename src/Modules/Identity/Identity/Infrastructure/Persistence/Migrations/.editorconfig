@@ -1,2 +1,4 @@
 [*.cs]
 dotnet_diagnostic.CA1861.severity = none
+# Главная миграция генерируется EF и может содержать служебные using; вручную файлы миграций не правим.
+dotnet_diagnostic.IDE0005.severity = none

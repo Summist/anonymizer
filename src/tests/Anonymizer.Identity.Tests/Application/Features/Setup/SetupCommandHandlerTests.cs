@@ -23,7 +23,11 @@ public sealed class SetupCommandHandlerTests
     private static readonly DateTimeOffset _createdAtUtc = new(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
 
     private const string _validEmail = "admin@example.test";
+    private const string _validUsername = "admin";
     private const string _validPassword = "correct-horse-battery";
+    private const string _validFirstName = "Иван";
+    private const string _validLastName = "Иванов";
+    private const string _validPatronymic = "Иванович";
 
     /// <summary>
     /// Проверяет успешный setup: сервис получает нормализованные данные, а результат содержит DTO с ролью Admin.
@@ -33,10 +37,16 @@ public sealed class SetupCommandHandlerTests
     {
         // Готовим фейк, который вернёт заранее созданного администратора.
         var setup = new FakeInitialSetupService();
-        var administrator = User.Create(_validEmail, _createdAtUtc);
+        User administrator = CreateAdministrator();
         setup.Administrator = administrator;
         SetupCommandHandler handler = CreateHandler(setup);
-        var command = new SetupCommand("  admin@example.test  ", "  correct-horse-battery  ");
+        var command = new SetupCommand(
+            "  admin@example.test  ",
+            "  admin  ",
+            "  correct-horse-battery  ",
+            "  Иван  ",
+            "  Иванов  ",
+            "  Иванович  ");
         using var cancellation = new CancellationTokenSource();
 
         // Выполняем команду с отдельным токеном, чтобы проверить его передачу в сервис.
@@ -46,12 +56,20 @@ public sealed class SetupCommandHandlerTests
         UserDto dto = Assert.IsType<UserDto>(result.Value);
         Assert.Equal(administrator.Id, dto.Id);
         Assert.Equal(_validEmail, dto.Email);
+        Assert.Equal(_validUsername, dto.Username);
         Assert.Equal(UserRole.Admin, dto.Role);
+        Assert.Equal(_validFirstName, dto.FirstName);
+        Assert.Equal(_validLastName, dto.LastName);
+        Assert.Equal(_validPatronymic, dto.Patronymic);
 
-        // Проверяем нормализацию email, сохранность пароля, момент времени и передачу токена отмены.
+        // Проверяем нормализацию и передачу всех аргументов, включая сохранность пароля и токен отмены.
         Assert.Equal(1, setup.CallCount);
         Assert.Equal(_validEmail, setup.RequestedEmail);
+        Assert.Equal(_validUsername, setup.RequestedUsername);
         Assert.Equal("  correct-horse-battery  ", setup.RequestedPassword);
+        Assert.Equal(_validFirstName, setup.RequestedFirstName);
+        Assert.Equal(_validLastName, setup.RequestedLastName);
+        Assert.Equal(_validPatronymic, setup.RequestedPatronymic);
         Assert.Equal(_createdAtUtc, setup.RequestedCreatedAtUtc);
         Assert.Equal(cancellation.Token, setup.RequestedCancellationToken);
     }
@@ -67,7 +85,7 @@ public sealed class SetupCommandHandlerTests
         SetupCommandHandler handler = CreateHandler(setup);
 
         // Выполняем повторный setup.
-        SetupResult result = await handler.HandleAsync(new SetupCommand(_validEmail, _validPassword), CancellationToken.None);
+        SetupResult result = await handler.HandleAsync(CreateValidCommand(), CancellationToken.None);
 
         // Ожидаем соответствующий исход; откат транзакции выполняет сервис.
         Assert.IsType<SetupAlreadyInitialized>(result.Value);
@@ -88,7 +106,7 @@ public sealed class SetupCommandHandlerTests
         SetupCommandHandler handler = CreateHandler(setup);
 
         // Выполняем команду и проверяем, что причина отказа дошла до результата сценария.
-        SetupResult result = await handler.HandleAsync(new SetupCommand(_validEmail, _validPassword), CancellationToken.None);
+        SetupResult result = await handler.HandleAsync(CreateValidCommand(), CancellationToken.None);
 
         // Исключения нет, а причина отказа сохранена без изменений.
         InitialSetupFailed failed = Assert.IsType<InitialSetupFailed>(result.Value);
@@ -102,12 +120,19 @@ public sealed class SetupCommandHandlerTests
     [Fact]
     public async Task HandleAsync_InvalidInput_ReturnsValidationFailedWithoutCallingSetup()
     {
-        // Оба поля невалидны: email не соответствует формату, пароль короче минимума.
+        // Email не соответствует формату, пароль короче минимума; остальные поля валидны.
         var setup = new FakeInitialSetupService();
         SetupCommandHandler handler = CreateHandler(setup);
+        var command = new SetupCommand(
+            "not-an-email",
+            _validUsername,
+            "short",
+            _validFirstName,
+            _validLastName,
+            _validPatronymic);
 
         // Выполняем команду; сервис создания администратора не должен вызываться.
-        SetupResult result = await handler.HandleAsync(new SetupCommand("not-an-email", "short"), CancellationToken.None);
+        SetupResult result = await handler.HandleAsync(command, CancellationToken.None);
 
         // Проверяем преобразование ошибок FluentValidation в ошибки Application.
         ValidationFailed failed = Assert.IsType<ValidationFailed>(result.Value);
@@ -142,7 +167,7 @@ public sealed class SetupCommandHandlerTests
 
         // Ожидаем отмену без обращения к сервису setup.
         await Assert.ThrowsAsync<OperationCanceledException>(
-            () => handler.HandleAsync(new SetupCommand(_validEmail, _validPassword), cancellation.Token));
+            () => handler.HandleAsync(CreateValidCommand(), cancellation.Token));
 
         // Побочных эффектов быть не должно.
         Assert.Equal(0, setup.CallCount);
@@ -160,17 +185,43 @@ public sealed class SetupCommandHandlerTests
     {
         // Подменяем email созданной учётной записи, имитируя несогласованность данных из хранилища.
         var setup = new FakeInitialSetupService();
-        var administrator = User.Create(_validEmail, _createdAtUtc);
+        User administrator = CreateAdministrator();
         administrator.Email = email;
         setup.Administrator = administrator;
         SetupCommandHandler handler = CreateHandler(setup);
 
         // Ожидаем ожидаемый отказ до формирования DTO, без исключения.
-        SetupResult result = await handler.HandleAsync(new SetupCommand(_validEmail, _validPassword), CancellationToken.None);
+        SetupResult result = await handler.HandleAsync(CreateValidCommand(), CancellationToken.None);
 
         // Проверяем причину отказа и факт вызова сервиса.
         InitialSetupFailed failed = Assert.IsType<InitialSetupFailed>(result.Value);
         Assert.Equal(InitialSetupFailureReason.InvalidEmail, failed.Reason);
+        Assert.Equal(1, setup.CallCount);
+    }
+
+    /// <summary>
+    /// Проверяет, что отсутствие username у созданного администратора даёт отказ InvalidUsername до возврата DTO.
+    /// </summary>
+    /// <param name="username">Отсутствующее или пробельное значение username.</param>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task HandleAsync_CreatedAdministratorWithoutUsername_ReturnsInvalidUsernameFailure(string? username)
+    {
+        // Подменяем username созданной учётной записи, имитируя несогласованность данных из хранилища.
+        var setup = new FakeInitialSetupService();
+        User administrator = CreateAdministrator();
+        administrator.UserName = username;
+        setup.Administrator = administrator;
+        SetupCommandHandler handler = CreateHandler(setup);
+
+        // Ожидаем ожидаемый отказ до формирования DTO, без исключения.
+        SetupResult result = await handler.HandleAsync(CreateValidCommand(), CancellationToken.None);
+
+        // Проверяем причину отказа и факт вызова сервиса.
+        InitialSetupFailed failed = Assert.IsType<InitialSetupFailed>(result.Value);
+        Assert.Equal(InitialSetupFailureReason.InvalidUsername, failed.Reason);
         Assert.Equal(1, setup.CallCount);
     }
 
@@ -189,7 +240,7 @@ public sealed class SetupCommandHandlerTests
 
         // Исключение должно дойти до вызывающего кода без подмены ожидаемым исходом.
         InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => handler.HandleAsync(new SetupCommand(_validEmail, _validPassword), CancellationToken.None));
+            () => handler.HandleAsync(CreateValidCommand(), CancellationToken.None));
 
         // Проверяем исходное сообщение и факт вызова сервиса.
         Assert.Equal("Сбой создания администратора.", exception.Message);
@@ -209,7 +260,7 @@ public sealed class SetupCommandHandlerTests
 
         // Исключение отмены должно дойти до вызывающего кода без подмены результатом.
         OperationCanceledException exception = await Assert.ThrowsAsync<OperationCanceledException>(
-            () => handler.HandleAsync(new SetupCommand(_validEmail, _validPassword), CancellationToken.None));
+            () => handler.HandleAsync(CreateValidCommand(), CancellationToken.None));
 
         // Проверяем исходное исключение и факт вызова сервиса.
         Assert.Same(cancellation, exception);
@@ -281,6 +332,38 @@ public sealed class SetupCommandHandlerTests
         // Проверяем, что исключение указывает на конкретный параметр, и отсутствие вызова сервиса.
         Assert.Equal("command", exception.ParamName);
         Assert.Equal(0, setup.CallCount);
+    }
+
+    /// <summary>
+    /// Создаёт корректного администратора с фиксированными полями для фейкового сервиса.
+    /// </summary>
+    /// <returns>Активная учётная запись с валидным профилем.</returns>
+    private static User CreateAdministrator()
+    {
+        // Домен создаёт администратора с тем же профилем, что и команда по умолчанию.
+        return User.Create(
+            _validEmail,
+            _validUsername,
+            _validFirstName,
+            _validLastName,
+            _validPatronymic,
+            _createdAtUtc);
+    }
+
+    /// <summary>
+    /// Создаёт корректную команду первичной настройки с фиксированными значениями.
+    /// </summary>
+    /// <returns>Команда, проходящая валидацию.</returns>
+    private static SetupCommand CreateValidCommand()
+    {
+        // Передаём валидные значения всех полей без лишних пробелов.
+        return new SetupCommand(
+            _validEmail,
+            _validUsername,
+            _validPassword,
+            _validFirstName,
+            _validLastName,
+            _validPatronymic);
     }
 
     /// <summary>

@@ -20,11 +20,13 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.HasKey(user => user.Id);
         builder.Property(user => user.Id).HasColumnName("id");
 
-        // Email и имя входа хранятся в исходном и нормализованном виде; длина согласована с доменом.
+        // Email и username хранятся в исходном и нормализованном виде; длина согласована с доменом.
         builder.Property(user => user.Email).HasColumnName("email").HasMaxLength(User.MaxEmailLength);
         builder.Property(user => user.NormalizedEmail)
             .HasColumnName("normalized_email")
             .HasMaxLength(User.MaxEmailLength);
+        // Ширина колонок username сохранена 320 из начальной миграции, чтобы не сужать их и не терять данные;
+        // фактическую длину username 3–50 проверяют домен и валидатор Application.
         builder.Property(user => user.UserName).HasColumnName("user_name").HasMaxLength(User.MaxEmailLength);
         builder.Property(user => user.NormalizedUserName)
             .HasColumnName("normalized_user_name")
@@ -50,7 +52,20 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
             .HasColumnName("created_at_utc")
             .HasColumnType("timestamptz");
 
-        // Уникальные индексы нормализованных email и имени входа гарантируют уникальность логина.
+        // Имя и фамилия обязательны; отчество необязательно и хранится в nullable-колонке.
+        builder.Property(user => user.FirstName)
+            .HasColumnName("first_name")
+            .HasMaxLength(User.MaxNameLength)
+            .IsRequired();
+        builder.Property(user => user.LastName)
+            .HasColumnName("last_name")
+            .HasMaxLength(User.MaxNameLength)
+            .IsRequired();
+        builder.Property(user => user.Patronymic)
+            .HasColumnName("patronymic")
+            .HasMaxLength(User.MaxNameLength);
+
+        // Уникальные индексы нормализованных email и username гарантируют уникальность логина и имени входа.
         builder.HasIndex(user => user.NormalizedEmail)
             .HasDatabaseName("ux_users_normalized_email")
             .IsUnique();

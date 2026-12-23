@@ -18,7 +18,7 @@ namespace Anonymizer.Identity.Infrastructure.Setup;
 /// Сервис сам открывает EF-транзакцию и владеет её границей. Исключительная блокировка таблицы<br/>
 /// <c>identity.users</c> сериализует одновременные вызовы setup: второй вызов ждёт завершения первого<br/>
 /// и после снятия блокировки видит уже созданного администратора. Ожидаемые исходы возвращаются<br/>
-/// вариантами <see cref="InitialSetupResult"/>; ошибки <c>UserManager</c> и доменной проверки<br/>
+/// вариантами <see cref="InitialSetupResult"/>; ошибки <c>UserManager</c> и доменной проверки профиля<br/>
 /// откатывают транзакцию и не выражаются исключениями или <see langword="null"/>.
 /// </remarks>
 public sealed class InitialSetupService : IInitialSetupService
@@ -46,7 +46,11 @@ public sealed class InitialSetupService : IInitialSetupService
     /// <inheritdoc />
     public async Task<InitialSetupResult> TryCreateAdministratorAsync(
         string email,
+        string username,
         string password,
+        string firstName,
+        string lastName,
+        string? patronymic,
         DateTimeOffset createdAtUtc,
         CancellationToken cancellationToken)
     {
@@ -79,19 +83,25 @@ public sealed class InitialSetupService : IInitialSetupService
             // Между проверкой и созданием отмена должна остановить операцию до записи в БД.
             cancellationToken.ThrowIfCancellationRequested();
 
-            // Создаём доменную учётную запись; недопустимый email возвращаем вариантом отказа.
+            // Создаём доменную учётную запись с профилем; ошибку доменной проверки возвращаем вариантом отказа.
             User administrator;
             try
             {
-                administrator = User.Create(email, createdAtUtc);
+                administrator = User.Create(email, username, firstName, lastName, patronymic, createdAtUtc);
             }
             catch (IdentityDomainException exception)
-                when (exception.Code == IdentityDomainErrorCode.InvalidEmail)
             {
-                // Доменный отказ ожидаем: откатываем транзакцию и сообщаем причину без исключения.
+                // Неизвестную доменную ошибку не маскируем: она должна проброситься как неожиданная.
+                InitialSetupFailureReason? failureReason = MapValidationFailure(exception.Code);
+                if (failureReason is null)
+                {
+                    throw;
+                }
+
+                // Ожидаемый доменный отказ по профилю: откатываем транзакцию и сообщаем причину без исключения.
                 return await RollbackAndReturnFailureAsync(
                         transaction,
-                        InitialSetupFailureReason.InvalidEmail,
+                        failureReason.Value,
                         cancellationToken)
                     .ConfigureAwait(false);
             }
@@ -146,6 +156,25 @@ public sealed class InitialSetupService : IInitialSetupService
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
             return administrator;
         }
+    }
+
+    /// <summary>
+    /// Преобразует код доменного нарушения профиля в причину ожидаемого отказа setup.
+    /// </summary>
+    /// <param name="code">Код исключения <see cref="IdentityDomainException"/>.</param>
+    /// <returns>Причина отказа для <see cref="InitialSetupFailed"/> или <see langword="null"/> для неизвестного кода.</returns>
+    private static InitialSetupFailureReason? MapValidationFailure(IdentityDomainErrorCode code)
+    {
+        // Сопоставляем только ошибки полей профиля; остальные доменные коды не являются ожидаемым отказом setup.
+        return code switch
+        {
+            IdentityDomainErrorCode.InvalidEmail => InitialSetupFailureReason.InvalidEmail,
+            IdentityDomainErrorCode.InvalidUsername => InitialSetupFailureReason.InvalidUsername,
+            IdentityDomainErrorCode.InvalidFirstName => InitialSetupFailureReason.InvalidFirstName,
+            IdentityDomainErrorCode.InvalidLastName => InitialSetupFailureReason.InvalidLastName,
+            IdentityDomainErrorCode.InvalidPatronymic => InitialSetupFailureReason.InvalidPatronymic,
+            _ => null
+        };
     }
 
     /// <summary>

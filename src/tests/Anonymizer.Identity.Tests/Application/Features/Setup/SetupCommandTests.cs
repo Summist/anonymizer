@@ -10,55 +10,79 @@ namespace Anonymizer.Identity.Tests.Application.Features.Setup;
 public sealed class SetupCommandTests
 {
     /// <summary>
-    /// Проверяет, что email обрезается по краям, а пароль сохраняется без изменений.
+    /// Проверяет, что email и username обрезаются, ФИО нормализуется, а пароль сохраняется без изменений.
     /// </summary>
     [Fact]
-    public void Constructor_WithSurroundingSpaces_TrimsEmailAndPreservesPassword()
+    public void Constructor_WithSurroundingSpaces_NormalizesFieldsAndPreservesPassword()
     {
-        // Передаём email с пробелами и пароль, в котором пробелы являются значимыми символами.
-        var command = new SetupCommand("  Admin@Example.Test  ", "  correct horse battery  ");
+        // Передаём поля с пробелами и пароль, в котором пробелы являются значимыми символами.
+        var command = new SetupCommand(
+            "  Admin@Example.Test  ",
+            "  Admin.User-1_2  ",
+            "  correct horse battery  ",
+            "  Анна-Мария   О'Нил  ",
+            "  Иванова  ",
+            "  Петровна  ");
 
-        // Email нормализуется, пароль остаётся ровно таким, каким его ввёл пользователь.
+        // Email и username обрезаются, ФИО схлопывает пробелы, пароль остаётся ровно таким, как введён.
         Assert.Equal("Admin@Example.Test", command.Email);
+        Assert.Equal("Admin.User-1_2", command.Username);
         Assert.Equal("  correct horse battery  ", command.Password);
+        Assert.Equal("Анна-Мария О'Нил", command.FirstName);
+        Assert.Equal("Иванова", command.LastName);
+        Assert.Equal("Петровна", command.Patronymic);
     }
 
     /// <summary>
-    /// Проверяет, что отсутствующие значения заменяются пустыми строками.
+    /// Проверяет, что отсутствующие значения заменяются пустыми строками, а отчество — null.
     /// </summary>
     [Fact]
-    public void Constructor_NullValues_ReplacedWithEmptyStrings()
+    public void Constructor_NullValues_ReplacedWithEmptyStringsAndNullPatronymic()
     {
         // Null может прийти из JSON или прямого вызова до валидации.
-        var command = new SetupCommand(null, null);
+        var command = new SetupCommand(null, null, null, null, null, null);
 
-        // Команда остаётся пригодной для валидатора и не содержит null в свойствах.
+        // Обязательные строки остаются пригодными для валидатора, необязательное отчество становится null.
         Assert.Equal(string.Empty, command.Email);
+        Assert.Equal(string.Empty, command.Username);
         Assert.Equal(string.Empty, command.Password);
+        Assert.Equal(string.Empty, command.FirstName);
+        Assert.Equal(string.Empty, command.LastName);
+        Assert.Null(command.Patronymic);
     }
 
     /// <summary>
-    /// Проверяет, что email из одних пробельных символов после нормализации становится пустым.
+    /// Проверяет, что email, username и ФИО из пробельных символов становятся пустыми, а отчество — null.
     /// </summary>
     [Fact]
-    public void Constructor_WhitespaceEmail_BecomesEmpty()
+    public void Constructor_WhitespaceFields_BecomeEmptyStringsAndNullPatronymic()
     {
-        // Пробелы и табуляция не являются значимым email.
-        var command = new SetupCommand("   \t ", "correct-horse-battery");
+        // Пробелы и табуляция не являются значимыми значениями полей профиля.
+        var command = new SetupCommand("   \t ", "   ", "correct-horse-battery", " \t ", "   ", " \t ");
 
-        // После Trim от пробельного email не остаётся содержимого.
+        // После нормализации не остаётся содержимого; пароль не обрезается.
         Assert.Equal(string.Empty, command.Email);
+        Assert.Equal(string.Empty, command.Username);
         Assert.Equal("correct-horse-battery", command.Password);
+        Assert.Equal(string.Empty, command.FirstName);
+        Assert.Equal(string.Empty, command.LastName);
+        Assert.Null(command.Patronymic);
     }
 
     /// <summary>
-    /// Проверяет, что строковое представление команды не раскрывает email и пароль.
+    /// Проверяет, что строковое представление команды не раскрывает учётные данные и ФИО.
     /// </summary>
     [Fact]
-    public void ToString_WithCredentials_ReturnsOnlyTypeName()
+    public void ToString_WithProfileAndPassword_ReturnsOnlyTypeName()
     {
         // Создаём команду с узнаваемыми значениями секрета и персональных данных.
-        var command = new SetupCommand("admin@example.test", "super-secret-password");
+        var command = new SetupCommand(
+            "admin@example.test",
+            "admin",
+            "super-secret-password",
+            "Иван",
+            "Иванов",
+            "Иванович");
 
         // Получаем строку, которая может попасть в лог или сообщение об ошибке.
         string text = command.ToString();
@@ -67,5 +91,6 @@ public sealed class SetupCommandTests
         Assert.Equal(nameof(SetupCommand), text);
         Assert.DoesNotContain("admin@example.test", text);
         Assert.DoesNotContain("super-secret-password", text);
+        Assert.DoesNotContain("Иванов", text);
     }
 }

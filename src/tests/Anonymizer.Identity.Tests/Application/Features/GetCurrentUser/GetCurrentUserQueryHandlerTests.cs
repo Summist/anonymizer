@@ -17,9 +17,13 @@ public sealed class GetCurrentUserQueryHandlerTests
     private static readonly Guid _sessionId = Guid.Parse("44444444-4444-4444-8444-444444444444");
 
     private const string _email = "admin@example.test";
+    private const string _username = "admin";
+    private const string _firstName = "Иван";
+    private const string _lastName = "Иванов";
+    private const string _patronymic = "Иванович";
 
     /// <summary>
-    /// Проверяет, что активный пользователь с известной ролью возвращается как DTO с идентификатором, email и ролью.
+    /// Проверяет, что активный пользователь с известной ролью возвращается как DTO со всеми полями профиля.
     /// </summary>
     /// <param name="roleName">Имя роли, сохранённое в read-модели профиля.</param>
     /// <param name="expectedRole">Ожидаемая системная роль в результате.</param>
@@ -34,20 +38,40 @@ public sealed class GetCurrentUserQueryHandlerTests
         FakeCurrentUser currentUser = CreateCurrentUser();
         var reader = new FakeUserProfileReader
         {
-            Profile = new UserProfile(_userId, _email, true, [roleName])
+            Profile = CreateProfile(roleNames: [roleName])
         };
         var handler = new GetCurrentUserQueryHandler(currentUser, reader);
 
         // Выполняем запрос так, как его вызовет HTTP-эндпоинт.
         GetCurrentUserResult result = await handler.HandleAsync(new GetCurrentUserQuery(), CancellationToken.None);
 
-        // Проверяем успешный исход, поля DTO и единственное обращение к read-порту.
+        // Проверяем успешный исход, все поля DTO и единственное обращение к read-порту.
         UserDto dto = Assert.IsType<UserDto>(result.Value);
         Assert.Equal(_userId, dto.Id);
         Assert.Equal(_email, dto.Email);
+        Assert.Equal(_username, dto.Username);
         Assert.Equal(expectedRole, dto.Role);
+        Assert.Equal(_firstName, dto.FirstName);
+        Assert.Equal(_lastName, dto.LastName);
+        Assert.Equal(_patronymic, dto.Patronymic);
         Assert.Equal(1, reader.CallCount);
         Assert.Equal(_userId, reader.RequestedUserId);
+    }
+
+    /// <summary>
+    /// Проверяет, что отсутствующее отчество в профиле возвращается в DTO как <see langword="null"/>.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_ActiveUserWithoutPatronymic_ReturnsNullPatronymic()
+    {
+        // Профиль без отчества допустим: отчество необязательно.
+        GetCurrentUserQueryHandler handler = CreateHandler(CreateProfile(patronymic: null));
+
+        // Выполняем запрос и проверяем, что DTO не подставляет пустую строку вместо отсутствующего отчества.
+        GetCurrentUserResult result = await handler.HandleAsync(new GetCurrentUserQuery(), CancellationToken.None);
+
+        UserDto dto = Assert.IsType<UserDto>(result.Value);
+        Assert.Null(dto.Patronymic);
     }
 
     /// <summary>
@@ -58,10 +82,7 @@ public sealed class GetCurrentUserQueryHandlerTests
     {
         // Оставляем идентификатор пользователя пустым, но задаём профиль, чтобы проверить отсутствие вызова.
         var currentUser = new FakeCurrentUser();
-        var reader = new FakeUserProfileReader
-        {
-            Profile = new UserProfile(_userId, _email, true, [nameof(UserRole.Admin)])
-        };
+        var reader = new FakeUserProfileReader { Profile = CreateProfile() };
         var handler = new GetCurrentUserQueryHandler(currentUser, reader);
 
         // Выполняем запрос без аутентификации.
@@ -97,13 +118,20 @@ public sealed class GetCurrentUserQueryHandlerTests
     /// Проверяет, что неактивный пользователь возвращает Unauthenticated даже при неполных данных профиля.
     /// </summary>
     [Fact]
-    public async Task HandleAsync_InactiveUser_ReturnsUnauthenticatedWithoutValidatingRoleAndEmail()
+    public async Task HandleAsync_InactiveUser_ReturnsUnauthenticatedWithoutValidatingProfileFields()
     {
-        // У неактивного пользователя намеренно нет роли и email: активность должна проверяться раньше.
+        // У неактивного пользователя намеренно нет обязательных полей профиля и роли: активность проверяется раньше.
         FakeCurrentUser currentUser = CreateCurrentUser();
         var reader = new FakeUserProfileReader
         {
-            Profile = new UserProfile(_userId, null, false, [])
+            Profile = CreateProfile(
+                email: null,
+                username: null,
+                firstName: null,
+                lastName: null,
+                patronymic: null,
+                isActive: false,
+                roleNames: [])
         };
         var handler = new GetCurrentUserQueryHandler(currentUser, reader);
 
@@ -122,7 +150,7 @@ public sealed class GetCurrentUserQueryHandlerTests
     public async Task HandleAsync_ActiveUserWithoutRoles_ThrowsInvalidRole()
     {
         // Создаём активный профиль с пустым списком ролей.
-        GetCurrentUserQueryHandler handler = CreateHandler(new UserProfile(_userId, _email, true, []));
+        GetCurrentUserQueryHandler handler = CreateHandler(CreateProfile(roleNames: []));
 
         // Ожидаем типизированную ошибку несогласованности данных.
         IdentityDomainException exception = await Assert.ThrowsAsync<IdentityDomainException>(
@@ -138,7 +166,8 @@ public sealed class GetCurrentUserQueryHandlerTests
     public async Task HandleAsync_ActiveUserWithMultipleRoles_ThrowsInvalidRole()
     {
         // В этом срезе у пользователя должна быть ровно одна роль.
-        GetCurrentUserQueryHandler handler = CreateHandler(new UserProfile(_userId, _email, true, [nameof(UserRole.Admin), nameof(UserRole.User)]));
+        GetCurrentUserQueryHandler handler = CreateHandler(
+            CreateProfile(roleNames: [nameof(UserRole.Admin), nameof(UserRole.User)]));
 
         // Ожидаем ошибку InvalidRole, а не произвольный выбор одной из ролей.
         IdentityDomainException exception = await Assert.ThrowsAsync<IdentityDomainException>(
@@ -154,7 +183,7 @@ public sealed class GetCurrentUserQueryHandlerTests
     public async Task HandleAsync_ActiveUserWithUnknownRole_ThrowsInvalidRole()
     {
         // Передаём имя роли, которого нет в перечислении UserRole.
-        GetCurrentUserQueryHandler handler = CreateHandler(new UserProfile(_userId, _email, true, ["SuperAdmin"]));
+        GetCurrentUserQueryHandler handler = CreateHandler(CreateProfile(roleNames: ["SuperAdmin"]));
 
         // Ожидаем ошибку InvalidRole без возврата DTO.
         IdentityDomainException exception = await Assert.ThrowsAsync<IdentityDomainException>(
@@ -174,13 +203,73 @@ public sealed class GetCurrentUserQueryHandlerTests
     public async Task HandleAsync_ActiveUserWithMissingEmail_ThrowsInvalidEmail(string? email)
     {
         // Создаём активный профиль с корректной ролью, но без пригодного email.
-        GetCurrentUserQueryHandler handler = CreateHandler(new UserProfile(_userId, email, true, [nameof(UserRole.Admin)]));
+        GetCurrentUserQueryHandler handler = CreateHandler(CreateProfile(email: email));
 
         // Ожидаем типизированную ошибку несогласованности данных.
         IdentityDomainException exception = await Assert.ThrowsAsync<IdentityDomainException>(
             () => handler.HandleAsync(new GetCurrentUserQuery(), CancellationToken.None));
 
         Assert.Equal(IdentityDomainErrorCode.InvalidEmail, exception.Code);
+    }
+
+    /// <summary>
+    /// Проверяет, что активный пользователь с отсутствующим или пробельным username отклоняется ошибкой InvalidUsername.
+    /// </summary>
+    /// <param name="username">Некорректный username в профиле.</param>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task HandleAsync_ActiveUserWithMissingUsername_ThrowsInvalidUsername(string? username)
+    {
+        // Создаём активный профиль с остальными обязательными полями, но без пригодного username.
+        GetCurrentUserQueryHandler handler = CreateHandler(CreateProfile(username: username));
+
+        // Ожидаем типизированную ошибку несогласованности данных.
+        IdentityDomainException exception = await Assert.ThrowsAsync<IdentityDomainException>(
+            () => handler.HandleAsync(new GetCurrentUserQuery(), CancellationToken.None));
+
+        Assert.Equal(IdentityDomainErrorCode.InvalidUsername, exception.Code);
+    }
+
+    /// <summary>
+    /// Проверяет, что активный пользователь с отсутствующим или пробельным именем отклоняется ошибкой InvalidFirstName.
+    /// </summary>
+    /// <param name="firstName">Некорректное имя в профиле.</param>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task HandleAsync_ActiveUserWithMissingFirstName_ThrowsInvalidFirstName(string? firstName)
+    {
+        // Создаём активный профиль с остальными обязательными полями, но без пригодного имени.
+        GetCurrentUserQueryHandler handler = CreateHandler(CreateProfile(firstName: firstName));
+
+        // Ожидаем типизированную ошибку несогласованности данных.
+        IdentityDomainException exception = await Assert.ThrowsAsync<IdentityDomainException>(
+            () => handler.HandleAsync(new GetCurrentUserQuery(), CancellationToken.None));
+
+        Assert.Equal(IdentityDomainErrorCode.InvalidFirstName, exception.Code);
+    }
+
+    /// <summary>
+    /// Проверяет, что активный пользователь с отсутствующей или пробельной фамилией отклоняется ошибкой InvalidLastName.
+    /// </summary>
+    /// <param name="lastName">Некорректная фамилия в профиле.</param>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task HandleAsync_ActiveUserWithMissingLastName_ThrowsInvalidLastName(string? lastName)
+    {
+        // Создаём активный профиль с остальными обязательными полями, но без пригодной фамилии.
+        GetCurrentUserQueryHandler handler = CreateHandler(CreateProfile(lastName: lastName));
+
+        // Ожидаем типизированную ошибку несогласованности данных.
+        IdentityDomainException exception = await Assert.ThrowsAsync<IdentityDomainException>(
+            () => handler.HandleAsync(new GetCurrentUserQuery(), CancellationToken.None));
+
+        Assert.Equal(IdentityDomainErrorCode.InvalidLastName, exception.Code);
     }
 
     /// <summary>
@@ -212,11 +301,43 @@ public sealed class GetCurrentUserQueryHandlerTests
     public async Task HandleAsync_NullQuery_ThrowsArgumentNullException()
     {
         // Создаём исправный обработчик и передаём null вместо запроса.
-        GetCurrentUserQueryHandler handler = CreateHandler(new UserProfile(_userId, _email, true, [nameof(UserRole.Admin)]));
+        GetCurrentUserQueryHandler handler = CreateHandler(CreateProfile());
 
         // Ожидаем ошибку контракта до любых обращений к портам.
         await Assert.ThrowsAsync<ArgumentNullException>(
             () => handler.HandleAsync(null!, CancellationToken.None));
+    }
+
+    /// <summary>
+    /// Создаёт профиль пользователя с валидными значениями по умолчанию и переопределёнными полями.
+    /// </summary>
+    /// <param name="email">Email профиля или <see langword="null"/>.</param>
+    /// <param name="username">Username профиля или <see langword="null"/>.</param>
+    /// <param name="firstName">Имя профиля или <see langword="null"/>.</param>
+    /// <param name="lastName">Фамилия профиля или <see langword="null"/>.</param>
+    /// <param name="patronymic">Отчество профиля или <see langword="null"/>.</param>
+    /// <param name="isActive">Признак активности профиля.</param>
+    /// <param name="roleNames">Имена ролей; по умолчанию одна роль Admin.</param>
+    /// <returns>Профиль для подачи в фейковый read-порт.</returns>
+    private static UserProfile CreateProfile(
+        string? email = _email,
+        string? username = _username,
+        string? firstName = _firstName,
+        string? lastName = _lastName,
+        string? patronymic = _patronymic,
+        bool isActive = true,
+        IReadOnlyList<string>? roleNames = null)
+    {
+        // Подставляем роль Admin, если тест не проверяет конкретный набор ролей.
+        return new UserProfile(
+            _userId,
+            email,
+            username,
+            firstName,
+            lastName,
+            patronymic,
+            isActive,
+            roleNames ?? [nameof(UserRole.Admin)]);
     }
 
     /// <summary>

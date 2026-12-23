@@ -46,6 +46,9 @@ public static class IdentityServiceCollectionExtensions
                 options.Password.RequireLowercase = false;
                 options.Password.RequireUppercase = false;
                 options.Password.RequireNonAlphanumeric = false;
+
+                // Username подчиняется доменному набору символов, а не формату email в качестве логина.
+                options.User.AllowedUserNameCharacters = User.AllowedUsernameCharacters;
             })
             .AddRoles<Role>()
             .AddEntityFrameworkStores<IdentityDbContext>();

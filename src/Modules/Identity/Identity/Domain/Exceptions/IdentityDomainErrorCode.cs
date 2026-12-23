@@ -33,5 +33,25 @@ public enum IdentityDomainErrorCode
     /// <summary>
     /// Роль отсутствует в фиксированном наборе системных ролей.
     /// </summary>
-    InvalidRole = 6
+    InvalidRole = 6,
+
+    /// <summary>
+    /// Username пуст, неверной длины или содержит недопустимые символы.
+    /// </summary>
+    InvalidUsername = 7,
+
+    /// <summary>
+    /// Имя пользователя пустое, длиннее предела или содержит недопустимые символы.
+    /// </summary>
+    InvalidFirstName = 8,
+
+    /// <summary>
+    /// Фамилия пользователя пуста, длиннее предела или содержит недопустимые символы.
+    /// </summary>
+    InvalidLastName = 9,
+
+    /// <summary>
+    /// Отчество пользователя длиннее предела или содержит недопустимые символы.
+    /// </summary>
+    InvalidPatronymic = 10
 }

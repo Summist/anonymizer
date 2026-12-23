@@ -49,8 +49,10 @@ public sealed class GetCurrentUserQueryHandler : IQueryHandler<GetCurrentUserQue
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="query"/> равен <see langword="null"/>.</exception>
     /// <exception cref="IdentityDomainException">
-    /// Данные пользователя несогласованы: у него отсутствует email, нет роли, ролей несколько<br/>
-    /// или имя роли неизвестно. Коды ошибок — <see cref="IdentityDomainErrorCode.InvalidEmail"/>
+    /// Данные пользователя несогласованы: отсутствует email, username, имя или фамилия,<br/>
+    /// нет роли, ролей несколько или имя роли неизвестно. Коды ошибок —
+    /// <see cref="IdentityDomainErrorCode.InvalidEmail"/>, <see cref="IdentityDomainErrorCode.InvalidUsername"/>,
+    /// <see cref="IdentityDomainErrorCode.InvalidFirstName"/>, <see cref="IdentityDomainErrorCode.InvalidLastName"/>
     /// и <see cref="IdentityDomainErrorCode.InvalidRole"/>.
     /// </exception>
     /// <exception cref="OperationCanceledException">
@@ -94,7 +96,36 @@ public sealed class GetCurrentUserQueryHandler : IQueryHandler<GetCurrentUserQue
                 "Учётная запись пользователя не содержит email.");
         }
 
+        // Username обязателен для снимка пользователя и проверяется до обращения к HTTP-границе.
+        string? username = profile.Username;
+        if (string.IsNullOrWhiteSpace(username))
+        {
+            throw new IdentityDomainException(
+                IdentityDomainErrorCode.InvalidUsername,
+                "Учётная запись пользователя не содержит username.");
+        }
+
+        // Имя и фамилия обязательны в доменном профиле; их отсутствие означает несогласованность данных.
+        string? firstName = profile.FirstName;
+        if (string.IsNullOrWhiteSpace(firstName))
+        {
+            throw new IdentityDomainException(
+                IdentityDomainErrorCode.InvalidFirstName,
+                "Учётная запись пользователя не содержит имени.");
+        }
+
+        string? lastName = profile.LastName;
+        if (string.IsNullOrWhiteSpace(lastName))
+        {
+            throw new IdentityDomainException(
+                IdentityDomainErrorCode.InvalidLastName,
+                "Учётная запись пользователя не содержит фамилии.");
+        }
+
+        // Отчество необязательно; пробельное значение нормализуем в null для единого снимка.
+        string? patronymic = string.IsNullOrWhiteSpace(profile.Patronymic) ? null : profile.Patronymic;
+
         // Возвращаем безопасный снимок; преобразование в HTTP-ответ выполнит Presentation.
-        return new UserDto(profile.Id, email, role);
+        return new UserDto(profile.Id, email, username, role, firstName, lastName, patronymic);
     }
 }

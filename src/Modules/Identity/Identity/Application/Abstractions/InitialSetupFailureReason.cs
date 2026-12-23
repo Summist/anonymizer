@@ -22,5 +22,25 @@ public enum InitialSetupFailureReason
     /// <summary>
     /// <c>UserManager</c> не смог назначить администратору роль <c>Admin</c>.
     /// </summary>
-    RoleAssignmentFailed = 3
+    RoleAssignmentFailed = 3,
+
+    /// <summary>
+    /// Username не прошёл доменную проверку длины или символов.
+    /// </summary>
+    InvalidUsername = 4,
+
+    /// <summary>
+    /// Имя не прошло доменную проверку обязательности, длины или символов.
+    /// </summary>
+    InvalidFirstName = 5,
+
+    /// <summary>
+    /// Фамилия не прошла доменную проверку обязательности, длины или символов.
+    /// </summary>
+    InvalidLastName = 6,
+
+    /// <summary>
+    /// Отчество не прошло доменную проверку длины или символов.
+    /// </summary>
+    InvalidPatronymic = 7
 }

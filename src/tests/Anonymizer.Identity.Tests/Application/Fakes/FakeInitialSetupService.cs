@@ -51,9 +51,29 @@ public sealed class FakeInitialSetupService : IInitialSetupService
     public string? RequestedEmail { get; private set; }
 
     /// <summary>
+    /// Возвращает username из последнего вызова или <see langword="null"/>.
+    /// </summary>
+    public string? RequestedUsername { get; private set; }
+
+    /// <summary>
     /// Возвращает пароль из последнего вызова или <see langword="null"/>.
     /// </summary>
     public string? RequestedPassword { get; private set; }
+
+    /// <summary>
+    /// Возвращает имя из последнего вызова или <see langword="null"/>.
+    /// </summary>
+    public string? RequestedFirstName { get; private set; }
+
+    /// <summary>
+    /// Возвращает фамилию из последнего вызова или <see langword="null"/>.
+    /// </summary>
+    public string? RequestedLastName { get; private set; }
+
+    /// <summary>
+    /// Возвращает отчество из последнего вызова или <see langword="null"/>.
+    /// </summary>
+    public string? RequestedPatronymic { get; private set; }
 
     /// <summary>
     /// Возвращает момент создания из последнего вызова или <see langword="null"/>.
@@ -69,23 +89,35 @@ public sealed class FakeInitialSetupService : IInitialSetupService
     /// Фиксирует аргументы вызова и возвращает заранее заданный результат или выбрасывает исключение.
     /// </summary>
     /// <param name="email">Email будущего администратора.</param>
+    /// <param name="username">Username будущего администратора.</param>
     /// <param name="password">Пароль будущего администратора.</param>
+    /// <param name="firstName">Имя будущего администратора.</param>
+    /// <param name="lastName">Фамилия будущего администратора.</param>
+    /// <param name="patronymic">Отчество будущего администратора или <see langword="null"/>.</param>
     /// <param name="createdAtUtc">Момент создания учётной записи в UTC.</param>
     /// <param name="cancellationToken">Токен отмены операции.</param>
     /// <returns>Задача с заранее заданным вариантом <see cref="InitialSetupResult"/>.</returns>
     public Task<InitialSetupResult> TryCreateAdministratorAsync(
         string email,
+        string username,
         string password,
+        string firstName,
+        string lastName,
+        string? patronymic,
         DateTimeOffset createdAtUtc,
         CancellationToken cancellationToken)
     {
         // Отмечаем вызов в общем журнале, чтобы тест мог проверить порядок относительно транзакции.
         _events?.Add("setup");
 
-        // Сохраняем все аргументы, чтобы проверить нормализацию и передачу токена отмены.
+        // Сохраняем все аргументы, чтобы проверить нормализацию, ФИО и передачу токена отмены.
         CallCount++;
         RequestedEmail = email;
+        RequestedUsername = username;
         RequestedPassword = password;
+        RequestedFirstName = firstName;
+        RequestedLastName = lastName;
+        RequestedPatronymic = patronymic;
         RequestedCreatedAtUtc = createdAtUtc;
         RequestedCancellationToken = cancellationToken;
 

@@ -1,6 +1,3 @@
-using Anonymizer.Identity.Application.Features.Setup;
-using Anonymizer.Identity.Domain.Users;
-
 namespace Anonymizer.Identity.Application.Abstractions;
 
 /// <summary>
@@ -21,14 +18,20 @@ public interface IInitialSetupService
     /// Создаёт первого администратора, если таблица пользователей пуста.
     /// </summary>
     /// <param name="email">Email администратора; обрезается по краям и используется как имя входа.</param>
+    /// <param name="username">Username администратора; обрезается по краям и проверяется по правилам.</param>
     /// <param name="password">
     /// Пароль администратора в открытом виде; используется только для хеширования и не сохраняется.
+    /// </param>
+    /// <param name="firstName">Имя администратора; обрезается, пробелы внутри схлопываются.</param>
+    /// <param name="lastName">Фамилия администратора; обрезается, пробелы внутри схлопываются.</param>
+    /// <param name="patronymic">
+    /// Отчество администратора или <see langword="null"/>; пробельная строка становится <see langword="null"/>.
     /// </param>
     /// <param name="createdAtUtc">Момент создания учётной записи в UTC.</param>
     /// <param name="cancellationToken">Токен отмены операции.</param>
     /// <returns>
     /// <see cref="InitialSetupResult"/>: созданный администратор с назначенной ролью <c>Admin</c>,<br/>
-    /// <see cref="SetupAlreadyInitialized"/>, если пользователи уже существуют,<br/>
+    /// <see cref="Anonymizer.Identity.Application.Features.Setup.SetupAlreadyInitialized"/>, если пользователи уже существуют,<br/>
     /// или <see cref="InitialSetupFailed"/> с причиной ожидаемого отказа.
     /// </returns>
     /// <remarks>
@@ -43,7 +46,11 @@ public interface IInitialSetupService
     /// </exception>
     Task<InitialSetupResult> TryCreateAdministratorAsync(
         string email,
+        string username,
         string password,
+        string firstName,
+        string lastName,
+        string? patronymic,
         DateTimeOffset createdAtUtc,
         CancellationToken cancellationToken);
 }

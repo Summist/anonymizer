@@ -1,4 +1,5 @@
 using Anonymizer.Identity.Application.Features.Setup;
+using Anonymizer.Identity.Domain.Users;
 
 using FluentValidation.Results;
 
@@ -12,17 +13,21 @@ namespace Anonymizer.Identity.Tests.Application.Features.Setup;
 public sealed class SetupCommandValidatorTests
 {
     private const string _validEmail = "admin@example.test";
+    private const string _validUsername = "admin";
     private const string _validPassword = "correct-horse-battery";
+    private const string _validFirstName = "Иван";
+    private const string _validLastName = "Иванов";
+    private const string _validPatronymic = "Иванович";
     private const string _passwordLengthMessage = "Пароль должен содержать от 12 до 128 символов.";
 
     /// <summary>
-    /// Проверяет, что корректные email и пароль проходят валидацию.
+    /// Проверяет, что корректный набор email, username, пароля и ФИО проходит валидацию.
     /// </summary>
     [Fact]
-    public void Validate_ValidCredentials_IsValid()
+    public void Validate_ValidProfile_IsValid()
     {
-        // Создаём команду с корректными значениями.
-        SetupCommand command = new(_validEmail, _validPassword);
+        // Создаём команду с корректными значениями всех полей.
+        SetupCommand command = CreateCommand();
 
         // Валидатор не должен вернуть ни одной ошибки.
         ValidationResult result = Validate(command);
@@ -41,7 +46,7 @@ public sealed class SetupCommandValidatorTests
     public void Validate_PasswordAtBoundaryLength_IsValid(int length)
     {
         // Формируем пароль ровно на границе политики длины.
-        SetupCommand command = new(_validEmail, new string('a', length));
+        SetupCommand command = CreateCommand(password: new string('a', length));
 
         // Обе границы включительно должны быть допустимы.
         ValidationResult result = Validate(command);
@@ -58,11 +63,10 @@ public sealed class SetupCommandValidatorTests
     {
         // Формируем синтетический email длиной ровно 320 символов, как и доменный предел.
         string email = string.Concat(new string('a', 307), "@example.test");
-        Assert.Equal(320, email.Length);
-        SetupCommand command = new(email, _validPassword);
+        Assert.Equal(User.MaxEmailLength, email.Length);
 
         // Верхняя граница длины не должна противоречить проверке формата email.
-        ValidationResult result = Validate(command);
+        ValidationResult result = Validate(CreateCommand(email: email));
 
         Assert.True(result.IsValid);
         Assert.Empty(result.Errors);
@@ -75,7 +79,7 @@ public sealed class SetupCommandValidatorTests
     public void Validate_EmailWithSurroundingSpaces_IsTrimmedAndValid()
     {
         // Пользователь мог случайно вставить пробелы вокруг email.
-        SetupCommand command = new("  admin@example.test  ", _validPassword);
+        SetupCommand command = CreateCommand(email: "  admin@example.test  ");
 
         // После нормализации команды формат email корректен.
         ValidationResult result = Validate(command);
@@ -97,7 +101,7 @@ public sealed class SetupCommandValidatorTests
     public void Validate_OtherValidEmailFormats_IsValid(string email)
     {
         // Проверяем регистр, теги, точки и короткие домены.
-        ValidationResult result = Validate(new SetupCommand(email, _validPassword));
+        ValidationResult result = Validate(CreateCommand(email: email));
 
         Assert.True(result.IsValid);
         Assert.Empty(result.Errors);
@@ -114,7 +118,7 @@ public sealed class SetupCommandValidatorTests
     public void Validate_MissingEmail_ReturnsRequiredError(string? email)
     {
         // Передаём email, который после нормализации команды становится пустым.
-        ValidationResult result = Validate(new SetupCommand(email, _validPassword));
+        ValidationResult result = Validate(CreateCommand(email: email));
 
         // Ожидаем единственную ошибку обязательного поля Email.
         ValidationFailure error = Assert.Single(result.Errors);
@@ -133,7 +137,7 @@ public sealed class SetupCommandValidatorTests
         Assert.Equal(321, email.Length);
 
         // Ограничение длины должно сработать раньше проверки формата.
-        ValidationResult result = Validate(new SetupCommand(email, _validPassword));
+        ValidationResult result = Validate(CreateCommand(email: email));
 
         // Ожидаем одно сообщение о превышении длины.
         ValidationFailure error = Assert.Single(result.Errors);
@@ -159,12 +163,88 @@ public sealed class SetupCommandValidatorTests
     public void Validate_InvalidEmailFormat_ReturnsFormatError(string email)
     {
         // Передаём строку, которая не является корректным email.
-        ValidationResult result = Validate(new SetupCommand(email, _validPassword));
+        ValidationResult result = Validate(CreateCommand(email: email));
 
         // Ожидаем одно сообщение о некорректном формате.
         ValidationFailure error = Assert.Single(result.Errors);
         Assert.Equal("Email", error.PropertyName);
         Assert.Equal("Укажите корректный email.", error.ErrorMessage);
+    }
+
+    /// <summary>
+    /// Проверяет, что username минимальной и максимальной длины принимается.
+    /// </summary>
+    /// <param name="length">Проверяемая длина username.</param>
+    [Theory]
+    [InlineData(User.MinUsernameLength)]
+    [InlineData(User.MaxUsernameLength)]
+    public void Validate_UsernameAtBoundaryLength_IsValid(int length)
+    {
+        // Формируем username из допустимых латинских символов ровно на границе длины.
+        string username = new string('a', length);
+
+        // Обе границы включительно должны быть допустимы.
+        ValidationResult result = Validate(CreateCommand(username: username));
+
+        Assert.True(result.IsValid);
+        Assert.Empty(result.Errors);
+    }
+
+    /// <summary>
+    /// Проверяет, что отсутствующий или пробельный username даёт ошибку обязательного поля.
+    /// </summary>
+    /// <param name="username">Пустое или пробельное значение username.</param>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Validate_MissingUsername_ReturnsRequiredError(string? username)
+    {
+        // После нормализации команды пробельный username становится пустым.
+        ValidationResult result = Validate(CreateCommand(username: username));
+
+        // Ожидаем единственную ошибку обязательного поля Username.
+        ValidationFailure error = Assert.Single(result.Errors);
+        Assert.Equal("Username", error.PropertyName);
+        Assert.Equal("Укажите username.", error.ErrorMessage);
+    }
+
+    /// <summary>
+    /// Проверяет, что username неверной длины отклоняется сообщением о границах.
+    /// </summary>
+    /// <param name="username">Слишком короткий или слишком длинный username.</param>
+    [Theory]
+    [InlineData("ab")]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
+    public void Validate_UsernameInvalidLength_ReturnsLengthError(string username)
+    {
+        // Второй случай содержит 51 символ — на один больше доменного максимума.
+        ValidationResult result = Validate(CreateCommand(username: username));
+
+        ValidationFailure error = Assert.Single(result.Errors);
+        Assert.Equal("Username", error.PropertyName);
+        Assert.Equal("Username должен содержать от 3 до 50 символов.", error.ErrorMessage);
+    }
+
+    /// <summary>
+    /// Проверяет, что username с пробелами, кириллицей или спецсимволами отклоняется.
+    /// </summary>
+    /// <param name="username">Некорректный username.</param>
+    [Theory]
+    [InlineData("admin user")]
+    [InlineData("администратор")]
+    [InlineData("admin@example.test")]
+    [InlineData("admin!")]
+    public void Validate_UsernameWithDisallowedCharacters_ReturnsCharactersError(string username)
+    {
+        // Допустимы только латинские буквы, цифры, точка, дефис и подчёркивание.
+        ValidationResult result = Validate(CreateCommand(username: username));
+
+        ValidationFailure error = Assert.Single(result.Errors);
+        Assert.Equal("Username", error.PropertyName);
+        Assert.Equal(
+            "Username может содержать только латинские буквы, цифры, точку, дефис и подчёркивание.",
+            error.ErrorMessage);
     }
 
     /// <summary>
@@ -179,7 +259,7 @@ public sealed class SetupCommandValidatorTests
     public void Validate_MissingPassword_ReturnsRequiredError(string? password)
     {
         // Пароль из одних пробельных символов не должен приниматься как заданный.
-        ValidationResult result = Validate(new SetupCommand(_validEmail, password));
+        ValidationResult result = Validate(CreateCommand(password: password));
 
         // Ожидаем единственную ошибку обязательного поля Password.
         ValidationFailure error = Assert.Single(result.Errors);
@@ -199,7 +279,7 @@ public sealed class SetupCommandValidatorTests
     public void Validate_PasswordCompositionWithinLengthPolicy_IsValid(string password)
     {
         // Политика не требует цифр, регистров или спецсимволов; пароль не обрезается.
-        ValidationResult result = Validate(new SetupCommand(_validEmail, password));
+        ValidationResult result = Validate(CreateCommand(password: password));
 
         Assert.True(result.IsValid);
         Assert.Empty(result.Errors);
@@ -212,7 +292,7 @@ public sealed class SetupCommandValidatorTests
     public void Validate_PasswordShorterThanMinimum_ReturnsLengthError()
     {
         // Пароль из 11 символов на один символ короче минимально допустимого.
-        ValidationResult result = Validate(new SetupCommand(_validEmail, "12345678901"));
+        ValidationResult result = Validate(CreateCommand(password: "12345678901"));
 
         // Ожидаем одно сообщение о длине пароля.
         ValidationFailure error = Assert.Single(result.Errors);
@@ -227,7 +307,7 @@ public sealed class SetupCommandValidatorTests
     public void Validate_PasswordLongerThanMaximum_ReturnsLengthError()
     {
         // Пароль из 129 символов на один символ длиннее максимально допустимого.
-        ValidationResult result = Validate(new SetupCommand(_validEmail, new string('a', 129)));
+        ValidationResult result = Validate(CreateCommand(password: new string('a', 129)));
 
         // Ожидаем одно сообщение о длине пароля.
         ValidationFailure error = Assert.Single(result.Errors);
@@ -236,13 +316,13 @@ public sealed class SetupCommandValidatorTests
     }
 
     /// <summary>
-    /// Проверяет, что ошибки обоих полей возвращаются вместе и не перекрывают друг друга.
+    /// Проверяет, что ошибки email и пароля возвращаются вместе и не перекрывают друг друга.
     /// </summary>
     [Fact]
     public void Validate_BothFieldsInvalid_ReturnsErrorForEachField()
     {
         // Передаём некорректный email и слишком короткий пароль одновременно.
-        ValidationResult result = Validate(new SetupCommand("not-an-email", "short"));
+        ValidationResult result = Validate(CreateCommand(email: "not-an-email", password: "short"));
 
         // Ожидаем по одной ошибке на каждое поле.
         Assert.Equal(2, result.Errors.Count);
@@ -250,6 +330,196 @@ public sealed class SetupCommandValidatorTests
         Assert.Equal("Укажите корректный email.", emailError.ErrorMessage);
         ValidationFailure passwordError = Assert.Single(result.Errors, error => error.PropertyName == "Password");
         Assert.Equal(_passwordLengthMessage, passwordError.ErrorMessage);
+    }
+
+    /// <summary>
+    /// Проверяет, что имена с буквами Unicode, пробелом, дефисом и апострофом проходят валидацию.
+    /// </summary>
+    [Fact]
+    public void Validate_ValidNamesWithSeparators_IsValid()
+    {
+        // Проверяем дефис, апостроф и пробел внутри допустимых значений ФИО.
+        ValidationResult result = Validate(CreateCommand(
+            firstName: "Анна-Мария",
+            lastName: "О'Нил",
+            patronymic: "Иван Иванович"));
+
+        Assert.True(result.IsValid);
+        Assert.Empty(result.Errors);
+    }
+
+    /// <summary>
+    /// Проверяет, что отсутствующее отчество допустимо.
+    /// </summary>
+    /// <param name="patronymic">Отсутствующее значение отчества.</param>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Validate_MissingPatronymic_IsValid(string? patronymic)
+    {
+        // После нормализации команды пробельное отчество становится null и проходит правило When.
+        ValidationResult result = Validate(CreateCommand(patronymic: patronymic));
+
+        Assert.True(result.IsValid);
+        Assert.Empty(result.Errors);
+    }
+
+    /// <summary>
+    /// Проверяет, что отсутствующее имя даёт ошибку обязательного поля.
+    /// </summary>
+    /// <param name="firstName">Пустое или пробельное имя.</param>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Validate_MissingFirstName_ReturnsRequiredError(string? firstName)
+    {
+        // Имя обязательно для профиля администратора.
+        ValidationResult result = Validate(CreateCommand(firstName: firstName));
+
+        ValidationFailure error = Assert.Single(result.Errors);
+        Assert.Equal("FirstName", error.PropertyName);
+        Assert.Equal("Укажите имя.", error.ErrorMessage);
+    }
+
+    /// <summary>
+    /// Проверяет, что имя с недопустимыми символами отклоняется с понятным сообщением.
+    /// </summary>
+    /// <param name="firstName">Некорректное имя.</param>
+    [Theory]
+    [InlineData("Иван2")]
+    [InlineData("Иван_Петров")]
+    public void Validate_FirstNameWithDisallowedCharacters_ReturnsCharactersError(string firstName)
+    {
+        // Цифры и подчёркивание не входят в допустимый набор символов имени.
+        ValidationResult result = Validate(CreateCommand(firstName: firstName));
+
+        ValidationFailure error = Assert.Single(result.Errors);
+        Assert.Equal("FirstName", error.PropertyName);
+        Assert.Equal("Имя может содержать только буквы, пробелы, дефис и апостроф.", error.ErrorMessage);
+    }
+
+    /// <summary>
+    /// Проверяет, что имя длиннее 100 символов отклоняется ошибкой максимальной длины.
+    /// </summary>
+    [Fact]
+    public void Validate_FirstNameLongerThanMaximum_ReturnsMaxLengthError()
+    {
+        // Формируем имя на один символ длиннее доменного предела.
+        string firstName = new('а', User.MaxNameLength + 1);
+
+        ValidationResult result = Validate(CreateCommand(firstName: firstName));
+
+        ValidationFailure error = Assert.Single(result.Errors);
+        Assert.Equal("FirstName", error.PropertyName);
+        Assert.Equal("Имя не может быть длиннее 100 символов.", error.ErrorMessage);
+    }
+
+    /// <summary>
+    /// Проверяет, что отсутствующая фамилия даёт ошибку обязательного поля.
+    /// </summary>
+    /// <param name="lastName">Пустая или пробельная фамилия.</param>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Validate_MissingLastName_ReturnsRequiredError(string? lastName)
+    {
+        // Фамилия обязательна для профиля администратора.
+        ValidationResult result = Validate(CreateCommand(lastName: lastName));
+
+        ValidationFailure error = Assert.Single(result.Errors);
+        Assert.Equal("LastName", error.PropertyName);
+        Assert.Equal("Укажите фамилию.", error.ErrorMessage);
+    }
+
+    /// <summary>
+    /// Проверяет, что фамилия с недопустимыми символами отклоняется с понятным сообщением.
+    /// </summary>
+    /// <param name="lastName">Некорректная фамилия.</param>
+    [Theory]
+    [InlineData("Иванов2")]
+    [InlineData("Иванов_Петров")]
+    public void Validate_LastNameWithDisallowedCharacters_ReturnsCharactersError(string lastName)
+    {
+        // Цифры и подчёркивание не входят в допустимый набор символов фамилии.
+        ValidationResult result = Validate(CreateCommand(lastName: lastName));
+
+        ValidationFailure error = Assert.Single(result.Errors);
+        Assert.Equal("LastName", error.PropertyName);
+        Assert.Equal("Фамилия может содержать только буквы, пробелы, дефис и апостроф.", error.ErrorMessage);
+    }
+
+    /// <summary>
+    /// Проверяет, что фамилия длиннее 100 символов отклоняется ошибкой максимальной длины.
+    /// </summary>
+    [Fact]
+    public void Validate_LastNameLongerThanMaximum_ReturnsMaxLengthError()
+    {
+        // Формируем фамилию на один символ длиннее доменного предела.
+        string lastName = new('а', User.MaxNameLength + 1);
+
+        ValidationResult result = Validate(CreateCommand(lastName: lastName));
+
+        ValidationFailure error = Assert.Single(result.Errors);
+        Assert.Equal("LastName", error.PropertyName);
+        Assert.Equal("Фамилия не может быть длиннее 100 символов.", error.ErrorMessage);
+    }
+
+    /// <summary>
+    /// Проверяет, что заданное отчество с недопустимыми символами отклоняется.
+    /// </summary>
+    /// <param name="patronymic">Некорректное отчество.</param>
+    [Theory]
+    [InlineData("Петрович2")]
+    [InlineData("Петрович_Иванович")]
+    public void Validate_PatronymicWithDisallowedCharacters_ReturnsCharactersError(string patronymic)
+    {
+        // Непустое отчество проверяется по тем же правилам, что имя и фамилия.
+        ValidationResult result = Validate(CreateCommand(patronymic: patronymic));
+
+        ValidationFailure error = Assert.Single(result.Errors);
+        Assert.Equal("Patronymic", error.PropertyName);
+        Assert.Equal("Отчество может содержать только буквы, пробелы, дефис и апостроф.", error.ErrorMessage);
+    }
+
+    /// <summary>
+    /// Проверяет, что отчество длиннее 100 символов отклоняется ошибкой максимальной длины.
+    /// </summary>
+    [Fact]
+    public void Validate_PatronymicLongerThanMaximum_ReturnsMaxLengthError()
+    {
+        // Формируем отчество на один символ длиннее доменного предела.
+        string patronymic = new('а', User.MaxNameLength + 1);
+
+        ValidationResult result = Validate(CreateCommand(patronymic: patronymic));
+
+        ValidationFailure error = Assert.Single(result.Errors);
+        Assert.Equal("Patronymic", error.PropertyName);
+        Assert.Equal("Отчество не может быть длиннее 100 символов.", error.ErrorMessage);
+    }
+
+    /// <summary>
+    /// Создаёт команду с валидными значениями по умолчанию и переопределёнными полями.
+    /// </summary>
+    /// <param name="email">Email команды или <see langword="null"/>.</param>
+    /// <param name="username">Username команды или <see langword="null"/>.</param>
+    /// <param name="password">Пароль команды или <see langword="null"/>.</param>
+    /// <param name="firstName">Имя команды или <see langword="null"/>.</param>
+    /// <param name="lastName">Фамилия команды или <see langword="null"/>.</param>
+    /// <param name="patronymic">Отчество команды или <see langword="null"/>.</param>
+    /// <returns>Команда для проверки валидатором.</returns>
+    private static SetupCommand CreateCommand(
+        string? email = _validEmail,
+        string? username = _validUsername,
+        string? password = _validPassword,
+        string? firstName = _validFirstName,
+        string? lastName = _validLastName,
+        string? patronymic = _validPatronymic)
+    {
+        // Передаём все поля явно, чтобы тест менял только проверяемое значение.
+        return new SetupCommand(email, username, password, firstName, lastName, patronymic);
     }
 
     /// <summary>

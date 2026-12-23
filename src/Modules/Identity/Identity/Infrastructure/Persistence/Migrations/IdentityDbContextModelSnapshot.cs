@@ -16,7 +16,7 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221204203_InitialIdentity";
+    public override string LastMigrationId => "20261223165421_AddUserProfileFields";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -150,9 +150,21 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean")
                     .HasColumnName("email_confirmed");
 
+                b.Property<string>("FirstName")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("first_name");
+
                 b.Property<bool>("IsActive")
                     .HasColumnType("boolean")
                     .HasColumnName("is_active");
+
+                b.Property<string>("LastName")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("last_name");
 
                 b.Property<bool>("LockoutEnabled")
                     .HasColumnType("boolean")
@@ -175,6 +187,11 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("PasswordHash")
                     .HasColumnType("text")
                     .HasColumnName("password_hash");
+
+                b.Property<string>("Patronymic")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("patronymic");
 
                 b.Property<string>("PhoneNumber")
                     .HasColumnType("text")

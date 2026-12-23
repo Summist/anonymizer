@@ -54,7 +54,8 @@ public sealed class SetupCommandHandler : ICommandHandler<SetupCommand, SetupRes
     /// <param name="cancellationToken">Токен отмены операции.</param>
     /// <returns>
     /// <see cref="UserDto"/> созданного администратора, <see cref="SetupAlreadyInitialized"/> при уже существующих пользователях<br/>
-    /// <see cref="ValidationFailed"/> при некорректном вводе или <see cref="InitialSetupFailed"/> при ожидаемом отказе сервиса.
+    /// <see cref="ValidationFailed"/> при некорректном вводе или <see cref="InitialSetupFailed"/> при ожидаемом отказе сервиса.<br/>
+    /// Отказ содержит причину: недопустимые email, username или ФИО либо ошибку <c>UserManager</c>.
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="command"/> равен <see langword="null"/>.</exception>
     /// <exception cref="OperationCanceledException">
@@ -83,7 +84,15 @@ public sealed class SetupCommandHandler : ICommandHandler<SetupCommand, SetupRes
 
         // Сервис атомарно пытается создать администратора и возвращает ожидаемый исход вариантом union-результата.
         InitialSetupResult setupResult = await _setup
-            .TryCreateAdministratorAsync(command.Email, command.Password, createdAtUtc, cancellationToken)
+            .TryCreateAdministratorAsync(
+                command.Email,
+                command.Username,
+                command.Password,
+                command.FirstName,
+                command.LastName,
+                command.Patronymic,
+                createdAtUtc,
+                cancellationToken)
             .ConfigureAwait(false);
 
         // Ожидаемый отказ UserManager или доменной проверки возвращаем вызывающему коду без исключения.
@@ -105,14 +114,37 @@ public sealed class SetupCommandHandler : ICommandHandler<SetupCommand, SetupRes
                 "Сервис первичной настройки вернул неизвестный вариант результата.");
         }
 
-        // Не отдаём DTO с пустым email: такой результат возможен только при нарушении доменного инварианта.
+        // Не отдаём DTO с пустыми обязательными полями: такой результат возможен только при нарушении инварианта.
         string? email = administrator.Email;
         if (string.IsNullOrWhiteSpace(email))
         {
             return new InitialSetupFailed(InitialSetupFailureReason.InvalidEmail);
         }
 
+        string? username = administrator.UserName;
+        if (string.IsNullOrWhiteSpace(username))
+        {
+            return new InitialSetupFailed(InitialSetupFailureReason.InvalidUsername);
+        }
+
+        string? firstName = administrator.FirstName;
+        if (string.IsNullOrWhiteSpace(firstName))
+        {
+            return new InitialSetupFailed(InitialSetupFailureReason.InvalidFirstName);
+        }
+
+        string? lastName = administrator.LastName;
+        if (string.IsNullOrWhiteSpace(lastName))
+        {
+            return new InitialSetupFailed(InitialSetupFailureReason.InvalidLastName);
+        }
+
+        // Отчество необязательно; пробельное значение нормализуем в null для единого снимка.
+        string? patronymic = string.IsNullOrWhiteSpace(administrator.Patronymic)
+            ? null
+            : administrator.Patronymic;
+
         // Возвращаем снимок созданного администратора; неявное преобразование в union выполнит компилятор.
-        return new UserDto(administrator.Id, email, UserRole.Admin);
+        return new UserDto(administrator.Id, email, username, UserRole.Admin, firstName, lastName, patronymic);
     }
 }
