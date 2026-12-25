@@ -50,24 +50,54 @@ Identity Core закрывает учётные записи, пароли, но
   `Create`, `IsActiveAt`, `Revoke`;
 - у `User`, `Role` и `Session` закрытые конструкторы и фабричные методы;
   инварианты проверяются в домене;
-- невалидный пользовательский ввод в доменной фабрике `User.Create` возвращает
-  union `UserCreateResult(User, UserValidationFailed)` с `IdentityDomainErrorCode`
-  в варианте отказа; бизнес-отказ не выражается исключением;
-- `IdentityDomainException` с `IdentityDomainErrorCode` остаётся для ошибок
-  программирования и внутренних инвариантов (`Session.Create`/`Revoke`,
-  `Role.Create`/`ToRoleName`), а также для повреждённых данных при чтении
-  (`GetCurrentUser`, `IUserRepository.GetRoleAsync`); технические сбои БД, EF,
-  сети и отмена остаются исключениями.
+- ожидаемые отказы доменных операций возвращаются `Result<T, OperationError>`
+  из `BuildingBlocks.Results`, а не исключениями: `User.Create` →
+  `Result<User, OperationError>`, `Role.Create` → `Result<Role, OperationError>`,
+  `Session.Create` и `Session.Revoke` → `Result<Session, OperationError>`.
+  Стабильные строковые коды — константы `IdentityErrorCodes` в
+  `Domain/Errors` (`identity.invalid_email`, `identity.invalid_username` и т. д.),
+  сообщения `OperationError.Message` безопасны и не содержат введённых
+  пользователем значений. Прежние `IdentityErrorCode`, `UserCreateResult`,
+  `RoleCreateResult`, `SessionCreateResult`, `SessionRevokeResult`,
+  `SessionValidationFailed` и вложенные `ValidationFailed` удалены;
+- для нескольких семантически разных исходов сохранены конкретные union:
+  `InitialSetupResult(User, SetupAlreadyInitialized, InitialSetupFailed)` и
+  `InitialSetupFailureReason` — в `IInitialSetupService.cs`; union команды
+  `SetupResult(UserDto, SetupAlreadyInitialized, ValidationFailed, InitialSetupFailed)`
+  — в `SetupCommand.cs`. `SetupAlreadyInitialized` и `InitialSetupFailed`
+  переиспользуются обоими union без статических контейнеров и `using static`.
+  Общие `ValidationFailed` и `FieldError` перенесены в `BuildingBlocks.Results`;
+  ошибки FluentValidation преобразует extension-метод `ToValidationFailed`,
+  а `ValidationFailedMapper` из Identity удалён;
+- `IdentityDomainException` удалён: бизнес-отказы не бросаются, а технические
+  сбои (БД, EF, сеть, отмена), ошибки программиста и контракта выражаются
+  стандартными исключениями (`ArgumentNullException`,
+  `OperationCanceledException` и технические исключения чтения).
+  `IUserRepository` читает имена ролей как есть (`GetRoleNamesAsync`) и не
+  проверяет доменные инварианты; согласованность проверяет Application.
+  `GetCurrentUserQueryHandler` возвращает `GetCurrentUserResult` (объявлен в
+  `GetCurrentUserQuery.cs`):
+  `GetCurrentUserResult(UserDto, GetCurrentUserResult.Unauthenticated,
+  GetCurrentUserResult.ProfileUnavailable)`:
+  отсутствующий, деактивированный или повреждённый профиль даёт
+  `GetCurrentUserResult.ProfileUnavailable(string Message)` с понятной
+  внутренней причиной.
+  Presentation логирует этот текст без PII и отдаёт клиенту тот же общий
+  `401 identity.unauthenticated`, что и для
+  `GetCurrentUserResult.Unauthenticated`: клиент не узнаёт, существует ли
+  пользователь и почему профиль недоступен.
 
 Ограничение: публичные сеттеры `IdentityUser`/`IdentityRole` унаследованы и
 нужны Identity и EF Core; полностью инкапсулировать их нельзя без отказа от
 Identity Core. Домен не содержит `UserManager`, `DbContext`, HTTP и cookie.
 
-Фиксированные роли описаны enum `UserRole` (`Admin`, `User`). Преобразование
-enum в строку и обратно выполняется явными `switch`-методами
-`UserRoleExtensions.ToRoleName`/`TryParseRoleName` через константы `nameof`,
-без `Enum.ToString()`/`Enum.Parse()` и без аллокаций строк. Имена ролей в БД
-совпадают с именами членов enum; переименование члена требует миграции данных.
+Фиксированные роли описаны enum `UserRole` (`Admin`, `User`). Имя известной
+роли формируется в `Role.Create` и разбирается в
+`UserRoleExtensions.TryParseRoleName` через явный `switch` и константы
+`nameof`, без `Enum.ToString()`/`Enum.Parse()`; неизвестное значение enum
+возвращает `OperationError` с кодом `IdentityErrorCodes.InvalidRole`. Имена
+ролей в БД совпадают с именами членов enum; переименование члена требует
+миграции данных.
 
 ### 3. Email, username и профиль
 
@@ -145,10 +175,15 @@ snake_case; история миграций EF — в схеме `identity`.
 
 - Хеширование и проверка — `UserManager`/`PasswordHasher<User>`, без собственной
   криптографии.
-- Неизвестный email, неверный пароль и неактивный пользователь дают один и тот
-  же ответ `401` с одинаковым телом и кодом `identity.invalid_credentials`, без
-  cookie. Для неизвестного email выполняется фиктивная проверка пароля, чтобы
-  уменьшить различимость по времени.
+- Неизвестный email, неверный пароль, неактивная учётная запись и
+  повреждённые данные профиля/ролей дают клиенту один и тот же ответ `401` с
+  одинаковым телом и кодом `identity.invalid_credentials`, без cookie. Для
+  неизвестного email выполняется фиктивная проверка пароля, чтобы уменьшить
+  различимость по времени.
+- Текст внутренней причины отказа входа (пользователь не найден, неверный
+  пароль, учётная запись деактивирована, роли повреждены) находится в
+  union-варианте результата и пишется в лог на границе без email, пароля и
+  ФИО; клиенту эти подробности не отдаются.
 - Пароль и email не попадают в логи, `ProblemDetails` и ответы, кроме
   собственного email в успешном `/me`.
 - Rate limiting, lockout и ограничение попыток входа в срез не входят.
@@ -205,6 +240,11 @@ snake_case; история миграций EF — в схеме `identity`.
 
 Роль в JSON — строка `"Admin"` или `"User"`. В этом срезе у пользователя одна
 роль; схема Identity допускает несколько на будущее.
+
+Для `GET /api/auth/me` отсутствие сессии, отсутствующий профиль, деактивация и
+повреждённый профиль дают клиенту одинаковый `401 identity.unauthenticated`.
+Внутренний текст причины (`GetCurrentUserResult.ProfileUnavailable.Message`)
+пишется в лог без персональных данных и не попадает в тело ответа.
 
 Эндпоинты — вертикальные слайсы Carter (`ICarterModule`) с request/response
 моделями рядом; `MapIdentityEndpoints` подключает только слайсы Identity.

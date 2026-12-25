@@ -34,8 +34,14 @@
   12 production-библиотек классов, 3 исполняемых хоста, 8 тестовых проектов и
   1 исполняемый проект бенчмарков. Внутренние слои модулей — папки, а не
   отдельные проекты.
-- CQRS-lite на собственных абстракциях без MediatR; ожидаемые результаты —
-  union-типы C# 15; универсального `Result<T>` нет.
+- CQRS-lite на собственных абстракциях без MediatR; результаты операций по
+  умолчанию — общий `Result<TValue, TError>` C# 15 из `BuildingBlocks.Results`
+  (обычный отказ — `OperationError` со стабильным строковым кодом модуля и
+  безопасным сообщением; типизированный отказ — `Result<TValue, TError>`,
+  например `ValidationFailed`). Конкретный `public readonly union` применяется
+  точечно для нескольких семантически разных исходов; общие
+  `ValidationFailed`/`FieldError` и extension-методы `ToValidationFailed`
+  лежат в `BuildingBlocks.Results`.
 - Очередь заданий в PostgreSQL, прогресс WebSocket/SignalR с резервным
   polling; технические ошибки идут в логи, а не в `Audit`.
 - [global.json](../global.json) фиксирует .NET SDK 11.0.101;
@@ -103,10 +109,12 @@
   `ICommand<TResult>`, `ICommandHandler<in TCommand, TResult>`,
   `IQuery<TResult>` и `IQueryHandler<in TQuery, TResult>`. Обработчики
   возвращают `Task<TResult>` и получают обязательный `CancellationToken`;
-  универсального `Result<T>` и диспетчера нет. Общего UnitOfWork и
-  транзакционных контрактов в `BuildingBlocks` больше нет: сохранением и
-  транзакциями управляет инфраструктура конкретного модуля (`DbContext` для EF
-  Core; явная транзакция — только для нескольких шагов, блокировки или гонки).
+  в каталоге `Results/` лежат общие `Result<TValue, TError>`, `OperationError`,
+  `Unit`, `ValidationFailed`, `FieldError` и `ValidationFailedExtensions`;
+  диспетчера и универсального `Result<T>` нет. Общего UnitOfWork и
+  транзакционных контрактов в `BuildingBlocks` нет: сохранением и транзакциями
+  управляет инфраструктура конкретного модуля (`DbContext` для EF Core; явная
+  транзакция — только для нескольких шагов, блокировки или гонки).
   Настройки .NET 11, C# 15, nullable, анализаторов и документации проект
   наследует из `Directory.Build.props`. README модуля лежит в
   `src/BuildingBlocks/README.md`.
