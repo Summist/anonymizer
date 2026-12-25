@@ -1,4 +1,5 @@
 using Anonymizer.BuildingBlocks.CQRS;
+using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Abstractions;
 using Anonymizer.Identity.Application.Common;
 using Anonymizer.Identity.Domain.Roles;
@@ -61,9 +62,6 @@ public sealed class SetupCommandHandler : ICommandHandler<SetupCommand, SetupRes
     /// <exception cref="OperationCanceledException">
     /// Операция отменена через <paramref name="cancellationToken"/>.
     /// </exception>
-    /// <exception cref="InvalidOperationException">
-    /// Сервис первичной настройки вернул вариант результата, неизвестный контракту <see cref="InitialSetupResult"/>.
-    /// </exception>
     public async Task<SetupResult> HandleAsync(SetupCommand command, CancellationToken cancellationToken)
     {
         // Проверяем контракт вызова до валидации и любых обращений к БД.
@@ -76,7 +74,7 @@ public sealed class SetupCommandHandler : ICommandHandler<SetupCommand, SetupRes
         ValidationResult validation = await _validator.ValidateAsync(command, cancellationToken).ConfigureAwait(false);
         if (!validation.IsValid)
         {
-            return ValidationFailed.From(validation.Errors);
+            return validation.Errors.ToValidationFailed();
         }
 
         // Фиксируем момент создания до вызова сервиса; транзакцию и блокировку открывает сам сервис.
@@ -95,25 +93,22 @@ public sealed class SetupCommandHandler : ICommandHandler<SetupCommand, SetupRes
                 cancellationToken)
             .ConfigureAwait(false);
 
-        // Ожидаемый отказ UserManager или доменной проверки возвращаем вызывающему коду без исключения.
-        if (setupResult.Value is InitialSetupFailed failed)
+        // Исчерпывающе читаем результат сервиса: каждый ожидаемый вариант преобразуется в результат команды.
+        return setupResult switch
         {
-            return failed;
-        }
+            User administrator => BuildSetupResult(administrator),
+            SetupAlreadyInitialized alreadyInitialized => alreadyInitialized,
+            InitialSetupFailed failed => failed
+        };
+    }
 
-        // Пользователи уже существуют: возвращаем соответствующий исход для HTTP-границы.
-        if (setupResult.Value is SetupAlreadyInitialized alreadyInitialized)
-        {
-            return alreadyInitialized;
-        }
-
-        // Защищает от нарушения контракта сервиса: любой другой исход должен быть созданной учётной записью.
-        if (setupResult.Value is not User administrator)
-        {
-            throw new InvalidOperationException(
-                "Сервис первичной настройки вернул неизвестный вариант результата.");
-        }
-
+    /// <summary>
+    /// Создаёт результат команды первичной настройки из созданной доменной учётной записи администратора.
+    /// </summary>
+    /// <param name="administrator">Успешно созданная учётная запись администратора.</param>
+    /// <returns>Снимок созданного администратора или ожидаемый отказ при нарушении инварианта профиля.</returns>
+    private static SetupResult BuildSetupResult(User administrator)
+    {
         // Не отдаём DTO с пустыми обязательными полями: такой результат возможен только при нарушении инварианта.
         string? email = administrator.Email;
         if (string.IsNullOrWhiteSpace(email))

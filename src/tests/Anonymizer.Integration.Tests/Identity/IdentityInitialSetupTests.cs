@@ -1,5 +1,4 @@
 using Anonymizer.Identity.Application.Abstractions;
-using Anonymizer.Identity.Application.Features.Setup;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Infrastructure.DependencyInjection;
@@ -110,7 +109,7 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
                 select role.Name!)
             .ToListAsync();
         string assignedRole = Assert.Single(roles);
-        Assert.Equal(UserRole.Admin.ToRoleName(), assignedRole);
+        Assert.Equal(nameof(UserRole.Admin), assignedRole);
     }
 
     /// <summary>
@@ -145,7 +144,7 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
     }
 
     /// <summary>
-    /// Проверяет, что повторный setup возвращает SetupAlreadyInitialized и не создаёт второго администратора.
+    /// Проверяет, что повторный setup возвращает AlreadyInitialized и не создаёт второго администратора.
     /// </summary>
     /// <returns>Задача асинхронной проверки повторного вызова.</returns>
     [Fact]
@@ -189,7 +188,7 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
                 select role.Name!)
             .ToListAsync();
         string assignedRole = Assert.Single(roles);
-        Assert.Equal(UserRole.Admin.ToRoleName(), assignedRole);
+        Assert.Equal(nameof(UserRole.Admin), assignedRole);
     }
 
     /// <summary>
@@ -206,7 +205,7 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         await using (AsyncServiceScope setupScope = provider.CreateAsyncScope())
         {
             IdentityDbContext setupContext = setupScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            Role adminRole = await setupContext.Roles.SingleAsync(role => role.Name == UserRole.Admin.ToRoleName());
+            Role adminRole = await setupContext.Roles.SingleAsync(role => role.Name == nameof(UserRole.Admin));
             setupContext.Roles.Remove(adminRole);
             await setupContext.SaveChangesAsync();
         }
@@ -288,7 +287,7 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         await using ServiceProvider provider = CreateProvider(connectionString);
         await MigrateAsync(provider);
 
-        // Вызываем setup с невалидным профилем: доменная фабрика возвращает UserValidationFailed.
+        // Вызываем setup с невалидным профилем: доменная фабрика возвращает Result<User, OperationError> с безопасным OperationError.
         InitialSetupResult result = await RunSetupAsync(
             provider,
             email,
@@ -388,7 +387,7 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
                 select role.Name!)
             .ToListAsync();
         string assignedRole = Assert.Single(roles);
-        Assert.Equal(UserRole.Admin.ToRoleName(), assignedRole);
+        Assert.Equal(nameof(UserRole.Admin), assignedRole);
     }
 
     /// <summary>

@@ -1,3 +1,4 @@
+using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Abstractions;
 using Anonymizer.Identity.Application.Common;
 using Anonymizer.Identity.Application.Features.Setup;
@@ -78,7 +79,7 @@ public sealed class SetupCommandHandlerTests
     /// Проверяет, что при уже существующих пользователях возвращается SetupAlreadyInitialized.
     /// </summary>
     [Fact]
-    public async Task HandleAsync_UsersAlreadyExist_ReturnsSetupAlreadyInitialized()
+    public async Task HandleAsync_UsersAlreadyExist_ReturnsAlreadyInitialized()
     {
         // Сервис setup возвращает исход «уже инициализировано», когда пользователи существуют.
         var setup = new FakeInitialSetupService { Administrator = null };
@@ -341,7 +342,7 @@ public sealed class SetupCommandHandlerTests
     private static User CreateAdministrator()
     {
         // Домен создаёт администратора с тем же профилем, что и команда по умолчанию.
-        UserCreateResult result = User.Create(
+        Result<User, OperationError> result = User.Create(
             _validEmail,
             _validUsername,
             _validFirstName,

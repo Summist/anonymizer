@@ -1,57 +1,61 @@
-namespace Anonymizer.Identity.Domain.Exceptions;
+namespace Anonymizer.Identity.Domain.Errors;
 
 /// <summary>
-/// Перечисляет коды нарушений доменных инвариантов модуля Identity.
+/// Содержит стабильные коды ожидаемых отказов доменных правил модуля Identity.
 /// </summary>
-public enum IdentityDomainErrorCode
+/// <remarks>
+/// Коды входят в <see cref="Anonymizer.BuildingBlocks.Results.OperationError.Code"/> и не являются исключениями.<br/>
+/// Строковые значения стабильны; переименование или изменение кода требует проверки consumers.
+/// </remarks>
+public static class IdentityErrorCodes
 {
     /// <summary>
     /// Email учётной записи пуст, слишком длинный или недопустим.
     /// </summary>
-    InvalidEmail = 1,
+    public const string InvalidEmail = "identity.invalid_email";
 
     /// <summary>
     /// Идентификатор пользователя отсутствует или равен <see cref="Guid.Empty"/>.
     /// </summary>
-    InvalidUserId = 2,
+    public const string InvalidUserId = "identity.invalid_user_id";
 
     /// <summary>
     /// Хеш токена сессии не соответствует формату SHA-256 в нижнем регистре hex.
     /// </summary>
-    InvalidTokenHash = 3,
+    public const string InvalidTokenHash = "identity.invalid_token_hash";
 
     /// <summary>
     /// Срок жизни сессии не является положительным интервалом.
     /// </summary>
-    InvalidSessionLifetime = 4,
+    public const string InvalidSessionLifetime = "identity.invalid_session_lifetime";
 
     /// <summary>
     /// Момент отзыва сессии раньше момента её создания.
     /// </summary>
-    InvalidRevocationTime = 5,
+    public const string InvalidRevocationTime = "identity.invalid_revocation_time";
 
     /// <summary>
     /// Роль отсутствует в фиксированном наборе системных ролей.
     /// </summary>
-    InvalidRole = 6,
+    public const string InvalidRole = "identity.invalid_role";
 
     /// <summary>
     /// Username пуст, неверной длины или содержит недопустимые символы.
     /// </summary>
-    InvalidUsername = 7,
+    public const string InvalidUsername = "identity.invalid_username";
 
     /// <summary>
     /// Имя пользователя пустое, длиннее предела или содержит недопустимые символы.
     /// </summary>
-    InvalidFirstName = 8,
+    public const string InvalidFirstName = "identity.invalid_first_name";
 
     /// <summary>
     /// Фамилия пользователя пуста, длиннее предела или содержит недопустимые символы.
     /// </summary>
-    InvalidLastName = 9,
+    public const string InvalidLastName = "identity.invalid_last_name";
 
     /// <summary>
     /// Отчество пользователя длиннее предела или содержит недопустимые символы.
     /// </summary>
-    InvalidPatronymic = 10
+    public const string InvalidPatronymic = "identity.invalid_patronymic";
 }

@@ -1,6 +1,9 @@
 using System.Text;
 
 using Anonymizer.BuildingBlocks.CQRS;
+using Anonymizer.BuildingBlocks.Results;
+using Anonymizer.Identity.Application.Abstractions;
+using Anonymizer.Identity.Application.Common;
 
 namespace Anonymizer.Identity.Application.Features.Setup;
 
@@ -142,3 +145,15 @@ public sealed record SetupCommand : ICommand<SetupResult>
         return string.IsNullOrWhiteSpace(value) ? null : NormalizeName(value);
     }
 }
+
+/// <summary>
+/// Возвращает результат команды первичной настройки: создания первого администратора.
+/// </summary>
+/// <remarks>
+/// Успешный исход содержит снимок созданного администратора <see cref="UserDto"/>;<br/>
+/// если пользователи уже существуют, возвращается <see cref="SetupAlreadyInitialized"/>;<br/>
+/// некорректный ввод даёт <see cref="ValidationFailed"/>;<br/>
+/// ожидаемый отказ сервиса даёт <see cref="InitialSetupFailed"/>.<br/>
+/// Тип объявлен <see langword="readonly"/>: синтезируемая компилятором структура не изменяется после создания.
+/// </remarks>
+public readonly union SetupResult(UserDto, SetupAlreadyInitialized, ValidationFailed, InitialSetupFailed);

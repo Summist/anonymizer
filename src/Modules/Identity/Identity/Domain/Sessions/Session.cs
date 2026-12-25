@@ -1,4 +1,5 @@
-using Anonymizer.Identity.Domain.Exceptions;
+using Anonymizer.BuildingBlocks.Results;
+using Anonymizer.Identity.Domain.Errors;
 
 namespace Anonymizer.Identity.Domain.Sessions;
 
@@ -8,7 +9,9 @@ namespace Anonymizer.Identity.Domain.Sessions;
 /// <remarks>
 /// Сессия хранит только хеш токена; исходный токен выдаётся клиенту один раз при входе и в домен<br/>
 /// не возвращается.<br/>
-/// Срок жизни абсолютный: активность пользователя его не продлевает.
+/// Срок жизни абсолютный: активность пользователя его не продлевает.<br/>
+/// Ожидаемые отказы операций возвращаются вариантом <see cref="OperationError"/> в<br/>
+/// <c>Result&lt;Session, OperationError&gt;</c>, а не исключениями.
 /// </remarks>
 public sealed class Session
 {
@@ -62,14 +65,16 @@ public sealed class Session
     /// <param name="tokenHash">SHA-256 хеш токена в нижнем регистре hex длиной 64 символа.</param>
     /// <param name="createdAtUtc">Момент создания сессии в UTC.</param>
     /// <param name="lifetime">Положительный срок жизни сессии.</param>
-    /// <returns>Новая активная сессия с идентификатором версии 7.</returns>
-    /// <exception cref="IdentityDomainException">
-    /// Идентификатор пользователя пуст, хеш токена имеет неверный формат или срок жизни не положителен.<br/>
-    /// Коды ошибок — <see cref="IdentityDomainErrorCode.InvalidUserId"/>,
-    /// <see cref="IdentityDomainErrorCode.InvalidTokenHash"/> и
-    /// <see cref="IdentityDomainErrorCode.InvalidSessionLifetime"/>.
-    /// </exception>
-    public static Session Create(
+    /// <returns>
+    /// <c>Result&lt;Session, OperationError&gt;</c>: новая активная сессия с идентификатором версии 7<br/>
+    /// или <see cref="OperationError"/> с кодом нарушенного правила.
+    /// </returns>
+    /// <remarks>
+    /// Ожидаемые недопустимые аргументы возвращаются вариантом <see cref="OperationError"/><br/>
+    /// и не выражаются исключением или <see langword="null"/>; при нескольких нарушениях возвращается<br/>
+    /// код первого проверенного правила.
+    /// </remarks>
+    public static Result<Session, OperationError> Create(
         Guid userId,
         string tokenHash,
         DateTimeOffset createdAtUtc,
@@ -78,24 +83,24 @@ public sealed class Session
         // Проверяем владельца сессии до создания сущности.
         if (userId == Guid.Empty)
         {
-            throw new IdentityDomainException(
-                IdentityDomainErrorCode.InvalidUserId,
+            return new OperationError(
+                IdentityErrorCodes.InvalidUserId,
                 "Идентификатор пользователя сессии не может быть пустым.");
         }
 
         // Хеш токена обязан быть SHA-256 в нижнем регистре hex, иначе сессию нельзя безопасно искать.
         if (!IsValidTokenHash(tokenHash))
         {
-            throw new IdentityDomainException(
-                IdentityDomainErrorCode.InvalidTokenHash,
-                $"Хеш токена сессии должен быть SHA-256 в нижнем регистре hex длиной {TokenHashLength} символов.");
+            return new OperationError(
+                IdentityErrorCodes.InvalidTokenHash,
+                $"Хеш токена сессии должен быть SHA-256 в нижнем регистре hex длиной {TokenHashLength} символа.");
         }
 
-        // Нулевой и отрицательный срок не дают активной сессии и считаются ошибкой программирования.
+        // Нулевой и отрицательный срок не дают активной сессии и отклоняются ожидаемым отказом.
         if (lifetime <= TimeSpan.Zero)
         {
-            throw new IdentityDomainException(
-                IdentityDomainErrorCode.InvalidSessionLifetime,
+            return new OperationError(
+                IdentityErrorCodes.InvalidSessionLifetime,
                 "Срок жизни сессии должен быть положительным.");
         }
 
@@ -128,29 +133,33 @@ public sealed class Session
     /// Отзывает сессию с указанного момента.
     /// </summary>
     /// <param name="revokedAtUtc">Момент отзыва в UTC; не может быть раньше создания сессии.</param>
-    /// <exception cref="IdentityDomainException">
-    /// Момент отзыва раньше <see cref="CreatedAtUtc"/>; код ошибки —
-    /// <see cref="IdentityDomainErrorCode.InvalidRevocationTime"/>.
-    /// </exception>
+    /// <returns>
+    /// <c>Result&lt;Session, OperationError&gt;</c>: эта же сессия после отзыва или <see cref="OperationError"/><br/>
+    /// с кодом <see cref="IdentityErrorCodes.InvalidRevocationTime"/>, если момент раньше создания.
+    /// </returns>
     /// <remarks>
-    /// Повторный отзыв идемпотентен и сохраняет время первого отзыва.
+    /// При успешном первом отзыве сохраняется переданный момент; при отказе состояние сессии не изменяется.<br/>
+    /// Повторный отзыв идемпотентен, возвращает успешный вариант и сохраняет время первого отзыва.
     /// </remarks>
-    public void Revoke(DateTimeOffset revokedAtUtc)
+    public Result<Session, OperationError> Revoke(DateTimeOffset revokedAtUtc)
     {
         // Первый отзыв фиксирует время; повторные вызовы не должны переписывать историю.
         if (RevokedAtUtc is not null)
         {
-            return;
+            return this;
         }
 
+        // Момент раньше создания нарушает инвариант и возвращается ожидаемым отказом без изменения состояния.
         if (revokedAtUtc < CreatedAtUtc)
         {
-            throw new IdentityDomainException(
-                IdentityDomainErrorCode.InvalidRevocationTime,
+            return new OperationError(
+                IdentityErrorCodes.InvalidRevocationTime,
                 "Момент отзыва сессии не может быть раньше момента её создания.");
         }
 
+        // Фиксируем корректный момент отзыва и возвращаем успешный вариант с этой же сессией.
         RevokedAtUtc = revokedAtUtc;
+        return this;
     }
 
     /// <summary>

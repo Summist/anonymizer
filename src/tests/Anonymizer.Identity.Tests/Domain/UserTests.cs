@@ -1,4 +1,5 @@
-using Anonymizer.Identity.Domain.Exceptions;
+using Anonymizer.BuildingBlocks.Results;
+using Anonymizer.Identity.Domain.Errors;
 using Anonymizer.Identity.Domain.Users;
 
 using Xunit;
@@ -25,7 +26,7 @@ public sealed class UserTests
     public void Create_ValidProfile_ReturnsUserAndNormalizesFields()
     {
         // Передаём данные с пробелами по краям и несколькими пробелами внутри ФИО.
-        UserCreateResult result = User.Create(
+        Result<User, OperationError> result = User.Create(
             "  Admin@Example.Test  ",
             "  Admin.User-1_2  ",
             "  Анна-Мария   О'Нил  ",
@@ -59,7 +60,7 @@ public sealed class UserTests
     public void Create_WithoutPatronymic_StoresNull(string? patronymic)
     {
         // Создаём пользователя без отчества: поле необязательно.
-        UserCreateResult result = User.Create(
+        Result<User, OperationError> result = User.Create(
             _validEmail,
             _validUsername,
             _validFirstName,
@@ -84,7 +85,7 @@ public sealed class UserTests
     public void Create_EmptyOrWhitespaceEmail_ReturnsInvalidEmailFailure(string email)
     {
         // Пытаемся создать пользователя с пустым email и проверяем вариант отказа и код причины.
-        UserCreateResult result = User.Create(
+        Result<User, OperationError> result = User.Create(
             email,
             _validUsername,
             _validFirstName,
@@ -92,7 +93,10 @@ public sealed class UserTests
             null,
             _createdAtUtc);
 
-        AssertValidationFailure(result, IdentityDomainErrorCode.InvalidEmail);
+        AssertValidationFailure(
+            result,
+            IdentityErrorCodes.InvalidEmail,
+            "Email пользователя не может быть пустым.");
     }
 
     /// <summary>
@@ -105,7 +109,7 @@ public sealed class UserTests
         string email = string.Concat(new string('a', 307), "@example.test");
 
         // На границе ограничения домен обязан вернуть созданного пользователя.
-        UserCreateResult result = User.Create(
+        Result<User, OperationError> result = User.Create(
             email,
             _validUsername,
             _validFirstName,
@@ -128,7 +132,7 @@ public sealed class UserTests
         string email = string.Concat(new string('a', 308), "@example.test");
 
         // Ожидаем вариант отказа с кодом InvalidEmail до обращения к каким-либо внешним сервисам.
-        UserCreateResult result = User.Create(
+        Result<User, OperationError> result = User.Create(
             email,
             _validUsername,
             _validFirstName,
@@ -136,7 +140,10 @@ public sealed class UserTests
             null,
             _createdAtUtc);
 
-        AssertValidationFailure(result, IdentityDomainErrorCode.InvalidEmail);
+        AssertValidationFailure(
+            result,
+            IdentityErrorCodes.InvalidEmail,
+            "Email пользователя не может быть длиннее 320 символов.");
     }
 
     /// <summary>
@@ -155,7 +162,7 @@ public sealed class UserTests
     public void Create_InvalidUsername_ReturnsInvalidUsernameFailure(string? username)
     {
         // Username должен быть от 3 до 50 латинских символов из разрешённого набора.
-        UserCreateResult result = User.Create(
+        Result<User, OperationError> result = User.Create(
             _validEmail,
             username!,
             _validFirstName,
@@ -163,7 +170,11 @@ public sealed class UserTests
             null,
             _createdAtUtc);
 
-        AssertValidationFailure(result, IdentityDomainErrorCode.InvalidUsername);
+        AssertValidationFailure(
+            result,
+            IdentityErrorCodes.InvalidUsername,
+            "Username должен содержать от 3 до 50 символов "
+            + "и состоять только из латинских букв, цифр, точки, дефиса и подчёркивания.");
     }
 
     /// <summary>
@@ -175,7 +186,7 @@ public sealed class UserTests
         // Формируем username на один символ длиннее верхней границы.
         string username = new('a', User.MaxUsernameLength + 1);
 
-        UserCreateResult result = User.Create(
+        Result<User, OperationError> result = User.Create(
             _validEmail,
             username,
             _validFirstName,
@@ -183,24 +194,31 @@ public sealed class UserTests
             null,
             _createdAtUtc);
 
-        AssertValidationFailure(result, IdentityDomainErrorCode.InvalidUsername);
+        AssertValidationFailure(
+            result,
+            IdentityErrorCodes.InvalidUsername,
+            "Username должен содержать от 3 до 50 символов "
+            + "и состоять только из латинских букв, цифр, точки, дефиса и подчёркивания.");
     }
 
     /// <summary>
     /// Проверяет, что пустое имя и имя с недопустимыми символами возвращают отказ InvalidFirstName.
     /// </summary>
     /// <param name="firstName">Некорректное имя.</param>
+    /// <param name="expectedMessage">Ожидаемый текст причины отказа.</param>
     [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    [InlineData("Иван2")]
-    [InlineData("Иван\tПетров")]
-    [InlineData("Иван_Петров")]
-    public void Create_InvalidFirstName_ReturnsInvalidFirstNameFailure(string? firstName)
+    [InlineData(null, "Поле «Имя» не может быть пустым.")]
+    [InlineData("", "Поле «Имя» не может быть пустым.")]
+    [InlineData("   ", "Поле «Имя» не может быть пустым.")]
+    [InlineData("Иван2", "Имя может содержать только буквы, пробелы, дефис и апостроф.")]
+    [InlineData("Иван\tПетров", "Имя может содержать только буквы, пробелы, дефис и апостроф.")]
+    [InlineData("Иван_Петров", "Имя может содержать только буквы, пробелы, дефис и апостроф.")]
+    public void Create_InvalidFirstName_ReturnsInvalidFirstNameFailure(
+        string? firstName,
+        string expectedMessage)
     {
         // Имя обязательно и может содержать только буквы, пробел, дефис и апостроф.
-        UserCreateResult result = User.Create(
+        Result<User, OperationError> result = User.Create(
             _validEmail,
             _validUsername,
             firstName!,
@@ -208,23 +226,26 @@ public sealed class UserTests
             null,
             _createdAtUtc);
 
-        AssertValidationFailure(result, IdentityDomainErrorCode.InvalidFirstName);
+        AssertValidationFailure(result, IdentityErrorCodes.InvalidFirstName, expectedMessage);
     }
 
     /// <summary>
     /// Проверяет, что фамилия с недопустимыми символами возвращает отказ InvalidLastName.
     /// </summary>
     /// <param name="lastName">Некорректная фамилия.</param>
+    /// <param name="expectedMessage">Ожидаемый текст причины отказа.</param>
     [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    [InlineData("Иванов2")]
-    [InlineData("Иванов\nПетров")]
-    public void Create_InvalidLastName_ReturnsInvalidLastNameFailure(string? lastName)
+    [InlineData(null, "Поле «Фамилия» не может быть пустым.")]
+    [InlineData("", "Поле «Фамилия» не может быть пустым.")]
+    [InlineData("   ", "Поле «Фамилия» не может быть пустым.")]
+    [InlineData("Иванов2", "Фамилия может содержать только буквы, пробелы, дефис и апостроф.")]
+    [InlineData("Иванов\nПетров", "Фамилия может содержать только буквы, пробелы, дефис и апостроф.")]
+    public void Create_InvalidLastName_ReturnsInvalidLastNameFailure(
+        string? lastName,
+        string expectedMessage)
     {
         // Фамилия обязательна и проверяется по тем же правилам символов, что имя.
-        UserCreateResult result = User.Create(
+        Result<User, OperationError> result = User.Create(
             _validEmail,
             _validUsername,
             _validFirstName,
@@ -232,7 +253,7 @@ public sealed class UserTests
             null,
             _createdAtUtc);
 
-        AssertValidationFailure(result, IdentityDomainErrorCode.InvalidLastName);
+        AssertValidationFailure(result, IdentityErrorCodes.InvalidLastName, expectedMessage);
     }
 
     /// <summary>
@@ -244,14 +265,14 @@ public sealed class UserTests
         // Формируем значения на один символ длиннее верхней границы.
         string tooLongName = new('а', User.MaxNameLength + 1);
 
-        UserCreateResult firstNameResult = User.Create(
+        Result<User, OperationError> firstNameResult = User.Create(
             _validEmail,
             _validUsername,
             tooLongName,
             _validLastName,
             null,
             _createdAtUtc);
-        UserCreateResult lastNameResult = User.Create(
+        Result<User, OperationError> lastNameResult = User.Create(
             _validEmail,
             _validUsername,
             _validFirstName,
@@ -259,8 +280,14 @@ public sealed class UserTests
             null,
             _createdAtUtc);
 
-        AssertValidationFailure(firstNameResult, IdentityDomainErrorCode.InvalidFirstName);
-        AssertValidationFailure(lastNameResult, IdentityDomainErrorCode.InvalidLastName);
+        AssertValidationFailure(
+            firstNameResult,
+            IdentityErrorCodes.InvalidFirstName,
+            "Имя не может быть длиннее 100 символов.");
+        AssertValidationFailure(
+            lastNameResult,
+            IdentityErrorCodes.InvalidLastName,
+            "Фамилия не может быть длиннее 100 символов.");
     }
 
     /// <summary>
@@ -273,7 +300,7 @@ public sealed class UserTests
     public void Create_InvalidPatronymic_ReturnsInvalidPatronymicFailure(string patronymic)
     {
         // Непустое отчество проверяется по тем же правилам, что имя и фамилия.
-        UserCreateResult result = User.Create(
+        Result<User, OperationError> result = User.Create(
             _validEmail,
             _validUsername,
             _validFirstName,
@@ -281,7 +308,10 @@ public sealed class UserTests
             patronymic,
             _createdAtUtc);
 
-        AssertValidationFailure(result, IdentityDomainErrorCode.InvalidPatronymic);
+        AssertValidationFailure(
+            result,
+            IdentityErrorCodes.InvalidPatronymic,
+            "Отчество может содержать только буквы, пробелы, дефис и апостроф.");
     }
 
     /// <summary>
@@ -293,7 +323,7 @@ public sealed class UserTests
         // Формируем отчество на один символ длиннее верхней границы.
         string tooLongPatronymic = new('а', User.MaxNameLength + 1);
 
-        UserCreateResult result = User.Create(
+        Result<User, OperationError> result = User.Create(
             _validEmail,
             _validUsername,
             _validFirstName,
@@ -301,7 +331,10 @@ public sealed class UserTests
             tooLongPatronymic,
             _createdAtUtc);
 
-        AssertValidationFailure(result, IdentityDomainErrorCode.InvalidPatronymic);
+        AssertValidationFailure(
+            result,
+            IdentityErrorCodes.InvalidPatronymic,
+            "Отчество не может быть длиннее 100 символов.");
     }
 
     /// <summary>
@@ -335,19 +368,24 @@ public sealed class UserTests
     }
 
     /// <summary>
-    /// Проверяет, что неуспешный результат содержит вариант отказа с ожидаемым кодом причины.
+    /// Проверяет, что неуспешный результат содержит вариант отказа с ожидаемым кодом и текстом причины.
     /// </summary>
     /// <param name="result">Результат доменной фабрики.</param>
     /// <param name="expectedCode">Ожидаемый код нарушения правила профиля.</param>
+    /// <param name="expectedMessage">Ожидаемый понятный текст причины отказа.</param>
     private static void AssertValidationFailure(
-        UserCreateResult result,
-        IdentityDomainErrorCode expectedCode)
+        Result<User, OperationError> result,
+        string expectedCode,
+        string expectedMessage)
     {
         // Ожидаем именно вариант отказа, а не созданную сущность и не исключение.
-        UserValidationFailed failure = Assert.IsType<UserValidationFailed>(result.Value);
+        OperationError failure = Assert.IsType<OperationError>(result.Value);
 
         // Код причины должен совпадать с нарушенным доменным правилом.
         Assert.Equal(expectedCode, failure.Code);
+
+        // Текст причины должен быть понятным и совпадать с ожидаемым сообщением домена.
+        Assert.Equal(expectedMessage, failure.Message);
     }
 
     /// <summary>
@@ -357,7 +395,7 @@ public sealed class UserTests
     private static User CreateValidUser()
     {
         // Все поля валидны; момент создания фиксирован для воспроизводимости.
-        UserCreateResult result = User.Create(
+        Result<User, OperationError> result = User.Create(
             _validEmail,
             _validUsername,
             _validFirstName,

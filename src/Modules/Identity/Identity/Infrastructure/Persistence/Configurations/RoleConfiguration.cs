@@ -1,3 +1,4 @@
+using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Domain.Roles;
 
 using Microsoft.EntityFrameworkCore;
@@ -46,10 +47,20 @@ public sealed class RoleConfiguration : IEntityTypeConfiguration<Role>
     /// <param name="id">Фиксированный идентификатор, не зависящий от запуска миграции.</param>
     /// <param name="concurrencyStamp">Фиксированный штамп конкурентности для стабильной миграции.</param>
     /// <returns>Сущность роли для <c>HasData</c>.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// <see cref="Role.Create"/> вернул отказ: seed-роль не входит в фиксированный набор <see cref="UserRole"/>.
+    /// </exception>
     private static Role CreateSeedRole(UserRole role, Guid id, string concurrencyStamp)
     {
         // Создаём роль через доменную фабрику, чтобы имя и нормализованное имя пришли из enum.
-        var seedRole = Role.Create(role);
+        Result<Role, OperationError> createResult = Role.Create(role);
+        Role seedRole = createResult switch
+        {
+            // Seed-роли задаются константами UserRole: отказ фабрики означает ошибку кода, а не пользовательский ввод.
+            Role created => created,
+            OperationError error => throw new InvalidOperationException(
+                $"Seed-роль должна входить в фиксированный набор системных ролей. Код ошибки: {error.Code}.")
+        };
 
         // Переопределяем случайные значения фабрики фиксированными для детерминированной миграции.
         seedRole.Id = id;

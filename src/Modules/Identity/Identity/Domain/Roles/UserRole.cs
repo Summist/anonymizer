@@ -6,8 +6,8 @@ namespace Anonymizer.Identity.Domain.Roles;
 /// <remarks>
 /// Имена значений совпадают с именами ролей, которые ASP.NET Core Identity хранит<br/>
 /// в таблице <c>identity.roles</c>.<br/>
-/// Преобразование в строку и обратно выполняют
-/// <see cref="UserRoleExtensions.ToRoleName(UserRole)"/> и<br/>
+/// Создание роли по значению enum и обратное разбирание имени выполняют
+/// <see cref="Role.Create(UserRole)"/> и<br/>
 /// <see cref="UserRoleExtensions.TryParseRoleName(string?, out UserRole)"/> через константы <c>nameof</c>.
 /// </remarks>
 public enum UserRole

@@ -1,6 +1,6 @@
+using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Abstractions;
-using Anonymizer.Identity.Application.Features.Setup;
-using Anonymizer.Identity.Domain.Exceptions;
+using Anonymizer.Identity.Domain.Errors;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Infrastructure.Persistence;
@@ -84,96 +84,117 @@ public sealed class InitialSetupService : IInitialSetupService
             cancellationToken.ThrowIfCancellationRequested();
 
             // Создаём доменную учётную запись с профилем; невалидный профиль возвращается вариантом отказа.
-            UserCreateResult userCreateResult = User.Create(
+            Result<User, OperationError> userCreateResult = User.Create(
                 email,
                 username,
                 firstName,
                 lastName,
                 patronymic,
                 createdAtUtc);
-            if (userCreateResult.Value is not User administrator)
+
+            // Исчерпывающе читаем результат: успешное создание продолжает сценарий, OperationError откатывает транзакцию.
+            return userCreateResult switch
             {
-                // Ожидаемый доменный отказ по профилю: откатываем транзакцию и сообщаем причину без исключения.
-                var validationFailed = (UserValidationFailed)userCreateResult.Value;
-                InitialSetupFailureReason failureReason = MapValidationFailure(validationFailed.Code);
-                return await RollbackAndReturnFailureAsync(
+                User administrator => await ContinueSetupAsync(
+                        administrator,
+                        password,
                         transaction,
-                        failureReason,
                         cancellationToken)
-                    .ConfigureAwait(false);
-            }
-
-            // UserManager сохраняет пользователя и хеш пароля внутри текущей EF-транзакции.
-            IdentityResult createResult = await _userManager
-                .CreateAsync(administrator, password)
-                .ConfigureAwait(false);
-            if (!createResult.Succeeded)
-            {
-                // Отказ валидации Identity — ожидаемый исход; откат не оставляет пользователя в БД.
-                return await RollbackAndReturnFailureAsync(
+                    .ConfigureAwait(false),
+                OperationError error => await RollbackAndReturnFailureAsync(
                         transaction,
-                        InitialSetupFailureReason.UserCreationFailed,
+                        MapValidationFailure(error.Code),
                         cancellationToken)
-                    .ConfigureAwait(false);
-            }
-
-            // Назначаем системную роль Admin; при ошибке транзакция откатит уже созданного пользователя.
-            IdentityResult roleResult;
-            try
-            {
-                roleResult = await _userManager
-                    .AddToRoleAsync(administrator, UserRole.Admin.ToRoleName())
-                    .ConfigureAwait(false);
-            }
-            catch (InvalidOperationException)
-            {
-                // EF-хранилище Identity бросает InvalidOperationException, если роль отсутствует.
-                // Это ожидаемый отказ назначения роли: откатываем создание пользователя.
-                return await RollbackAndReturnFailureAsync(
-                        transaction,
-                        InitialSetupFailureReason.RoleAssignmentFailed,
-                        cancellationToken)
-                    .ConfigureAwait(false);
-            }
-
-            if (!roleResult.Succeeded)
-            {
-                // Неуспешный IdentityResult назначения роли тоже откатывает созданного пользователя.
-                return await RollbackAndReturnFailureAsync(
-                        transaction,
-                        InitialSetupFailureReason.RoleAssignmentFailed,
-                        cancellationToken)
-                    .ConfigureAwait(false);
-            }
-
-            // Явно сохраняем изменения перед фиксацией; для UserManager это дополнительная точка сохранения.
-            await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-            // Фиксируем создание пользователя и назначение роли одной транзакцией.
-            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-            return administrator;
+                    .ConfigureAwait(false)
+            };
         }
     }
 
     /// <summary>
-    /// Преобразует код отказа профиля из <see cref="UserValidationFailed"/> в причину ожидаемого отказа setup.
+    /// Продолжает первичную настройку для успешно созданной доменной учётной записи администратора.
     /// </summary>
-    /// <param name="code">Код нарушенного правила профиля из <see cref="UserValidationFailed"/>.</param>
+    /// <param name="administrator">Созданная доменная учётная запись администратора.</param>
+    /// <param name="password">Пароль администратора в открытом виде для хеширования Identity.</param>
+    /// <param name="transaction">Открытая транзакция, которой владеет сценарий первичной настройки.</param>
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>Успешный результат с созданной учётной записью или ожидаемый отказ с откатом транзакции.</returns>
+    /// <exception cref="OperationCanceledException">Операция отменена через <paramref name="cancellationToken"/>.</exception>
+    private async Task<InitialSetupResult> ContinueSetupAsync(
+        User administrator,
+        string password,
+        IDbContextTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        // UserManager сохраняет пользователя и хеш пароля внутри текущей EF-транзакции.
+        IdentityResult createResult = await _userManager
+            .CreateAsync(administrator, password)
+            .ConfigureAwait(false);
+        if (!createResult.Succeeded)
+        {
+            // Отказ валидации Identity — ожидаемый исход; откат не оставляет пользователя в БД.
+            return await RollbackAndReturnFailureAsync(
+                    transaction,
+                    InitialSetupFailureReason.UserCreationFailed,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        // Назначаем системную роль Admin; при ошибке транзакция откатит уже созданного пользователя.
+        IdentityResult roleResult;
+        try
+        {
+            roleResult = await _userManager
+                .AddToRoleAsync(administrator, nameof(UserRole.Admin))
+                .ConfigureAwait(false);
+        }
+        catch (InvalidOperationException)
+        {
+            // EF-хранилище Identity бросает InvalidOperationException, если роль отсутствует.
+            // Это ожидаемый отказ назначения роли: откатываем создание пользователя.
+            return await RollbackAndReturnFailureAsync(
+                    transaction,
+                    InitialSetupFailureReason.RoleAssignmentFailed,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (!roleResult.Succeeded)
+        {
+            // Неуспешный IdentityResult назначения роли тоже откатывает созданного пользователя.
+            return await RollbackAndReturnFailureAsync(
+                    transaction,
+                    InitialSetupFailureReason.RoleAssignmentFailed,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        // Явно сохраняем изменения перед фиксацией; для UserManager это дополнительная точка сохранения.
+        await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        // Фиксируем создание пользователя и назначение роли одной транзакцией.
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return administrator;
+    }
+
+    /// <summary>
+    /// Преобразует код отказа профиля из <see cref="OperationError"/> в причину ожидаемого отказа setup.
+    /// </summary>
+    /// <param name="code">Код нарушенного правила профиля из <see cref="OperationError"/>.</param>
     /// <returns>Причина отказа для <see cref="InitialSetupFailed"/>.</returns>
     /// <exception cref="InvalidOperationException">
     /// <see cref="User.Create"/> вернул код, который не является ошибкой профиля пользователя.<br/>
     /// Это нарушение контракта доменной фабрики, а не ожидаемый бизнес-отказ.
     /// </exception>
-    private static InitialSetupFailureReason MapValidationFailure(IdentityDomainErrorCode code)
+    private static InitialSetupFailureReason MapValidationFailure(string code)
     {
         // Сопоставляем только ошибки полей профиля; остальные доменные коды не являются ожидаемым отказом setup.
         return code switch
         {
-            IdentityDomainErrorCode.InvalidEmail => InitialSetupFailureReason.InvalidEmail,
-            IdentityDomainErrorCode.InvalidUsername => InitialSetupFailureReason.InvalidUsername,
-            IdentityDomainErrorCode.InvalidFirstName => InitialSetupFailureReason.InvalidFirstName,
-            IdentityDomainErrorCode.InvalidLastName => InitialSetupFailureReason.InvalidLastName,
-            IdentityDomainErrorCode.InvalidPatronymic => InitialSetupFailureReason.InvalidPatronymic,
+            IdentityErrorCodes.InvalidEmail => InitialSetupFailureReason.InvalidEmail,
+            IdentityErrorCodes.InvalidUsername => InitialSetupFailureReason.InvalidUsername,
+            IdentityErrorCodes.InvalidFirstName => InitialSetupFailureReason.InvalidFirstName,
+            IdentityErrorCodes.InvalidLastName => InitialSetupFailureReason.InvalidLastName,
+            IdentityErrorCodes.InvalidPatronymic => InitialSetupFailureReason.InvalidPatronymic,
             _ => throw new InvalidOperationException(
                 "User.Create вернул неизвестный код отказа профиля пользователя.")
         };

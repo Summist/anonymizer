@@ -1,6 +1,5 @@
 using Anonymizer.Identity.Application.Common;
 using Anonymizer.Identity.Application.Features.GetCurrentUser;
-using Anonymizer.Identity.Domain.Exceptions;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Tests.Application.Fakes;
 
@@ -11,6 +10,10 @@ namespace Anonymizer.Identity.Tests.Application.Features.GetCurrentUser;
 /// <summary>
 /// Проверяет сценарий получения данных текущего аутентифицированного пользователя.
 /// </summary>
+/// <remarks>
+/// Недоступный профиль возвращается вариантом <see cref="GetCurrentUserResult.ProfileUnavailable"/> с текстом причины;<br/>
+/// текст предназначен для внутреннего лога и не содержит персональных данных.
+/// </remarks>
 public sealed class GetCurrentUserQueryHandlerTests
 {
     private static readonly Guid _userId = Guid.Parse("33333333-3333-4333-8333-333333333333");
@@ -89,187 +92,138 @@ public sealed class GetCurrentUserQueryHandlerTests
         GetCurrentUserResult result = await handler.HandleAsync(new GetCurrentUserQuery(), CancellationToken.None);
 
         // Ожидаем Unauthenticated и полное отсутствие обращений к read-порту.
-        Assert.IsType<Unauthenticated>(result.Value);
+        Assert.IsType<GetCurrentUserResult.Unauthenticated>(result.Value);
         Assert.Equal(0, reader.CallCount);
         Assert.Null(reader.RequestedUserId);
     }
 
     /// <summary>
-    /// Проверяет, что отсутствие профиля превращается в Unauthenticated после одного чтения.
+    /// Проверяет, что отсутствие профиля возвращает внутреннюю причину с понятным текстом без персональных данных.
     /// </summary>
     [Fact]
-    public async Task HandleAsync_ProfileNotFound_ReturnsUnauthenticated()
+    public async Task HandleAsync_ProfileNotFound_ReturnsProfileUnavailableWithReason()
     {
         // Read-порт не находит пользователя с идентификатором из текущего контекста.
-        FakeCurrentUser currentUser = CreateCurrentUser();
-        var reader = new FakeUserProfileReader { Profile = null };
-        var handler = new GetCurrentUserQueryHandler(currentUser, reader);
-
-        // Выполняем запрос и получаем ожидаемый исход без исключения.
-        GetCurrentUserResult result = await handler.HandleAsync(new GetCurrentUserQuery(), CancellationToken.None);
-
-        // Проверяем, что был ровно один запрос с правильным идентификатором.
-        Assert.IsType<Unauthenticated>(result.Value);
-        Assert.Equal(1, reader.CallCount);
-        Assert.Equal(_userId, reader.RequestedUserId);
+        await AssertProfileUnavailableAsync(null, "Профиль текущего пользователя не найден.");
     }
 
     /// <summary>
-    /// Проверяет, что неактивный пользователь возвращает Unauthenticated даже при неполных данных профиля.
+    /// Проверяет, что неактивный пользователь возвращает ProfileUnavailable с причиной деактивации.
     /// </summary>
     [Fact]
-    public async Task HandleAsync_InactiveUser_ReturnsUnauthenticatedWithoutValidatingProfileFields()
+    public async Task HandleAsync_InactiveUser_ReturnsProfileUnavailableWithDeactivationReason()
     {
         // У неактивного пользователя намеренно нет обязательных полей профиля и роли: активность проверяется раньше.
-        FakeCurrentUser currentUser = CreateCurrentUser();
-        var reader = new FakeUserProfileReader
-        {
-            Profile = CreateProfile(
-                email: null,
-                username: null,
-                firstName: null,
-                lastName: null,
-                patronymic: null,
-                isActive: false,
-                roleNames: [])
-        };
-        var handler = new GetCurrentUserQueryHandler(currentUser, reader);
+        UserProfile profile = CreateProfile(
+            email: null,
+            username: null,
+            firstName: null,
+            lastName: null,
+            patronymic: null,
+            isActive: false,
+            roleNames: []);
 
-        // Выполняем запрос и убеждаемся, что несогласованность необязательных для отказа полей не мешает отказу.
-        GetCurrentUserResult result = await handler.HandleAsync(new GetCurrentUserQuery(), CancellationToken.None);
-
-        // Ожидаем Unauthenticated, а не доменную ошибку.
-        Assert.IsType<Unauthenticated>(result.Value);
-        Assert.Equal(_userId, reader.RequestedUserId);
+        await AssertProfileUnavailableAsync(profile, "Учётная запись текущего пользователя деактивирована.");
     }
 
     /// <summary>
-    /// Проверяет, что активный пользователь без ролей отклоняется доменной ошибкой InvalidRole.
+    /// Проверяет, что активный пользователь без ролей возвращает ProfileUnavailable с причиной повреждения.
     /// </summary>
     [Fact]
-    public async Task HandleAsync_ActiveUserWithoutRoles_ThrowsInvalidRole()
+    public async Task HandleAsync_ActiveUserWithoutRoles_ReturnsProfileUnavailableWithReason()
     {
         // Создаём активный профиль с пустым списком ролей.
-        GetCurrentUserQueryHandler handler = CreateHandler(CreateProfile(roleNames: []));
-
-        // Ожидаем типизированную ошибку несогласованности данных.
-        IdentityDomainException exception = await Assert.ThrowsAsync<IdentityDomainException>(
-            () => handler.HandleAsync(new GetCurrentUserQuery(), CancellationToken.None));
-
-        Assert.Equal(IdentityDomainErrorCode.InvalidRole, exception.Code);
+        await AssertProfileUnavailableAsync(
+            CreateProfile(roleNames: []),
+            "Учётная запись пользователя содержит некорректный набор ролей.");
     }
 
     /// <summary>
-    /// Проверяет, что активный пользователь с несколькими ролями отклоняется доменной ошибкой InvalidRole.
+    /// Проверяет, что активный пользователь с несколькими ролями возвращает ProfileUnavailable с причиной повреждения.
     /// </summary>
     [Fact]
-    public async Task HandleAsync_ActiveUserWithMultipleRoles_ThrowsInvalidRole()
+    public async Task HandleAsync_ActiveUserWithMultipleRoles_ReturnsProfileUnavailableWithReason()
     {
         // В этом срезе у пользователя должна быть ровно одна роль.
-        GetCurrentUserQueryHandler handler = CreateHandler(
-            CreateProfile(roleNames: [nameof(UserRole.Admin), nameof(UserRole.User)]));
-
-        // Ожидаем ошибку InvalidRole, а не произвольный выбор одной из ролей.
-        IdentityDomainException exception = await Assert.ThrowsAsync<IdentityDomainException>(
-            () => handler.HandleAsync(new GetCurrentUserQuery(), CancellationToken.None));
-
-        Assert.Equal(IdentityDomainErrorCode.InvalidRole, exception.Code);
+        await AssertProfileUnavailableAsync(
+            CreateProfile(roleNames: [nameof(UserRole.Admin), nameof(UserRole.User)]),
+            "Учётная запись пользователя содержит некорректный набор ролей.");
     }
 
     /// <summary>
-    /// Проверяет, что неизвестное имя роли отклоняется доменной ошибкой InvalidRole.
+    /// Проверяет, что неизвестное имя роли возвращает ProfileUnavailable с причиной повреждения.
     /// </summary>
     [Fact]
-    public async Task HandleAsync_ActiveUserWithUnknownRole_ThrowsInvalidRole()
+    public async Task HandleAsync_ActiveUserWithUnknownRole_ReturnsProfileUnavailableWithReason()
     {
         // Передаём имя роли, которого нет в перечислении UserRole.
-        GetCurrentUserQueryHandler handler = CreateHandler(CreateProfile(roleNames: ["SuperAdmin"]));
-
-        // Ожидаем ошибку InvalidRole без возврата DTO.
-        IdentityDomainException exception = await Assert.ThrowsAsync<IdentityDomainException>(
-            () => handler.HandleAsync(new GetCurrentUserQuery(), CancellationToken.None));
-
-        Assert.Equal(IdentityDomainErrorCode.InvalidRole, exception.Code);
+        await AssertProfileUnavailableAsync(
+            CreateProfile(roleNames: ["SuperAdmin"]),
+            "Учётная запись пользователя содержит некорректный набор ролей.");
     }
 
     /// <summary>
-    /// Проверяет, что активный пользователь с отсутствующим или пробельным email отклоняется доменной ошибкой InvalidEmail.
+    /// Проверяет, что отсутствующий или пробельный email возвращает ProfileUnavailable с причиной повреждения.
     /// </summary>
     /// <param name="email">Некорректный email в профиле.</param>
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public async Task HandleAsync_ActiveUserWithMissingEmail_ThrowsInvalidEmail(string? email)
+    public async Task HandleAsync_ActiveUserWithMissingEmail_ReturnsProfileUnavailableWithReason(string? email)
     {
         // Создаём активный профиль с корректной ролью, но без пригодного email.
-        GetCurrentUserQueryHandler handler = CreateHandler(CreateProfile(email: email));
-
-        // Ожидаем типизированную ошибку несогласованности данных.
-        IdentityDomainException exception = await Assert.ThrowsAsync<IdentityDomainException>(
-            () => handler.HandleAsync(new GetCurrentUserQuery(), CancellationToken.None));
-
-        Assert.Equal(IdentityDomainErrorCode.InvalidEmail, exception.Code);
+        await AssertProfileUnavailableAsync(
+            CreateProfile(email: email),
+            "Учётная запись пользователя не содержит email.");
     }
 
     /// <summary>
-    /// Проверяет, что активный пользователь с отсутствующим или пробельным username отклоняется ошибкой InvalidUsername.
+    /// Проверяет, что отсутствующий или пробельный username возвращает ProfileUnavailable с причиной повреждения.
     /// </summary>
     /// <param name="username">Некорректный username в профиле.</param>
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public async Task HandleAsync_ActiveUserWithMissingUsername_ThrowsInvalidUsername(string? username)
+    public async Task HandleAsync_ActiveUserWithMissingUsername_ReturnsProfileUnavailableWithReason(string? username)
     {
         // Создаём активный профиль с остальными обязательными полями, но без пригодного username.
-        GetCurrentUserQueryHandler handler = CreateHandler(CreateProfile(username: username));
-
-        // Ожидаем типизированную ошибку несогласованности данных.
-        IdentityDomainException exception = await Assert.ThrowsAsync<IdentityDomainException>(
-            () => handler.HandleAsync(new GetCurrentUserQuery(), CancellationToken.None));
-
-        Assert.Equal(IdentityDomainErrorCode.InvalidUsername, exception.Code);
+        await AssertProfileUnavailableAsync(
+            CreateProfile(username: username),
+            "Учётная запись пользователя не содержит username.");
     }
 
     /// <summary>
-    /// Проверяет, что активный пользователь с отсутствующим или пробельным именем отклоняется ошибкой InvalidFirstName.
+    /// Проверяет, что отсутствующее или пробельное имя возвращает ProfileUnavailable с причиной повреждения.
     /// </summary>
     /// <param name="firstName">Некорректное имя в профиле.</param>
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public async Task HandleAsync_ActiveUserWithMissingFirstName_ThrowsInvalidFirstName(string? firstName)
+    public async Task HandleAsync_ActiveUserWithMissingFirstName_ReturnsProfileUnavailableWithReason(string? firstName)
     {
         // Создаём активный профиль с остальными обязательными полями, но без пригодного имени.
-        GetCurrentUserQueryHandler handler = CreateHandler(CreateProfile(firstName: firstName));
-
-        // Ожидаем типизированную ошибку несогласованности данных.
-        IdentityDomainException exception = await Assert.ThrowsAsync<IdentityDomainException>(
-            () => handler.HandleAsync(new GetCurrentUserQuery(), CancellationToken.None));
-
-        Assert.Equal(IdentityDomainErrorCode.InvalidFirstName, exception.Code);
+        await AssertProfileUnavailableAsync(
+            CreateProfile(firstName: firstName),
+            "Учётная запись пользователя не содержит имени.");
     }
 
     /// <summary>
-    /// Проверяет, что активный пользователь с отсутствующей или пробельной фамилией отклоняется ошибкой InvalidLastName.
+    /// Проверяет, что отсутствующая или пробельная фамилия возвращает ProfileUnavailable с причиной повреждения.
     /// </summary>
     /// <param name="lastName">Некорректная фамилия в профиле.</param>
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public async Task HandleAsync_ActiveUserWithMissingLastName_ThrowsInvalidLastName(string? lastName)
+    public async Task HandleAsync_ActiveUserWithMissingLastName_ReturnsProfileUnavailableWithReason(string? lastName)
     {
         // Создаём активный профиль с остальными обязательными полями, но без пригодной фамилии.
-        GetCurrentUserQueryHandler handler = CreateHandler(CreateProfile(lastName: lastName));
-
-        // Ожидаем типизированную ошибку несогласованности данных.
-        IdentityDomainException exception = await Assert.ThrowsAsync<IdentityDomainException>(
-            () => handler.HandleAsync(new GetCurrentUserQuery(), CancellationToken.None));
-
-        Assert.Equal(IdentityDomainErrorCode.InvalidLastName, exception.Code);
+        await AssertProfileUnavailableAsync(
+            CreateProfile(lastName: lastName),
+            "Учётная запись пользователя не содержит фамилии.");
     }
 
     /// <summary>
@@ -278,7 +232,7 @@ public sealed class GetCurrentUserQueryHandlerTests
     [Fact]
     public void Constructor_NullCurrentUser_ThrowsArgumentNullException()
     {
-        // Передаём null вместо порта текущего пользователя.
+        // Передаём null вместо порта текущего пользователя при корректном read-порте.
         Assert.Throws<ArgumentNullException>(
             () => new GetCurrentUserQueryHandler(null!, new FakeUserProfileReader()));
     }
@@ -289,7 +243,7 @@ public sealed class GetCurrentUserQueryHandlerTests
     [Fact]
     public void Constructor_NullProfileReader_ThrowsArgumentNullException()
     {
-        // Передаём null вместо read-порта профиля.
+        // Передаём null вместо read-порта профиля при корректном порте текущего пользователя.
         Assert.Throws<ArgumentNullException>(
             () => new GetCurrentUserQueryHandler(new FakeCurrentUser(), null!));
     }
@@ -306,6 +260,46 @@ public sealed class GetCurrentUserQueryHandlerTests
         // Ожидаем ошибку контракта до любых обращений к портам.
         await Assert.ThrowsAsync<ArgumentNullException>(
             () => handler.HandleAsync(null!, CancellationToken.None));
+    }
+
+    /// <summary>
+    /// Проверяет, что недоступный профиль возвращает вариант с ожидаемым текстом причины и без персональных данных.
+    /// </summary>
+    /// <param name="profile">Профиль, возвращаемый фейковым read-портом, или <see langword="null"/>.</param>
+    /// <param name="expectedMessage">Ожидаемый текст внутренней причины.</param>
+    /// <returns>Задача асинхронной проверки.</returns>
+    private static async Task AssertProfileUnavailableAsync(UserProfile? profile, string expectedMessage)
+    {
+        // Создаём фейковый read-порт с заданным профилем и аутентифицированного текущего пользователя.
+        var reader = new FakeUserProfileReader { Profile = profile };
+        var handler = new GetCurrentUserQueryHandler(CreateCurrentUser(), reader);
+
+        // Выполняем запрос: обработчик не бросает исключение для недоступного профиля, а возвращает union-вариант.
+        GetCurrentUserResult result = await handler.HandleAsync(new GetCurrentUserQuery(), CancellationToken.None);
+
+        // Текст причины должен быть понятным для команды и не содержать персональных данных.
+        GetCurrentUserResult.ProfileUnavailable failure =
+            Assert.IsType<GetCurrentUserResult.ProfileUnavailable>(result.Value);
+        Assert.Equal(expectedMessage, failure.Message);
+        AssertNoPersonalData(failure.Message);
+
+        // Профиль читается ровно один раз по идентификатору пользователя из текущего контекста.
+        Assert.Equal(1, reader.CallCount);
+        Assert.Equal(_userId, reader.RequestedUserId);
+    }
+
+    /// <summary>
+    /// Проверяет, что текст внутренней причины не раскрывает email, username, ФИО или отчество пользователя.
+    /// </summary>
+    /// <param name="message">Текст причины из варианта <see cref="GetCurrentUserResult.ProfileUnavailable"/>.</param>
+    private static void AssertNoPersonalData(string message)
+    {
+        // Сообщение не должно содержать значения персональных данных даже в тестовом сценарии.
+        Assert.DoesNotContain(_email, message);
+        Assert.DoesNotContain(_username, message);
+        Assert.DoesNotContain(_firstName, message);
+        Assert.DoesNotContain(_lastName, message);
+        Assert.DoesNotContain(_patronymic, message);
     }
 
     /// <summary>
