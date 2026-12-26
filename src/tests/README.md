@@ -9,7 +9,7 @@
 
 | Проект | Назначение | Особенности запуска |
 |---|---|---|
-| `Anonymizer.Anonymization.Tests` | Доменные unit-тесты `Anonymization`: `TextRange`, `SourceText`, `Finding` | Без Docker; входят в `check.ps1 -Quick` |
+| `Anonymizer.Anonymization.Tests` | Доменные unit-тесты `Anonymization` | Без Docker; входят в `check.ps1 -Quick` |
 | `Anonymizer.Integration.Tests` | Интеграционные тесты PostgreSQL и `Web.Api`: health-check, DI, запуск хоста; в дальнейшем API и сквозные сценарии | Нужен Docker Desktop; PostgreSQL 18 поднимается через Testcontainers |
 
 Сейчас в решении два тестовых проекта. По мере развития модулей появятся
@@ -47,18 +47,24 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Full
 
 ## Доменные тесты Anonymization
 
-`Anonymizer.Anonymization.Tests/Domain` содержит 77 тестов:
+`Anonymizer.Anonymization.Tests/Domain` содержит 105 тестов:
 
-- `Domain/Text/TextRangeTests.cs` — инварианты непустого полуоткрытого
-  диапазона, координаты `long`, вложенность и пересечение, невалидный
-  `default`;
+- `Domain/Text/TextRangeTests.cs` — `Result<TextRange, OperationError>`,
+  точный код `anonymization.invalid_range`, инварианты и координаты `long`,
+  граница `long.MaxValue`, равенство, вложенность, касание, пересечение и
+  `false` для невалидного `default`;
 - `Domain/Text/SourceTextTests.cs` — окно над строкой, глобальные координаты,
-  переводы строк, суррогатные пары и отсутствие исходного текста в ошибках;
-- `Domain/Findings/FindingTests.cs` — `Finding`, проверка категории и
-  невалидный `default`.
+  пробелы, переводы строк, пустое окно, суррогатные пары при нулевом и
+  ненулевом смещении, комбинируемые символы, `ValidateRange` и `GetText` с
+  одинаковыми причинами отказа, точные строковые коды и отсутствие исходного
+  текста в ошибках и строковых представлениях;
+- `Domain/Findings/FindingTests.cs` — `Finding` только из диапазона и
+  категории, значения enum `Phone=1`/`Email=2`/`Inn=3`,
+  `Result<Finding, OperationError>`, приоритет `InvalidRange` при двух
+  дефектах и безопасный `ToString`.
 
-Слоёв `Application`, `Infrastructure` и `Presentation` у модуля пока нет;
-тесты сценариев появятся в этом же проекте.
+Слоёв `Application`, `Infrastructure` и `Presentation` у модуля в этих
+коммитах нет. Новые сценарии Application получат тесты в этом же проекте.
 
 ## Интеграционные тесты PostgreSQL
 

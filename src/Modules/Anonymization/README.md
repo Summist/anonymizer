@@ -5,9 +5,10 @@
 остатков и прямое восстановление. Модуль владеет схемой PostgreSQL
 `anonymization`.
 
-Сейчас реализовано только **доменное ядро текста и кандидатов-находок**.
-Правил поиска, NER, адаптеров форматов, ревью, сущностей, маркеров, каталога,
-базы данных, HTTP и `Anonymization.Contracts` ещё нет.
+Сейчас в ветке T-0009 реализовано **доменное ядро текста и кандидатов-находок**
+на общих `Result<TValue, OperationError>`. Слоя `Application`, правил поиска,
+NER, адаптеров форматов, ревью, сущностей, маркеров, каталога, базы данных,
+HTTP и `Anonymization.Contracts` ещё нет.
 
 ## Границы
 
@@ -26,118 +27,104 @@
 Anonymization/
   Anonymizer.Anonymization.csproj
   Domain/
-    Categories/
-      EntityCategory.cs
-    Exceptions/
-      AnonymizationDomainErrorCode.cs
-      AnonymizationDomainException.cs
-    Findings/
-      Finding.cs
-    Text/
-      SourceText.cs
-      TextRange.cs
+    Categories/EntityCategory.cs
+    Errors/AnonymizationErrorCodes.cs
+    Findings/Finding.cs
+    Text/SourceText.cs
+    Text/TextRange.cs
 ```
 
-Проект модуля — библиотека классов без пакетов и ссылок на другие проекты.
-Слои `Application`, `Infrastructure` и `Presentation` появятся вместе с
-первыми сценариями, адаптерами и HTTP-эндпоинтами.
+Модуль — библиотека классов, которая ссылается на
+`Anonymizer.BuildingBlocks` ради CQRS-контрактов и типов результатов
+`Result<TValue, TError>` и `OperationError`. Слои `Application`, `Infrastructure`
+и `Presentation` появятся вместе со сценариями, адаптерами и HTTP-эндпоинтами.
 
-### Координаты и окна
+## Карта доменных типов
 
-Позиции в тексте измеряются в **UTF-16 code units** и имеют тип `long`.
-Это компромисс в пользу производительности и простой интеграции с .NET:
+| Тип | Исходник | Назначение и инварианты |
+|---|---|---|
+| `TextRange` | [TextRange.cs](Anonymization/Domain/Text/TextRange.cs) | `readonly record struct`, полуоткрытый `[Start, End)` в UTF-16 code units, `long Start`, `long Length`, `End = Start + Length`; `default` невалиден. `Contains` и `Overlaps` — булевы предикаты, с невалидным операндом возвращают `false`. |
+| `SourceText` | [SourceText.cs](Anonymization/Domain/Text/SourceText.cs) | Неизменяемое окно над строкой без копирования и нормализации: `Value`, `Offset`, `Length`, `End`. Не `record`, чтобы `ToString()` не раскрывал текст. Проверяет окно и границы суррогатных пар. |
+| `Finding` | [Finding.cs](Anonymization/Domain/Findings/Finding.cs) | `readonly record struct` только из `Range` и `Category`; не хранит исходный текст, значение ПДн, статус, уверенность или идентификатор. |
+| `EntityCategory` | [EntityCategory.cs](Anonymization/Domain/Categories/EntityCategory.cs) | Закрытый `int`-enum: `Phone = 1`, `Email = 2`, `Inn = 3`. |
+| `AnonymizationErrorCodes` | [AnonymizationErrorCodes.cs](Anonymization/Domain/Errors/AnonymizationErrorCodes.cs) | `public static class` со стабильными строками кодов ожидаемых отказов для `OperationError.Code`. |
+| `Result<TValue, TError>` | [Result`2.cs](../../BuildingBlocks/Anonymizer.BuildingBlocks/Results/Result%602.cs) | Общий технический union C# 15 из `Anonymizer.BuildingBlocks.Results`; в рабочем коде читается исчерпывающим `switch` с явными типами обоих вариантов. |
+| `OperationError` | [OperationError.cs](../../BuildingBlocks/Anonymizer.BuildingBlocks/Results/OperationError.cs) | `sealed record OperationError(string Code, string Message)`: стабильный код и безопасное русское сообщение без текста, значений находок и исключений. |
 
-- `string`, `Regex` и `StringBuilder` уже работают в UTF-16, поэтому найденные
-  regex-совпадения не нужно пересчитывать через карту code points;
-- нет дополнительной карты границ символов, которая для больших документов
-  занимала бы память пропорционально длине текста;
-- `long` позволяет хранить сквозные координаты документа больше 2 ГБ, когда
-  документ обрабатывается окнами.
+### Методы и результаты
 
-Ограничение: эмодзи и другие символы вне BMP занимают две позиции. Диапазон
-не может начинать или заканчивать внутри суррогатной пары — это проверяет
-`SourceText.GetText`. Комбинирующие последовательности и графемы не
-склеиваются: `SourceText` не нормализует Unicode и не меняет переводы строк.
+| Метод | Возвращаемый тип | Успех | Ожидаемые отказы |
+|---|---|---|---|
+| `TextRange.Create(long start, long length)` | `Result<TextRange, OperationError>` | Новый диапазон `[start, start + length)` | `InvalidRange` при отрицательном начале, неположительной длине или переполнении конца |
+| `TextRange.Contains(TextRange other)` | `bool` | Вложенность, включая равенство | `false` для невалидного операнда, включая `default`; исключений нет |
+| `TextRange.Overlaps(TextRange other)` | `bool` | Есть общая позиция; вложенность и совпадение считаются пересечением | `false` для невалидного операнда; касание встык не пересечение |
+| `SourceText.Create(string? value, long offset = 0)` | `Result<SourceText, OperationError>` | Окно со ссылкой на исходную строку | `InvalidText` для `null`; `InvalidRange` для отрицательного смещения или переполнения `Offset + Length` |
+| `SourceText.ValidateRange(TextRange range)` | `Result<TextRange, OperationError>` | Тот же проверенный диапазон | `InvalidRange` для `default`, недопустимых координат и разреза суррогатной пары; `RangeOutOfBounds` для выхода за окно |
+| `SourceText.GetText(TextRange range)` | `Result<string, OperationError>` | Скопированная подстрока окна | Те же причины, коды и сообщения, что у `ValidateRange`, через общую проверку |
+| `Finding.Create(TextRange range, EntityCategory category)` | `Result<Finding, OperationError>` | Новая находка из проверенных `Range` и `Category` | `InvalidRange` для невалидного диапазона (проверяется первым), затем `InvalidCategory` для значения вне enum |
 
-### `SourceText`
+Методы возвращают успех или `OperationError` напрямую, без собственных
+обёрток, фабрик и extension-методов распаковки. Отказ не содержит исходный
+текст, фрагмент, координаты, значение находки или исключение. `SourceText.Value`
+по-прежнему возвращает исходную строку и не используется для логирования.
 
-Неизменяемое окно текста:
+### Коды отказов
 
-- `Value` — исходная строка окна без копирования и изменений;
-- `Offset` — глобальная позиция первого символа окна в документе;
-- `Length` и `End` — длина окна и глобальный конец, не входящий в окно;
-- `GetText(TextRange)` — вернуть фрагмент по глобальному диапазону.
+| Константа | Строковое значение | Когда возникает |
+|---|---|---|
+| `AnonymizationErrorCodes.InvalidRange` | `anonymization.invalid_range` | Отрицательное начало, неположительная длина, переполнение диапазона или смещения окна; `default(TextRange)`; разрез суррогатной пары |
+| `AnonymizationErrorCodes.RangeOutOfBounds` | `anonymization.range_out_of_bounds` | Корректный непустой диапазон не помещается в окно `[Offset, End)` |
+| `AnonymizationErrorCodes.InvalidCategory` | `anonymization.invalid_category` | Категория вне фиксированного набора `EntityCategory` |
+| `AnonymizationErrorCodes.InvalidText` | `anonymization.invalid_text` | `SourceText.Create` получил `null` вместо строки |
 
-Для небольшого документа окно содержит весь текст и начинается с позиции 0.
-Для большого документа текст обрабатывается окнами: каждое окно знает свой
-`Offset`, а находки получают сквозные координаты документа. Полный текст
-огромного документа в памяти не удерживается. Пустая строка допустима,
-`null` вместо строки — `ArgumentNullException`.
+Константы — строки, а не enum: значение входит в `OperationError.Code` и должно
+проверяться тестами буквально. Сообщения `OperationError.Message` понятные,
+русские и не содержат переданных текста или координат.
 
-`SourceText` намеренно не является `record`: иначе автоматическое текстовое
-представление раскрывало бы содержимое документа.
+### Схема проверки диапазона
 
-### `TextRange`
+```mermaid
+flowchart TD
+    Start["ValidateRange(range) или GetText(range)"] --> ValidRange{"Start >= 0, Length > 0 и нет переполнения?"}
+    ValidRange -- "нет" --> InvalidRange["OperationError: anonymization.invalid_range"]
+    ValidRange -- "да" --> InWindow{"Диапазон целиком внутри окна [Offset, End)?"}
+    InWindow -- "нет" --> OutOfBounds["OperationError: anonymization.range_out_of_bounds"]
+    InWindow -- "да" --> Local["Перевести глобальные координаты в локальные индексы int"]
+    Local --> Boundaries{"Обе границы проходят по границе code point?"}
+    Boundaries -- "нет, разрез суррогатной пары" --> InvalidRange
+    Boundaries -- "да" --> Success["ValidateRange: вернуть range; GetText: вернуть подстроку"]
+```
 
-Непустой полуоткрытый диапазон `[Start, End)` в глобальных UTF-16-координатах:
+`ValidateRange` не создаёт строку и не копирует текст. `GetText` вызывает ту же
+проверку до копирования. Глобальные границы проверяются до преобразования в
+`int`, поэтому смещение и длина окна могут быть `long`. Диапазон за пределами
+окна проверяется после валидности самого диапазона; суррогатные пары
+проверяются после границ окна.
 
-- `Start >= 0`, `Length > 0`, `End = Start + Length`; переполнение конца
-  отклоняется;
-- это неизменяемая `readonly record struct`: диапазон хранится прямо в
-  `Finding` или массиве и не создаёт отдельный объект в куче; get-only
-  свойства нельзя изменить через `with`;
-- валидный диапазон создаётся через `TextRange.Create(start, length)`;
-  значение `default(TextRange)` невалидно (нулевая длина), поэтому `GetText`,
-  `Contains`, `Overlaps` и `Finding.Create` проверяют его и бросают
-  `InvalidRange`;
-- `Contains` проверяет вложенность, включая равенство; касание границей не
-  считается вхождением;
-- `Overlaps` проверяет наличие общей позиции; соседние диапазоны не
-  пересекаются;
-- диапазоны равны по значению, но не знают о конкретном `SourceText`:
-  попадание в окно и границы суррогатных пар проверяет `GetText`.
+### Координаты, окно и Unicode
 
-### `EntityCategory`
+Позиции измеряются в **UTF-16 code units** и имеют тип `long`: это совпадает
+с `string`, `Regex` и `StringBuilder`, не требует карты code points и
+позволяет хранить сквозные координаты документов больше 2 ГБ при обработке
+окнами. Эмодзи вне BMP занимает две позиции; комбинирующие
+последовательности и графемы не склеиваются, переводы строк и пробелы не
+нормализуются. Пустая строка — допустимое окно, но непустой диапазон в ней
+получает `RangeOutOfBounds`. Для небольших документов окно содержит весь текст
+с `Offset = 0`; для больших документов каждое окно знает свой `Offset`, а
+находки получают глобальные координаты.
 
-Категория отвечает на вопрос «что это за вид данных», а не «какое значение».
-На первом этапе поддерживаются `Phone`, `Email` и `Inn`. Имена и числовые
-значения членов enum — внутренние доменные обозначения; коды категорий в
-маркерах и формат хранения будут заданы отдельно.
+### Структуры и цена union
 
-Категория лежит в `Domain/Categories/`, потому что это общий классификатор для
-находок, будущих сущностей и маркеров, а не сущность ПДн.
-
-### `Finding`
-
-Кандидат-находка — предположение алгоритма, что в диапазоне могут быть ПДн
-определённой категории. Содержит только `Range` и `Category`:
-
-- не хранит исходный текст или его значение и не ссылается на `SourceText`;
-- не имеет идентификатора, статуса ревью, уверенности и причины — они
-  появятся вместе с реальными детекторами и сценариями ревью;
-- это неизменяемая `readonly record struct`: находки хранятся в массиве или
-  списке значением, без отдельного объекта в куче, и равны по значению;
-- `Finding.Create` отклоняет пустой или `default`-диапазон и категорию вне
-  объявленного набора; `default(Finding)` невалиден, поэтому находки следует
-  создавать только через фабрику.
-
-### Ошибки
-
-Нарушения доменных инвариантов выражаются
-`AnonymizationDomainException : InvalidOperationException` с кодом
-`AnonymizationDomainErrorCode`:
-
-- `InvalidRange` — неинициализированный (`default`) диапазон, недопустимые
-  координаты диапазона или смещение окна, а также диапазон, разрезающий
-  суррогатную пару;
-- `RangeOutOfBounds` — диапазон выходит за пределы окна `SourceText`;
-- `InvalidCategory` — категория отсутствует в `EntityCategory`.
-
-`null` вместо строки в `SourceText.Create` даёт `ArgumentNullException`.
-`TextRange` и `Finding` — структуры, поэтому `null` для них неприменим; их
-невалидное значение по умолчанию отклоняется доменной ошибкой. Сообщения
-доменных ошибок содержат только координаты и длины, но не исходный текст и не
-значения ПДн.
+`TextRange` и `Finding` остаются `readonly record struct`, чтобы компактно
+храниться в массивах и списках. Однако успешное значение, возвращаемое через
+`Result<TValue, OperationError>`, в наблюдаемых замерах упаковывается:
+создание `TextRange` добавляет около 32 Б на элемент, а пары
+`TextRange.Create` + `Finding.Create` — около 72 Б временных аллокаций.
+`gc`-проба показывает, что удержанный массив компактен (16 Б на `TextRange`,
+24 Б на `Finding`), а временные упаковки освобождаются. `ArrayPool` и арена
+убирают аллокацию большого массива, но не эти 72 Б на элемент. Подробности и
+таблицы — в [README стенда](../../benchmarks/Anonymizer.Benchmarks/README.md)
+и [ADR-0003](../../../docs/decisions/ADR-0003-anonymization-domain.md).
 
 ## Пример
 
@@ -148,105 +135,97 @@ Anonymization/
 ```
 
 ```csharp
-SourceText text = SourceText.Create(
-    "Тел.: +7 900 000-00-00, email: ivanov@example.test, ИНН 7700000009.");
+SourceText source = SourceText.Create(
+    "Тел.: +7 900 000-00-00, email: ivanov@example.test, ИНН 7700000009.") switch
+{
+    SourceText value => value,
+    OperationError error => throw new InvalidOperationException(error.Code)
+};
 
-TextRange phoneRange = TextRange.Create(6, 16); // [6, 22)
-Finding finding = Finding.Create(phoneRange, EntityCategory.Phone);
+TextRange range = TextRange.Create(6, 16) switch // [6, 22)
+{
+    TextRange value => value,
+    OperationError error => throw new InvalidOperationException(error.Code)
+};
 
-string value = text.GetText(finding.Range); // "+7 900 000-00-00"
+Finding finding = Finding.Create(range, EntityCategory.Phone) switch
+{
+    Finding value => value,
+    OperationError error => throw new InvalidOperationException(error.Code)
+};
+
+string value = source.GetText(finding.Range) switch
+{
+    string text => text, // "+7 900 000-00-00"
+    OperationError error => throw new InvalidOperationException(error.Code)
+};
+```
+
+Пример разбирает оба варианта каждого `Result` явно через `switch`; в тестах
+допустим `Assert.IsType<T>(result.Value)`, но в рабочем коде и стенде
+обращение к `.Value` union не используется.
+
+## Тесты
+
+Тесты лежат в `src/tests/Anonymizer.Anonymization.Tests`; в ветке 105 доменных
+тестов:
+
+- `Domain/Text/TextRangeTests.cs` — `Result` фабрики, точный строковый код,
+  инварианты, границы `long`, вложенность, касание и пересечение, `false` для
+  невалидного `default`;
+- `Domain/Text/SourceTextTests.cs` — окно, глобальные координаты, переводы
+  строк, суррогатные пары при нулевом и ненулевом смещении, пустое окно,
+  комбинируемые символы, одинаковые отказы `ValidateRange` и `GetText`,
+  отсутствие текста в ошибках и строковых представлениях;
+- `Domain/Findings/FindingTests.cs` — `Finding` только с диапазоном и
+  категорией, значения enum, `Result` фабрики, приоритет `InvalidRange` при
+  двух дефектах и безопасный `ToString`.
+
+```powershell
+dotnet test src/tests/Anonymizer.Anonymization.Tests --no-build -v:q
 ```
 
 ## Бенчмарки
 
 Стенд вынесен в отдельный проект
 [Anonymizer.Benchmarks](../../benchmarks/Anonymizer.Benchmarks/README.md):
-там тематические папки (`Values`, `Text`, `Serialization`, `Gc`), общие
-данные в `Shared`, а `Program.cs` запускает либо ручную GC-пробу по
-команде `gc`, либо штатный `BenchmarkSwitcher` с обычными фильтрами
-BenchmarkDotNet. Подробные таблицы всех прогонов и команды запуска — в
-README стенда. Используется `BenchmarkDotNet 0.16.0-preview.2`:
-стабильная версия `0.15.8` ещё не знает рантайм .NET 11; preview-пакет нужен
-только инструменту замеров и не входит в модуль или приложение.
+тематические папки `Values`, `Text`, `Serialization`, `Gc`, общие данные в
+`Shared`, ручная GC-проба по команде `gc` и штатный `BenchmarkSwitcher`.
+Используется `BenchmarkDotNet 0.16.0-preview.2`; preview-пакет нужен только
+стенду и не входит в модуль или приложение.
 
-Замеры 2026-12-21: `ShortRun` (3 прогрева, 3 итерации), .NET 11.0.1,
-Intel Core i5-14600KF, Workstation GC. Классовые варианты — копии прежних
-типов, структурные — текущий домен. Время в `ShortRun` шумное, особенно на
-больших объёмах; аллокации и появление Gen2 устойчивее.
+Итоговый прогон 2026-12-26: `ShortRun`, .NET 11.0.1, Workstation GC,
+Intel Core i5-14600KF, 13 методов / 66 случаев. Время шумное (отношение к
+исходному дереву T-0009 от 0.50 до 1.55 раза), ускорение не заявляется.
+Относительно исходного дерева аллокации не изменились, но относительно
+исторических чисел до union упаковка структур в `Result` добавила около 32 Б
+на `TextRange` и 72 Б на `Finding`: `TextRange[]` на 1 000 — 46.90 KB вместо
+15.65 KB, `Finding[]` — 93.78 KB вместо 23.46 KB, `ArrayPool` для находок —
+72 Б на элемент вместо нуля. `GetText` по-прежнему выделяет 56 Б на
+16-символьный сниппет. `ArrayPool` всё ещё убирает LOH/Gen2 самого массива,
+но не упаковки. Полные таблицы, `gc`-проба и ограничения — в README стенда.
 
-- **Диапазоны.** Структуры выделяют около 40% памяти от классов на всех
-  размерах и быстрее: на 1 048 576 элементах классы — 40 960.81 KB и
-  48.0 мс, структуры — 16 384.32 KB и 2.19 мс; на 262 144 — 10 240.22 KB и
-  5.79 мс против 4 096.32 KB и 0.36 мс.
-- **Находки.** На 1 000 элементов: классы — 70.34 KB и 7.9 мкс, гибрид —
-  46.90 KB и 5.0 мкс, структуры — 23.46 KB и 2.8 мкс. На 262 144: классы —
-  18 432.90 KB и 26.55 мс, гибрид — 12 288.61 KB и 13.20 мс, структуры —
-  6 144.43 KB и 0.90 мс. На 1 048 576: 73 731.05 KB и 104.0 мс у классов,
-  49 154.13 KB и 61.8 мс у гибрида, 24 576.43 KB и 4.63 мс у структур.
-- **Исключение около порога LOH.** На 4 096 находок массив `Finding[]`
-  занимает около 98 КБ и сразу уходит в LOH: структуры — 96.05 KB и
-  30.0 мкс, гибрид — 192.03 KB и 20.7 мкс, классы — 288.03 KB и 35.5 мкс.
-  Гибрид здесь быстрее по времени, хотя структуры всё равно вдвое меньше по
-  памяти. На 1 000 и с 16 384 элементов структуры снова впереди; разницу на
-  4 096 стоит перепроверить более длинным прогоном.
-- **Растущий `List<Finding>`.** Даже с перераспределениями структурный список
-  быстрее и экономнее классов: на 262 144 элементах классы — 20 481.49 KB и
-  22.47 мс, структуры — 12 288.75 KB и 2.06 мс, структуры с заранее заданной
-  ёмкостью — 6 144.48 KB и 0.91 мс. Заранее известная ёмкость убирает
-  копирования и вдвое сокращает аллокации.
-- **Поколения GC и LOH.** `gc`-проба подтверждает: массив структур уходит в
-  LOH, когда превышает порог около 85 КБ (`Finding[]` — уже на 4 096
-  элементов, `TextRange[]` — на 16 384). Тогда в BenchmarkDotNet появляется
-  Gen2; на средних размерах структуры могут вызывать Gen2 чаще классов,
-  потому что весь массив — один крупный LOH-объект, но суммарно аллоцируют
-  в 2.5–3 раза меньше и обычно всё равно быстрее. После снятия ссылки и
-  полной сборки память возвращается к базовой линии (остаток 0) — утечки
-  нет. В Server GC картина поколений и LOH та же.
-- **Крупный текст и `SourceText`.** Строка длиннее примерно 42 500 символов
-  сразу попадает в LOH: 65 536 символов — 131 136 B и Gen2, 16 777 216
-  символов — 33 554 496 B и Gen2. `SourceText.Create` не копирует строку, а
-  добавляет только 32-байтовую обёртку; список находок — отдельная
-  структура данных и на размер `SourceText` не влияет. В LOH уходит именно
-  строка окна, если адаптер создаёт её заново; для больших документов
-  важнее переиспользование/стриминг окон, чем размер обёртки.
-- **Чтение сниппетов.** `GetText` стоит 56 B на 16-символьный сниппет и не
-  вызывает Gen1/Gen2: 1 024 сниппета — 57 344 B и 7.8 мкс, 131 072 —
-  7 340 032 B и 1 535 мкс. Прямой `Span` без строки — 0 B и 0.91 мкс на
-  1 024, 0 B и 370 мкс на 131 072. Отдельный `GetSpan` в API пока не
-  добавлялся: для отображения нужен строковый `GetText`, а горячие пути
-  могут работать со `Span`; вернуться к вопросу стоит по профилю реального
-  сценария.
-- **`ArrayPool` и арена для находок.** Обычный `new Finding[Count]` на
-  4 096 элементов — 31.2 мкс и 96 KB с LOH/Gen2; аренда у
-  `ArrayPool<Finding>.Shared` с возвратом в `finally` — 8.0 мкс и 0 B без
-  Gen2. На 1 048 576 элементах: 4.88 мс и 24 MB против 2.25 мс и ~0 B.
-  Экспериментальная арена на одном массиве показала те же цифры, что и
-  `ArrayPool`, но сложнее; её ниша — много мелких однотипных выделений на
-  запрос, и для находок она не нужна. В продуктовом коде пул буферов должен
-  жить в Application/Infrastructure-слое конвейера, а не в доменных типах.
-- **Сериализация.** Source-generated `JsonSerializerContext` в 1.9 раза
-  быстрее reflection и вдвое меньше аллоцирует; переиспользуемый
-  `Utf8JsonWriter` с `JsonEncodedText`-именами ещё в 1.7–1.9 раза быстрее
-  source-gen и даёт 0 B на операцию: на 10 000 находок 206 мкс и 0 B против
-  386 мкс и 409 KB (LOH/Gen2). В продукте нужны source generation,
-  `Utf8JsonWriter` в переиспользуемый буфер или ответ, без кастомного Ryu
-  (чисел с плавающей точкой в домене нет) и без строковой сборки JSON.
-  Подробности, разбор `CSharp-test` и ограничения — в README стенда.
+### История: замеры до union (2026-12-21)
 
-Это микробенчмарки доменных значений на синтетическом однообразном тексте в
-одном потоке, без детекторов, адаптеров, БД и сети. Для полной картины нужны
-длинные прогоны на Server GC, реальные документы и профилирование конвейера
-и нагрузки (`dotnet-counters`, `dotnet-trace`, `dotnet-gcdump`).
+Эти числа T-0008 сохранены как история и не описывают текущий код:
 
-## Тесты
+- `TextRange[]` на 1 048 576: классы — 40 960.81 KB и 48.0 мс, структуры —
+  16 384.32 KB и 2.19 мс; на 262 144 — 10 240.22 KB / 5.79 мс против
+  4 096.32 KB / 0.36 мс.
+- `Finding[]` на 1 000: классы — 70.34 KB / 7.9 мкс, гибрид — 46.90 KB /
+  5.0 мкс, структуры — 23.46 KB / 2.8 мкс; на 1 048 576 — 73 731.05 KB /
+  104.0 мс, 49 154.13 KB / 61.8 мс и 24 576.43 KB / 4.63 мс. На 4 096
+  структуры — 96.05 KB / 30.0 мкс, гибрид — 192.03 KB / 20.7 мкс.
+- `List<Finding>` на 262 144: классы — 20 481.49 KB / 22.47 мс, структуры —
+  12 288.75 KB / 2.06 мс, preallocated — 6 144.48 KB / 0.91 мс; на 1 000 —
+  23.49 KB для preallocated.
+- `GetText` — 56 B на сниппет без Gen1/Gen2; `ArrayPool` и арена на 4 096
+  находок — 0 B против 96.05 KB у обычного массива, на 1 048 576 — ~0 B
+  против 24 576.43 KB.
+- `SourceText` добавлял 32 Б; крупная строка 16 777 216 символов —
+  33 554 496 B и Gen2. Сериализация на 10 000 находок: source-generated
+  408 KB / 386 мкс, reflection 809 KB / 546 мкс, переиспользуемый writer
+  0 B / 206 мкс.
 
-Доменные тесты лежат в `src/tests/Anonymizer.Anonymization.Tests`:
-
-- `Domain/Text/TextRangeTests.cs` — инварианты, вложенность и пересечение;
-- `Domain/Text/SourceTextTests.cs` — окно, глобальные координаты, переводы
-  строк, суррогатные пары и отсутствие текста в ошибках;
-- `Domain/Findings/FindingTests.cs` — кандидат-находка и проверка категории.
-
-```powershell
-dotnet test src/tests/Anonymizer.Anonymization.Tests --no-build -v:q
-```
+Полный исторический снимок T-0008 с таблицами находится в архивном разделе
+[README стенда](../../benchmarks/Anonymizer.Benchmarks/README.md#история-замеры-до-union-2026-12-21).

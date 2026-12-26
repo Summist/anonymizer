@@ -42,5 +42,7 @@
 | Окно текста | SourceText | Неизменяемое окно над строкой с глобальным смещением и длиной; отдаёт сниппеты только на границе отображения. |
 | Кандидат-находка | Finding | Предположение алгоритма о ПДн в диапазоне: только `Range` и `Category`, без исходного текста, статуса и уверенности; `readonly record struct`. |
 | Категория сущности | EntityCategory | Закрытый набор категорий находок: `Phone = 1`, `Email = 2`, `Inn = 3`. |
-| Доменная ошибка Anonymization | AnonymizationDomainException | Типизированная ошибка инвариантов `TextRange`, `SourceText` и `Finding` с кодом `AnonymizationDomainErrorCode`. |
+| Результат операции | Result<TValue, TError> | Общий `readonly union` из `Anonymizer.BuildingBlocks.Results`: успешное значение или ожидаемый отказ; читается исчерпывающим `switch` с явными типами обоих вариантов. |
+| Ожидаемый отказ операции | OperationError | Общая запись `OperationError(string Code, string Message)` со стабильным строковым кодом и безопасным русским сообщением без текста, значений ПДн и исключений. |
+| Код отказа Anonymization | AnonymizationErrorCodes | Статический класс строковых констант кодов ожидаемых отказов доменных операций: `InvalidRange = "anonymization.invalid_range"`, `RangeOutOfBounds`, `InvalidCategory`, `InvalidText`; доменные исключения не используются. |
 | Арена | Arena | Прототип пула участков памяти для множества мелких выделений; в T-0008 только экспериментальный `Values/BenchmarkArena.cs`, не продуктовый тип. |

@@ -1,10 +1,12 @@
 # Карта кода
 
 > Навигация по структуре проекта. Сейчас существуют `Anonymizer.BuildingBlocks`
-> с контрактами CQRS, `Anonymizer.Infrastructure` с общей инфраструктурой
+> с контрактами CQRS и общими `Result<TValue, TError>`/`OperationError`,
+> `Anonymizer.Infrastructure` с общей инфраструктурой
 > PostgreSQL и DI-регистрацией, минимальный хост `Anonymizer.Web.Api` с
 > health-check, `Anonymizer.Integration.Tests` с интеграционными тестами на
-> Testcontainers, `Anonymizer.Anonymization` с доменным ядром,
+> Testcontainers, `Anonymizer.Anonymization` с доменным ядром на общих
+> результатах,
 > `Anonymizer.Anonymization.Tests` и стенд `Anonymizer.Benchmarks`.
 > Остальные проекты и каталоги из дерева ниже — целевые.
 > Каноническое описание архитектуры — [ARCHITECTURE.md](ARCHITECTURE.md),
@@ -19,7 +21,7 @@ src/
 ├── Anonymizer.slnx
 ├── BuildingBlocks/
 │   ├── README.md
-│   └── Anonymizer.BuildingBlocks/      CQRS/
+│   └── Anonymizer.BuildingBlocks/      CQRS/, Results/ (Result`2.cs, OperationError.cs)
 ├── Infrastructure/
 │   ├── README.md                        назначение, состав, DI и границы инфраструктуры
 │   └── Anonymizer.Infrastructure/        Postgres/DependencyInjection/
@@ -35,7 +37,7 @@ src/
 │   ├── Anonymization/
 │   │   ├── README.md
 │   │   ├── Anonymization.Contracts/
-│   │   └── Anonymization/              Domain/ (Text/, Categories/, Findings/, Exceptions/); Application/, Infrastructure/, Presentation/ — целевые
+│   │   └── Anonymization/              Domain/ (Text/, Categories/, Findings/, Errors/); Application/, Infrastructure/, Presentation/ — целевые
 │   ├── Jobs/
 │   │   ├── README.md
 │   │   ├── Jobs.Contracts/
@@ -76,8 +78,9 @@ docs/                                   документация и ADR
 
 1. `src/Modules/Identity/` — пользователи, вход, роли и будущий README.
 2. `src/Modules/Projects/` — проекты, файлы, ревизии, ключи и антивирус.
-3. `src/Modules/Anonymization/` — доменное ядро: `TextRange`, `SourceText`,
-   `Finding`, `EntityCategory`, доменные ошибки; README модуля описывает
+3. `src/Modules/Anonymization/` — доменное ядро `TextRange`, `SourceText`,
+   `Finding`, `EntityCategory`, `AnonymizationErrorCodes` и результаты
+   `Result<TValue, OperationError>`. README модуля описывает
    контракты, ограничения и результаты замеров. Форматы, детекторы, ревью,
    маркеры, экспорт, остатки и восстановление — целевые.
 4. `src/Modules/Jobs/` — очередь и Worker.
@@ -104,13 +107,14 @@ docs/                                   документация и ADR
 | Область | Где искать |
 |---|---|
 | CQRS-контракты | `src/BuildingBlocks/Anonymizer.BuildingBlocks/CQRS/` |
+| Общие результаты и ошибка операции | `src/BuildingBlocks/Anonymizer.BuildingBlocks/Results/` |
 | Инфраструктура PostgreSQL | `src/Infrastructure/Anonymizer.Infrastructure/Postgres/` |
 | Регистрация `NpgsqlDataSource` в DI | `src/Infrastructure/Anonymizer.Infrastructure/Postgres/DependencyInjection/` |
 | Health-check | `src/Hosts/Anonymizer.Web.Api/Endpoints/Health/` |
 | Композиция Web.Api и OpenAPI в Development | `src/Hosts/Anonymizer.Web.Api/Program.cs` |
 | Интеграционные тесты PostgreSQL и Web.Api | `src/tests/Anonymizer.Integration.Tests/` |
-| Текст, диапазоны, окно `SourceText`, кандидаты-находки | `src/Modules/Anonymization/Anonymization/Domain/` |
-| Доменные тесты `Anonymization` | `src/tests/Anonymizer.Anonymization.Tests/Domain/` |
+| Текст, диапазоны, окно `SourceText`, кандидаты-находки, строковые коды отказов | `src/Modules/Anonymization/Anonymization/Domain/` |
+| Доменные и прикладные тесты `Anonymization` | `src/tests/Anonymizer.Anonymization.Tests/` |
 | Замеры значений, текста, JSON и GC-проба | `src/benchmarks/Anonymizer.Benchmarks/` |
 | Вход, сессии, роли | `src/Modules/Identity/` |
 | Проекты, документы, ревизии | `src/Modules/Projects/Domain/`, `Application/` |
@@ -169,7 +173,7 @@ Web.Api → WebSocket/SignalR → браузер
 | Где история действий и ошибки? | `src/Modules/Audit/`, ADR-0000 |
 | Как обновляется приложение? | [DEVOPS.md](DEVOPS.md), ADR-0000 |
 | Почему так решили? | [docs/decisions/](decisions/) |
-| Как устроены `TextRange`, `SourceText`, `Finding` и почему структуры? | `src/Modules/Anonymization/README.md`, [ADR-0003](decisions/ADR-0003-anonymization-domain.md) |
+| Как устроены `TextRange`, `SourceText`, `Finding`, `Result` и почему структуры? | `src/Modules/Anonymization/README.md`, `src/BuildingBlocks/README.md`, [ADR-0003](decisions/ADR-0003-anonymization-domain.md) |
 | Как запустить замеры и `gc`-пробу? | `src/benchmarks/Anonymizer.Benchmarks/README.md` |
 | Что сейчас в работе? | [STATUS.md](STATUS.md) |
 
