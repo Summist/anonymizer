@@ -1,3 +1,4 @@
+using Anonymizer.BuildingBlocks.Authorization;
 using Anonymizer.BuildingBlocks.DependencyInjection;
 using Anonymizer.Identity.Application.Abstractions.Authentication;
 using Anonymizer.Identity.Application.Abstractions.Persistence;
@@ -10,6 +11,7 @@ using Anonymizer.Identity.Application.Features.Setup;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Infrastructure.Authentication;
+using Anonymizer.Identity.Infrastructure.Authorization;
 using Anonymizer.Identity.Infrastructure.Passwords;
 using Anonymizer.Identity.Infrastructure.Persistence;
 using Anonymizer.Identity.Infrastructure.Persistence.Repositories;
@@ -97,6 +99,9 @@ public static class IdentityServiceCollectionExtensions
 
         // CurrentUser читает только доверенные claims HttpContext и не обращается к базе.
         services.AddScoped<ICurrentUser, CurrentUser>();
+
+        // Проверка разрешений scoped: читает только ICurrentUser и неизменяемую карту ролей, без БД и кеша.
+        services.AddScoped<IPermissionChecker, PermissionChecker>();
 
         // Первичная настройка и создание пользователей проходят через общую валидацию.
         services.AddValidatedCommandPipeline<

@@ -1,3 +1,4 @@
+using Anonymizer.BuildingBlocks.Authorization;
 using Anonymizer.BuildingBlocks.CQRS;
 using Anonymizer.BuildingBlocks.Pipeline;
 using Anonymizer.BuildingBlocks.Pipeline.Adapters;
@@ -198,6 +199,7 @@ public sealed class IdentityServiceCollectionExtensionsTests
         AssertScoped<ISessionValidator>(first, second);
         AssertScoped<IPasswordVerifier>(first, second);
         AssertScoped<ICurrentUser>(first, second);
+        AssertScoped<IPermissionChecker>(first, second);
         AssertScoped<IPasswordHasher<User>>(first, second);
         AssertScoped<IdentityDbContext>(first, second);
         AssertScoped<UserManager<User>>(first, second);
