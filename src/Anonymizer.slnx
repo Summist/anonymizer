@@ -17,6 +17,7 @@
   </Folder>
   <Folder Name="/tests/">
     <File Path="tests/README.md" />
+    <Project Path="tests/Anonymizer.BuildingBlocks.Tests/Anonymizer.BuildingBlocks.Tests.csproj" />
     <Project Path="tests/Anonymizer.Identity.Tests/Anonymizer.Identity.Tests.csproj" />
     <Project Path="tests/Anonymizer.Integration.Tests/Anonymizer.Integration.Tests.csproj" />
   </Folder>
