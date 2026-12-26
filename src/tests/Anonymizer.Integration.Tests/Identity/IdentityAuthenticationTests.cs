@@ -1,6 +1,7 @@
 using System.Security.Claims;
 
 using Anonymizer.BuildingBlocks.Pipeline;
+using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Abstractions.Authentication;
 using Anonymizer.Identity.Application.Features.CreateUser;
 using Anonymizer.Identity.Application.Features.GetCurrentUser;
@@ -162,10 +163,13 @@ public sealed class IdentityAuthenticationTests : IdentityDatabaseTestBase
             Assert.Equal(sessionId, currentUser.SessionId);
 
             // Обработчик читает актуальный профиль из БД по идентификатору доверенной личности.
-            IPipeline<GetCurrentUserQuery, GetCurrentUserResult> pipeline =
-                scope.ServiceProvider.GetRequiredService<IPipeline<GetCurrentUserQuery, GetCurrentUserResult>>();
-            GetCurrentUserResult result = await pipeline.ExecuteAsync(new GetCurrentUserQuery(), TestToken);
-            Assert.Equal(owner, Assert.IsType<UserDto>(result.Value));
+            IPipeline<GetCurrentUserQuery, Result<GetCurrentUserResult, PipelineError>> pipeline =
+                scope.ServiceProvider.GetRequiredService<
+                    IPipeline<GetCurrentUserQuery, Result<GetCurrentUserResult, PipelineError>>>();
+            Result<GetCurrentUserResult, PipelineError> result =
+                await pipeline.ExecuteAsync(new GetCurrentUserQuery(), TestToken);
+            GetCurrentUserResult business = Assert.IsType<GetCurrentUserResult>(result.Value);
+            Assert.Equal(owner, Assert.IsType<UserDto>(business.Value));
         }
         finally
         {
@@ -229,6 +233,7 @@ public sealed class IdentityAuthenticationTests : IdentityDatabaseTestBase
         var identity = new ClaimsIdentity(authenticationType: "TestSession");
         identity.AddClaim(new Claim(IdentityClaimTypes.UserId, userId.ToString()));
         identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, sessionId.ToString()));
+        identity.AddClaim(new Claim(IdentityClaimTypes.Role, nameof(UserRole.Admin)));
         return new DefaultHttpContext { User = new ClaimsPrincipal(identity) };
     }
 }

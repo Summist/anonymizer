@@ -6,21 +6,22 @@ using FluentValidation.Results;
 namespace Anonymizer.BuildingBlocks.Pipeline.Decorators;
 
 /// <summary>
-/// Выполняет валидаторы FluentValidation перед следующим этапом конвейера и возвращает <see cref="ValidationFailed"/>.
+/// Выполняет валидаторы FluentValidation перед следующим этапом конвейера и возвращает отказ в <see cref="PipelineError"/>.
 /// </summary>
 /// <typeparam name="TRequest">Тип команды или запроса.</typeparam>
 /// <typeparam name="TResult">Тип бизнес-результата обработчика.</typeparam>
 /// <remarks>
 /// Один декоратор обслуживает команды и запросы: его контракт не зависит от маркеров CQRS.<br/>
 /// Все зарегистрированные валидаторы вызываются последовательно с исходным запросом и одним токеном отмены;<br/>
-/// ошибки объединяются в порядке вызова. При любой ошибке следующий этап не вызывается.<br/>
+/// ошибки объединяются в порядке вызова и возвращаются как <see cref="PipelineError"/> с вариантом <see cref="ValidationFailed"/>.<br/>
+/// При любой ошибке следующий этап не вызывается; после успешной валидации его результат возвращается без изменений.<br/>
 /// Ноль валидаторов — ошибка конфигурации: валидируемая операция не должна выполняться без проверок.<br/>
-/// Технические исключения и отмена не перехватываются и не превращаются в <see cref="ValidationFailed"/>.
+/// Технические исключения и отмена не перехватываются и не превращаются в <see cref="PipelineError"/>.
 /// </remarks>
 public sealed class ValidationDecorator<TRequest, TResult>
-    : IPipeline<TRequest, Result<TResult, ValidationFailed>>
+    : IPipeline<TRequest, Result<TResult, PipelineError>>
 {
-    private readonly IPipeline<TRequest, Result<TResult, ValidationFailed>> _next;
+    private readonly IPipeline<TRequest, Result<TResult, PipelineError>> _next;
     private readonly IReadOnlyList<IValidator<TRequest>> _validators;
 
     /// <summary>
@@ -35,7 +36,7 @@ public sealed class ValidationDecorator<TRequest, TResult>
     /// В <paramref name="validators"/> нет ни одного валидатора.
     /// </exception>
     public ValidationDecorator(
-        IPipeline<TRequest, Result<TResult, ValidationFailed>> next,
+        IPipeline<TRequest, Result<TResult, PipelineError>> next,
         IEnumerable<IValidator<TRequest>> validators)
     {
         // Проверяем зависимости до сохранения, чтобы ошибка конфигурации была явной.
@@ -62,14 +63,14 @@ public sealed class ValidationDecorator<TRequest, TResult>
     /// <param name="request">Команда или запрос для проверки и выполнения.</param>
     /// <param name="cancellationToken">Токен отмены операции.</param>
     /// <returns>
-    /// <see cref="ValidationFailed"/> при ошибках входных данных либо неизменённый результат следующего этапа<br/>
-    /// в успешном варианте внешнего <see cref="Result{TValue, TError}"/>.
+    /// <see cref="PipelineError"/> с вариантом <see cref="ValidationFailed"/> при ошибках входных данных<br/>
+    /// либо неизменённый результат следующего этапа, включая его успешный вариант или иную ошибку.
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="request"/> равен <see langword="null"/>.</exception>
     /// <exception cref="OperationCanceledException">
     /// Операция отменена через <paramref name="cancellationToken"/> до или во время валидации.
     /// </exception>
-    public async Task<Result<TResult, ValidationFailed>> ExecuteAsync(
+    public async Task<Result<TResult, PipelineError>> ExecuteAsync(
         TRequest request,
         CancellationToken cancellationToken)
     {
@@ -101,10 +102,11 @@ public sealed class ValidationDecorator<TRequest, TResult>
         // Отмена во время последней проверки имеет приоритет и при наличии ошибок полей.
         cancellationToken.ThrowIfCancellationRequested();
 
-        // При любой ошибке возвращаем внешний ValidationFailed и не вызываем бизнес-обработчик.
+        // При любой ошибке возвращаем внешний PipelineError с вариантом ValidationFailed и не вызываем бизнес-обработчик.
         if (failures.Count > 0)
         {
-            return failures.ToValidationFailed();
+            PipelineError error = failures.ToValidationFailed();
+            return error;
         }
 
         // Все проверки успешны: результат следующего этапа возвращается без изменений.

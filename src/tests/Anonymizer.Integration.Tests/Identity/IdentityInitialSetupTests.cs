@@ -504,13 +504,14 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         // Невалидный ввод должен быть остановлен декоратором до сервиса и транзакции БД.
         await using (AsyncServiceScope invalidScope = provider.CreateAsyncScope())
         {
-            IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>> pipeline =
+            IPipeline<SetupCommand, Result<SetupResult, PipelineError>> pipeline =
                 invalidScope.ServiceProvider.GetRequiredService<
-                    IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>>>();
-            Result<SetupResult, ValidationFailed> invalidOuter = await pipeline.ExecuteAsync(
+                    IPipeline<SetupCommand, Result<SetupResult, PipelineError>>>();
+            Result<SetupResult, PipelineError> invalidOuter = await pipeline.ExecuteAsync(
                 new SetupCommand("not-an-email", AdminUsername, "short", AdminFirstName, AdminLastName),
                 CancellationToken.None);
-            ValidationFailed failed = Assert.IsType<ValidationFailed>(invalidOuter.Value);
+            PipelineError error = Assert.IsType<PipelineError>(invalidOuter.Value);
+            ValidationFailed failed = Assert.IsType<ValidationFailed>(error.Value);
             Assert.Collection(
                 failed.Errors,
                 error => Assert.Equal("email", error.Field),
@@ -529,10 +530,10 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         // Валидная команда проходит через декоратор, адаптер и бизнес-обработчик до реальной транзакции.
         await using (AsyncServiceScope validScope = provider.CreateAsyncScope())
         {
-            IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>> pipeline =
+            IPipeline<SetupCommand, Result<SetupResult, PipelineError>> pipeline =
                 validScope.ServiceProvider.GetRequiredService<
-                    IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>>>();
-            Result<SetupResult, ValidationFailed> validOuter = await pipeline.ExecuteAsync(
+                    IPipeline<SetupCommand, Result<SetupResult, PipelineError>>>();
+            Result<SetupResult, PipelineError> validOuter = await pipeline.ExecuteAsync(
                 new SetupCommand(
                     AdminEmail,
                     AdminUsername,

@@ -141,10 +141,10 @@ public abstract class IdentityDatabaseTestBase : IClassFixture<PostgresDatabaseF
     protected async Task<TResult> SendAsync<TCommand, TResult>(IServiceProvider services, TCommand command)
         where TCommand : ICommand<TResult>
     {
-        // Снимаем только внешнюю обёртку валидации. Бизнес-исход проверяет сам тест.
-        IPipeline<TCommand, Result<TResult, ValidationFailed>> pipeline =
-            services.GetRequiredService<IPipeline<TCommand, Result<TResult, ValidationFailed>>>();
-        Result<TResult, ValidationFailed> result = await pipeline.ExecuteAsync(command, TestToken);
+        // Снимаем общий внешний Result конвейера; успешный бизнес-исход проверяет сам тест.
+        IPipeline<TCommand, Result<TResult, PipelineError>> pipeline =
+            services.GetRequiredService<IPipeline<TCommand, Result<TResult, PipelineError>>>();
+        Result<TResult, PipelineError> result = await pipeline.ExecuteAsync(command, TestToken);
         return Assert.IsType<TResult>(result.Value);
     }
 }

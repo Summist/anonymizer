@@ -29,7 +29,7 @@ namespace Anonymizer.Identity.Tests.Infrastructure.DependencyInjection;
 
 /// <summary>
 /// Проверяет централизованную регистрацию модуля Identity, lifetimes, строгую валидацию DI
-/// и прохождение сценариев через единый IPipeline без PostgreSQL.
+/// и прохождение сценариев через единый IPipeline с внешним <c>Result&lt;TResult, PipelineError&gt;</c> без PostgreSQL.
 /// </summary>
 public sealed class IdentityServiceCollectionExtensionsTests
 {
@@ -50,35 +50,41 @@ public sealed class IdentityServiceCollectionExtensionsTests
         using IServiceScope scope = provider.CreateScope();
 
         // Получаем публичный конвейер Setup и его настоящий валидатор из DI.
-        IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>> pipeline =
+        IPipeline<SetupCommand, Result<SetupResult, PipelineError>> pipeline =
             scope.ServiceProvider.GetRequiredService<
-                IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>>>();
+                IPipeline<SetupCommand, Result<SetupResult, PipelineError>>>();
         IValidator<SetupCommand> validator = Assert.Single(
             scope.ServiceProvider.GetServices<IValidator<SetupCommand>>());
         Assert.IsType<SetupCommandValidator>(validator);
 
-        // Невалидный ввод останавливается декоратором с внешним ValidationFailed и не доходит до БД.
-        Result<SetupResult, ValidationFailed> outer = await pipeline.ExecuteAsync(
+        // Невалидный ввод останавливается декоратором с PipelineError.ValidationFailed и не доходит до БД.
+        Result<SetupResult, PipelineError> outer = await pipeline.ExecuteAsync(
             new SetupCommand("not-an-email", "admin", "short", "Иван", "Иванов"),
             CancellationToken.None);
-        ValidationFailed failed = Assert.IsType<ValidationFailed>(outer.Value);
+        PipelineError error = Assert.IsType<PipelineError>(outer.Value);
+        ValidationFailed failed = Assert.IsType<ValidationFailed>(error.Value);
         Assert.Collection(
             failed.Errors,
-            error =>
+            fieldError =>
             {
-                Assert.Equal("email", error.Field);
-                Assert.Equal("Укажите корректный email.", error.Message);
+                Assert.Equal("email", fieldError.Field);
+                Assert.Equal("Укажите корректный email.", fieldError.Message);
             },
-            error =>
+            fieldError =>
             {
-                Assert.Equal("password", error.Field);
-                Assert.Equal("Пароль должен содержать от 12 до 128 символов.", error.Message);
+                Assert.Equal("password", fieldError.Field);
+                Assert.Equal("Пароль должен содержать от 12 до 128 символов.", fieldError.Message);
             });
 
-        // Внутренние обработчик, адаптер и декоратор не доступны как обычные сервисы контейнера.
+        // Внутренние обработчик, адаптер и декораторы не доступны как обычные сервисы контейнера.
         Assert.Null(scope.ServiceProvider.GetService<ICommandHandler<SetupCommand, SetupResult>>());
         Assert.Null(scope.ServiceProvider.GetService<SetupCommandHandler>());
+        Assert.Null(scope.ServiceProvider.GetService<CommandHandlerAdapter<SetupCommand, SetupResult>>());
         Assert.Null(scope.ServiceProvider.GetService<ValidationDecorator<SetupCommand, SetupResult>>());
+        Assert.Null(scope.ServiceProvider.GetService<AuthorizationDecorator<SetupCommand, SetupResult>>());
+        Assert.Null(scope.ServiceProvider.GetService<IPipeline<SetupCommand, SetupResult>>());
+        Assert.Null(scope.ServiceProvider.GetService<
+            IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>>>());
     }
 
     /// <summary>
@@ -95,38 +101,40 @@ public sealed class IdentityServiceCollectionExtensionsTests
         using IServiceScope scope = provider.CreateScope();
 
         // Получаем валидируемый конвейер Login и убеждаемся, что зарегистрирован настоящий валидатор входа.
-        IPipeline<LoginCommand, Result<LoginResult, ValidationFailed>> pipeline =
+        IPipeline<LoginCommand, Result<LoginResult, PipelineError>> pipeline =
             scope.ServiceProvider.GetRequiredService<
-                IPipeline<LoginCommand, Result<LoginResult, ValidationFailed>>>();
+                IPipeline<LoginCommand, Result<LoginResult, PipelineError>>>();
         IValidator<LoginCommand> validator = Assert.Single(
             scope.ServiceProvider.GetServices<IValidator<LoginCommand>>());
         Assert.IsType<LoginCommandValidator>(validator);
 
-        // Некорректный email и пустой пароль дают внешние ошибки полей без обращений к БД.
-        Result<LoginResult, ValidationFailed> outer = await pipeline.ExecuteAsync(
+        // Некорректный email и пустой пароль дают PipelineError.ValidationFailed без обращений к БД.
+        Result<LoginResult, PipelineError> outer = await pipeline.ExecuteAsync(
             new LoginCommand("not-an-email", ""),
             CancellationToken.None);
-        ValidationFailed failed = Assert.IsType<ValidationFailed>(outer.Value);
+        PipelineError error = Assert.IsType<PipelineError>(outer.Value);
+        ValidationFailed failed = Assert.IsType<ValidationFailed>(error.Value);
         Assert.Collection(
             failed.Errors,
-            error =>
+            fieldError =>
             {
-                Assert.Equal("email", error.Field);
-                Assert.Equal("Укажите корректный email.", error.Message);
+                Assert.Equal("email", fieldError.Field);
+                Assert.Equal("Укажите корректный email.", fieldError.Message);
             },
-            error =>
+            fieldError =>
             {
-                Assert.Equal("password", error.Field);
-                Assert.Equal("Укажите пароль.", error.Message);
+                Assert.Equal("password", fieldError.Field);
+                Assert.Equal("Укажите пароль.", fieldError.Message);
             });
         Assert.Null(scope.ServiceProvider.GetService<ICommandHandler<LoginCommand, LoginResult>>());
         Assert.Null(scope.ServiceProvider.GetService<LoginCommandHandler>());
-        Assert.Null(scope.ServiceProvider.GetService<ValidatedCommandHandlerAdapter<LoginCommand, LoginResult>>());
+        Assert.Null(scope.ServiceProvider.GetService<CommandHandlerAdapter<LoginCommand, LoginResult>>());
         Assert.Null(scope.ServiceProvider.GetService<ValidationDecorator<LoginCommand, LoginResult>>());
+        Assert.Null(scope.ServiceProvider.GetService<AuthorizationDecorator<LoginCommand, LoginResult>>());
     }
 
     /// <summary>
-    /// Проверяет, что GetCurrentUser зарегистрирован без валидационной обёртки и без HTTP-контекста возвращает Unauthenticated.
+    /// Проверяет, что GetCurrentUser без HTTP-контекста получает Unauthenticated на уровне авторизации без обращения к БД.
     /// </summary>
     /// <returns>Задача проверки запроса профиля.</returns>
     [Fact]
@@ -138,20 +146,24 @@ public sealed class IdentityServiceCollectionExtensionsTests
         await using ServiceProvider provider = services.BuildServiceProvider(CreateProviderOptions());
         using IServiceScope scope = provider.CreateScope();
 
-        // Резолвим конвейер без внешнего Result<..., ValidationFailed>.
-        IPipeline<GetCurrentUserQuery, GetCurrentUserResult> pipeline =
-            scope.ServiceProvider.GetRequiredService<IPipeline<GetCurrentUserQuery, GetCurrentUserResult>>();
-        GetCurrentUserResult result = await pipeline.ExecuteAsync(
+        // Резолвим единый конвейер запроса с внешним Result<GetCurrentUserResult, PipelineError>.
+        IPipeline<GetCurrentUserQuery, Result<GetCurrentUserResult, PipelineError>> pipeline =
+            scope.ServiceProvider.GetRequiredService<
+                IPipeline<GetCurrentUserQuery, Result<GetCurrentUserResult, PipelineError>>>();
+        Result<GetCurrentUserResult, PipelineError> outer = await pipeline.ExecuteAsync(
             new GetCurrentUserQuery(),
             CancellationToken.None);
 
-        // Без аутентификации бизнес-обработчик сразу возвращает Unauthenticated без чтения профиля.
-        Assert.IsType<GetCurrentUserResult.Unauthenticated>(result.Value);
+        // Без подтверждённой личности AuthorizationDecorator возвращает Unauthenticated до обработчика и БД.
+        PipelineError error = Assert.IsType<PipelineError>(outer.Value);
+        Assert.IsType<Unauthenticated>(error.Value);
+        Assert.Null(scope.ServiceProvider.GetService<IPipeline<GetCurrentUserQuery, GetCurrentUserResult>>());
         Assert.Null(scope.ServiceProvider.GetService<
             IPipeline<GetCurrentUserQuery, Result<GetCurrentUserResult, ValidationFailed>>>());
         Assert.Null(scope.ServiceProvider.GetService<IQueryHandler<GetCurrentUserQuery, GetCurrentUserResult>>());
         Assert.Null(scope.ServiceProvider.GetService<GetCurrentUserQueryHandler>());
         Assert.Null(scope.ServiceProvider.GetService<QueryHandlerAdapter<GetCurrentUserQuery, GetCurrentUserResult>>());
+        Assert.Null(scope.ServiceProvider.GetService<AuthorizationDecorator<GetCurrentUserQuery, GetCurrentUserResult>>());
     }
 
     /// <summary>
@@ -171,12 +183,12 @@ public sealed class IdentityServiceCollectionExtensionsTests
         IServiceProvider second = secondScope.ServiceProvider;
 
         // В одном scope конвейер и валидатор — те же экземпляры, а в другом — новые.
-        IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>> firstPipeline =
-            first.GetRequiredService<IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>>>();
-        IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>> repeatedFirstPipeline =
-            first.GetRequiredService<IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>>>();
-        IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>> secondPipeline =
-            second.GetRequiredService<IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>>>();
+        IPipeline<SetupCommand, Result<SetupResult, PipelineError>> firstPipeline =
+            first.GetRequiredService<IPipeline<SetupCommand, Result<SetupResult, PipelineError>>>();
+        IPipeline<SetupCommand, Result<SetupResult, PipelineError>> repeatedFirstPipeline =
+            first.GetRequiredService<IPipeline<SetupCommand, Result<SetupResult, PipelineError>>>();
+        IPipeline<SetupCommand, Result<SetupResult, PipelineError>> secondPipeline =
+            second.GetRequiredService<IPipeline<SetupCommand, Result<SetupResult, PipelineError>>>();
         IValidator<SetupCommand> firstValidator = Assert.Single(
             first.GetServices<IValidator<SetupCommand>>());
         IValidator<SetupCommand> repeatedFirstValidator = Assert.Single(
@@ -225,17 +237,17 @@ public sealed class IdentityServiceCollectionExtensionsTests
         await using ServiceProvider provider = services.BuildServiceProvider(strictOptions);
         await using AsyncServiceScope scope = provider.CreateAsyncScope();
 
-        // Все пять публичных конвейеров разрешаются из строгого контейнера.
+        // Все пять публичных конвейеров разрешаются из строгого контейнера с единым внешним PipelineError.
         Assert.NotNull(scope.ServiceProvider.GetService<
-            IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>>>());
+            IPipeline<SetupCommand, Result<SetupResult, PipelineError>>>());
         Assert.NotNull(scope.ServiceProvider.GetService<
-            IPipeline<RegisterCommand, Result<RegisterResult, ValidationFailed>>>());
+            IPipeline<RegisterCommand, Result<RegisterResult, PipelineError>>>());
         Assert.NotNull(scope.ServiceProvider.GetService<
-            IPipeline<CreateUserCommand, Result<CreateUserResult, ValidationFailed>>>());
+            IPipeline<CreateUserCommand, Result<CreateUserResult, PipelineError>>>());
         Assert.NotNull(scope.ServiceProvider.GetService<
-            IPipeline<LoginCommand, Result<LoginResult, ValidationFailed>>>());
+            IPipeline<LoginCommand, Result<LoginResult, PipelineError>>>());
         Assert.NotNull(scope.ServiceProvider.GetService<
-            IPipeline<GetCurrentUserQuery, GetCurrentUserResult>>());
+            IPipeline<GetCurrentUserQuery, Result<GetCurrentUserResult, PipelineError>>>());
 
         // Внутренние обработчики и адаптеры остаются скрытыми от обычного разрешения.
         Assert.Null(scope.ServiceProvider.GetService<ICommandHandler<SetupCommand, SetupResult>>());
@@ -284,11 +296,11 @@ public sealed class IdentityServiceCollectionExtensionsTests
         Assert.Same(currentUser, scope.ServiceProvider.GetRequiredService<ICurrentUser>());
         Assert.Null(scope.ServiceProvider.GetRequiredService<ICurrentUser>().UserId);
 
-        // Реальный конвейер входа вызывает подменённые порты и возвращает выданный ими токен.
-        IPipeline<LoginCommand, Result<LoginResult, ValidationFailed>> pipeline =
+        // Реальный анонимный конвейер входа вызывает подменённые порты и возвращает выданный ими токен.
+        IPipeline<LoginCommand, Result<LoginResult, PipelineError>> pipeline =
             scope.ServiceProvider.GetRequiredService<
-                IPipeline<LoginCommand, Result<LoginResult, ValidationFailed>>>();
-        Result<LoginResult, ValidationFailed> outer = await pipeline.ExecuteAsync(
+                IPipeline<LoginCommand, Result<LoginResult, PipelineError>>>();
+        Result<LoginResult, PipelineError> outer = await pipeline.ExecuteAsync(
             new LoginCommand("member@example.test", "correct-horse-battery"),
             CancellationToken.None);
         LoginResult business = Assert.IsType<LoginResult>(outer.Value);

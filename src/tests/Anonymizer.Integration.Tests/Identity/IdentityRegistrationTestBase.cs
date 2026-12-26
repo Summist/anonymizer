@@ -1,4 +1,5 @@
 using Anonymizer.BuildingBlocks.CQRS;
+using Anonymizer.BuildingBlocks.Pipeline;
 using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Abstractions.Authentication;
 using Anonymizer.Identity.Application.Features.CreateUser;
@@ -49,17 +50,21 @@ public abstract class IdentityRegistrationTestBase : IdentityDatabaseTestBase
     }
 
     /// <summary>
-    /// Создаёт отдельную область зависимостей с заданным вызывающим пользователем.
+    /// Создаёт отдельную область зависимостей с явно заданным снимком вызывающего пользователя.
     /// </summary>
-    /// <param name="callerId">Идентификатор текущего пользователя или отсутствие аутентификации.</param>
+    /// <param name="caller">
+    /// Явные сведения о вызывающем; без значения моделируется анонимный запрос без роли и сессии.
+    /// </param>
     /// <returns>Область с независимым контекстом базы.</returns>
-    protected AsyncServiceScope CreateScope(Guid? callerId = null)
+    protected AsyncServiceScope CreateScope(CallerAccount? caller = null)
     {
-        // Меняем только источник идентификаторов. Активность и права проверяет сам модуль.
+        // Переносим в тестовый двойник только явно заданные идентичность и роль вызывающего.
         AsyncServiceScope scope = Services.CreateAsyncScope();
-        Caller caller = scope.ServiceProvider.GetRequiredService<Caller>();
-        caller.UserId = callerId;
-        caller.SessionId = callerId.HasValue ? Guid.NewGuid() : null;
+        Caller currentCaller = scope.ServiceProvider.GetRequiredService<Caller>();
+        currentCaller.UserId = caller?.UserId;
+        currentCaller.SessionId = caller?.SessionId;
+        currentCaller.Role = caller?.Role;
+        currentCaller.IsAuthenticated = caller?.IsAuthenticated ?? false;
         return scope;
     }
 
@@ -69,23 +74,46 @@ public abstract class IdentityRegistrationTestBase : IdentityDatabaseTestBase
     /// <typeparam name="TCommand">Тип команды.</typeparam>
     /// <typeparam name="TResult">Тип результата.</typeparam>
     /// <param name="command">Проверяемая команда.</param>
-    /// <param name="callerId">Идентификатор вызывающего.</param>
+    /// <param name="caller">Явный снимок вызывающего; без значения запрос анонимный.</param>
     /// <param name="start">Общий сигнал старта параллельных операций.</param>
     /// <returns>Результат обработчика.</returns>
     protected async Task<TResult> ExecuteAsync<TCommand, TResult>(
         TCommand command,
-        Guid? callerId = null,
+        CallerAccount? caller = null,
+        Task? start = null)
+        where TCommand : ICommand<TResult>
+    {
+        // Для успешных и бизнес-отказных сценариев проверяем только бизнес-вариант внешнего Result.
+        Result<TResult, PipelineError> result = await ExecuteResultAsync<TCommand, TResult>(command, caller, start);
+        return Assert.IsType<TResult>(result.Value);
+    }
+
+    /// <summary>
+    /// Выполняет команду в независимой области и возвращает внешний <see cref="Result{TValue, TError}"/> конвейера.
+    /// </summary>
+    /// <typeparam name="TCommand">Тип команды.</typeparam>
+    /// <typeparam name="TResult">Тип бизнес-результата.</typeparam>
+    /// <param name="command">Проверяемая команда.</param>
+    /// <param name="caller">Явный снимок вызывающего; без значения запрос анонимный.</param>
+    /// <param name="start">Общий сигнал старта параллельных операций.</param>
+    /// <returns>Внешний результат с бизнес-исходом либо <see cref="PipelineError"/>.</returns>
+    protected async Task<Result<TResult, PipelineError>> ExecuteResultAsync<TCommand, TResult>(
+        TCommand command,
+        CallerAccount? caller = null,
         Task? start = null)
         where TCommand : ICommand<TResult>
     {
         // Изоляция областей исключает совместное использование контекста базы в гонке.
-        await using AsyncServiceScope scope = CreateScope(callerId);
+        await using AsyncServiceScope scope = CreateScope(caller);
         if (start is not null)
         {
             await start.WaitAsync(TestToken);
         }
 
-        return await SendAsync<TCommand, TResult>(scope.ServiceProvider, command);
+        // Возвращаем весь внешний результат, чтобы тесты различали отказ декоратора и бизнес-отказ.
+        IPipeline<TCommand, Result<TResult, PipelineError>> pipeline =
+            scope.ServiceProvider.GetRequiredService<IPipeline<TCommand, Result<TResult, PipelineError>>>();
+        return await pipeline.ExecuteAsync(command, TestToken);
     }
 
     /// <summary>
@@ -216,7 +244,43 @@ public abstract class IdentityRegistrationTestBase : IdentityDatabaseTestBase
     }
 
     /// <summary>
-    /// Хранит только идентификаторы текущего запроса. Роль и активность берутся из базы.
+    /// Явно описывает снимок вызывающего пользователя, передаваемый в тестовый двойник <see cref="ICurrentUser"/>.
+    /// </summary>
+    /// <param name="UserId">Идентификатор аутентифицированного пользователя или отсутствие значения.</param>
+    /// <param name="SessionId">Идентификатор аутентифицированной сессии или отсутствие значения.</param>
+    /// <param name="Role">Актуальная системная роль из доверенных claims или отсутствие значения.</param>
+    /// <param name="IsAuthenticated">Признак полной аутентифицированной личности приложения.</param>
+    /// <remarks>
+    /// Двойник не назначает роль по умолчанию: каждый сценарий сам выбирает анонимный,
+    /// пользовательский или административный снимок. Фактическая активность и состав ролей в БД
+    /// по-прежнему проверяются инфраструктурой модуля.
+    /// </remarks>
+    protected sealed record CallerAccount(
+        Guid? UserId,
+        Guid? SessionId,
+        UserRole? Role,
+        bool IsAuthenticated)
+    {
+        /// <summary>
+        /// Возвращает анонимный снимок без идентификаторов, сессии и роли.
+        /// </summary>
+        public static CallerAccount Anonymous { get; } = new(null, null, null, false);
+
+        /// <summary>
+        /// Создаёт полный аутентифицированный снимок с заданными пользователем и ролью.
+        /// </summary>
+        /// <param name="userId">Идентификатор пользователя из проверенных claims.</param>
+        /// <param name="role">Системная роль из проверенных claims.</param>
+        /// <returns>Снимок с непустой сессией и признаком аутентификации.</returns>
+        public static CallerAccount Authenticated(Guid userId, UserRole role)
+        {
+            // Сессия обязательна для полного контекста, даже если права проверяются по роли из claims.
+            return new CallerAccount(userId, Guid.NewGuid(), role, true);
+        }
+    }
+
+    /// <summary>
+    /// Хранит явно заданный снимок текущего запроса; активность и состав ролей в БД проверяются отдельно.
     /// </summary>
     private sealed class Caller : ICurrentUser
     {
@@ -229,5 +293,15 @@ public abstract class IdentityRegistrationTestBase : IdentityDatabaseTestBase
         /// Возвращает или задаёт идентификатор текущей сессии.
         /// </summary>
         public Guid? SessionId { get; set; }
+
+        /// <summary>
+        /// Возвращает или задаёт системную роль из доверенной личности запроса.
+        /// </summary>
+        public UserRole? Role { get; set; }
+
+        /// <summary>
+        /// Возвращает или задаёт признак полного аутентифицированного контекста.
+        /// </summary>
+        public bool IsAuthenticated { get; set; }
     }
 }

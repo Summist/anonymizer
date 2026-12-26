@@ -29,19 +29,21 @@ public sealed class RegistrationPipelineTests
         // Отсутствующие данные должны попасть в валидатор без исключения в конструкторе команды.
         await using ServiceProvider provider = CreateProvider();
         await using AsyncServiceScope scope = provider.CreateAsyncScope();
-        IPipeline<RegisterCommand, Result<RegisterResult, ValidationFailed>> pipeline =
-            scope.ServiceProvider.GetRequiredService<IPipeline<RegisterCommand, Result<RegisterResult, ValidationFailed>>>();
+        IPipeline<RegisterCommand, Result<RegisterResult, PipelineError>> pipeline =
+            scope.ServiceProvider.GetRequiredService<IPipeline<RegisterCommand, Result<RegisterResult, PipelineError>>>();
         var command = new RegisterCommand(null, null, null, null, null);
 
-        Result<RegisterResult, ValidationFailed> result = await pipeline.ExecuteAsync(command, CancellationToken.None);
+        Result<RegisterResult, PipelineError> result = await pipeline.ExecuteAsync(command, CancellationToken.None);
 
-        AssertFields(Assert.IsType<ValidationFailed>(result.Value), "email", "username", "password", "firstName", "lastName");
+        // Внешняя ошибка конвейера содержит ValidationFailed, а не бизнес-результат.
+        PipelineError error = Assert.IsType<PipelineError>(result.Value);
+        AssertFields(Assert.IsType<ValidationFailed>(error.Value), "email", "username", "password", "firstName", "lastName");
         Assert.Null(scope.ServiceProvider.GetService<ICommandHandler<RegisterCommand, RegisterResult>>());
         Assert.Null(scope.ServiceProvider.GetService<RegisterCommandHandler>());
     }
 
     /// <summary>
-    /// Проверяет, что ошибки профиля и роли приходят одним внешним результатом до проверки прав.
+    /// Проверяет, что ошибки профиля и роли авторизованного администратора приходят одним PipelineError.ValidationFailed до обработчика и порта.
     /// </summary>
     /// <returns>Задача проверки административного конвейера.</returns>
     [Fact]
@@ -50,13 +52,15 @@ public sealed class RegistrationPipelineTests
         // Ошибки независимы, поэтому проверяем состав полей без привязки к порядку правил.
         await using ServiceProvider provider = CreateProvider();
         await using AsyncServiceScope scope = provider.CreateAsyncScope();
-        IPipeline<CreateUserCommand, Result<CreateUserResult, ValidationFailed>> pipeline =
-            scope.ServiceProvider.GetRequiredService<IPipeline<CreateUserCommand, Result<CreateUserResult, ValidationFailed>>>();
+        IPipeline<CreateUserCommand, Result<CreateUserResult, PipelineError>> pipeline =
+            scope.ServiceProvider.GetRequiredService<IPipeline<CreateUserCommand, Result<CreateUserResult, PipelineError>>>();
         var command = new CreateUserCommand("invalid", "a b", "short", "Анна2", " ", (UserRole)99, "2");
 
-        Result<CreateUserResult, ValidationFailed> result = await pipeline.ExecuteAsync(command, CancellationToken.None);
+        Result<CreateUserResult, PipelineError> result = await pipeline.ExecuteAsync(command, CancellationToken.None);
 
-        AssertFields(Assert.IsType<ValidationFailed>(result.Value),
+        // Администратор авторизован, поэтому ошибки профиля и роли приходят в PipelineError.ValidationFailed.
+        PipelineError error = Assert.IsType<PipelineError>(result.Value);
+        AssertFields(Assert.IsType<ValidationFailed>(error.Value),
             "email", "username", "password", "firstName", "lastName", "patronymic", "role");
         Assert.Null(scope.ServiceProvider.GetService<ICommandHandler<CreateUserCommand, CreateUserResult>>());
         Assert.Null(scope.ServiceProvider.GetService<CreateUserCommandHandler>());
@@ -73,10 +77,10 @@ public sealed class RegistrationPipelineTests
         await using ServiceProvider provider = CreateProvider();
         await using AsyncServiceScope scope = provider.CreateAsyncScope();
         var token = new CancellationToken(canceled: true);
-        IPipeline<RegisterCommand, Result<RegisterResult, ValidationFailed>> registration =
-            scope.ServiceProvider.GetRequiredService<IPipeline<RegisterCommand, Result<RegisterResult, ValidationFailed>>>();
-        IPipeline<CreateUserCommand, Result<CreateUserResult, ValidationFailed>> creation =
-            scope.ServiceProvider.GetRequiredService<IPipeline<CreateUserCommand, Result<CreateUserResult, ValidationFailed>>>();
+        IPipeline<RegisterCommand, Result<RegisterResult, PipelineError>> registration =
+            scope.ServiceProvider.GetRequiredService<IPipeline<RegisterCommand, Result<RegisterResult, PipelineError>>>();
+        IPipeline<CreateUserCommand, Result<CreateUserResult, PipelineError>> creation =
+            scope.ServiceProvider.GetRequiredService<IPipeline<CreateUserCommand, Result<CreateUserResult, PipelineError>>>();
 
         OperationCanceledException first = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             registration.ExecuteAsync(new RegisterCommand(
@@ -95,10 +99,16 @@ public sealed class RegistrationPipelineTests
     /// <returns>Контейнер для одного теста.</returns>
     private static ServiceProvider CreateProvider()
     {
-        // Для проверки валидации нужны только зависимости модуля и источник текущего пользователя.
+        // Для проверки валидации нужны зависимости модуля и явно смоделированный аутентифицированный администратор.
         var services = new ServiceCollection();
         services.AddIdentityModule("Host=127.0.0.1;Port=1;Database=unused;Username=unused;Timeout=1");
-        services.AddSingleton<ICurrentUser>(new FakeCurrentUser { UserId = Guid.NewGuid(), SessionId = Guid.NewGuid() });
+        services.AddSingleton<ICurrentUser>(new FakeCurrentUser
+        {
+            UserId = Guid.NewGuid(),
+            SessionId = Guid.NewGuid(),
+            Role = UserRole.Admin,
+            IsAuthenticated = true
+        });
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
 

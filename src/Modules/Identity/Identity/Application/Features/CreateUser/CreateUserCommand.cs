@@ -1,4 +1,6 @@
+using Anonymizer.BuildingBlocks.Authorization;
 using Anonymizer.BuildingBlocks.CQRS;
+using Anonymizer.Identity.Application.Authorization;
 using Anonymizer.Identity.Application.Users.Creation;
 using Anonymizer.Identity.Application.Users.Profiles;
 using Anonymizer.Identity.Domain.Roles;
@@ -13,6 +15,7 @@ namespace Anonymizer.Identity.Application.Features.CreateUser;
 /// или <see cref="UserRole.Admin"/>. Данные вызывающего администратора в команду не входят: они берутся<br/>
 /// из <c>ICurrentUser</c> и проверяются по БД. Строковое представление не раскрывает персональные данные и пароль.
 /// </remarks>
+[RequirePermission(IdentityPermissions.Users.Create)]
 public sealed record CreateUserCommand : UserAccountInput, ICommand<CreateUserResult>
 {
     /// <summary>

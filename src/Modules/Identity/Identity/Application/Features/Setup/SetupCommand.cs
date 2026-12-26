@@ -1,3 +1,4 @@
+using Anonymizer.BuildingBlocks.Authorization;
 using Anonymizer.BuildingBlocks.CQRS;
 using Anonymizer.Identity.Application.Abstractions.Services;
 using Anonymizer.Identity.Application.Users.Creation;
@@ -14,6 +15,7 @@ namespace Anonymizer.Identity.Application.Features.Setup;
 /// кроме необязательного отчества, которое становится <see langword="null"/>.<br/>
 /// Пароль не обрезается и не логируется: строковое представление команды не раскрывает её данных.
 /// </remarks>
+[AllowAnonymous]
 public sealed record SetupCommand : UserAccountInput, ICommand<SetupResult>
 {
     /// <summary>

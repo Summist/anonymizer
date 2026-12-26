@@ -10,17 +10,17 @@ using Xunit;
 namespace Anonymizer.Identity.Tests.Application.Features.Setup;
 
 /// <summary>
-/// Проверяет связку Setup: реальный FluentValidation → ValidationDecorator → адаптер → бизнес-обработчик.
+/// Проверяет связку Setup: реальный FluentValidation → ValidationDecorator → CommandHandlerAdapter → бизнес-обработчик.
 /// </summary>
 public sealed class SetupValidationTests
 {
     private static readonly DateTimeOffset _createdAtUtc = new(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
 
     /// <summary>
-    /// Проверяет, что невалидный ввод возвращает внешний ValidationFailed и не вызывает сервис setup.
+    /// Проверяет, что невалидный ввод возвращает PipelineError с ValidationFailed и не вызывает сервис setup.
     /// </summary>
     [Fact]
-    public async Task ExecuteAsync_InvalidInput_ReturnsValidationFailedWithoutCallingSetup()
+    public async Task ExecuteAsync_InvalidInput_ReturnsPipelineErrorWithValidationFailedWithoutCallingSetup()
     {
         // Создаём реальный бизнес-обработчик с фейковым сервисом и оборачиваем его в валидируемый конвейер.
         var setup = new FakeInitialSetupService();
@@ -35,22 +35,23 @@ public sealed class SetupValidationTests
             "Иванович");
 
         // Вызываем конвейер с ошибками email и пароля.
-        Result<SetupResult, ValidationFailed> outer =
+        Result<SetupResult, PipelineError> outer =
             await pipeline.ExecuteAsync(command, CancellationToken.None);
 
-        // Ошибки находятся снаружи бизнес-union, поэтому ValidationFailed читается первым вариантом.
-        ValidationFailed failed = Assert.IsType<ValidationFailed>(outer.Value);
+        // Ошибки находятся в PipelineError.ValidationFailed снаружи бизнес-union и читаются первым вариантом.
+        PipelineError error = Assert.IsType<PipelineError>(outer.Value);
+        ValidationFailed failed = Assert.IsType<ValidationFailed>(error.Value);
         Assert.Collection(
             failed.Errors,
-            error =>
+            fieldError =>
             {
-                Assert.Equal("email", error.Field);
-                Assert.Equal("Укажите корректный email.", error.Message);
+                Assert.Equal("email", fieldError.Field);
+                Assert.Equal("Укажите корректный email.", fieldError.Message);
             },
-            error =>
+            fieldError =>
             {
-                Assert.Equal("password", error.Field);
-                Assert.Equal("Пароль должен содержать от 12 до 128 символов.", error.Message);
+                Assert.Equal("password", fieldError.Field);
+                Assert.Equal("Пароль должен содержать от 12 до 128 символов.", fieldError.Message);
             });
         Assert.Equal(0, setup.CallCount);
     }
@@ -74,10 +75,10 @@ public sealed class SetupValidationTests
             "Иванович");
 
         // Конвейер успешно валидирует ввод и один раз вызывает бизнес-обработчик.
-        Result<SetupResult, ValidationFailed> outer =
+        Result<SetupResult, PipelineError> outer =
             await pipeline.ExecuteAsync(command, CancellationToken.None);
 
-        // Внешний успех содержит бизнес-union, а внутри него — ожидаемый бизнес-вариант.
+        // Внешний успех содержит бизнес-union, а внутри него — ожидаемый бизнес-вариант, а не PipelineError.
         SetupResult business = Assert.IsType<SetupResult>(outer.Value);
         Assert.IsType<SetupAlreadyInitialized>(business.Value);
         Assert.Equal(1, setup.CallCount);
@@ -91,8 +92,8 @@ public sealed class SetupValidationTests
     private static ValidationDecorator<SetupCommand, SetupResult> CreatePipeline(
         SetupCommandHandler handler)
     {
-        // Адаптер преобразует бизнес-результат во внешний Result, а декоратор проверяет вход.
-        var adapter = new ValidatedCommandHandlerAdapter<SetupCommand, SetupResult>(handler);
+        // Адаптер помещает бизнес-результат в успешный внешний Result, а декоратор проверяет вход.
+        var adapter = new CommandHandlerAdapter<SetupCommand, SetupResult>(handler);
         return new ValidationDecorator<SetupCommand, SetupResult>(
             adapter,
             [new SetupCommandValidator()]);

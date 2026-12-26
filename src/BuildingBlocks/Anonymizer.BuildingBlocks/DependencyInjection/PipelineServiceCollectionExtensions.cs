@@ -1,3 +1,4 @@
+using Anonymizer.BuildingBlocks.Authorization;
 using Anonymizer.BuildingBlocks.CQRS;
 using Anonymizer.BuildingBlocks.Pipeline;
 using Anonymizer.BuildingBlocks.Pipeline.Adapters;
@@ -12,50 +13,70 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Anonymizer.BuildingBlocks.DependencyInjection;
 
 /// <summary>
-/// Централизованно регистрирует команды, запросы, валидаторы и необязательные внешние декораторы в <see cref="IServiceCollection"/>.
+/// Централизованно регистрирует команды, запросы, валидаторы, авторизацию и необязательные внешние декораторы в <see cref="IServiceCollection"/>.
 /// </summary>
 /// <remarks>
+/// Каждый сценарий публикует единственный внешний контракт <c>IPipeline&lt;TRequest, Result&lt;TResult, PipelineError&gt;&gt;</c>.<br/>
 /// Внутренний бизнес-обработчик регистрируется keyed под приватным ключом и доступен только фабрике конвейера.<br/>
-/// Потребителям предоставляется единственный публичный контракт <see cref="IPipeline{TRequest, TResponse}"/>, поэтому<br/>
-/// случайно получить невалидированный обработчик или промежуточный адаптер через контейнер нельзя.<br/>
-/// Все методы ищут существующие регистрации явно и не применяют сканирование сборок или рефлексию.
+/// Цепочка вызова: keyed-обработчик → адаптер → при валидации ValidationDecorator → AuthorizationDecorator → внешние декораторы.<br/>
+/// Политика авторизации строится по метаданным типа один раз при регистрации; IPermissionChecker резолвится только<br/>
+/// для неанонимной политики. Все методы ищут существующие регистрации явно и не применяют сканирование сборок или рефлексию.
 /// </remarks>
 public static class PipelineServiceCollectionExtensions
 {
     /// <summary>
-    /// Регистрирует невалидируемую команду с адаптером к <see cref="IPipeline{TRequest, TResponse}"/>.
+    /// Регистрирует команду с адаптером и декоратором авторизации в едином контракте <c>IPipeline&lt;TCommand, Result&lt;TResult, PipelineError&gt;&gt;</c>.
     /// </summary>
     /// <typeparam name="TCommand">Тип команды.</typeparam>
     /// <typeparam name="TResult">Тип бизнес-результата команды.</typeparam>
     /// <typeparam name="THandler">Тип бизнес-обработчика команды.</typeparam>
     /// <param name="services">Коллекция сервисов приложения.</param>
     /// <param name="decorate">
-    /// Необязательная фабрика внешних декораторов поверх адаптера; внешний декоратор вызывается первым.
+    /// Необязательная фабрика внешних декораторов поверх авторизации; внешний декоратор вызывается первым.
     /// </param>
     /// <returns>Та же коллекция сервисов для продолжения регистрации.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="services"/> равен <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">
-    /// Для команды или типа обработчика уже зарегистрирован несовместимый конвейер.
+    /// Метаданные авторизации команды отсутствуют или невалидны, либо для команды или типа обработчика уже зарегистрирован несовместимый конвейер или публичный контракт обработчика.
     /// </exception>
+    /// <remarks>
+    /// Политика строится через <see cref="AuthorizationPolicyResolver.Default"/> до изменения коллекции, поэтому ошибка метаданных<br/>
+    /// обнаруживается при регистрации. Анонимная политика не требует регистрации <see cref="IPermissionChecker"/>; для защищённой<br/>
+    /// отсутствие зарегистрированного checker-а даёт <see cref="InvalidOperationException"/> при разрешении конвейера.
+    /// </remarks>
     public static IServiceCollection AddCommandPipeline<TCommand, TResult, THandler>(
         this IServiceCollection services,
-        Func<IServiceProvider, IPipeline<TCommand, TResult>, IPipeline<TCommand, TResult>>? decorate = null)
+        Func<IServiceProvider,
+            IPipeline<TCommand, Result<TResult, PipelineError>>,
+            IPipeline<TCommand, Result<TResult, PipelineError>>>? decorate = null)
         where TCommand : ICommand<TResult>
         where THandler : class, ICommandHandler<TCommand, TResult>
     {
-        // Регистрируем внутренний обработчик только после проверки всех конфликтов.
-        object handlerKey = RegisterHandler<TCommand, TResult, THandler>(
-            services, typeof(ICommandHandler<TCommand, TResult>));
+        // Проверяем коллекцию до построения политики, чтобы ошибка вызова была явной.
+        ArgumentNullException.ThrowIfNull(services);
 
-        // Регистрируем единственный публичный контракт — адаптер с необязательными внешними декораторами.
-        services.AddScoped<IPipeline<TCommand, TResult>>(provider =>
+        // Строим политику один раз при регистрации: невалидные или отсутствующие метаданные не меняют коллекцию.
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<TCommand>();
+
+        // Регистрируем keyed-обработчик только после успешной проверки всех конфликтов.
+        object handlerKey = RegisterHandler<TCommand, TResult, THandler>(
+            services,
+            typeof(ICommandHandler<TCommand, TResult>));
+
+        // Публикуем единственный внешний контракт: keyed handler → адаптер → авторизация → внешние декораторы.
+        services.AddScoped<IPipeline<TCommand, Result<TResult, PipelineError>>>(provider =>
         {
             // Получаем keyed-обработчик, не выставляя его как обычную зависимость контейнера.
             THandler handler = provider.GetRequiredKeyedService<THandler>(handlerKey);
-            IPipeline<TCommand, TResult> pipeline = new CommandHandlerAdapter<TCommand, TResult>(handler);
+            IPipeline<TCommand, Result<TResult, PipelineError>> adapter =
+                new CommandHandlerAdapter<TCommand, TResult>(handler);
+
+            // Авторизация оборачивает адаптер и получает checker только для неанонимной политики.
+            IPipeline<TCommand, Result<TResult, PipelineError>> authorization =
+                Authorize(provider, adapter, policy);
 
             // Внешний decorate применяется последним и потому выполняется первым.
-            return decorate is null ? pipeline : decorate(provider, pipeline);
+            return decorate is null ? authorization : decorate(provider, authorization);
         });
 
         // Возвращаем коллекцию для цепочки дальнейших регистраций.
@@ -63,39 +84,58 @@ public static class PipelineServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Регистрирует невалидируемый запрос с адаптером к <see cref="IPipeline{TRequest, TResponse}"/>.
+    /// Регистрирует запрос с адаптером и декоратором авторизации в едином контракте <c>IPipeline&lt;TQuery, Result&lt;TResult, PipelineError&gt;&gt;</c>.
     /// </summary>
     /// <typeparam name="TQuery">Тип запроса.</typeparam>
     /// <typeparam name="TResult">Тип бизнес-результата запроса.</typeparam>
     /// <typeparam name="THandler">Тип бизнес-обработчика запроса.</typeparam>
     /// <param name="services">Коллекция сервисов приложения.</param>
     /// <param name="decorate">
-    /// Необязательная фабрика внешних декораторов поверх адаптера; внешний декоратор вызывается первым.
+    /// Необязательная фабрика внешних декораторов поверх авторизации; внешний декоратор вызывается первым.
     /// </param>
     /// <returns>Та же коллекция сервисов для продолжения регистрации.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="services"/> равен <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">
-    /// Для запроса или типа обработчика уже зарегистрирован несовместимый конвейер.
+    /// Метаданные авторизации запроса отсутствуют или невалидны, либо для запроса или типа обработчика уже зарегистрирован несовместимый конвейер или публичный контракт обработчика.
     /// </exception>
+    /// <remarks>
+    /// Политика строится через <see cref="AuthorizationPolicyResolver.Default"/> до изменения коллекции, поэтому ошибка метаданных<br/>
+    /// обнаруживается при регистрации. Анонимная политика не требует регистрации <see cref="IPermissionChecker"/>; для защищённой<br/>
+    /// отсутствие зарегистрированного checker-а даёт <see cref="InvalidOperationException"/> при разрешении конвейера.
+    /// </remarks>
     public static IServiceCollection AddQueryPipeline<TQuery, TResult, THandler>(
         this IServiceCollection services,
-        Func<IServiceProvider, IPipeline<TQuery, TResult>, IPipeline<TQuery, TResult>>? decorate = null)
+        Func<IServiceProvider,
+            IPipeline<TQuery, Result<TResult, PipelineError>>,
+            IPipeline<TQuery, Result<TResult, PipelineError>>>? decorate = null)
         where TQuery : IQuery<TResult>
         where THandler : class, IQueryHandler<TQuery, TResult>
     {
-        // Регистрируем внутренний обработчик только после проверки всех конфликтов.
-        object handlerKey = RegisterHandler<TQuery, TResult, THandler>(
-            services, typeof(IQueryHandler<TQuery, TResult>));
+        // Проверяем коллекцию до построения политики, чтобы ошибка вызова была явной.
+        ArgumentNullException.ThrowIfNull(services);
 
-        // Регистрируем единственный публичный контракт — адаптер без валидационной обёртки.
-        services.AddScoped<IPipeline<TQuery, TResult>>(provider =>
+        // Строим политику один раз при регистрации: невалидные или отсутствующие метаданные не меняют коллекцию.
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<TQuery>();
+
+        // Регистрируем keyed-обработчик только после успешной проверки всех конфликтов.
+        object handlerKey = RegisterHandler<TQuery, TResult, THandler>(
+            services,
+            typeof(IQueryHandler<TQuery, TResult>));
+
+        // Публикуем единственный внешний контракт: keyed handler → адаптер → авторизация → внешние декораторы.
+        services.AddScoped<IPipeline<TQuery, Result<TResult, PipelineError>>>(provider =>
         {
             // Получаем keyed-обработчик, не выставляя его как обычную зависимость контейнера.
             THandler handler = provider.GetRequiredKeyedService<THandler>(handlerKey);
-            IPipeline<TQuery, TResult> pipeline = new QueryHandlerAdapter<TQuery, TResult>(handler);
+            IPipeline<TQuery, Result<TResult, PipelineError>> adapter =
+                new QueryHandlerAdapter<TQuery, TResult>(handler);
+
+            // Авторизация оборачивает адаптер и получает checker только для неанонимной политики.
+            IPipeline<TQuery, Result<TResult, PipelineError>> authorization =
+                Authorize(provider, adapter, policy);
 
             // Внешний decorate применяется последним и потому выполняется первым.
-            return decorate is null ? pipeline : decorate(provider, pipeline);
+            return decorate is null ? authorization : decorate(provider, authorization);
         });
 
         // Возвращаем коллекцию для цепочки дальнейших регистраций.
@@ -103,7 +143,7 @@ public static class PipelineServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Регистрирует валидируемую команду: валидатор, адаптер к внешнему <see cref="Result{TValue, TError}"/> и <see cref="ValidationDecorator{TRequest, TResult}"/>.
+    /// Регистрирует валидируемую команду с валидатором, авторизацией и единым контрактом <c>IPipeline&lt;TCommand, Result&lt;TResult, PipelineError&gt;&gt;</c>.
     /// </summary>
     /// <typeparam name="TCommand">Тип команды.</typeparam>
     /// <typeparam name="TResult">Тип бизнес-результата команды.</typeparam>
@@ -111,43 +151,61 @@ public static class PipelineServiceCollectionExtensions
     /// <typeparam name="TValidator">Тип основного валидатора FluentValidation.</typeparam>
     /// <param name="services">Коллекция сервисов приложения.</param>
     /// <param name="decorate">
-    /// Необязательная фабрика внешних декораторов поверх валидации; внешний декоратор вызывается первым.
+    /// Необязательная фабрика внешних декораторов поверх авторизации; внешний декоратор вызывается первым.
     /// </param>
     /// <returns>Та же коллекция сервисов для продолжения регистрации.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="services"/> равен <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">
-    /// Для команды или типа обработчика уже зарегистрирован несовместимый конвейер.
+    /// Метаданные авторизации команды отсутствуют или невалидны, либо для команды или типа обработчика уже зарегистрирован несовместимый конвейер или публичный контракт обработчика.
     /// </exception>
+    /// <remarks>
+    /// Цепочка вызова: keyed-обработчик → адаптер → ValidationDecorator → AuthorizationDecorator → внешние декораторы,<br/>
+    /// поэтому авторизация выполняется до валидации, а валидация — до бизнес-обработчика. Основной и дополнительные<br/>
+    /// валидаторы регистрируются scoped без дубликатов через <see cref="AddCommandValidator{TCommand, TValidator}"/>.<br/>
+    /// Анонимная политика не требует регистрации <see cref="IPermissionChecker"/>; для защищённой отсутствие checker-а<br/>
+    /// даёт <see cref="InvalidOperationException"/> при разрешении конвейера.
+    /// </remarks>
     public static IServiceCollection AddValidatedCommandPipeline<TCommand, TResult, THandler, TValidator>(
         this IServiceCollection services,
         Func<IServiceProvider,
-            IPipeline<TCommand, Result<TResult, ValidationFailed>>,
-            IPipeline<TCommand, Result<TResult, ValidationFailed>>>? decorate = null)
+            IPipeline<TCommand, Result<TResult, PipelineError>>,
+            IPipeline<TCommand, Result<TResult, PipelineError>>>? decorate = null)
         where TCommand : ICommand<TResult>
         where THandler : class, ICommandHandler<TCommand, TResult>
         where TValidator : class, IValidator<TCommand>
     {
-        // Регистрируем внутренний обработчик только после проверки всех конфликтов.
+        // Проверяем коллекцию до построения политики, чтобы ошибка вызова была явной.
+        ArgumentNullException.ThrowIfNull(services);
+
+        // Строим политику один раз при регистрации до регистрации handler-а и валидатора.
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<TCommand>();
+
+        // Регистрируем внутренний обработчик только после успешной проверки всех конфликтов.
         object handlerKey = RegisterHandler<TCommand, TResult, THandler>(
-            services, typeof(ICommandHandler<TCommand, TResult>));
+            services,
+            typeof(ICommandHandler<TCommand, TResult>));
 
         // Сохраняем порядок валидаторов без повторной регистрации одного типа.
         AddCommandValidator<TCommand, TValidator>(services);
 
-        // Собираем цепочку: внешние декораторы → ValidationDecorator → типизированный адаптер → handler.
-        services.AddScoped<IPipeline<TCommand, Result<TResult, ValidationFailed>>>(provider =>
+        // Публикуем единственный внешний контракт: keyed handler → адаптер → валидация → авторизация → внешние декораторы.
+        services.AddScoped<IPipeline<TCommand, Result<TResult, PipelineError>>>(provider =>
         {
             // Получаем keyed-обработчик, не выставляя его как обычную зависимость контейнера.
             THandler handler = provider.GetRequiredKeyedService<THandler>(handlerKey);
-            IPipeline<TCommand, Result<TResult, ValidationFailed>> pipeline =
-                new ValidatedCommandHandlerAdapter<TCommand, TResult>(handler);
-            IPipeline<TCommand, Result<TResult, ValidationFailed>> validation =
+            IPipeline<TCommand, Result<TResult, PipelineError>> adapter =
+                new CommandHandlerAdapter<TCommand, TResult>(handler);
+            IPipeline<TCommand, Result<TResult, PipelineError>> validation =
                 new ValidationDecorator<TCommand, TResult>(
-                    pipeline,
+                    adapter,
                     provider.GetServices<IValidator<TCommand>>());
 
+            // Авторизация находится снаружи валидации и получает checker только для неанонимной политики.
+            IPipeline<TCommand, Result<TResult, PipelineError>> authorization =
+                Authorize(provider, validation, policy);
+
             // Внешний decorate применяется последним и потому выполняется первым.
-            return decorate is null ? validation : decorate(provider, validation);
+            return decorate is null ? authorization : decorate(provider, authorization);
         });
 
         // Возвращаем коллекцию для цепочки дальнейших регистраций.
@@ -155,7 +213,7 @@ public static class PipelineServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Регистрирует валидируемый запрос: валидатор, адаптер к внешнему <see cref="Result{TValue, TError}"/> и <see cref="ValidationDecorator{TRequest, TResult}"/>.
+    /// Регистрирует валидируемый запрос с валидатором, авторизацией и единым контрактом <c>IPipeline&lt;TQuery, Result&lt;TResult, PipelineError&gt;&gt;</c>.
     /// </summary>
     /// <typeparam name="TQuery">Тип запроса.</typeparam>
     /// <typeparam name="TResult">Тип бизнес-результата запроса.</typeparam>
@@ -163,43 +221,61 @@ public static class PipelineServiceCollectionExtensions
     /// <typeparam name="TValidator">Тип основного валидатора FluentValidation.</typeparam>
     /// <param name="services">Коллекция сервисов приложения.</param>
     /// <param name="decorate">
-    /// Необязательная фабрика внешних декораторов поверх валидации; внешний декоратор вызывается первым.
+    /// Необязательная фабрика внешних декораторов поверх авторизации; внешний декоратор вызывается первым.
     /// </param>
     /// <returns>Та же коллекция сервисов для продолжения регистрации.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="services"/> равен <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">
-    /// Для запроса или типа обработчика уже зарегистрирован несовместимый конвейер.
+    /// Метаданные авторизации запроса отсутствуют или невалидны, либо для запроса или типа обработчика уже зарегистрирован несовместимый конвейер или публичный контракт обработчика.
     /// </exception>
+    /// <remarks>
+    /// Цепочка вызова: keyed-обработчик → адаптер → ValidationDecorator → AuthorizationDecorator → внешние декораторы,<br/>
+    /// поэтому авторизация выполняется до валидации, а валидация — до бизнес-обработчика. Основной и дополнительные<br/>
+    /// валидаторы регистрируются scoped без дубликатов через <see cref="AddQueryValidator{TQuery, TValidator}"/>.<br/>
+    /// Анонимная политика не требует регистрации <see cref="IPermissionChecker"/>; для защищённой отсутствие checker-а<br/>
+    /// даёт <see cref="InvalidOperationException"/> при разрешении конвейера.
+    /// </remarks>
     public static IServiceCollection AddValidatedQueryPipeline<TQuery, TResult, THandler, TValidator>(
         this IServiceCollection services,
         Func<IServiceProvider,
-            IPipeline<TQuery, Result<TResult, ValidationFailed>>,
-            IPipeline<TQuery, Result<TResult, ValidationFailed>>>? decorate = null)
+            IPipeline<TQuery, Result<TResult, PipelineError>>,
+            IPipeline<TQuery, Result<TResult, PipelineError>>>? decorate = null)
         where TQuery : IQuery<TResult>
         where THandler : class, IQueryHandler<TQuery, TResult>
         where TValidator : class, IValidator<TQuery>
     {
-        // Регистрируем внутренний обработчик только после проверки всех конфликтов.
+        // Проверяем коллекцию до построения политики, чтобы ошибка вызова была явной.
+        ArgumentNullException.ThrowIfNull(services);
+
+        // Строим политику один раз при регистрации до регистрации handler-а и валидатора.
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<TQuery>();
+
+        // Регистрируем внутренний обработчик только после успешной проверки всех конфликтов.
         object handlerKey = RegisterHandler<TQuery, TResult, THandler>(
-            services, typeof(IQueryHandler<TQuery, TResult>));
+            services,
+            typeof(IQueryHandler<TQuery, TResult>));
 
         // Сохраняем порядок валидаторов без повторной регистрации одного типа.
         AddQueryValidator<TQuery, TValidator>(services);
 
-        // Собираем цепочку: внешние декораторы → ValidationDecorator → типизированный адаптер → handler.
-        services.AddScoped<IPipeline<TQuery, Result<TResult, ValidationFailed>>>(provider =>
+        // Публикуем единственный внешний контракт: keyed handler → адаптер → валидация → авторизация → внешние декораторы.
+        services.AddScoped<IPipeline<TQuery, Result<TResult, PipelineError>>>(provider =>
         {
             // Получаем keyed-обработчик, не выставляя его как обычную зависимость контейнера.
             THandler handler = provider.GetRequiredKeyedService<THandler>(handlerKey);
-            IPipeline<TQuery, Result<TResult, ValidationFailed>> pipeline =
-                new ValidatedQueryHandlerAdapter<TQuery, TResult>(handler);
-            IPipeline<TQuery, Result<TResult, ValidationFailed>> validation =
+            IPipeline<TQuery, Result<TResult, PipelineError>> adapter =
+                new QueryHandlerAdapter<TQuery, TResult>(handler);
+            IPipeline<TQuery, Result<TResult, PipelineError>> validation =
                 new ValidationDecorator<TQuery, TResult>(
-                    pipeline,
+                    adapter,
                     provider.GetServices<IValidator<TQuery>>());
 
+            // Авторизация находится снаружи валидации и получает checker только для неанонимной политики.
+            IPipeline<TQuery, Result<TResult, PipelineError>> authorization =
+                Authorize(provider, validation, policy);
+
             // Внешний decorate применяется последним и потому выполняется первым.
-            return decorate is null ? validation : decorate(provider, validation);
+            return decorate is null ? authorization : decorate(provider, authorization);
         });
 
         // Возвращаем коллекцию для цепочки дальнейших регистраций.
@@ -251,6 +327,32 @@ public static class PipelineServiceCollectionExtensions
     }
 
     /// <summary>
+    /// Создаёт декоратор авторизации и резолвит <see cref="IPermissionChecker"/> только для неанонимной политики.
+    /// </summary>
+    /// <typeparam name="TRequest">Тип команды или запроса.</typeparam>
+    /// <typeparam name="TResult">Тип бизнес-результата обработчика.</typeparam>
+    /// <param name="provider">Провайдер сервисов текущего scope.</param>
+    /// <param name="next">Следующий этап: валидация с адаптером либо только адаптер.</param>
+    /// <param name="policy">Политика, полученная один раз при регистрации сценария.</param>
+    /// <returns>Декоратор авторизации поверх следующего этапа.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// Политика требует аутентификацию или разрешения, но <see cref="IPermissionChecker"/> не зарегистрирован в контейнере.
+    /// </exception>
+    private static AuthorizationDecorator<TRequest, TResult> Authorize<TRequest, TResult>(
+        IServiceProvider provider,
+        IPipeline<TRequest, Result<TResult, PipelineError>> next,
+        AuthorizationPolicy policy)
+    {
+        // Анонимная политика не требует регистрации checker-а и не резолвит его; защищённая получает зарегистрированный сервис.
+        IPermissionChecker? permissionChecker = policy.IsAnonymous
+            ? null
+            : provider.GetService<IPermissionChecker>();
+
+        // Конструктор декоратора отклоняет отсутствующий checker для защищённой политики понятной ошибкой конфигурации.
+        return new AuthorizationDecorator<TRequest, TResult>(next, permissionChecker, policy);
+    }
+
+    /// <summary>
     /// Регистрирует scoped-валидатор запроса, не добавляя второй экземпляр того же типа реализации.
     /// </summary>
     /// <typeparam name="TRequest">Тип проверяемого запроса.</typeparam>
@@ -294,20 +396,21 @@ public static class PipelineServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Проверяет, что для запроса ещё не зарегистрирован обычный или валидируемый конвейер.
+    /// Проверяет, что для запроса ещё не зарегистрирован новый, старый или прежний публичный контракт конвейера.
     /// </summary>
     /// <typeparam name="TRequest">Тип команды или запроса.</typeparam>
     /// <typeparam name="TResult">Тип бизнес-результата.</typeparam>
     /// <param name="services">Коллекция сервисов приложения.</param>
     /// <exception cref="InvalidOperationException">
-    /// Найдена существующая регистрация <see cref="IPipeline{TRequest, TResponse}"/> для этого сценария.
+    /// Найдена существующая регистрация <see cref="IPipeline{TRequest, TResponse}"/> с новым, старым или прежним внешним результатом.
     /// </exception>
     private static void EnsurePipelineNotRegistered<TRequest, TResult>(IServiceCollection services)
     {
-        // Ищем оба допустимых внешних контракта одного бизнес-сценария: обычный и валидируемый.
+        // Ищем все три контракта одного сценария: новый Result<PipelineError>, старый Result<ValidationFailed> и прежний прямой результат.
         bool alreadyRegistered = services.Any(descriptor =>
-            descriptor.ServiceType == typeof(IPipeline<TRequest, TResult>)
-            || descriptor.ServiceType == typeof(IPipeline<TRequest, Result<TResult, ValidationFailed>>));
+            descriptor.ServiceType == typeof(IPipeline<TRequest, Result<TResult, PipelineError>>)
+            || descriptor.ServiceType == typeof(IPipeline<TRequest, Result<TResult, ValidationFailed>>)
+            || descriptor.ServiceType == typeof(IPipeline<TRequest, TResult>));
         if (alreadyRegistered)
         {
             // Явно сообщаем о конфликте вместо молчаливого выбора последней регистрации.
@@ -357,7 +460,7 @@ public static class PipelineServiceCollectionExtensions
         Type contractType,
         Type requestType)
     {
-        // Прежняя публичная регистрация позволила бы потребителю вызвать обработчик в обход валидации и декораторов.
+        // Прежняя публичная регистрация позволила бы потребителю вызвать обработчик в обход авторизации, валидации и декораторов.
         if (services.Any(descriptor => descriptor.ServiceType == contractType))
         {
             // Не меняем коллекцию: явно требуем удалить обходной контракт и использовать IPipeline.

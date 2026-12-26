@@ -1,3 +1,4 @@
+using Anonymizer.BuildingBlocks.Authorization;
 using Anonymizer.BuildingBlocks.CQRS;
 using Anonymizer.Identity.Application.Users.Profiles;
 using Anonymizer.Identity.Domain.Users;
@@ -12,6 +13,7 @@ namespace Anonymizer.Identity.Application.Features.Login;
 /// все введённые символы пароля значимы. Строковое представление команды не раскрывает<br/>
 /// email и пароль, которые являются персональными данными и секретом.
 /// </remarks>
+[AllowAnonymous]
 public sealed record LoginCommand : ICommand<LoginResult>
 {
     /// <summary>

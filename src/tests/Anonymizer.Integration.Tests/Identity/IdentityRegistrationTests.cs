@@ -1,3 +1,4 @@
+using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Features.CreateUser;
 using Anonymizer.Identity.Application.Features.Register;
 using Anonymizer.Identity.Application.Users.Creation;
@@ -76,7 +77,9 @@ public sealed class IdentityRegistrationTests : IdentityRegistrationTestBase
     {
         // Роль вызывающего должна определяться по его записи в базе.
         UserDto first = await SetupAsync();
-        CreateUserResult result = await CreateAsync(first.Id, role);
+        CreateUserResult result = await CreateAsync(
+            CallerAccount.Authenticated(first.Id, UserRole.Admin),
+            role);
         UserDto created = Assert.IsType<UserDto>(result.Value);
 
         Assert.NotEqual(first.Id, created.Id);
@@ -93,12 +96,18 @@ public sealed class IdentityRegistrationTests : IdentityRegistrationTestBase
     {
         // Создаём второго администратора через обычный административный сценарий.
         UserDto first = await SetupAsync();
-        CreateUserResult creation = await CreateAsync(first.Id, UserRole.Admin, "second@example.test", "second");
+        CreateUserResult creation = await CreateAsync(
+            CallerAccount.Authenticated(first.Id, UserRole.Admin),
+            UserRole.Admin,
+            "second@example.test",
+            "second");
         UserDto second = Assert.IsType<UserDto>(creation.Value);
         Assert.NotEqual(first.Id, second.Id);
 
         // Следующую команду выполняем от его имени в независимой области зависимостей.
-        CreateUserResult result = await CreateAsync(second.Id, UserRole.User);
+        CreateUserResult result = await CreateAsync(
+            CallerAccount.Authenticated(second.Id, UserRole.Admin),
+            UserRole.User);
         await AssertCreatedAsync(Assert.IsType<UserDto>(result.Value), UserRole.User, Email, Username);
         await AssertStateAsync(3, 3);
     }
@@ -115,9 +124,10 @@ public sealed class IdentityRegistrationTests : IdentityRegistrationTestBase
     {
         // Вызывающий не определён, хотя первичная настройка выполнена.
         await SetupAsync();
-        CreateUserResult result = await CreateAsync(null, role);
+        Result<CreateUserResult, PipelineError> result = await CreateOuterAsync(CallerAccount.Anonymous, role);
 
-        Assert.IsType<CreateUserResult.Unauthenticated>(result.Value);
+        PipelineError error = Assert.IsType<PipelineError>(result.Value);
+        Assert.IsType<Unauthenticated>(error.Value);
         await AssertStateAsync(1, 1);
     }
 
@@ -136,9 +146,12 @@ public sealed class IdentityRegistrationTests : IdentityRegistrationTestBase
         RegisterResult registration = await RegisterAsync("reader@example.test", "reader");
         UserDto caller = Assert.IsType<UserDto>(registration.Value);
 
-        CreateUserResult result = await CreateAsync(caller.Id, role);
+        Result<CreateUserResult, PipelineError> result = await CreateOuterAsync(
+            CallerAccount.Authenticated(caller.Id, UserRole.User),
+            role);
 
-        Assert.IsType<CreateUserResult.Forbidden>(result.Value);
+        PipelineError error = Assert.IsType<PipelineError>(result.Value);
+        Assert.IsType<Forbidden>(error.Value);
         await AssertStateAsync(2, 2);
     }
 
@@ -159,7 +172,10 @@ public sealed class IdentityRegistrationTests : IdentityRegistrationTestBase
             await context.SaveChangesAsync();
         }
 
-        CreateUserResult result = await CreateAsync(first.Id, UserRole.Admin);
+        // Claims ещё утверждают Admin, но деактивация уже зафиксирована в БД и проверяется транзакционно.
+        CreateUserResult result = await CreateAsync(
+            CallerAccount.Authenticated(first.Id, UserRole.Admin),
+            UserRole.Admin);
 
         Assert.IsType<CreateUserResult.Forbidden>(result.Value);
         await AssertStateAsync(1, 1);
@@ -182,7 +198,11 @@ public sealed class IdentityRegistrationTests : IdentityRegistrationTestBase
         UserDto original = Assert.IsType<UserDto>(success.Value);
 
         RegisterResult repeated = await RegisterAsync(email, username);
-        CreateUserResult byAdmin = await CreateAsync(first.Id, UserRole.Admin, email, username);
+        CreateUserResult byAdmin = await CreateAsync(
+            CallerAccount.Authenticated(first.Id, UserRole.Admin),
+            UserRole.Admin,
+            email,
+            username);
 
         Assert.IsType<RegistrationConflict>(repeated.Value);
         Assert.IsType<RegistrationConflict>(byAdmin.Value);
@@ -235,7 +255,9 @@ public sealed class IdentityRegistrationTests : IdentityRegistrationTestBase
         Assert.IsType<RegistrationRoleUnavailable>(registration.Value);
         await AssertStateAsync(1, 1);
 
-        CreateUserResult creation = await CreateAsync(first.Id, UserRole.User);
+        CreateUserResult creation = await CreateAsync(
+            CallerAccount.Authenticated(first.Id, UserRole.Admin),
+            UserRole.User);
         Assert.IsType<RegistrationRoleUnavailable>(creation.Value);
         await AssertStateAsync(1, 1);
     }
@@ -251,25 +273,44 @@ public sealed class IdentityRegistrationTests : IdentityRegistrationTestBase
     {
         // Роль не входит в команду самостоятельной регистрации.
         var command = new RegisterCommand(email, username, Password, FirstName, LastName);
-        return ExecuteAsync<RegisterCommand, RegisterResult>(command, start: start);
+        return ExecuteAsync<RegisterCommand, RegisterResult>(command, CallerAccount.Anonymous, start);
     }
 
     /// <summary>
     /// Запускает создание учётной записи от имени указанного пользователя.
     /// </summary>
-    /// <param name="callerId">Идентификатор вызывающего или отсутствие аутентификации.</param>
+    /// <param name="caller">Явный снимок вызывающего пользователя.</param>
     /// <param name="role">Роль новой записи.</param>
     /// <param name="email">Адрес новой записи.</param>
     /// <param name="username">Имя новой записи.</param>
     /// <returns>Результат административной команды.</returns>
     private Task<CreateUserResult> CreateAsync(
-        Guid? callerId,
+        CallerAccount caller,
         UserRole role,
         string email = Email,
         string username = Username)
     {
         // Сведения о вызывающем передаются только через контекст выполнения.
         var command = new CreateUserCommand(email, username, Password, FirstName, LastName, role);
-        return ExecuteAsync<CreateUserCommand, CreateUserResult>(command, callerId);
+        return ExecuteAsync<CreateUserCommand, CreateUserResult>(command, caller);
+    }
+
+    /// <summary>
+    /// Запускает административное создание и возвращает внешний результат конвейера.
+    /// </summary>
+    /// <param name="caller">Явный снимок вызывающего пользователя.</param>
+    /// <param name="role">Роль новой записи.</param>
+    /// <param name="email">Адрес новой записи.</param>
+    /// <param name="username">Имя новой записи.</param>
+    /// <returns>Внешний результат с бизнес-исходом либо отказом конвейера.</returns>
+    private Task<Result<CreateUserResult, PipelineError>> CreateOuterAsync(
+        CallerAccount caller,
+        UserRole role,
+        string email = Email,
+        string username = Username)
+    {
+        // Возвращаем весь результат, чтобы отличить предварительный отказ декоратора от бизнес-отказа.
+        var command = new CreateUserCommand(email, username, Password, FirstName, LastName, role);
+        return ExecuteResultAsync<CreateUserCommand, CreateUserResult>(command, caller);
     }
 }

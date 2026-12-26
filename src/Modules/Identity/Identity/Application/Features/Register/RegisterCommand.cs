@@ -1,3 +1,4 @@
+using Anonymizer.BuildingBlocks.Authorization;
 using Anonymizer.BuildingBlocks.CQRS;
 using Anonymizer.Identity.Application.Users.Creation;
 using Anonymizer.Identity.Application.Users.Profiles;
@@ -12,6 +13,7 @@ namespace Anonymizer.Identity.Application.Features.Register;
 /// ФИО и сохранение пароля без изменений выполняет общий базовый тип данных учётной записи.<br/>
 /// Строковое представление команды не раскрывает персональные данные и пароль.
 /// </remarks>
+[AllowAnonymous]
 public sealed record RegisterCommand : UserAccountInput, ICommand<RegisterResult>
 {
     /// <summary>

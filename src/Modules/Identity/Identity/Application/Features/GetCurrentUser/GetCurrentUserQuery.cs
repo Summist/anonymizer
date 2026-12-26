@@ -1,3 +1,4 @@
+using Anonymizer.BuildingBlocks.Authorization;
 using Anonymizer.BuildingBlocks.CQRS;
 using Anonymizer.Identity.Application.Users.Profiles;
 
@@ -10,6 +11,7 @@ namespace Anonymizer.Identity.Application.Features.GetCurrentUser;
 /// Запрос не содержит параметров: идентификатор пользователя определяется через<br/>
 /// <c>ICurrentUser</c> в обработчике и не может быть подменён клиентом.
 /// </remarks>
+[RequireAuthentication]
 public sealed record GetCurrentUserQuery : IQuery<GetCurrentUserResult>;
 
 /// <summary>

@@ -12,7 +12,7 @@ using Xunit;
 namespace Anonymizer.Identity.Tests.Application.Features.Login;
 
 /// <summary>
-/// Проверяет связку Login: реальный FluentValidation → ValidationDecorator → адаптер → бизнес-обработчик.
+/// Проверяет связку Login: реальный FluentValidation → ValidationDecorator → CommandHandlerAdapter → бизнес-обработчик.
 /// </summary>
 public sealed class LoginValidationTests
 {
@@ -22,11 +22,11 @@ public sealed class LoginValidationTests
     private const string RawToken = "raw-session-token";
 
     /// <summary>
-    /// Проверяет, что невалидный ввод возвращает внешний ValidationFailed без обращений к портам входа.
+    /// Проверяет, что невалидный ввод возвращает PipelineError с ValidationFailed без обращений к портам входа.
     /// </summary>
     /// <returns>Задача проверки валидации конвейера.</returns>
     [Fact]
-    public async Task ExecuteAsync_InvalidInput_ReturnsValidationFailedWithoutCallingPorts()
+    public async Task ExecuteAsync_InvalidInput_ReturnsPipelineErrorWithValidationFailedWithoutCallingPorts()
     {
         // Создаём реальный обработчик с фейками и оборачиваем его в валидируемый конвейер.
         var users = new FakeUserRepository();
@@ -36,21 +36,22 @@ public sealed class LoginValidationTests
         ValidationDecorator<LoginCommand, LoginResult> pipeline = CreatePipeline(handler);
 
         // Некорректный email должен быть остановлен декоратором до вызова бизнес-обработчика.
-        Result<LoginResult, ValidationFailed> outer =
+        Result<LoginResult, PipelineError> outer =
             await pipeline.ExecuteAsync(new LoginCommand("not-an-email", Password), CancellationToken.None);
 
-        // Проверяем безопасную внешнюю ошибку поля и отсутствие любых обращений к портам.
-        ValidationFailed failed = Assert.IsType<ValidationFailed>(outer.Value);
-        FieldError error = Assert.Single(failed.Errors);
-        Assert.Equal("email", error.Field);
-        Assert.Equal("Укажите корректный email.", error.Message);
+        // Ошибка валидации приходит вариантом PipelineError, а не напрямую внешним ValidationFailed.
+        PipelineError error = Assert.IsType<PipelineError>(outer.Value);
+        ValidationFailed failed = Assert.IsType<ValidationFailed>(error.Value);
+        FieldError fieldError = Assert.Single(failed.Errors);
+        Assert.Equal("email", fieldError.Field);
+        Assert.Equal("Укажите корректный email.", fieldError.Message);
         Assert.Equal(0, users.FindByEmailCallCount);
         Assert.Equal(0, passwords.CallCount);
         Assert.Equal(0, sessions.CallCount);
     }
 
     /// <summary>
-    /// Проверяет, что валидный вход проходит через адаптер и возвращает Authenticated внутри внешнего успеха.
+    /// Проверяет, что валидный вход проходит через адаптер и возвращает Authenticated внутри успешного внешнего Result.
     /// </summary>
     /// <returns>Задача проверки успешного конвейера.</returns>
     [Fact]
@@ -75,7 +76,7 @@ public sealed class LoginValidationTests
         ValidationDecorator<LoginCommand, LoginResult> pipeline = CreatePipeline(handler);
 
         // Выполняем валидный вход через полный конвейер.
-        Result<LoginResult, ValidationFailed> outer =
+        Result<LoginResult, PipelineError> outer =
             await pipeline.ExecuteAsync(new LoginCommand(Email, Password), CancellationToken.None);
 
         // Внешний успех содержит LoginResult, внутри которого находится Authenticated с безопасным DTO и токеном.
@@ -95,8 +96,8 @@ public sealed class LoginValidationTests
     private static ValidationDecorator<LoginCommand, LoginResult> CreatePipeline(
         LoginCommandHandler handler)
     {
-        // Адаптер преобразует бизнес-результат во внешний Result, а декоратор проверяет вход.
-        var adapter = new ValidatedCommandHandlerAdapter<LoginCommand, LoginResult>(handler);
+        // Адаптер помещает бизнес-результат в успешный внешний Result, а декоратор проверяет вход.
+        var adapter = new CommandHandlerAdapter<LoginCommand, LoginResult>(handler);
         return new ValidationDecorator<LoginCommand, LoginResult>(
             adapter,
             [new LoginCommandValidator()]);

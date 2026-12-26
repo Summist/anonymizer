@@ -8,9 +8,10 @@ namespace Anonymizer.BuildingBlocks.Pipeline;
 /// <remarks>
 /// Контравариантность по <typeparamref name="TRequest"/> позволяет использовать общие декораторы<br/>
 /// для любых команд и запросов. Декораторы реализуют этот же интерфейс и вызывают следующий этап<br/>
-/// с тем же запросом и токеном отмены. Для валидируемых операций <typeparamref name="TResponse"/><br/>
-/// равен <c>Result&lt;TResult, ValidationFailed&gt;</c>, где <c>TResult</c> — бизнес-результат обработчика.<br/>
-/// Для операций без валидации ответом служит непосредственно бизнес-результат.
+/// с тем же запросом и токеном отмены. Для всех команд и запросов BuildingBlocks <typeparamref name="TResponse"/><br/>
+/// равен <c>Result&lt;TResult, PipelineError&gt;</c>, где <c>TResult</c> — бизнес-результат обработчика:<br/>
+/// успешный вариант содержит бизнес-результат, а ошибка выражается <see cref="Results.PipelineError"/>.<br/>
+/// Цепочка включает авторизацию, при необходимости валидацию, адаптер и бизнес-обработчик.
 /// </remarks>
 public interface IPipeline<in TRequest, TResponse>
 {
