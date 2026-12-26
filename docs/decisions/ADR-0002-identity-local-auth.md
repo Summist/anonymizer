@@ -3,6 +3,7 @@
 **Статус:** принято
 **Дата:** 2026-12-21
 **Дополнено:** 2026-12-26
+**Дополнено:** 2026-12-27
 
 > **Уточнение от 2026-12-26:** части о форме результатов, валидации и
 > сохранении ниже дополнены [ADR-0004](ADR-0004-cqrs-validation-pipeline.md) и
@@ -11,6 +12,15 @@
 > `ValidationDecorator` конвейера `IPipeline`, а сохранение Identity идёт через
 > локальный `IIdentityUnitOfWork`. Планы по Carter/HTTP ниже относятся к
 > будущему Presentation-этапу и в текущей ветке не реализованы.
+>
+> **Дополнение от 2026-12-27 (T-0006): системная авторизация.**
+> [ADR-0005](ADR-0005-authorization-and-permissions.md) вводит системные
+> permissions Identity, единый внешний `Result<TResult, PipelineError>`,
+> `AuthorizationDecorator` и роль в `ValidatedSession`/`CurrentUser`.
+> Исторические разделы ниже сохранены; заменённые решения перечислены в
+> разделе «Дополнение от 2026-12-27» в конце документа. Планы Carter/HTTP,
+> cookie и CSRF по-прежнему не реализованы; HTTP-маппинг `PipelineError`
+> отсутствует.
 
 ## Дополнение от 2026-12-26: регистрация и административное создание пользователя
 
@@ -787,3 +797,116 @@ xunit 2.9.3, Test SDK 18.13.0.
   CSRF, смена/восстановление пароля, `Logout`/`LogoutAll`, аудит, rate
   limiting и очистка сессий не реализованы. Планы разделов 5, 8 и 9 выше
   остаются в силе как целевая архитектура.
+
+## Дополнение от 2026-12-27 (T-0006): системная авторизация и permissions
+
+Настоящий раздел — **датированное дополнение к истории решения, а не её
+переписывание**. Он фиксирует [ADR-0005](ADR-0005-authorization-and-permissions.md)
+и фактическое состояние после коммитов `07cb303`, `347b9d4`, `e2af1f6` и
+Commit 4–5. Где исторические разделы выше противоречат этому дополнению,
+действуют дополнение и ADR-0005; исторический текст сохранён.
+
+### Заменённые решения
+
+- **Раздел 10 «Роли и permissions»: «permissions не проектируются и не
+  реализуются» заменено.** В Identity реализованы семь констант
+  `IdentityPermissions`, неизменяемая `RolePermissions`
+  (`FrozenDictionary<UserRole, FrozenSet<string>>`, ordinal) и scoped
+  `PermissionChecker : IPermissionChecker`. `Admin` получает все известные
+  разрешения, `User` — пустое множество; используются `Users.Create`
+  (обязательное для `CreateUser`) и `Users.CreateAdmin` (условное в
+  handler-е при `Role == Admin`); `Users.Read`, `Users.Deactivate`,
+  `Users.Activate`, `Users.ChangeRole`, `Sessions.RevokeOthers`
+  зарезервированы и не проверяются. Неизвестное/пустое/набранное в другом
+  регистре разрешение не разрешается никому, включая `Admin`; неизвестная
+  роль не получает прав. Способ через `role_claims` и политики ASP.NET Core
+  из исторического раздела не используется; `role_claims` остаётся
+  неиспользуемой стандартной таблицей.
+- **`Result<TResult, ValidationFailed>` и операции без `Result` заменены
+  единым внешним `Result<TResult, PipelineError>`.** Все пять сценариев
+  Identity, включая `GetCurrentUserQuery`, снаружи имеют
+  `IPipeline<TRequest, Result<TResult, PipelineError>>`, где `PipelineError`
+  — `ValidationFailed | Unauthenticated | Forbidden`. Бизнес-отказы
+  (`InvalidCredentials`, `SetupRequired`, `RegistrationConflict`,
+  `CreateUserResult.Forbidden` и т. п.) остаются вариантами бизнес-union в
+  успешной ветке. Два адаптера — `CommandHandlerAdapter` и
+  `QueryHandlerAdapter`; `Validated*HandlerAdapter` удалены.
+- **Порядок конвейера заменён.** Для валидируемых сценариев:
+  `AuthorizationDecorator → ValidationDecorator → адаптер → keyed handler`;
+  для `GetCurrentUser` — `AuthorizationDecorator → QueryHandlerAdapter →
+  handler`. `AuthorizationDecorator` возвращает `PipelineError.Unauthenticated`/
+  `Forbidden` до валидации и handler-а; ошибки полей возвращает
+  `ValidationDecorator` как `PipelineError.ValidationFailed`. Старые
+  диаграммы/описания порядка в документации модуля заменены
+  ([docs/AUTHORIZATION.md](../AUTHORIZATION.md),
+  [Identity docs/AUTHORIZATION.md](../../src/Modules/Identity/Identity/docs/AUTHORIZATION.md)).
+- **`ValidatedSession` без `Role` заменён.** `ValidatedSession(UserId,
+  SessionId, Role)`. `SessionValidator` одним EF LINQ-запросом
+  `AsNoTracking` (`INNER JOIN users`, `LEFT JOIN user_roles/roles`) требует
+  `Count == 1`, известное точное имя роли, активного владельца и
+  `Session.IsActiveAt(now)`; 0 строк, несколько ролей, отсутствующая,
+  неизвестная или неверная по регистру роль дают единый
+  `OperationError(identity.invalid_session, "Сессия недействительна.")`.
+  `PasswordHash`, `SecurityStamp` и профиль не загружаются. Схема БД и
+  миграции не менялись.
+- **`CurrentUser` без `Role`/`IsAuthenticated` заменён.** `ICurrentUser`
+  содержит `UserId?`, `SessionId?`, `Role?`, `IsAuthenticated`. `CurrentUser`
+  читает только основную аутентифицированную `ClaimsIdentity` и ровно по
+  одному claim каждого типа: `IdentityClaimTypes.UserId =
+  ClaimTypes.NameIdentifier`, `SessionId = "session_id"`, `Role =
+  ClaimTypes.Role`. Отсутствие/дублирование/повреждение, `Guid.Empty`,
+  неизвестная роль или неверный регистр дают `null`/`false`;
+  `IsAuthenticated` истинно только при полном корректном контексте.
+  Публичных setter-ов и методов инициализации нет; кеша нет.
+- **Атрибуты сценариев и предварительная авторизация.** `SetupCommand`,
+  `RegisterCommand`, `LoginCommand` — `[AllowAnonymous]`;
+  `GetCurrentUserQuery` — `[RequireAuthentication]`; `CreateUserCommand` —
+  `[RequirePermission(IdentityPermissions.Users.Create)]`. Анонимный вызов
+  `CreateUser` даёт `PipelineError.Unauthenticated`, вызов от `User` —
+  `PipelineError.Forbidden` до валидации и handler-а.
+  `CreateUserCommandHandler` дополнительно проверяет
+  `IPermissionChecker.HasPermission(Users.CreateAdmin)` при запросе роли
+  `Admin` и возвращает бизнес-`Forbidden` до `IUserRegistrationService`.
+  Для роли `User` это условие не проверяется.
+- **Транзакционная проверка сохранена.** `UserRegistrationService.LockAndCheckAdministratorAsync`
+  по-прежнему в транзакции блокирует строку вызывающего (`FOR UPDATE`) и
+  его роли (`FOR SHARE OF ur, r`) и требует активность и ровно одну роль с
+  точным именем `Admin`; при несоответствии — бизнес-`Forbidden` без записи
+  пользователя и назначения роли. Предварительные проверки её не заменяют.
+  Бизнес-варианты `CreateUserResult.Unauthenticated`/`Forbidden` и
+  `GetCurrentUserResult.Unauthenticated` сохранены как поздние/внутренние
+  отказы.
+- **`Admin`, `User` и доступ к данным.** Историческое решение о полном
+  доступе `Admin` к системе и всем данным, включая будущие проекты и
+  документы, **подтверждено**: `Admin` не требует членства в проекте.
+  Альтернатива ограничить `Admin` членством отклонена
+  ([ADR-0005](ADR-0005-authorization-and-permissions.md)). `Admin` не
+  обходит активность/сессию, валидацию, инварианты, аудит и антивирус;
+  неизвестные permissions ему не выдаются. `User` не получает
+  административных разрешений и автоматического доступа к данным других
+  пользователей; `Register` всегда создаёт `User`. В плане ресурсной модели
+  `Admin` без членства не считается активным `Owner` проекта.
+- **Восстановление и `Restore__Scope`.** Историческое согласованное значение
+  по умолчанию — `company` (ADR-0000/ADR-0002); T-0006 настройку, схему
+  конфигурации и поведение восстановления не менял. Предложение
+  `own_projects` с явными документными разрешениями не согласовано как
+  замена; конфликт не разрешён, саморегистрация не подтверждает
+  организационную принадлежность. До реализации восстановления требуется
+  отдельное продуктовое решение.
+- **Старые числа тестов и диаграммы.** Исторические числа (563 = 35 + 428 +
+  100 на 2026-12-26 и более ранние) сохранены как история. После коммитов
+  1–3 были зафиксированы промежуточные BuildingBlocks 79 и Identity 572 (до
+  миграции Commit 4–5). Итоговый полный прогон T-0006 (2026-12-27): сборка
+  `Debug` — 0 предупреждений/0 ошибок; **847 тестов, 0 падений, 0 пропусков**:
+  `BuildingBlocks.Tests` — **115**, `Identity.Tests` — **617**,
+  `Integration.Tests` — **115** (PostgreSQL 18/Testcontainers); штатный
+  `scripts/check.ps1 -Quick` (через `powershell`) успешно проверил
+  форматирование, выполнил сборку и прогнал unit+архитектурные тесты 115 + 617. Исторические
+  диаграммы в документации модуля заменены актуальными; в ADR они остаются
+  историей.
+- **Ресурсная модель — только план.** Проектные роли `Owner`/`Editor`/`Viewer`,
+  несколько владельцев, `AdditionalProjectPermissions`, индивидуальные
+  документные permissions, таблицы `projects.*`, `IProjectPermissionChecker`,
+  `IDocumentPermissionChecker`, будущие атрибуты и Worker-проверки не
+  реализованы. Актуальная модель и открытые вопросы —
+  [docs/AUTHORIZATION.md](../AUTHORIZATION.md).

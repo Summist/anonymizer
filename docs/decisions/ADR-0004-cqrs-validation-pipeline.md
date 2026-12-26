@@ -2,12 +2,24 @@
 
 **Статус:** принято
 **Дата:** 2026-12-26
+**Дополнено:** 2026-12-27
 
 > **Дополнение от 2026-12-26.** После первых сценариев Setup/Login в Identity
 > добавлены самостоятельная регистрация `Register` и административное создание
 > `CreateUser`; они используют тот же `IPipeline`, `ValidationDecorator` и
 > общий валидатор. История ниже сохранена, актуальные дополнения — в разделах
 > 5–7 и «Последствиях».
+>
+> **Дополнение от 2026-12-27 (T-0006): системная авторизация и единый
+> `PipelineError`.** [ADR-0005](ADR-0005-authorization-and-permissions.md)
+> заменяет внешний результат `Result<TResult, ValidationFailed>` и операции
+> без `Result` единым `IPipeline<TRequest, Result<TResult, PipelineError>>`
+> для всех команд и запросов, оставляет два адаптера
+> (`CommandHandlerAdapter`, `QueryHandlerAdapter`) и добавляет
+> `AuthorizationDecorator` снаружи `ValidationDecorator`. `ValidationFailed`
+> становится вариантом `PipelineError`. Исторические разделы и текстовая
+> диаграмма потока ниже сохранены как история; что именно заменено —
+> перечислено в разделе «Дополнение от 2026-12-27» в конце документа.
 
 ## Контекст
 
@@ -407,3 +419,113 @@ production-реализаций, относятся к предыдущему с
   http-границе и смене пароля — в
   [ADR-0002](ADR-0002-identity-local-auth.md) и
   [AUTHENTICATION.md](../../src/Modules/Identity/Identity/docs/AUTHENTICATION.md).
+
+## Дополнение от 2026-12-27 (T-0006): `PipelineError` и `AuthorizationDecorator`
+
+Настоящий раздел — **датированное дополнение к истории решения, а не её
+переписывание**. Он фиксирует [ADR-0005](ADR-0005-authorization-and-permissions.md)
+и фактическое состояние после коммитов `07cb303`/`347b9d4`/`e2af1f6` и
+Commit 4–5. Где исторические разделы и диаграммы выше противоречат этому
+дополнению, действуют дополнение и ADR-0005.
+
+### Что заменено
+
+- **Четыре адаптера заменены двумя.** В `Pipeline/Adapters/` остались
+  `CommandHandlerAdapter<TCommand, TResult>` и
+  `QueryHandlerAdapter<TQuery, TResult>`; оба реализуют
+  `IPipeline<TRequest, Result<TResult, PipelineError>>` и помещают
+  бизнес-результат в успешную ветку. `ValidatedCommandHandlerAdapter` и
+  `ValidatedQueryHandlerAdapter` удалены; внешний контракт больше не
+  зависит от наличия валидации.
+- **`Result<TResult, ValidationFailed>` и операции без `Result` заменены.**
+  Любая команда или запрос (включая невалидируемый `GetCurrentUserQuery`)
+  снаружи имеют `IPipeline<TRequest, Result<TResult, PipelineError>>`.
+  `PipelineError` — `public readonly union` с вариантами `ValidationFailed`,
+  `Unauthenticated`, `Forbidden`. `Unauthenticated` и `Forbidden` — пустые
+  безопасные записи. `ValidationFailed` — только вариант `PipelineError`,
+  не непосредственный `TError` внешнего `Result` и не вариант
+  бизнес-union. Исторические требования «не оборачивать операции без
+  валидации» и «возвращать `Result<TResult, ValidationFailed>` для
+  валидируемых» заменены единым контрактом. Двухуровневое чтение осталось:
+  сначала `Result<TResult, PipelineError>` (ветка `PipelineError` или
+  успешный `TResult`), затем бизнес-union.
+- **`ValidationDecorator` возвращает `PipelineError.ValidationFailed`.**
+  Он по-прежнему общий для команд и запросов, запускает все
+  `IValidator<TRequest>`, агрегирует ошибки в порядке регистрации и не
+  вызывает следующий этап при ошибке; ноль валидаторов — ошибка
+  конфигурации. Для невалидируемых операций декоратор не регистрируется.
+- **Порядок и диаграмма потока заменены.** Вместо
+  `Validation → Adapter → Handler` действует
+  `внешние decorate-декораторы → AuthorizationDecorator →
+  ValidationDecorator (если есть) → Adapter → Handler`; при сборке DI:
+  keyed handler → адаптер → при необходимости `ValidationDecorator` →
+  `AuthorizationDecorator` → `decorate`. Будущие `LoggingDecorator` /
+  `MetricsDecorator` / `TransactionDecorator` остаются будущими и
+  оборачивают `AuthorizationDecorator` через `decorate`; историческая
+  диаграмма `Logging → Metrics → Validation → Adapter → Handler` из
+  раздела «Решение» является историей.
+- **Добавлены контракты и декоратор авторизации.** В
+  `BuildingBlocks.Authorization`: `IPermissionChecker` (`IsAuthenticated`,
+  `HasPermission(string)`), `AllowAnonymousAttribute`,
+  `RequireAuthenticationAttribute`, `RequirePermissionAttribute`,
+  `AuthorizationPolicy`, `AuthorizationPolicyResolver` (собственные
+  атрибуты `inherit: false`, запрет по умолчанию, ошибки конфигурации,
+  общий кеш только метаданных политик). `AuthorizationDecorator` проверяет
+  политику снаружи валидации/адаптера: анонимная политика не требует
+  checker-а; защищённая без него — ошибка конфигурации; отказы —
+  `PipelineError.Unauthenticated` (нет полного доверенного контекста) и
+  `PipelineError.Forbidden` (нет разрешения); валидаторы и handler не
+  вызываются; отмена имеет приоритет, исключения пробрасываются.
+- **Имена и правила DI сохранены с уточнениями.** `AddCommandPipeline`,
+  `AddQueryPipeline`, `AddValidatedCommandPipeline`,
+  `AddValidatedQueryPipeline`, `AddCommandValidator`, `AddQueryValidator`
+  сохранены. Политика строится при регистрации
+  `AuthorizationPolicyResolver.Default.Resolve<T>()` до изменения
+  коллекции; невалидные метаданные дают `InvalidOperationException`.
+  Защищённая политика без зарегистрированного `IPermissionChecker` даёт
+  `InvalidOperationException` при разрешении конвейера (в конструкторе
+  декоратора); анонимная checker не резолвит. Повторная/смешанная
+  регистрация, включая старые контракты с `ValidationFailed` или прямым
+  `TResult`, отклоняется. Внутренние handler-ы по-прежнему скрыты
+  keyed-регистрацией; публичен только финальный `IPipeline`.
+- **Системные permissions реализованы в Identity.** `IdentityPermissions`
+  (7 констант), неизменяемая `RolePermissions` (`Admin` — все известные,
+  `User` — пусто), scoped `PermissionChecker` поверх `ICurrentUser`.
+  Используются `Users.Create` и условно `Users.CreateAdmin` (в
+  `CreateUserCommandHandler` при запросе роли `Admin`); остальные пять
+  зарезервированы. Неизвестные/пустые/неверного регистра разрешения не
+  выдаются никому, включая `Admin`. Предварительная авторизация не отменяет
+  транзакционную проверку `LockAndCheckAdministratorAsync` в
+  `UserRegistrationService`. Атрибуты сценариев: `Setup`/`Register`/`Login`
+  — `[AllowAnonymous]`; `GetCurrentUserQuery` — `[RequireAuthentication]`;
+  `CreateUserCommand` — `[RequirePermission(Users.Create)]`.
+- **`ValidatedSession` и `CurrentUser` расширены ролью** (это также
+  относится к фактическому состоянию Identity, см.
+  [ADR-0002](ADR-0002-identity-local-auth.md)): `ValidatedSession(UserId,
+  SessionId, Role)`; `SessionValidator` читает роли одним запросом
+  `AsNoTracking` с `LEFT JOIN`, требует ровно одну известную точную роль;
+  `ICurrentUser`/`CurrentUser` возвращают `Role?` и `IsAuthenticated` по
+  трём доверенным claims (`UserId`, `SessionId`, `Role`). Кеша
+  пользовательских решений нет.
+- **Старые числа тестов не являются итогом.** Исторические 35 тестов
+  `BuildingBlocks.Tests` и 563 суммарно — прошлый срез; после коммитов 1–3
+  были зафиксированы промежуточные BuildingBlocks 79 и Identity 572 (до
+  миграции Commit 4–5). Итоговый полный прогон T-0006 (2026-12-27): сборка
+  `Debug` — 0 предупреждений/0 ошибок; **847 тестов, 0 падений, 0 пропусков**:
+  `BuildingBlocks.Tests` — **115**, `Identity.Tests` — **617**,
+  `Integration.Tests` — **115** (PostgreSQL 18/Testcontainers); штатный
+  `scripts/check.ps1 -Quick` (через `powershell`) успешно проверил
+  форматирование, выполнил сборку и прогнал unit+архитектурные тесты 115 + 617.
+- **`Admin` и доступ к данным.** Подтверждено: `Admin` имеет полный доступ к
+  данным, включая будущие проекты и документы, без членства в проекте;
+  альтернатива с ограничением членством отклонена. `Admin` не обходит
+  активность/сессию, валидацию, инварианты, аудит и антивирус.
+  Ресурсная модель (проектные/документные permissions, владельцы, будущие
+  контракты) — только план в [docs/AUTHORIZATION.md](../AUTHORIZATION.md);
+  `Restore__Scope=company` остаётся историческим значением по умолчанию,
+  `own_projects` не согласован как замена.
+- **HTTP-граница по-прежнему не реализована.** `Unauthenticated → 401`,
+  `Forbidden → 403`, `ValidationFailed → 400`, бизнес-конфликты → `409`
+  при соответствующем контракте — будущий маппинг, а не реализованное
+  поведение. Ветка не содержит `Presentation`, `SessionAuthenticationHandler`,
+  cookie/CSRF и не подключает `AddIdentityModule` в `Web.Api`.

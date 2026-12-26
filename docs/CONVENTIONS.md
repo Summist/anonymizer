@@ -64,7 +64,12 @@
   `ValidatedSession`), а также вложенные в конкретный union кейсы. Общие типы
   результатов лежат отдельными файлами по правилу имени: ``Result`2.cs``,
   `OperationError.cs`, `Unit.cs`, `ValidationFailed.cs`, `FieldError.cs`,
-  `ValidationFailedExtensions.cs`. Общие кейсы `RegistrationConflict` и
+  `ValidationFailedExtensions.cs`, `PipelineError.cs`, `Unauthenticated.cs`,
+  `Forbidden.cs`. Контракты авторизации лежат отдельными файлами в
+  `BuildingBlocks/Authorization` (`IPermissionChecker.cs`,
+  `AllowAnonymousAttribute.cs`, `RequireAuthenticationAttribute.cs`,
+  `RequirePermissionAttribute.cs`, `AuthorizationPolicy.cs`,
+  `AuthorizationPolicyResolver.cs`). Общие кейсы `RegistrationConflict` и
   `RegistrationRoleUnavailable` для union регистрации — отдельные
   `sealed record` в `Application/Users/Creation` модуля `Identity`; `UserDto`,
   `UserProfile`, `UserProfileMapper` и `UserProfileViolation` лежат в
@@ -117,7 +122,11 @@
 рабочим каноном Anonymizer. Архитектурное решение и его причины записаны в
 [ADR-0000](decisions/ADR-0000-current-solution.md); единый конвейер CQRS,
 адаптеры и декораторы валидации закреплены в
-[ADR-0004](decisions/ADR-0004-cqrs-validation-pipeline.md).
+[ADR-0004](decisions/ADR-0004-cqrs-validation-pipeline.md); системная
+авторизация, единый внешний результат `Result<TResult, PipelineError>` и
+разрешения закреплены в
+[ADR-0005](decisions/ADR-0005-authorization-and-permissions.md) и
+[docs/AUTHORIZATION.md](AUTHORIZATION.md).
 
 ### Базовые типы
 
@@ -131,7 +140,12 @@
   (`Result<Unit, OperationError>`).
 - `ValidationFailed(IReadOnlyList<FieldError> Errors)` и
   `FieldError(string Field, string Message)` — общее безопасное представление
-  ошибок валидации по полям.
+  ошибок валидации по полям. `ValidationFailed` — вариант `PipelineError`,
+  а не непосредственный `TError` внешнего `Result` CQRS-сценария.
+- `PipelineError` — `public readonly union PipelineError(ValidationFailed,
+  Unauthenticated, Forbidden)` — типизированная ожидаемая ошибка внешнего
+  результата конвейера. `Unauthenticated` и `Forbidden` — пустые безопасные
+  записи без причины, имени роли, разрешения, токена и данных запроса.
 - `ValidationFailedExtensions` с методами
   `ToValidationFailed(this IEnumerable<ValidationFailure>)` и
   `ToValidationFailed(this ValidationResult)` — преобразование ошибок
@@ -153,18 +167,16 @@
 граница Presentation.
 
 `FluentValidation` подключён в `BuildingBlocks` для общих декораторов валидации
-и extension-методов преобразования ошибок. `ValidationFailed` — только `TError`
-внешнего `Result<TResult, ValidationFailed>` валидируемой операции; он не может
-быть вариантом бизнес-union. Другие внешние зависимости в `BuildingBlocks` без
-отдельного решения не добавляются.
+и extension-методов преобразования ошибок. `ValidationFailed` — только вариант
+`PipelineError`; он не может быть вариантом бизнес-union. Другие внешние
+зависимости в `BuildingBlocks` без отдельного решения не добавляются.
 
 ### Какой результат выбрать
 
 | Ситуация | Решение |
 |---|---|
 | Обычная операция: один успешный результат и ожидаемый отказ | `Result<TValue, OperationError>`; код — константа модуля |
-| Валидируемая команда или запрос | внешний `IPipeline<TRequest, Result<TResult, ValidationFailed>>`; бизнес-обработчик возвращает только `TResult` |
-| Операция без валидации | `IPipeline<TRequest, TResult>` без `Result<..., ValidationFailed>` и без `ValidationDecorator` |
+| Любая команда или запрос CQRS (валидируемая и невалидируемая) | внешний `IPipeline<TRequest, Result<TResult, PipelineError>>`; бизнес-обработчик возвращает только `TResult`; авторизация выполняется всегда, `ValidationDecorator` — только при наличии валидатора |
 | Нужен типизированный отказ внутри бизнес-результата | `Result<TValue, TError>` с типом ошибки модуля или конкретный бизнес-union |
 | Операция без успешного значения | `Result<Unit, OperationError>` |
 | Несколько семантически разных исходов: разные данные, реакции или статус, важна закрытость набора | конкретный `public readonly union`; кейсы по умолчанию вкладываются в него |
@@ -196,17 +208,21 @@ RegistrationRoleUnavailable)` в `CreateUserCommand.cs`;
 в `LoginCommand.cs`; `SessionIssueResult(SessionIssueResult.Issued,
 SessionIssueResult.CredentialsChanged)` в `ISessionIssuer.cs`.
 
-`ValidationFailed` не входит в эти бизнес-union. Для валидируемых Setup,
-Register, CreateUser и Login внешний результат —
-`Result<TResult, ValidationFailed>` (например,
-`Result<SetupResult, ValidationFailed>`,
-`Result<RegisterResult, ValidationFailed>`,
-`Result<CreateUserResult, ValidationFailed>` и
-`Result<LoginResult, ValidationFailed>`). Бизнес-отказ
+`ValidationFailed` не входит в эти бизнес-union. Внешний результат всех
+команд и запросов — `Result<TResult, PipelineError>`: например,
+`Result<SetupResult, PipelineError>`,
+`Result<CreateUserResult, PipelineError>`,
+`Result<LoginResult, PipelineError>` и
+`Result<GetCurrentUserResult, PipelineError>`. Бизнес-отказ
 (`SetupAlreadyInitialized`, `InitialSetupFailed`, `SetupRequired`,
 `RegistrationConflict`, `RegistrationRoleUnavailable`, `Unauthenticated`,
-`Forbidden`, `InvalidCredentials`) остаётся вариантом внутри успешного
-внешнего `Result`, а ошибка FluentValidation — его `TError`.
+`Forbidden`, `InvalidCredentials`) остаётся вариантом бизнес-union внутри
+успешной ветки внешнего `Result`; ошибки FluentValidation приходят как
+вариант `PipelineError.ValidationFailed`, а отказы авторизации —
+`PipelineError.Unauthenticated`/`PipelineError.Forbidden`. Обратите
+внимание: бизнес-варианты `CreateUserResult.Unauthenticated`/`Forbidden` и
+`GetCurrentUserResult.Unauthenticated` — это не `PipelineError`, а
+поздние/внутренние отказы handler-а/порта.
 
 Простые операции с успехом и одним отказом не получают собственный
 `...Result`: `User.Create`, `Role.Create`, `Session.Create` и `Session.Revoke`
@@ -220,7 +236,7 @@ Register, CreateUser и Login внешний результат —
 `Result<ValidatedSession, OperationError>` с кодом
 `IdentityErrorCodes.InvalidSession` (`identity.invalid_session`), а не
 отдельный union: у операции один безопасный отказ. `ValidatedSession`
-содержит только `UserId` и `SessionId`. `ISessionIssuer.IssueAsync` возвращает
+содержит проверенные `UserId`, `SessionId` и актуальную `Role`. `ISessionIssuer.IssueAsync` возвращает
 конкретный `SessionIssueResult`: успешный `Issued(Token, ExpiresAtUtc)` или
 `CredentialsChanged`; сырой токен не входит в `ToString()` ни `Issued`, ни
 `LoginResult.Authenticated`.
@@ -230,9 +246,11 @@ Register, CreateUser и Login внешний результат —
 - Ожидаемый бизнес-исход (нарушение доменного правила, «уже инициализировано»,
   «не найдено», конфликт, отказ шага сценария) возвращается вариантом `Result`
   или конкретного бизнес-union.
-- Ошибка входных данных FluentValidation возвращается внешним
-  `ValidationFailed` из `ValidationDecorator`; исключения для неё не бросаются
-  и в бизнес-union она не попадает.
+- Ошибка входных данных FluentValidation возвращается вариантом
+  `PipelineError.ValidationFailed` из `ValidationDecorator`; исключения для
+  неё не бросаются, и в бизнес-union она не попадает. Отказы системной
+  авторизации возвращаются `PipelineError.Unauthenticated`/`Forbidden` из
+  `AuthorizationDecorator` и также не входят в бизнес-union.
 - Технические сбои БД/EF/сети/файлов, `OperationCanceledException`, ошибки
   DI/конфигурации, `null` в обязательном аргументе, неизвестное значение enum
   от внутреннего кода, повреждённые данные и невозможный по контракту исход
@@ -245,12 +263,16 @@ Register, CreateUser и Login внешний результат —
 ### Размещение
 
 Общие generic-типы и extension-методы лежат в
-`src/BuildingBlocks/Anonymizer.BuildingBlocks/Results`. Единый контракт
+`src/BuildingBlocks/Anonymizer.BuildingBlocks/Results` (включая `PipelineError`,
+`Unauthenticated` и `Forbidden`). Общие контракты системной авторизации
+(`IPermissionChecker`, атрибуты, `AuthorizationPolicy`,
+`AuthorizationPolicyResolver`) лежат в `Authorization/`. Единый контракт
 выполнения `IPipeline<TRequest, TResponse>` лежит в `Pipeline/`, типизированные
 адаптеры handler-ов — в `Pipeline/Adapters`, общие декораторы — в
 `Pipeline/Decorators`, централизованная регистрация Microsoft DI — в
 `DependencyInjection/PipelineServiceCollectionExtensions.cs`. Валидаторы
-конкретных команд и запросов и общие доменные правила остаются в модуле.
+конкретных команд и запросов, константы и карты разрешений, и общие доменные
+правила остаются в модуле; `BuildingBlocks` не знает модулей и их permissions.
 Конкретный union
 объявляется отдельным верхнеуровневым `public readonly union` в том же файле,
 что и владелец (сущность, команда, запрос или интерфейс порта). Общие кейсы
@@ -290,13 +312,21 @@ throw «неизвестный вариант» после частичных п
 Новый строковый `OperationError.Code` или член enum компилятор так не
 проверит: обновляйте явные маппинги, HTTP-границу и тесты.
 
-У валидируемой операции чтение двухуровневое. Сначала исчерпывающе читается
-внешний `Result<TResult, ValidationFailed>`, затем в успешной ветке — бизнес-union:
+У любой операции CQRS чтение двухуровневое. Сначала исчерпывающе читается
+внешний `Result<TResult, PipelineError>`: ветка `PipelineError` разбирает
+`ValidationFailed`, `Unauthenticated` и `Forbidden`; в успешной ветке
+находится бизнес-результат, который при необходимости читается как
+бизнес-union:
 
 ```csharp
 return result switch
 {
-    ValidationFailed failed => MapValidationProblem(failed),
+    PipelineError error => error switch
+    {
+        ValidationFailed failed => MapValidationProblem(failed),
+        Unauthenticated => MapUnauthenticated(),
+        Forbidden => MapForbidden()
+    },
     LoginResult business => business switch
     {
         LoginResult.Authenticated authenticated => IssueCookie(authenticated),
@@ -305,25 +335,31 @@ return result switch
 };
 ```
 
+`AuthorizationDecorator` не разбирает бизнес-результат: при успешной проверке
+он возвращает результат следующего `IPipeline` без изменений, а при отказе
+создаёт `PipelineError.Unauthenticated` или `PipelineError.Forbidden`.
 `ValidationDecorator` не разбирает бизнес-результат: при успешной проверке он
 возвращает результат следующего `IPipeline` без изменений, а при ошибках
-создаёт внешний `ValidationFailed` штатным `ToValidationFailed()`.
-`ValidatedCommandHandlerAdapter` и `ValidatedQueryHandlerAdapter` — единственное
-место, где бизнес-результат становится успешным вариантом внешнего `Result`.
+создаёт `PipelineError.ValidationFailed` штатным `ToValidationFailed()`.
+`CommandHandlerAdapter` и `QueryHandlerAdapter` — единственное место, где
+бизнес-результат становится успешным вариантом внешнего `Result`.
 
 ### Тесты и границы
 
 - В тестах один тест проверяет один ожидаемый вариант через
   `Assert.IsType<TExpected>(result.Value)` и затем его данные. Для внешнего
-  `Result<LoginResult, ValidationFailed>` сначала проверяется внешний вариант
-  (`ValidationFailed` либо `LoginResult`), затем при необходимости —
+  `Result<LoginResult, PipelineError>` сначала проверяется внешний вариант
+  (`PipelineError` либо `LoginResult`), затем при необходимости —
   `Assert.IsType<LoginResult.Authenticated>(business.Value)`. `IsType` по
   `.Value` допустим в тестах; ветвление `if (result.Value is ...)` в рабочем
   коде и тестах запрещено. Покрывайте все варианты, значимые коды ошибок и
   сообщения; не ослабляйте тесты ради сборки.
 - HTTP/Presentation: не возвращайте union (включая `Result`) напрямую из
   Minimal API или в JSON. Граница делает явный `switch`, возвращает `IResult`
-  или безопасный DTO, преобразует коды ошибок в `ProblemDetails`/статусы и
+  или безопасный DTO, преобразует коды ошибок в `ProblemDetails`/статусы
+  (будущий маппинг `PipelineError`: `Unauthenticated → 401`,
+  `Forbidden → 403`, `ValidationFailed → 400`; бизнес-конфликты — `409` при
+  соответствующем контракте; HTTP-граница в T-0006 не реализована) и
   логирует внутренние причины без персональных данных. Одинаковые для клиента
   причины дают одинаковый ответ.
 - БД и EF: хранятся явные поля, сущности и DTO, не union.
@@ -340,41 +376,70 @@ return result switch
 `IQuery<TResult>` и `IQueryHandler<TQuery, TResult>` не меняются:
 бизнес-обработчики возвращают только бизнес-результат.
 
-- Валидируемая команда снаружи имеет
-  `IPipeline<TCommand, Result<TResult, ValidationFailed>>`; запрос —
-  `IPipeline<TQuery, Result<TResult, ValidationFailed>>`. Внутренний адаптер
-  вызывает `ICommandHandler<TCommand, TResult>` или `IQueryHandler<TQuery, TResult>`.
-- Операция без валидации использует `IPipeline<TRequest, TResult>` с
-  `CommandHandlerAdapter` или `QueryHandlerAdapter`; `ValidationDecorator` и
-  внешний `Result<..., ValidationFailed>` для неё не создаются.
+- Любая команда или запрос снаружи имеет
+  `IPipeline<TRequest, Result<TResult, PipelineError>>` — и валидируемая, и
+  невалидируемая. Два адаптера, `CommandHandlerAdapter` и
+  `QueryHandlerAdapter`, вызывают `ICommandHandler`/`IQueryHandler` и помещают
+  бизнес-результат в успешную ветку внешнего `Result`. Прежние
+  `ValidatedCommandHandlerAdapter`/`ValidatedQueryHandlerAdapter` и внешний
+  `Result<TResult, ValidationFailed>` как отдельный контракт удалены.
 - Единый `ValidationDecorator<TRequest, TResult>` реализует
-  `IPipeline<TRequest, Result<TResult, ValidationFailed>>` и не имеет
+  `IPipeline<TRequest, Result<TResult, PipelineError>>` и не имеет
   ограничений command/query. Он передаёт тот же запрос и `CancellationToken`
   каждому `IValidator<TRequest>`; все валидаторы выполняются последовательно,
   ошибки агрегируются в порядке регистрации. При ошибках следующий этап не
-  вызывается, технические исключения и отмена пробрасываются без перехвата.
-  Ноль валидаторов — `InvalidOperationException` при создании декоратора.
+  вызывается, возвращается `PipelineError.ValidationFailed`; технические
+  исключения и отмена пробрасываются без перехвата. Ноль валидаторов —
+  `InvalidOperationException` при создании декоратора. Операции без валидации
+  регистрируются без `ValidationDecorator`.
+- `AuthorizationDecorator<TRequest, TResult>` реализует тот же внешний контракт
+  и находится снаружи `ValidationDecorator` и адаптера. Каждая внешняя команда
+  или запрос явно объявляет политику атрибутом `[AllowAnonymous]`,
+  `[RequireAuthentication]` или `[RequirePermission(...)]` на типе; отсутствие
+  атрибута, конфликт атрибутов и пустое имя — ошибка конфигурации, а не
+  открытый доступ. Атрибуты не наследуются. Для защищённой политики
+  отсутствие зарегистрированного `IPermissionChecker` — ошибка конфигурации;
+  для анонимной политики checker может быть `null` и не вызывается. Отказы:
+  `PipelineError.Unauthenticated` (нет полного доверенного контекста),
+  `PipelineError.Forbidden` (нет системного разрешения). Валидаторы и
+  handler при отказе не вызываются. Подробнее —
+  [docs/AUTHORIZATION.md](AUTHORIZATION.md).
 - Любой внешний декоратор, включая будущие логирование и метрики, реализует
   общий `IPipeline<TRequest, TResponse>` и оборачивает `next` того же типа.
-  Он не зависит от бизнес-результата: `TResponse` может быть как
-  `GetCurrentUserResult`, так и `Result<LoginResult, ValidationFailed>`.
-- `ValidationDecorator` всегда находится снаружи адаптера и бизнес-обработчика.
-  Внешние декораторы применяются через необязательный параметр `decorate`
-  регистрации; порядок задаётся явной вложенностью: `Logging → Metrics →
-  Validation → Adapter → Handler`. Изменение бизнес-обработчиков и декораторов
-  для добавления нового внешнего слоя не требуется.
+  Он не зависит от бизнес-результата: для всех CQRS-сценариев `TResponse`
+  равен `Result<TResult, PipelineError>`.
+- `AuthorizationDecorator` всегда снаружи `ValidationDecorator` (если она есть)
+  и адаптера. Внешние декораторы применяются через необязательный параметр
+  `decorate` регистрации; при `decorate` и валидации порядок выполнения:
+  `Logging → Metrics → Authorization → Validation → Adapter → Handler`
+  (`Logging`/`Metrics` — будущие). Без валидатора:
+  `Authorization → Adapter → Handler`. Изменение бизнес-обработчиков и
+  декораторов для добавления нового внешнего слоя не требуется.
 - `AddCommandPipeline`, `AddQueryPipeline`, `AddValidatedCommandPipeline`,
   `AddValidatedQueryPipeline`, `AddCommandValidator`, `AddQueryValidator`
   находятся в `BuildingBlocks.DependencyInjection` и используют только
   стандартный Microsoft.Extensions.DependencyInjection. Рефлексия, сканирование
   сборок, `static abstract`, `dynamic`, небезопасные приведения и фабрики
-  преобразования ошибок на команду запрещены.
+  преобразования ошибок на команду запрещены. Политика строится при
+  регистрации через `AuthorizationPolicyResolver.Default.Resolve<T>()` до
+  изменения коллекции сервисов.
 - Регистрация скрывает `THandler` под keyed-сервисом с приватным ключом и
   публикует только финальный `IPipeline<TRequest, TResponse>`. Внутренние
-  обработчики, адаптеры и `ValidationDecorator` нельзя получить как обычные
-  сервисы. Повторная или смешанная регистрация одного сценария — явная
+  обработчики, адаптеры, `AuthorizationDecorator` и `ValidationDecorator`
+  нельзя получить как обычные сервисы. Повторная или смешанная регистрация
+  одного сценария (включая старые контракты с `ValidationFailed` или прямым
+  `TResult`) — явная
   `InvalidOperationException`. Обработчики, адаптеры, валидаторы и конвейеры —
   scoped; `TimeProvider` регистрируется singleton через `TryAddSingleton`.
+- Системные разрешения принадлежат модулю: константы (`IdentityPermissions`),
+  неизменяемая карта ролей (`RolePermissions`) и реализация
+  `IPermissionChecker` (`PermissionChecker`, scoped) живут в Identity.
+  Неизвестное, пустое или набранное в другом регистре разрешение не
+  разрешается никому, включая `Admin`; `User` не получает административных
+  прав. Предварительная проверка по доверенным claims не отменяет актуальную
+  проверку в транзакции владельца для критичных изменений полномочий.
+  Подробности, будущая ресурсная модель и правила для новых permissions —
+  в [docs/AUTHORIZATION.md](AUTHORIZATION.md).
 - `IIdentityUnitOfWork` — локальный модульный порт сохранения Identity, а не
   общий UnitOfWork. Он содержит только `SaveChangesAsync`: в `Identity` это
   тонкая обёртка над `IdentityDbContext.SaveChangesAsync`. Методы конкретных
@@ -404,11 +469,17 @@ return result switch
   Межмодульная согласованность при необходимости строится через контракты,
   события и Outbox, а не через общую транзакцию разных ORM.
 - `BuildingBlocks` содержит только технические примитивы: CQRS-контракты,
-  `IPipeline`, типизированные адаптеры handler-ов, общие декораторы и типы
-  результатов (`Result<TValue, TError>`, `OperationError`, `Unit`,
-  `ValidationFailed`, `FieldError` и `ValidationFailedExtensions`). Доменные
-  типы, коды и правила, конкретные адаптеры инфраструктуры и универсальные
-  репозитории туда не кладутся.
+  `IPipeline`, типизированные адаптеры handler-ов, общие декораторы
+  (`AuthorizationDecorator`, `ValidationDecorator`), общие контракты системной
+  авторизации (`IPermissionChecker`, атрибуты, `AuthorizationPolicy`,
+  `AuthorizationPolicyResolver`) и типы результатов (`Result<TValue, TError>`,
+  `OperationError`, `Unit`, `ValidationFailed`, `FieldError`,
+  `ValidationFailedExtensions`, `PipelineError`, `Unauthenticated`,
+  `Forbidden`). Доменные типы, коды и правила, константы и карты разрешений
+  модулей, конкретные адаптеры инфраструктуры и универсальные репозитории
+  туда не кладутся. Ресурсная бизнес-логика будущих `Projects`/`Documents`
+  (проектные роли, владельцы, ACL, проверки объектов) в `BuildingBlocks` не
+  переносится.
 - `Web.Api`, `Worker`, `Migrator` — тонкие хосты без бизнес-логики.
 - CQRS-lite внутри модуля: команды и запросы разделены, MediatR и
   рефлексивные диспетчеры не используются. Сквозные механизмы подключаются
@@ -429,7 +500,7 @@ return result switch
 
 - **Документация модуля.** Каждый реализованный модуль имеет `README.md` с
   навигацией и подробную документацию в `docs/`: архитектура и слои,
-  сценарии, аутентификация, модель данных, карта классов и тесты. При
+  сценарии, аутентификация, авторизация, модель данных, карта классов и тесты. При
   изменении архитектуры, зависимостей или поведения агент обязан
   актуализировать соответствующую документацию модуля в том же изменении.
   Пример Identity — `src/Modules/Identity/Identity/README.md` и
@@ -477,10 +548,15 @@ return result switch
   соответствующим портам: `IPasswordVerifier` — проверку и фиктивную
   проверку пароля, `ISessionIssuer` — выпуск и атомарное сохранение сессии,
   `IUserRegistrationService` — атомарную запись учётной записи,
-  `ICurrentUser` — чтение идентификаторов из доверенных claims;
-  `ISessionValidator` — проверка токена для будущего HTTP-обработчика
-  аутентификации. Обработчик не открывает транзакции, не генерирует токены и
-  хеши, не работает с `DbContext`, cookie и `HttpContext`.
+  `ICurrentUser` — чтение идентификаторов и роли из доверенных claims;
+  `ISessionValidator` — проверка токена и чтение актуальной роли для
+  будущего HTTP-обработчика аутентификации. Универсальные проверки личности
+  и системных разрешений остаются в `AuthorizationDecorator`; handler не
+  дублирует их и содержит только условные проверки, зависящие от состояния
+  команды (например, `Users.CreateAdmin` при запросе роли `Admin`), и
+  ресурсные/доменные проверки. Обработчик не открывает транзакции, не
+  генерирует токены и хеши, не работает с `DbContext`, cookie и
+  `HttpContext`.
 
 ## TypeScript и React
 

@@ -7,7 +7,11 @@
 [CONVENTIONS.md](../../../../../docs/CONVENTIONS.md) и
 [ADR-0004](../../../../../docs/decisions/ADR-0004-cqrs-validation-pipeline.md);
 принятые решения по Identity — в
-[ADR-0002](../../../../../docs/decisions/ADR-0002-identity-local-auth.md).
+[ADR-0002](../../../../../docs/decisions/ADR-0002-identity-local-auth.md) и
+[ADR-0005](../../../../../docs/decisions/ADR-0005-authorization-and-permissions.md);
+системная авторизация Identity описана в [AUTHORIZATION.md](AUTHORIZATION.md),
+общая модель и будущая ресурсная модель — в
+[docs/AUTHORIZATION.md](../../../../../docs/AUTHORIZATION.md).
 
 Модуль — набор каталогов внутри одного проекта `Anonymizer.Identity.csproj`.
 Отдельного проекта слоя `Presentation`, публичного `Anonymizer.Identity.Contracts`
@@ -18,8 +22,8 @@
 | Слой | Каталог | Назначение | Что использует | Чего не использует |
 |---|---|---|---|---|
 | Домен | `Domain/` | сущности `User`, `Role`, `Session`, правила email, username, ФИО и пароля, коды ошибок | `Anonymizer.BuildingBlocks.Results`; для `User` и `Role` — базовые типы ASP.NET Core Identity (`IdentityUser<Guid>`, `IdentityRole<Guid>`) | EF Core, `DbContext`, FluentValidation, HTTP, `UserManager`, `Application` |
-| Приложение | `Application/` | команды и запросы, бизнес-обработчики, валидаторы, порты, DTO, маппер профиля, константы сессий | `Domain`, `BuildingBlocks` (`ICommand`, `IQuery`, `IPipeline`, `Result`, `OperationError`, `ValidationFailed`), FluentValidation | EF Core, Npgsql, `Infrastructure`, `HttpContext`, `ClaimsPrincipal`, `UserManager`, `IPasswordHasher` |
-| Инфраструктура | `Infrastructure/` | реализация портов средствами EF Core, Npgsql и ASP.NET Core Identity, конфигурации EF, миграции, DI и адаптер `CurrentUser` | `Application`, `Domain`, `BuildingBlocks`, ASP.NET Core Identity, EF Core, Npgsql, `IHttpContextAccessor` только в `Authentication` | — |
+| Приложение | `Application/` | команды и запросы, бизнес-обработчики, валидаторы, порты, DTO, маппер профиля, константы сессий, системные permissions и карта ролей | `Domain`, `BuildingBlocks` (`ICommand`, `IQuery`, `IPipeline`, `Result`, `OperationError`, `ValidationFailed`, `PipelineError`, `IPermissionChecker`, атрибуты доступа), FluentValidation | EF Core, Npgsql, `Infrastructure`, `HttpContext`, `ClaimsPrincipal`, `UserManager`, `IPasswordHasher` |
+| Инфраструктура | `Infrastructure/` | реализация портов средствами EF Core, Npgsql и ASP.NET Core Identity, конфигурации EF, миграции, DI, адаптер `CurrentUser` и `PermissionChecker` | `Application`, `Domain`, `BuildingBlocks`, ASP.NET Core Identity, EF Core, Npgsql, `IHttpContextAccessor` только в `Authentication` | — |
 
 Направление зависимостей: `Infrastructure → Application → Domain`;
 `Application` и `Domain` ничего не знают об `Infrastructure`.
@@ -31,7 +35,7 @@ EF-хранилища работали с доменными типами. `Sess
 
 ```mermaid
 flowchart BT
-    BB["Anonymizer.BuildingBlocks<br/>CQRS, IPipeline, Results"]
+    BB["Anonymizer.BuildingBlocks<br/>CQRS, IPipeline, Authorization, Results"]
     DOMAIN["Domain"]
     APP["Application"]
     INFRA["Infrastructure"]
@@ -59,12 +63,16 @@ flowchart BT
   используются порты `IUserRepository`, `IUserProfileReader`,
   `ISessionRepository`, `IIdentityUnitOfWork`, `IInitialSetupService`,
   `IUserRegistrationService`, `IPasswordVerifier`, `ISessionIssuer`,
-  `ISessionValidator`, `ISessionTokenService`, `ICurrentUser`.
+  `ISessionValidator`, `ISessionTokenService`, `ICurrentUser`; использует
+  общие контракты `BuildingBlocks.Authorization` (`IPermissionChecker`,
+  атрибуты доступа), но не ASP.NET Core HTTP.
 - **`Infrastructure/Authentication` — единственное место, где читается
   `HttpContext.User` и `ClaimsPrincipal`.** Это делает внутренний адаптер
   `CurrentUser` через `IHttpContextAccessor`. `IdentityClaimTypes` хранит
-  имена доверенных claims. `Application` видит только `ICurrentUser` с
-  двумя идентификаторами. `AddHttpContextAccessor()` вызывается в
+  имена доверенных claims (`UserId`, `SessionId`, `Role`). `Application`
+  видит только `ICurrentUser` с `UserId?`, `SessionId?`, `Role?`,
+  `IsAuthenticated`; `Infrastructure/Authorization` (`PermissionChecker`) не
+  обращается к `HttpContext` и БД. `AddHttpContextAccessor()` вызывается в
   `Infrastructure/DependencyInjection`, но сам доступ к `HttpContext` из
   прикладного кода и других инфраструктурных компонентов не выполняется.
 - **Доменные правила не дублируются в валидаторах.** `EmailRules`,
@@ -79,10 +87,13 @@ flowchart BT
 
 Целевая цепочка: HTTP-обработчик аутентификации (например, будущий
 `SessionAuthenticationHandler`) читает cookie, вызывает `ISessionValidator`,
-формирует `ClaimsPrincipal` с доверенными claims и помещает его в
+формирует `ClaimsPrincipal` с доверенными claims `UserId`, `session_id`,
+`Role` (`IdentityClaimTypes`) и помещает его в
 `HttpContext.User`; `CurrentUser` читает этот principal и отдаёт
-идентификаторы через `ICurrentUser`; обработчики и запросы `Application`
-работают только с `ICurrentUser`. Ни `AuthenticationHandler`, ни cookie, ни
+идентификаторы и роль через `ICurrentUser`; `PermissionChecker` и
+`AuthorizationDecorator` выполняют системную авторизацию, а обработчики и
+запросы `Application` работают только с `ICurrentUser` и общими
+контрактами. Ни `AuthenticationHandler`, ни cookie, ни
 middleware, ни эндпоинты, ни JWT/Bearer в текущем коде не реализованы.
 Подробности — в [AUTHENTICATION.md](AUTHENTICATION.md#целевая-интеграция-с-http).
 
@@ -95,7 +106,8 @@ flowchart TB
         AUTHH["SessionAuthenticationHandler<br/>будущий этап"]
     end
     subgraph Application["Application"]
-        PIPE["IPipeline: Setup, Register,<br/>CreateUser, Login, GetCurrentUser"]
+        PIPE["IPipeline: Setup, Register,<br/>CreateUser, Login, GetCurrentUser<br/>+ AuthorizationDecorator / ValidationDecorator"]
+        AUTHZ["IdentityPermissions, RolePermissions<br/>атрибуты сценариев"]
         MAP["UserProfileMapper,<br/>UserDto, UserProfile"]
         PORTS["Порты Authentication,<br/>Persistence, Services"]
     end
@@ -111,6 +123,7 @@ flowchart TB
         PWD["PasswordVerifier,<br/>DummyPasswordHash,<br/>DummyPasswordHashCache"]
         REPOS["UserRepository, UserProfileReader,<br/>SessionRepository, IdentityUnitOfWork"]
         ADAPTER["CurrentUser, IdentityClaimTypes"]
+        CHECKER["PermissionChecker : IPermissionChecker"]
         EF["IdentityDbContext,<br/>EF-конфигурации, миграции"]
     end
     DB[("PostgreSQL, схема identity")]
@@ -123,6 +136,9 @@ flowchart TB
     PORTS -.->|"реализуют"| REPOS
     PORTS -.->|"реализуют"| ADAPTER
     PIPE --> MAP
+    PIPE --> AUTHZ
+    CHECKER --> AUTHZ
+    PORTS -.->|"реализуют"| CHECKER
     MAP --> RULES
     REG --> USER
     REG --> RULES
@@ -141,6 +157,7 @@ flowchart TB
     DI -.->|"регистрирует"| PWD
     DI -.->|"регистрирует"| REPOS
     DI -.->|"регистрирует"| ADAPTER
+    DI -.->|"регистрирует"| CHECKER
 ```
 
 Подграф `Presentation` помечен как нереализованный, а пунктирные связи
@@ -160,70 +177,97 @@ flowchart TB
 - Публичный контракт сценария — `IPipeline<TRequest, TResponse>` с методом
   `Task<TResponse> ExecuteAsync(TRequest request, CancellationToken cancellationToken)`.
   Потребитель (будущий HTTP-слой или тест) получает из DI только конвейер.
+  Для **всех** пяти сценариев `TResponse` —
+  `Result<TResult, PipelineError>`; `PipelineError` объединяет
+  `ValidationFailed`, `Unauthenticated` и `Forbidden`.
 
-| Сценарий | Тип | Бизнес-обработчик | Публичный контракт | Валидатор |
-|---|---|---|---|---|
-| `Setup` | команда | `SetupCommandHandler` | `IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>>` | `SetupCommandValidator` |
-| `Register` | команда | `RegisterCommandHandler` | `IPipeline<RegisterCommand, Result<RegisterResult, ValidationFailed>>` | `RegisterCommandValidator` |
-| `CreateUser` | команда | `CreateUserCommandHandler` | `IPipeline<CreateUserCommand, Result<CreateUserResult, ValidationFailed>>` | `CreateUserCommandValidator` |
-| `Login` | команда | `LoginCommandHandler` | `IPipeline<LoginCommand, Result<LoginResult, ValidationFailed>>` | `LoginCommandValidator` |
-| `GetCurrentUser` | запрос | `GetCurrentUserQueryHandler` | `IPipeline<GetCurrentUserQuery, GetCurrentUserResult>` | нет |
+| Сценарий | Тип | Атрибут доступа | Бизнес-обработчик | Публичный контракт | Валидатор |
+|---|---|---|---|---|---|
+| `Setup` | команда | `[AllowAnonymous]` | `SetupCommandHandler` | `IPipeline<SetupCommand, Result<SetupResult, PipelineError>>` | `SetupCommandValidator` |
+| `Register` | команда | `[AllowAnonymous]` | `RegisterCommandHandler` | `IPipeline<RegisterCommand, Result<RegisterResult, PipelineError>>` | `RegisterCommandValidator` |
+| `CreateUser` | команда | `[RequirePermission(IdentityPermissions.Users.Create)]` | `CreateUserCommandHandler` | `IPipeline<CreateUserCommand, Result<CreateUserResult, PipelineError>>` | `CreateUserCommandValidator` |
+| `Login` | команда | `[AllowAnonymous]` | `LoginCommandHandler` | `IPipeline<LoginCommand, Result<LoginResult, PipelineError>>` | `LoginCommandValidator` |
+| `GetCurrentUser` | запрос | `[RequireAuthentication]` | `GetCurrentUserQueryHandler` | `IPipeline<GetCurrentUserQuery, Result<GetCurrentUserResult, PipelineError>>` | нет |
 
 Команды `Setup`, `Register`, `CreateUser` записывают пользователя и роль,
 `Login` проверяет учётные данные и создаёт серверную сессию (то есть имеет
 побочный эффект и запись), `GetCurrentUser` только читает профиль без
-отслеживания. Поэтому `GetCurrentUser` не оборачивается в
-`Result<..., ValidationFailed>` и не получает `ValidationDecorator`.
+отслеживания. `GetCurrentUser` не получает `ValidationDecorator`, но, как и
+остальные сценарии, проходит `AuthorizationDecorator`, возвращает внешний
+`Result<GetCurrentUserResult, PipelineError>` и оборачивается
+`QueryHandlerAdapter`. Анонимные `Setup`/`Register`/`Login` проходят
+`AuthorizationDecorator` с политикой `Anonymous` (checker не требуется и не
+вызывается).
 
 ### Выполнение валидируемой команды
 
 ```mermaid
 sequenceDiagram
-    participant Caller as Вызывающий код
-    participant Pipeline as IPipeline
-    participant Validation as ValidationDecorator
-    participant Adapter as ValidatedCommandHandlerAdapter
-    participant Handler as ICommandHandler
+participant Caller as Вызывающий код
+participant Pipeline as IPipeline
+participant Auth as AuthorizationDecorator
+participant Validation as ValidationDecorator
+participant Adapter as CommandHandlerAdapter
+participant Handler as ICommandHandler
     Caller->>Pipeline: ExecuteAsync(command, cancellationToken)
-    Pipeline->>Validation: ExecuteAsync(command, cancellationToken)
-    Validation->>Validation: все IValidator по порядку регистрации
-    alt ошибки валидации
-        Validation-->>Caller: внешний Result с ValidationFailed
-    else валидация успешна
-        Validation->>Adapter: ExecuteAsync(command, cancellationToken)
-        Adapter->>Handler: HandleAsync(command, cancellationToken)
-        Handler-->>Adapter: бизнес-результат TResult
-        Adapter-->>Validation: успешный внешний Result с TResult
-        Validation-->>Caller: результат следующего этапа без изменений
+    Pipeline->>Auth: ExecuteAsync(command, cancellationToken)
+    alt защищённая политика: нет личности или разрешения
+        Auth-->>Caller: внешний Result с PipelineError.Unauthenticated или Forbidden
+    else политика разрешена (анонимная — без вызова checker-а)
+        Auth->>Validation: ExecuteAsync(command, cancellationToken)
+        Validation->>Validation: все IValidator по порядку регистрации
+        alt ошибки валидации
+            Validation-->>Caller: внешний Result с PipelineError.ValidationFailed
+        else валидация успешна
+            Validation->>Adapter: ExecuteAsync(command, cancellationToken)
+            Adapter->>Handler: HandleAsync(command, cancellationToken)
+            Handler-->>Adapter: бизнес-результат TResult
+            Adapter-->>Validation: успешный внешний Result с TResult
+            Validation-->>Auth: результат следующего этапа без изменений
+            Auth-->>Caller: результат следующего этапа без изменений
+        end
     end
 ```
 
-`ValidationDecorator<TRequest, TResult>`, четыре типизированных адаптера
-(`CommandHandlerAdapter`, `QueryHandlerAdapter`,
-`ValidatedCommandHandlerAdapter`, `ValidatedQueryHandlerAdapter`) и
+`AuthorizationDecorator<TRequest, TResult>`, `ValidationDecorator<TRequest, TResult>`,
+два типизированных адаптера (`CommandHandlerAdapter`, `QueryHandlerAdapter`),
+`AuthorizationPolicy`/`AuthorizationPolicyResolver`, `PipelineError` и
 `ValidationFailedExtensions` принадлежат `Anonymizer.BuildingBlocks`, а не
-модулю Identity.
+модулю Identity. Для `GetCurrentUserQuery` в цепочке нет
+`ValidationDecorator`: `AuthorizationDecorator → QueryHandlerAdapter → handler`.
 
 Правила конвейера:
 
 - `ValidationDecorator` один для команд и запросов, вызывает все
   зарегистрированные `IValidator<TRequest>` последовательно, агрегирует
   ошибки в порядке регистрации через `ToValidationFailed()` и при ошибках не
-  вызывает следующий этап. Ноль валидаторов — `InvalidOperationException` при
-  создании декоратора (fail-closed).
-- `ValidatedCommandHandlerAdapter` и `ValidatedQueryHandlerAdapter` — место,
-  где бизнес-результат обработчика становится успешным вариантом внешнего
-  `Result<TResult, ValidationFailed>`. Они не создают `ValidationFailed` и не
-  перехватывают исключения.
+  вызывает следующий этап; ошибки возвращаются как
+  `PipelineError.ValidationFailed`. Ноль валидаторов —
+  `InvalidOperationException` при создании декоратора (fail-closed).
+- `AuthorizationDecorator` — общий декоратор системной авторизации снаружи
+  `ValidationDecorator`/адаптера. Политика строится по собственным атрибутам
+  типа при регистрации (`AuthorizationPolicyResolver`); без атрибута доступ
+  запрещён. Для защищённой политики без `IPermissionChecker` —
+  `InvalidOperationException` в конструкторе; для анонимной checker может
+  быть `null` и не вызывается. Отказы: `PipelineError.Unauthenticated` (нет
+  полного доверенного контекста) и `PipelineError.Forbidden` (нет
+  разрешения). Валидаторы и handler при отказе не вызываются; отмена имеет
+  приоритет, исключения пробрасываются.
+- `CommandHandlerAdapter` и `QueryHandlerAdapter` — единственное место, где
+  бизнес-результат обработчика становится успешным вариантом внешнего
+  `Result<TResult, PipelineError>`. Они не создают `PipelineError` и не
+  перехватывают исключения. Прежние `Validated*HandlerAdapter` удалены.
 - `GetCurrentUserQuery` регистрируется через `AddQueryPipeline`: работает
-  `QueryHandlerAdapter`, `ValidationDecorator` и внешний `Result` не
-  создаются; результат — `GetCurrentUserResult` напрямую.
+  `AuthorizationDecorator` (`RequireAuthentication`) → `QueryHandlerAdapter` →
+  handler; `ValidationDecorator` не создаётся, но внешний
+  `Result<GetCurrentUserResult, PipelineError>` создаётся адаптером.
 - Отмена и технические исключения не перехватываются и не превращаются в
-  бизнес-отказ или `ValidationFailed`. Предотменённый токен даёт
+  бизнес-отказ, `ValidationFailed` или `PipelineError`. Предотменённый токен даёт
   `OperationCanceledException` до валидаторов и обработчика.
 - Будущие сквозные механизмы (логирование, метрики, транзакции) добавляются
   внешними декораторами того же `IPipeline<TRequest, TResponse>` через
-  параметр `decorate` при регистрации. Сейчас таких декораторов нет.
+  параметр `decorate` при регистрации снаружи `AuthorizationDecorator`.
+  Сейчас таких декораторов нет.
 
 ### Регистрация и сокрытие обработчиков
 
@@ -233,28 +277,42 @@ sequenceDiagram
 и `AddQueryPipeline` для `GetCurrentUser`. Расширения:
 
 - регистрируют `THandler` как keyed scoped с приватным ключом и публикуют
-  только `IPipeline<TRequest, TResponse>`;
+  только `IPipeline<TRequest, Result<TResult, PipelineError>>`;
 - регистрируют валидатор scoped через `TryAddEnumerable`, поэтому разные
   валидаторы накапливаются в порядке регистрации, а повтор одного типа не
-  дублируется;
+  дублируется; для невалидируемых операций валидатор не регистрируется;
 - не позволяют разрешить `ICommandHandler<...>`, `IQueryHandler<...>`,
-  конкретный handler, адаптер или `ValidationDecorator` как обычный сервис;
-- собирают цепочку `ValidationDecorator → ValidatedCommandHandlerAdapter →
-  keyed handler`; повторная или смешанная регистрация сценария отклоняется
+  конкретный handler, адаптер, `AuthorizationDecorator` или
+  `ValidationDecorator` как обычный сервис;
+- строят политику при регистрации (`AuthorizationPolicyResolver.Default.Resolve<T>()`)
+  до изменения коллекции; невалидные или отсутствующие атрибуты дают
+  `InvalidOperationException` без частичной регистрации;
+- собирают цепочку keyed handler → адаптер → при необходимости
+  `ValidationDecorator` → `AuthorizationDecorator` → `decorate` (выполнение в
+  обратном порядке); повторная или смешанная регистрация сценария, включая
+  старые контракты с `ValidationFailed` или прямым `TResult`, отклоняется
   `InvalidOperationException` на этапе регистрации.
 
 ### Два уровня результата
 
-Валидируемая операция читается двумя исчерпывающими `switch`-выражениями:
-сначала внешний `Result<TResult, ValidationFailed>`, затем в успешной ветке —
-бизнес-union (`SetupResult`, `RegisterResult`, `CreateUserResult`,
-`LoginResult`). `ValidationFailed` — только `TError` внешнего `Result`, не
-вариант бизнес-union. `GetCurrentUserResult` читается одним уровнем.
+Любая операция CQRS читается двумя исчерпывающими `switch`-выражениями:
+сначала внешний `Result<TResult, PipelineError>` (ветка `PipelineError`
+разбирает `ValidationFailed`, `Unauthenticated`, `Forbidden`), затем в
+успешной ветке — бизнес-union (`SetupResult`, `RegisterResult`,
+`CreateUserResult`, `LoginResult`, `GetCurrentUserResult`). `ValidationFailed`
+— только вариант `PipelineError`, не вариант бизнес-union. `GetCurrentUserResult`
+также находится в успешной ветке внешнего `Result`; `Unauthenticated` в
+этом union — поздний/внутренний бизнес-вариант, а не `PipelineError`.
 
 ```csharp
 return result switch
 {
-    ValidationFailed failed => MapValidationProblem(failed),
+    PipelineError error => error switch
+    {
+        ValidationFailed failed => MapValidationProblem(failed),
+        Unauthenticated => MapUnauthenticated(),
+        Forbidden => MapForbidden()
+    },
     LoginResult business => business switch
     {
         LoginResult.Authenticated authenticated => IssueCookie(authenticated),
@@ -272,7 +330,7 @@ return result switch
 допустим `Assert.IsType<TExpected>(result.Value)` для одного ожидаемого
 варианта.
 
-| Результат | Варианты (кроме `ValidationFailed` снаружи) |
+| Бизнес-результат | Варианты в успешной ветке внешнего `Result` (ошибки конвейера — в `PipelineError`) |
 |---|---|
 | `SetupResult` | `UserDto`, `SetupAlreadyInitialized`, `InitialSetupFailed(InitialSetupFailureReason)` |
 | `RegisterResult` | `UserDto`, `RegisterResult.SetupRequired`, `RegistrationConflict`, `RegistrationRoleUnavailable` |
@@ -352,7 +410,7 @@ sequenceDiagram
 |---|---|---|---|---|
 | `Setup` | `InitialSetupService` | `BEGIN`; `LOCK TABLE identity.users IN EXCLUSIVE MODE`; проверка отсутствия пользователей; `UserManager.CreateAsync`; поиск роли `Admin` по `NormalizedName` с `FOR SHARE`; точная проверка её `Name`; `AddToRoleAsync`; `SaveChangesAsync` | только после успешного создания пользователя и назначения роли | при любом выходе без commit транзакция освобождается с откатом; если запись уже началась, `finally` вызывает `ChangeTracker.Clear()`; `SetupAlreadyInitialized` возвращается до записи |
 | `Register` | `UserRegistrationService.RegisterAsync` | `BEGIN`; `AnyAsync` по `identity.users` (если пользователей нет — `SetupRequired` до записи); доменная фабрика; `UserAccountWriter`; `FOR SHARE` на целевой роли; уникальные индексы PostgreSQL разрешают гонки | только после `UserAccountWriter` с успешным результатом | транзакция освобождается с откатом; при `!committed` `ChangeTracker.Clear()`; `SetupRequired` не начинает запись |
-| `CreateUser` | `UserRegistrationService.CreateAsAdministratorAsync` | `BEGIN`; `SELECT is_active ... FOR UPDATE` строки вызывающего; затем `SELECT r.name ... JOIN ... FOR SHARE OF ur, r`; проверка «активен и ровно одна роль Admin»; далее та же запись, что в `Register`, с `FOR SHARE` на целевой роли | только после успешной записи пользователя и роли | как в `Register`; `Forbidden` возвращается до записи и не очищает контекст |
+| `CreateUser` | `UserRegistrationService.CreateAsAdministratorAsync` | **До транзакции:** `AuthorizationDecorator` требует личность и `Users.Create`; handler проверяет `UserId` и при `Role == Admin` — `Users.CreateAdmin`. **В транзакции:** `BEGIN`; `SELECT is_active ... FOR UPDATE` строки вызывающего; затем `SELECT r.name ... JOIN ... FOR SHARE OF ur, r`; проверка «активен и ровно одна роль Admin»; далее та же запись, что в `Register`, с `FOR SHARE` на целевой роли | только после успешной записи пользователя и роли | как в `Register`; бизнес-`Forbidden` транзакционной проверки возвращается до записи и не требует очистки контекста; отказы конвейера и условный `Forbidden` handler-а происходят до вызова порта |
 | `Login` | `SessionIssuer.IssueAsync` | проверка пароля **до** открытия транзакции; токен, хеш и `Session.Create` — тоже до транзакции; затем `BEGIN`; `SELECT security_stamp ... WHERE id = @id AND is_active FOR SHARE`; сравнение со снимком `user.SecurityStamp`; `AddAsync`; `SaveChangesAsync` | только после `SaveChangesAsync` и успешного `CommitAsync`; `SessionIssueResult.Issued` наружу возвращается после commit | при отказе/отмене/сбое до commit транзакция откатывается; `finally` при `!committed` вызывает `DetachPreparedSession(session)` и отсоединяет только эту сессию (`EntityState.Detached`), не вызывая `ChangeTracker.Clear()`; `CredentialsChanged` возвращается до `AddAsync` |
 | `GetCurrentUser` | нет | только `AsNoTracking`-чтение | — | — |
 
@@ -378,12 +436,24 @@ sequenceDiagram
 ## Обработка ошибок и безопасность
 
 - Валидаторы проверяют только входной формат и не обращаются к БД. Ошибки
-  полей возвращаются как `ValidationFailed` с camelCase-именами полей
+  полей возвращаются `ValidationDecorator` как `PipelineError.ValidationFailed`
+  в ветке ошибки внешнего `Result` с camelCase-именами полей
   (`email`, `username`, `password`, `firstName`, `lastName`, `patronymic`,
   `role`) и русскими сообщениями.
+- Отказы системной авторизации возвращает `AuthorizationDecorator` до
+  валидации и handler-а: `PipelineError.Unauthenticated` (нет полного
+  доверенного контекста для защищённой политики) или
+  `PipelineError.Forbidden` (нет требуемого системного разрешения). Это не
+  бизнес-варианты и не `ValidationFailed`; они не несут причину, роль или
+  имя разрешения.
 - Ожидаемые бизнес-отказы (занятый email/username, недоступная роль, уже
   выполненная настройка, неверные учётные данные, отсутствие полномочий,
-  недоступный профиль) возвращаются вариантами union.
+  недоступный профиль, в т. ч. `CreateUserResult.Unauthenticated`/`Forbidden`
+  и `GetCurrentUserResult.Unauthenticated`) возвращаются вариантами
+  бизнес-union в успешной ветке внешнего `Result`. `CreateUserResult.Forbidden`
+  покрывает недостаток условного `Users.CreateAdmin` и поздний отказ
+  транзакционной проверки; `CreateUserResult.Unauthenticated` — поздний
+  вариант handler-а. Они не смешиваются с `PipelineError`.
 - Нарушение контракта (например, `UserProfileMapper` отклонил только что
   созданную запись или `Session.Create` отклонил данные, прошедшие проверки
   портов) — `InvalidOperationException` с безопасным сообщением и без
@@ -412,15 +482,48 @@ sequenceDiagram
 | `UserAccountWriter` (`internal`) | Infrastructure | общая запись пользователя, хеширование через `UserManager`, проверка и назначение роли | нет, работает в транзакции вызывающего |
 | `ISessionIssuer` / `SessionIssuer` (`internal`) | Application / Infrastructure | выпуск и атомарное сохранение серверной сессии с проверкой `SecurityStamp` | да |
 | `ISessionValidator` / `SessionValidator` (`internal`) | Application / Infrastructure | проверка токена сессии по актуальному состоянию БД | нет, только чтение |
+| `IPermissionChecker` / `PermissionChecker` (`internal`) | BuildingBlocks.Authorization / Infrastructure | проверка полного доверенного контекста и системных разрешений по `RolePermissions` | нет, только чтение `ICurrentUser` |
 | `ISessionTokenService` / `SessionTokenService` (`internal`) | Application / Infrastructure | генерация токена и SHA-256 хеша | нет |
 | `IPasswordVerifier` / `PasswordVerifier` (`internal`) | Application / Infrastructure | проверка пароля, фиктивная проверка для неизвестного email | нет |
-| `ICurrentUser` / `CurrentUser` (`internal`) | Application / Infrastructure | чтение идентификаторов из доверенных claims | нет |
+| `ICurrentUser` / `CurrentUser` (`internal`) | Application / Infrastructure | чтение `UserId`, `SessionId`, `Role`, `IsAuthenticated` из доверенных claims | нет |
 | `IUserRepository`, `IUserProfileReader`, `ISessionRepository`, `IIdentityUnitOfWork` | Application / Infrastructure | доступ к данным и сохранение | нет |
 
 `TimeProvider` внедряется как зависимость и в прикладные обработчики
 (`Setup`, `Register`, `CreateUser` фиксируют момент создания), и в
 инфраструктурные сервисы (`SessionIssuer`, `SessionValidator`). Это позволяет
 тестам управлять временем без системных часов.
+
+### Системная авторизация в модуле
+
+Подробное фактическое описание — в [AUTHORIZATION.md](AUTHORIZATION.md);
+общая модель — в
+[docs/AUTHORIZATION.md](../../../../../docs/AUTHORIZATION.md). Кратко:
+
+- `Application/Authorization`: `IdentityPermissions` (7 констант: 2
+  используются, 5 зарезервированы) и `RolePermissions` (неизменяемая карта
+  `Admin` → все известные, `User` → пусто; ordinal).
+- `Infrastructure/Authorization/PermissionChecker` (`internal sealed`,
+  scoped) реализует `IPermissionChecker` только поверх `ICurrentUser` и
+  `RolePermissions`, без БД, `HttpContext`, `UserManager` и кеша.
+- `ICurrentUser`/`CurrentUser` читают `UserId`, `SessionId`, `Role` и
+  `IsAuthenticated`; `IdentityClaimTypes` задаёт `UserId =
+  ClaimTypes.NameIdentifier`, `SessionId = "session_id"`, `Role =
+  ClaimTypes.Role`. `CurrentUser` требует ровно один claim каждого типа и
+  разбирает роль точным `TryParseRoleName`.
+- `SessionValidator` читает роли одним EF LINQ-запросом с `AsNoTracking`,
+  требует ровно одну известную точную роль и возвращает
+  `ValidatedSession(UserId, SessionId, Role)`.
+- Атрибуты: `SetupCommand`/`RegisterCommand`/`LoginCommand` —
+  `[AllowAnonymous]`; `GetCurrentUserQuery` — `[RequireAuthentication]`;
+  `CreateUserCommand` — `[RequirePermission(IdentityPermissions.Users.Create)]`.
+  `CreateUserCommandHandler` при `Role == Admin` дополнительно требует
+  `Users.CreateAdmin` и при отсутствии возвращает бизнес-`Forbidden` до
+  вызова порта.
+- `AddIdentityModule` регистрирует `IPermissionChecker → PermissionChecker`
+  scoped; `AuthorizationDecorator` и `ValidationDecorator` собираются общими
+  расширениями `BuildingBlocks.DependencyInjection`.
+- Транзакционная проверка `LockAndCheckAdministratorAsync` сохранена и
+  остаётся обязательной для критичного создания администратора.
 
 ## Что удалено и почему
 
@@ -432,6 +535,9 @@ sequenceDiagram
 | `IIdentityUnitOfWork.TrySaveLoginAsync` | В текущем коде отсутствует: единица работы не содержит методов конкретных сценариев, только `SaveChangesAsync`. Бизнес-логика входа и выпуска сессии находится в `LoginCommandHandler` и `SessionIssuer`. |
 | Прямые зависимости `LoginCommandHandler` от `ISessionTokenService`, `ISessionRepository`, `IIdentityUnitOfWork`, `TimeProvider` | Генерация токена, транзакция, проверка `SecurityStamp` и сохранение скрыты за `ISessionIssuer`. Обработчик зависит только от `IUserRepository`, `IPasswordVerifier`, `ISessionIssuer`. |
 | `FakeIdentityUnitOfWork`, `FakeSessionRepository`, `FakeSessionTokenService` в тестах | После выделения `ISessionIssuer` unit-тесты `Login` используют `FakeSessionIssuer`, а реальные репозиторий, единица работы и сервис токенов проверяются интеграционно и в `SessionTokenServiceTests`. |
+| `ValidatedCommandHandlerAdapter`, `ValidatedQueryHandlerAdapter` и внешний `Result<TResult, ValidationFailed>` | Внешний контракт всех сценариев — `IPipeline<TRequest, Result<TResult, PipelineError>>`; адаптеров два (`CommandHandlerAdapter`, `QueryHandlerAdapter`), ошибки валидации — вариант `PipelineError.ValidationFailed`. |
+| Старые `ICurrentUser` без `Role`/`IsAuthenticated`, `ValidatedSession(UserId, SessionId)` без `Role` и `SessionValidator` без чтения ролей | Заменены актуальной ролью из БД и полным доверенным контекстом для `IPermissionChecker`; сообщение и код `invalid_session` не изменились. |
+| Публичный `Result<TResult, ValidationFailed>` и «операции без `Result`» для `GetCurrentUser` | Заменены единым внешним `Result<TResult, PipelineError>` для всех пяти сценариев; `GetCurrentUser` по-прежнему без `ValidationDecorator`, но проходит `AuthorizationDecorator` и `QueryHandlerAdapter`. |
 
 `IUserProfileReader` перенесён из каталога функции `GetCurrentUser` в
 `Application/Abstractions/Persistence`, а `UserProfile` вынесен в отдельный

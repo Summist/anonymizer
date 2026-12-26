@@ -10,6 +10,7 @@
 | [ROADMAP.md](ROADMAP.md) | Этапы, вехи и границы |
 | [STATUS.md](STATUS.md) | Текущее состояние, следующие шаги, блокеры |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Модули, правила зависимостей, поток данных |
+| [AUTHORIZATION.md](AUTHORIZATION.md) | Авторизация: реализованная системная часть, системные роли и permissions, будущая ресурсная модель, диаграммы, `Restore__Scope` |
 | [CONVENTIONS.md](CONVENTIONS.md) | Стиль кода, языковая политика, правила ревью |
 | [TESTING.md](TESTING.md) | Уровни тестов, инструменты и команды |
 | [CODE-MAP.md](CODE-MAP.md) | Фактическая структура кода, точки входа и маршруты чтения |
@@ -19,6 +20,7 @@
 | [RUNBOOKS.md](RUNBOOKS.md) | Процедуры инцидентов |
 | [ADR-0000](decisions/ADR-0000-current-solution.md) | Единый актуальный снимок всех решений |
 | [ADR-0004](decisions/ADR-0004-cqrs-validation-pipeline.md) | Единый `IPipeline`, типизированные адаптеры и декораторы CQRS |
+| [ADR-0005](decisions/ADR-0005-authorization-and-permissions.md) | Системная авторизация, `Result<TResult, PipelineError>`, permissions и будущая ресурсная модель |
 
 ## Источник истины
 
@@ -28,6 +30,11 @@
 
 Крупные архитектурные и организационные решения собраны в ADR-0000; уточнения
 по CQRS-конвейеру и результатам — в ADR-0004.
+Системная авторизация и permissions закреплены в
+[ADR-0005](decisions/ADR-0005-authorization-and-permissions.md), общая
+модель и будущая ресурсная модель — в
+[AUTHORIZATION.md](AUTHORIZATION.md); ресурсная модель пока является планом,
+а не реализованным поведением.
 Повседневные правила стиля, документации и ревью ведутся в
 [CONVENTIONS.md](CONVENTIONS.md), текущее состояние — в
 [STATUS.md](STATUS.md). Прежние черновые ADR удалены до первого коммита.

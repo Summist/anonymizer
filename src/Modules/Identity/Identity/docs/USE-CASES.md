@@ -11,11 +11,20 @@
 
 | Сценарий | Тип | Внешний контракт | Транзакция |
 |---|---|---|---|
-| [Setup](#setup--первичная-настройка-первого-администратора) | команда | `IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>>` | да, `InitialSetupService` |
-| [Register](#register--самостоятельная-регистрация) | команда | `IPipeline<RegisterCommand, Result<RegisterResult, ValidationFailed>>` | да, `UserRegistrationService` |
-| [CreateUser](#createuser--административное-создание-пользователя) | команда | `IPipeline<CreateUserCommand, Result<CreateUserResult, ValidationFailed>>` | да, `UserRegistrationService` |
-| [Login](#login--вход-по-email-и-паролю) | команда | `IPipeline<LoginCommand, Result<LoginResult, ValidationFailed>>` | да, `SessionIssuer`; проверка пароля вне транзакции |
-| [GetCurrentUser](#getcurrentuser--профиль-текущего-пользователя) | запрос | `IPipeline<GetCurrentUserQuery, GetCurrentUserResult>` | нет, только чтение |
+| [Setup](#setup--первичная-настройка-первого-администратора) | команда, `[AllowAnonymous]` | `IPipeline<SetupCommand, Result<SetupResult, PipelineError>>` | да, `InitialSetupService` |
+| [Register](#register--самостоятельная-регистрация) | команда, `[AllowAnonymous]` | `IPipeline<RegisterCommand, Result<RegisterResult, PipelineError>>` | да, `UserRegistrationService` |
+| [CreateUser](#createuser--административное-создание-пользователя) | команда, `[RequirePermission(Users.Create)]` | `IPipeline<CreateUserCommand, Result<CreateUserResult, PipelineError>>` | да, `UserRegistrationService` |
+| [Login](#login--вход-по-email-и-паролю) | команда, `[AllowAnonymous]` | `IPipeline<LoginCommand, Result<LoginResult, PipelineError>>` | да, `SessionIssuer`; проверка пароля вне транзакции |
+| [GetCurrentUser](#getcurrentuser--профиль-текущего-пользователя) | запрос, `[RequireAuthentication]` | `IPipeline<GetCurrentUserQuery, Result<GetCurrentUserResult, PipelineError>>` | нет, только чтение |
+
+Все пять сценариев проходят `AuthorizationDecorator` снаружи `ValidationDecorator`
+(если он есть) и адаптера. Отказ авторизации приходит как `PipelineError.Unauthenticated`
+или `PipelineError.Forbidden`, ошибки полей — как `PipelineError.ValidationFailed`
+в ветке ошибки внешнего `Result`; бизнес-отказы остаются вариантами бизнес-union
+в успешной ветке. Анонимные `Setup`/`Register`/`Login` не требуют
+`IPermissionChecker`; `GetCurrentUser` требует полный доверенный контекст;
+`CreateUser` требует личность и `Users.Create`, а при роли `Admin` — ещё и
+`Users.CreateAdmin` в handler-е. Подробности — в [AUTHORIZATION.md](AUTHORIZATION.md).
 
 Общие свойства команд создания пользователя (`Setup`, `Register`,
 `CreateUser`):
@@ -59,16 +68,20 @@
   замыслу доступен анонимно до создания первого администратора.
 
 **Контракт конвейера.**
-`IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>>` →
+`IPipeline<SetupCommand, Result<SetupResult, PipelineError>>` →
+`AuthorizationDecorator<SetupCommand, SetupResult>` (политика `[AllowAnonymous]`,
+checker не требуется и не вызывается) →
 `ValidationDecorator<SetupCommand, SetupResult>` →
-`ValidatedCommandHandlerAdapter<SetupCommand, SetupResult>` →
+`CommandHandlerAdapter<SetupCommand, SetupResult>` →
 `ICommandHandler<SetupCommand, SetupResult>` (`SetupCommandHandler`).
 Валидатор — `SetupCommandValidator : UserCreationValidator<SetupCommand>`.
 
 **Последовательность действий.**
 
 1. `ValidationDecorator` вызывает `SetupCommandValidator`. Ошибки полей
-   возвращаются снаружи как `ValidationFailed`; обработчик не вызывается.
+   возвращаются как `PipelineError.ValidationFailed` в ветке ошибки внешнего
+   `Result`; обработчик не вызывается. До валидации `AuthorizationDecorator`
+   с анонимной политикой пропускает вызов без обращения к checker-у.
 2. `SetupCommandHandler.HandleAsync` проверяет `command` на `null`, затем
    проверяет отмену и фиксирует `createdAtUtc = TimeProvider.GetUtcNow()`.
 3. Обработчик вызывает
@@ -101,13 +114,14 @@
    созданного `User` вызывается
    `UserProfileMapper.MapCreated(administrator, UserRole.Admin)`; успешный
    результат — `UserDto`, нарушение профиля переводится в
-   `InitialSetupFailed` с соответствующей причиной. Внешний адаптер помещает
-   `SetupResult` в успешный вариант `Result<SetupResult, ValidationFailed>`.
+   `InitialSetupFailed` с соответствующей причиной. Адаптер помещает
+   `SetupResult` в успешный вариант `Result<SetupResult, PipelineError>`.
 
 ```mermaid
 sequenceDiagram
     actor Caller as Вызывающий код
     participant Pipeline as IPipeline
+    participant Auth as AuthorizationDecorator (AllowAnonymous)
     participant Validator as ValidationDecorator
     participant Handler as SetupCommandHandler
     participant Service as InitialSetupService
@@ -115,10 +129,11 @@ sequenceDiagram
     participant Identity as UserManager
     participant DB as PostgreSQL
     Caller->>Pipeline: ExecuteAsync(SetupCommand, ct)
-    Pipeline->>Validator: ExecuteAsync
+    Pipeline->>Auth: ExecuteAsync (checker не требуется)
+    Auth->>Validator: ExecuteAsync
     Note over Validator: SetupCommandValidator
     alt ошибки валидации
-        Validator-->>Caller: ValidationFailed
+        Validator-->>Caller: PipelineError.ValidationFailed
     else ввод корректен
         Validator->>Handler: HandleAsync
         Handler->>Handler: null, отмена, TimeProvider.GetUtcNow
@@ -167,7 +182,11 @@ sequenceDiagram
 
 **Результаты.** `SetupResult` объявлен в `SetupCommand.cs` и содержит
 варианты `UserDto`, `SetupAlreadyInitialized` и `InitialSetupFailed`.
-`ValidationFailed` возможен только во внешнем `Result`.
+`PipelineError.ValidationFailed` возможен только в ветке ошибки внешнего
+`Result<SetupResult, PipelineError>`.
+Ошибки конвейера (`ValidationFailed`, `Unauthenticated`, `Forbidden`) находятся
+в ветке `PipelineError` внешнего `Result<SetupResult, PipelineError>`;
+`SetupResult` — в успешной ветке.
 
 | Вариант | Когда возвращается |
 |---|---|
@@ -256,16 +275,19 @@ sequenceDiagram
   `ux_users_normalized_email` и `ux_users_normalized_user_name`.
 
 **Контракт конвейера.**
-`IPipeline<RegisterCommand, Result<RegisterResult, ValidationFailed>>` →
+`IPipeline<RegisterCommand, Result<RegisterResult, PipelineError>>` →
+`AuthorizationDecorator<RegisterCommand, RegisterResult>` (политика
+`[AllowAnonymous]`, checker не требуется и не вызывается) →
 `ValidationDecorator<RegisterCommand, RegisterResult>` →
-`ValidatedCommandHandlerAdapter<RegisterCommand, RegisterResult>` →
+`CommandHandlerAdapter<RegisterCommand, RegisterResult>` →
 `ICommandHandler<RegisterCommand, RegisterResult>` (`RegisterCommandHandler`).
 Валидатор — `RegisterCommandValidator : UserCreationValidator<RegisterCommand>`.
 
 **Последовательность действий.**
 
 1. `ValidationDecorator` проверяет команду `RegisterCommandValidator`; при
-   ошибках возвращается внешний `ValidationFailed`.
+   ошибках в ветке ошибки внешнего `Result` возвращается
+   `PipelineError.ValidationFailed`.
 2. `RegisterCommandHandler.HandleAsync` проверяет `command` на `null`,
    проверяет отмену, фиксирует `createdAtUtc = TimeProvider.GetUtcNow()`.
 3. Обработчик вызывает
@@ -301,6 +323,7 @@ sequenceDiagram
 sequenceDiagram
     actor Caller as Вызывающий код
     participant Pipeline as IPipeline
+    participant Auth as AuthorizationDecorator (AllowAnonymous)
     participant Validator as ValidationDecorator
     participant Handler as RegisterCommandHandler
     participant Service as UserRegistrationService
@@ -308,10 +331,11 @@ sequenceDiagram
     participant Identity as UserManager
     participant DB as PostgreSQL
     Caller->>Pipeline: ExecuteAsync(RegisterCommand, ct)
-    Pipeline->>Validator: ExecuteAsync
+    Pipeline->>Auth: ExecuteAsync (checker не требуется)
+    Auth->>Validator: ExecuteAsync
     Note over Validator: RegisterCommandValidator
     alt ошибки валидации
-        Validator-->>Caller: ValidationFailed
+        Validator-->>Caller: PipelineError.ValidationFailed
     else ввод корректен
         Validator->>Handler: HandleAsync
         Handler->>Handler: null, отмена, TimeProvider.GetUtcNow
@@ -408,9 +432,11 @@ sequenceDiagram
 ### CreateUser — административное создание пользователя
 
 **Назначение.** Действующий активный администратор создаёт пользователя с
-запрошенной ролью `User` или `Admin`. Полномочия не берутся из claims или
-сессии: из `ICurrentUser` приходит только идентификатор вызывающего, а его
-активность и роли читаются из БД внутри транзакции создания. Новый
+запрошенной ролью `User` или `Admin`. Сначала `AuthorizationDecorator`
+проверяет полный доверенный контекст и `Users.Create` по claims, затем
+handler при роли `Admin` требует `Users.CreateAdmin`. Активность и
+единственная точная роль `Admin` всё равно читаются из БД внутри транзакции
+создания. Новый
 пользователь, в том числе администратор, не получает сессию и может сразу
 выполнять `CreateUser`, если ему назначена роль `Admin`.
 
@@ -422,54 +448,75 @@ sequenceDiagram
 
 **Предусловия.**
 
+- Вызывающий аутентифицирован с полным доверенным контекстом
+  (`IPermissionChecker.IsAuthenticated`), иначе `AuthorizationDecorator`
+  возвращает `PipelineError.Unauthenticated` до валидации и handler-а.
+  Контекст должен иметь разрешение `Users.Create`, иначе —
+  `PipelineError.Forbidden` до валидации и handler-а.
 - В `ICurrentUser.UserId` есть непустой идентификатор вызывающего. Если
-  `UserId` равен `null` или `Guid.Empty`, возвращается
+  `UserId` равен `null` или `Guid.Empty`, handler возвращает бизнес-вариант
   `CreateUserResult.Unauthenticated` без обращения к БД. `SessionId` в этой
   проверке не участвует.
+- Если запрошена роль `Admin`, у доверенного контекста должно быть
+  разрешение `Users.CreateAdmin`; иначе handler возвращает бизнес-вариант
+  `CreateUserResult.Forbidden` до вызова порта и БД. Для роли `User` это
+  условие не проверяется.
 - В `identity.users` существует активная запись вызывающего, и ей назначена
   ровно одна роль с точным исходным именем `Admin`. Иначе возвращается
-  `CreateUserResult.Forbidden` без раскрытия причины.
+  бизнес-вариант `CreateUserResult.Forbidden` без раскрытия причины.
 - Целевая роль (та же, что запрошена) существует в `identity.roles` с точным
   исходным именем. Если удалена роль `Admin`, каскадно удаляются и
   назначения, поэтому вызывающий перестаёт быть администратором и получает
   `Forbidden` ещё до проверки целевой роли.
 
 **Контракт конвейера.**
-`IPipeline<CreateUserCommand, Result<CreateUserResult, ValidationFailed>>` →
+`IPipeline<CreateUserCommand, Result<CreateUserResult, PipelineError>>` →
+`AuthorizationDecorator<CreateUserCommand, CreateUserResult>` (политика
+`[RequirePermission(IdentityPermissions.Users.Create)]`: `IsAuthenticated`,
+затем `HasPermission(Users.Create)`) →
 `ValidationDecorator<CreateUserCommand, CreateUserResult>` →
-`ValidatedCommandHandlerAdapter<CreateUserCommand, CreateUserResult>` →
+`CommandHandlerAdapter<CreateUserCommand, CreateUserResult>` →
 `ICommandHandler<CreateUserCommand, CreateUserResult>` (`CreateUserCommandHandler`).
 Валидатор — `CreateUserCommandValidator : UserCreationValidator<CreateUserCommand>`
 с дополнительным правилом `role`.
 
 **Последовательность действий.**
 
-1. `ValidationDecorator` вызывает `CreateUserCommandValidator`: общие
-   правила профиля и пароля, затем правило роли. Ошибки дают внешний
-   `ValidationFailed` до обращения к `ICurrentUser` и БД.
-2. `CreateUserCommandHandler.HandleAsync` проверяет `command` на `null`, затем
-   проверяет отмену. Предотменённый токен даёт
-   `OperationCanceledException` даже при отсутствии аутентификации.
-3. Обработчик читает `_currentUser.UserId`. Если значение отсутствует или
-   равно `Guid.Empty`, возвращается `CreateUserResult.Unauthenticated`
-   (без `TimeProvider` и без вызова порта).
-4. Обработчик фиксирует `createdAtUtc = TimeProvider.GetUtcNow()` и вызывает
+1. `AuthorizationDecorator` проверяет личность и `Users.Create`. При отказе
+   возвращается `PipelineError.Unauthenticated` или `PipelineError.Forbidden`;
+   валидатор и handler не вызываются (даже для невалидной команды).
+2. `ValidationDecorator` вызывает `CreateUserCommandValidator`: общие
+   правила профиля и пароля, затем правило роли. Ошибки дают
+   `PipelineError.ValidationFailed` в ветке ошибки внешнего `Result` до
+   обращения к `ICurrentUser`, handler-у и БД.
+3. `CreateUserCommandHandler.HandleAsync` проверяет `command` на `null`, затем
+   проверяет отмену. Предотменённый токен даёт `OperationCanceledException`;
+   при прямом вызове handler-а предотмена имеет приоритет над бизнес-отказом.
+4. Обработчик читает `_currentUser.UserId`. Если значение отсутствует или
+   равно `Guid.Empty`, возвращается бизнес-вариант
+   `CreateUserResult.Unauthenticated` (без `TimeProvider` и без вызова порта).
+5. Если `command.Role == UserRole.Admin` и
+   `!_permissionChecker.HasPermission(IdentityPermissions.Users.CreateAdmin)` —
+   возвращается бизнес-вариант `CreateUserResult.Forbidden` до `TimeProvider`
+   и вызова порта. Для роли `User` проверка `CreateAdmin` не выполняется;
+   `Users.Create` здесь не дублируется.
+6. Обработчик фиксирует `createdAtUtc = TimeProvider.GetUtcNow()` и вызывает
    `IUserRegistrationService.CreateAsAdministratorAsync(administratorId, command, command.Role, createdAtUtc, ct)`.
-5. `UserRegistrationService` проверяет аргументы (`account` не `null`;
+7. `UserRegistrationService` проверяет аргументы (`account` не `null`;
    пустой `administratorId` или неизвестная роль — `ArgumentException`),
    проверяет отмену и открывает явную EF-транзакцию.
-6. `LockAndCheckAdministratorAsync` выполняет `SELECT is_active FROM identity.users WHERE id = @id FOR UPDATE`.
-   Если строка не найдена или не активна — `Forbidden`. Затем отдельным
+8. `LockAndCheckAdministratorAsync` выполняет `SELECT is_active FROM identity.users WHERE id = @id FOR UPDATE`.
+   Если строка не найдена или не активна — бизнес-`Forbidden`. Затем отдельным
    запросом читает `r.name` из `identity.user_roles` и `identity.roles` с
    `FOR SHARE OF ur, r`. Требуется ровно одна роль, распознанная как
    `UserRole.Admin`. Иначе — `Forbidden`. Блокировки удерживаются до конца
    транзакции.
-7. После успешной проверки вызывается тот же `CreateAndCommitAsync`, что и в
+9. После успешной проверки вызывается тот же `CreateAndCommitAsync`, что и в
    `Register`, но с запрошенной ролью: `User.Create`, `UserAccountWriter`
    (создание через `UserManager`, `FOR SHARE` на целевой роли, точная
    проверка её имени, `AddToRoleAsync`, `SaveChangesAsync`), разбор дублей и
    откатов. Commit — только при успешной записи.
-8. Обработчик читает `AdministrativeUserCreationResult`: `User` превращается
+10. Обработчик читает `AdministrativeUserCreationResult`: `User` превращается
    в `UserDto` через `UserProfileMapper.MapRegistered(user, command.Role)`,
    `Forbidden` — в `CreateUserResult.Forbidden`, остальные варианты
    переходят как есть. Нарушение профиля созданной записи —
@@ -479,6 +526,8 @@ sequenceDiagram
 sequenceDiagram
     actor Caller as Вызывающий код
     participant Pipeline as IPipeline
+    participant Auth as AuthorizationDecorator
+    participant Checker as IPermissionChecker
     participant Validator as ValidationDecorator
     participant Handler as CreateUserCommandHandler
     participant Current as ICurrentUser
@@ -486,30 +535,44 @@ sequenceDiagram
     participant Writer as UserAccountWriter
     participant DB as PostgreSQL
     Caller->>Pipeline: ExecuteAsync(CreateUserCommand, ct)
-    Pipeline->>Validator: ExecuteAsync
+    Pipeline->>Auth: ExecuteAsync
+    Auth->>Checker: IsAuthenticated
+    alt нет полного доверенного контекста
+        Auth-->>Caller: PipelineError.Unauthenticated
+    else контекст подтверждён
+        Auth->>Checker: HasPermission("identity.users.create")
+        alt разрешения Users.Create нет
+            Auth-->>Caller: PipelineError.Forbidden (валидатор и handler не вызываются)
+        else Users.Create есть
+    Auth->>Validator: ExecuteAsync
     Note over Validator: CreateUserCommandValidator<br/>профиль, пароль, роль
     alt ошибки валидации
-        Validator-->>Caller: ValidationFailed
+        Validator-->>Caller: PipelineError.ValidationFailed
     else ввод корректен
         Validator->>Handler: HandleAsync
         Handler->>Handler: null, отмена
         Handler->>Current: UserId
         Current-->>Handler: Guid или null
         alt UserId отсутствует или Guid.Empty
-            Handler-->>Caller: CreateUserResult.Unauthenticated
+            Handler-->>Caller: бизнес-CreateUserResult.Unauthenticated
         else UserId задан
+            alt Role == Admin и нет Users.CreateAdmin
+                Handler->>Checker: HasPermission("identity.users.create-admin")
+                Checker-->>Handler: false
+                Handler-->>Caller: бизнес-CreateUserResult.Forbidden (порт не вызывается)
+            else роль User или CreateAdmin есть
             Handler->>Handler: TimeProvider.GetUtcNow
             Handler->>Service: CreateAsAdministratorAsync(administratorId, account, role, createdAtUtc, ct)
             Service->>DB: BEGIN
             Service->>DB: SELECT is_active FROM identity.users WHERE id = @id FOR UPDATE
             alt вызывающий не найден или неактивен
                 Service-->>Handler: AdministrativeUserCreationResult.Forbidden
-                Handler-->>Caller: CreateUserResult.Forbidden
+                Handler-->>Caller: бизнес-CreateUserResult.Forbidden
             else вызывающий активен
                 Service->>DB: SELECT r.name JOIN user_roles, roles FOR SHARE OF ur, r
                 alt ролей не одна или это не Admin
                     Service-->>Handler: AdministrativeUserCreationResult.Forbidden
-                    Handler-->>Caller: CreateUserResult.Forbidden
+                    Handler-->>Caller: бизнес-CreateUserResult.Forbidden
                 else вызывающий — активный Admin
                     Service->>Service: User.Create
                     Service->>Writer: CreateAsync(user, password, role, ct)
@@ -528,6 +591,9 @@ sequenceDiagram
                     end
                 end
             end
+            end
+        end
+    end
         end
     end
 ```
@@ -538,17 +604,21 @@ sequenceDiagram
 |---|---|
 | `IUserRegistrationService` | проверка полномочий и атомарное создание пользователя; реализация `UserRegistrationService` |
 | `ICurrentUser` | идентификатор вызывающего из доверенных claims; реализация `CurrentUser` |
+| `IPermissionChecker` | условная проверка `Users.CreateAdmin` при запросе роли `Admin`; для анонимного/неполного контекста и неизвестных имён возвращает `false` |
 | `TimeProvider` | момент создания учётной записи |
 
-**Результаты.** `CreateUserResult` объявлен в `CreateUserCommand.cs`:
+**Результаты.** Внешний результат — `Result<CreateUserResult, PipelineError>`.
+Ветка `PipelineError` содержит `Unauthenticated`/`Forbidden` конвейера и
+`ValidationFailed`; в успешной ветке находится бизнес-`CreateUserResult`,
+объявленный в `CreateUserCommand.cs`:
 `UserDto`, `CreateUserResult.Unauthenticated`, `CreateUserResult.Forbidden`,
 `RegistrationConflict`, `RegistrationRoleUnavailable`.
 
 | Вариант | Когда возвращается |
 |---|---|
 | `UserDto` | пользователь с запрошенной ролью создан и транзакция зафиксирована |
-| `CreateUserResult.Unauthenticated` | `ICurrentUser.UserId` равен `null` или `Guid.Empty`; БД не затрагивается |
-| `CreateUserResult.Forbidden` | вызывающий отсутствует, неактивен, имеет не ровно одну роль или его единственная роль не `Admin`; запись не начинается |
+| `CreateUserResult.Unauthenticated` | поздний/внутренний бизнес-вариант: `ICurrentUser.UserId` равен `null` или `Guid.Empty` в handler-е; порт и БД не затрагиваются. Через стандартный конвейер анонимный вызов раньше отклоняет декоратор как `PipelineError.Unauthenticated` |
+| `CreateUserResult.Forbidden` | бизнес-вариант: (1) handler при `Role == Admin` не получил `Users.CreateAdmin` — порт не вызывается; либо (2) вызывающий отсутствует, неактивен, имеет не ровно одну роль или его единственная роль не `Admin` — транзакционная проверка, запись не начинается. Не `PipelineError.Forbidden` |
 | `RegistrationConflict` | дубль нормализованного email или username |
 | `RegistrationRoleUnavailable` | целевая роль отсутствует, её исходное имя не совпадает с каноническим или `AddToRoleAsync` не сработал |
 
@@ -561,11 +631,13 @@ sequenceDiagram
 |---|---|---|
 | `role` | значение должно быть известно `UserRoleExtensions.TryGetRoleName` (только `Admin` или `User`; неизвестные и составные значения отклоняются) | «Укажите одну из ролей: Admin или User.» |
 
-**Бизнес-отказы.** `Unauthenticated` — нет идентификатора вызывающего;
-`Forbidden` — нет активной записи с единственной ролью `Admin` (в том
-числе после удаления роли `Admin`); `RegistrationConflict` и
-`RegistrationRoleUnavailable` — как в `Register`. Авторизация выполняется
-раньше проверки целевой роли. При прямом вызове порта с `null`-учёткой,
+**Бизнес-отказы.** `CreateUserResult.Unauthenticated` — нет идентификатора
+вызывающего; `CreateUserResult.Forbidden` — нет условного `Users.CreateAdmin`
+при роли `Admin` либо в БД нет активной записи с единственной ролью `Admin`
+(в том числе после удаления роли `Admin`); `RegistrationConflict` и
+`RegistrationRoleUnavailable` — как в `Register`. Предварительная
+авторизация (`PipelineError.Unauthenticated`/`Forbidden`) выполняется в
+декораторе до валидации. При прямом вызове порта с `null`-учёткой,
 пустым `administratorId` или неизвестной ролью — стандартные
 `ArgumentNullException`/`ArgumentException`; обработчик получает уже
 проверенную команду и непустой идентификатор.
@@ -576,8 +648,10 @@ sequenceDiagram
 `FOR SHARE OF ur, r` на его назначениях и строках ролей, `FOR SHARE` на
 строке целевой роли (в `UserAccountWriter`). Параллельные команды одного
 администратора выполняются последовательно; разные администраторы не
-блокируют друг друга. `Forbidden` возвращается до записи и не требует
-очистки контекста. При успехе в одной транзакции добавляются
+блокируют друг друга. Бизнес-`Forbidden` транзакционной проверки
+возвращается до записи и не требует очистки контекста; отказы конвейера и
+условный `Forbidden` handler-а происходят до вызова порта. При успехе в одной
+транзакции добавляются
 `identity.users` и `identity.user_roles`; `identity.sessions` не
 затрагивается. При любом выходе без commit — откат; `ChangeTracker.Clear()`
 выполняется в `finally`, если commit не состоялся. Доказательство удержания
@@ -590,10 +664,13 @@ sequenceDiagram
   [CreateUserCommandValidator.cs](../Application/Features/CreateUser/CreateUserCommandValidator.cs),
   [UserRegistrationService.cs](../Infrastructure/Registration/UserRegistrationService.cs),
   [UserAccountWriter.cs](../Infrastructure/Registration/UserAccountWriter.cs),
-  [UserRoleExtensions.cs](../Domain/Roles/UserRoleExtensions.cs).
+  [UserRoleExtensions.cs](../Domain/Roles/UserRoleExtensions.cs),
+  [IdentityPermissions.cs](../Application/Authorization/IdentityPermissions.cs),
+  [PermissionChecker.cs](../Infrastructure/Authorization/PermissionChecker.cs).
 - Unit-тесты: [CreateUserCommandTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/CreateUser/CreateUserCommandTests.cs),
   [CreateUserCommandHandlerTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/CreateUser/CreateUserCommandHandlerTests.cs),
-  [RegistrationPipelineTests.cs](../../../../tests/Anonymizer.Identity.Tests/Infrastructure/DependencyInjection/RegistrationPipelineTests.cs).
+  [RegistrationPipelineTests.cs](../../../../tests/Anonymizer.Identity.Tests/Infrastructure/DependencyInjection/RegistrationPipelineTests.cs),
+  [IdentityAuthorizationPipelineTests.cs](../../../../tests/Anonymizer.Identity.Tests/Infrastructure/DependencyInjection/IdentityAuthorizationPipelineTests.cs).
 - Интеграционные тесты: [IdentityRegistrationTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/IdentityRegistrationTests.cs)
   (роли `User`/`Admin`, новый администратор, анонимный и обычный
   пользователь, деактивированный администратор),
@@ -601,7 +678,10 @@ sequenceDiagram
   (гонки, неверный регистр роли, отсутствие роли `Admin`, лишняя роль,
   удержание блокировок, сбой сохранения),
   [IdentityAuthenticationTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/IdentityAuthenticationTests.cs)
-  (реальный `CurrentUser` с доверенными claims).
+  (реальный `CurrentUser` с доверенными claims),
+  [IdentityAuthorizationTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/IdentityAuthorizationTests.cs)
+  (реальная цепочка `Admin`/`User`, смена и деактивация роли, устаревшие
+  claims против транзакционной проверки, `PipelineError` до валидации).
 
 ### Login — вход по email и паролю
 
@@ -626,9 +706,11 @@ sequenceDiagram
 - Применены миграции схемы `identity`.
 
 **Контракт конвейера.**
-`IPipeline<LoginCommand, Result<LoginResult, ValidationFailed>>` →
+`IPipeline<LoginCommand, Result<LoginResult, PipelineError>>` →
+`AuthorizationDecorator<LoginCommand, LoginResult>` (политика
+`[AllowAnonymous]`, checker не требуется и не вызывается) →
 `ValidationDecorator<LoginCommand, LoginResult>` →
-`ValidatedCommandHandlerAdapter<LoginCommand, LoginResult>` →
+`CommandHandlerAdapter<LoginCommand, LoginResult>` →
 `ICommandHandler<LoginCommand, LoginResult>` (`LoginCommandHandler`).
 Валидатор — `LoginCommandValidator` (не наследует `UserCreationValidator`).
 
@@ -636,7 +718,8 @@ sequenceDiagram
 
 1. `ValidationDecorator` проверяет `LoginCommandValidator`: email (обязателен,
    не длиннее 320, корректный формат) и пароль (не пустой, не длиннее 128;
-   минимальная длина 12 на входе не проверяется).
+   минимальная длина 12 на входе не проверяется). Ошибки дают
+   `PipelineError.ValidationFailed` в ветке ошибки внешнего `Result`.
 2. `LoginCommandHandler.HandleAsync` проверяет `command` на `null`, проверяет
    отмену и вызывает `IUserRepository.FindByEmailAsync(command.Email, ct)`.
    `UserRepository` нормализует email через `ILookupNormalizer.NormalizeEmail`
@@ -675,13 +758,14 @@ sequenceDiagram
 7. Обработчик читает `SessionIssueResult`: `Issued` становится
    `LoginResult.Authenticated(dto, token, expiresAtUtc)`; `CredentialsChanged` —
    `LoginResult.InvalidCredentials("Учётные данные изменились во время входа.")`.
-8. Внешний адаптер помещает `LoginResult` в успешный вариант
-   `Result<LoginResult, ValidationFailed>`.
+8. Адаптер помещает `LoginResult` в успешный вариант
+   `Result<LoginResult, PipelineError>`.
 
 ```mermaid
 sequenceDiagram
     actor Caller as Вызывающий код
     participant Pipeline as IPipeline
+    participant Auth as AuthorizationDecorator (AllowAnonymous)
     participant Validator as ValidationDecorator
     participant Handler as LoginCommandHandler
     participant Users as IUserRepository
@@ -690,10 +774,11 @@ sequenceDiagram
     participant Issuer as SessionIssuer
     participant DB as PostgreSQL
     Caller->>Pipeline: ExecuteAsync(LoginCommand, ct)
-    Pipeline->>Validator: ExecuteAsync
+    Pipeline->>Auth: ExecuteAsync (checker не требуется)
+    Auth->>Validator: ExecuteAsync
     Note over Validator: LoginCommandValidator
     alt ошибки валидации
-        Validator-->>Caller: ValidationFailed
+        Validator-->>Caller: PipelineError.ValidationFailed
     else ввод корректен
         Validator->>Handler: HandleAsync
         Handler->>Handler: null, отмена
@@ -826,26 +911,34 @@ claims. Запрос не принимает параметров: иденти�
 
 - В текущем HTTP-контексте есть аутентифицированный `ClaimsPrincipal` с
   корректными непустыми GUID в claims `ClaimTypes.NameIdentifier` и
-  `session_id` (или тест подменил `ICurrentUser`). Без аутентификации
-  возвращается `Unauthenticated`; `SessionId` обработчиком не проверяется.
+  `session_id`, а также известной ролью в claim `ClaimTypes.Role` (или тест
+  подменил `ICurrentUser`). Политика `[RequireAuthentication]` проверяется
+  `AuthorizationDecorator` до handler-а: без полного доверенного контекста
+  возвращается `PipelineError.Unauthenticated`, профиль не читается.
 - Пользователь с этим идентификатором существует, активен, имеет ровно одну
   известную роль и согласованный профиль. Иначе — `ProfileUnavailable` с
   внутренней причиной.
 
-**Контракт конвейера.** `IPipeline<GetCurrentUserQuery, GetCurrentUserResult>`
-→ `QueryHandlerAdapter<GetCurrentUserQuery, GetCurrentUserResult>` →
+**Контракт конвейера.**
+`IPipeline<GetCurrentUserQuery, Result<GetCurrentUserResult, PipelineError>>`
+→ `AuthorizationDecorator<GetCurrentUserQuery, GetCurrentUserResult>`
+(политика `[RequireAuthentication]`) → `QueryHandlerAdapter<GetCurrentUserQuery, GetCurrentUserResult>` →
 `IQueryHandler<GetCurrentUserQuery, GetCurrentUserResult>`
-(`GetCurrentUserQueryHandler`). Валидатора, `ValidationDecorator` и внешнего
-`Result<..., ValidationFailed>` нет.
+(`GetCurrentUserQueryHandler`). Валидатора и `ValidationDecorator` нет;
+внешний `Result<GetCurrentUserResult, PipelineError>` создаёт адаптер.
 
 **Последовательность действий.**
 
-1. Вызывающий код разрешает `IPipeline<GetCurrentUserQuery, GetCurrentUserResult>`
-   и вызывает `ExecuteAsync(new GetCurrentUserQuery(), ct)`. Отменённый токен
-   проверяется в обработчике до обращения к профилю.
-2. `GetCurrentUserQueryHandler.HandleAsync` проверяет `query` на `null` и
+1. Вызывающий код разрешает
+   `IPipeline<GetCurrentUserQuery, Result<GetCurrentUserResult, PipelineError>>`
+   и вызывает `ExecuteAsync(new GetCurrentUserQuery(), ct)`.
+   `AuthorizationDecorator` при неполном/анонимном контексте возвращает
+   `PipelineError.Unauthenticated` до вызова handler-а и чтения профиля.
+2. `GetCurrentUserQueryHandler.HandleAsync` (при пропущенном декоратором
+   полном контексте или прямом вызове) проверяет `query` на `null` и
    отмену, читает `ICurrentUser.UserId`. Если значение отсутствует, сразу
-   возвращается `GetCurrentUserResult.Unauthenticated` без обращения к БД.
+   возвращается бизнес-вариант `GetCurrentUserResult.Unauthenticated` без
+   обращения к БД.
 3. Иначе вызывается `IUserProfileReader.GetByIdAsync(userId, ct)`.
    `UserProfileReader` одной `AsNoTracking`-проекцией читает пользователя и
    подзапросом имена его ролей в `UserProfile`; `PasswordHash` и служебные
@@ -866,13 +959,20 @@ claims. Запрос не принимает параметров: иденти�
 sequenceDiagram
     actor Caller as Вызывающий код
     participant Pipeline as IPipeline
+    participant Auth as AuthorizationDecorator
+    participant Checker as IPermissionChecker
     participant Adapter as QueryHandlerAdapter
     participant Handler as GetCurrentUserQueryHandler
     participant Current as ICurrentUser
     participant Reader as IUserProfileReader
     participant DB as PostgreSQL
     Caller->>Pipeline: ExecuteAsync(GetCurrentUserQuery, ct)
-    Pipeline->>Adapter: ExecuteAsync
+    Pipeline->>Auth: ExecuteAsync
+    Auth->>Checker: IsAuthenticated
+    alt нет полного доверенного контекста
+        Auth-->>Caller: PipelineError.Unauthenticated (профиль не читается)
+    else контекст подтверждён
+    Auth->>Adapter: ExecuteAsync
     Adapter->>Handler: HandleAsync
     Handler->>Handler: null, отмена
     Handler->>Current: UserId
@@ -897,27 +997,31 @@ sequenceDiagram
             end
         end
     end
+    end
 ```
 
 **Зависимости обработчика.**
 
 | Зависимость | Назначение |
 |---|---|
-| `ICurrentUser` | идентификаторы из доверенных claims; реализация `CurrentUser` поверх `IHttpContextAccessor` |
+| `ICurrentUser` | `UserId`, `SessionId`, `Role`, `IsAuthenticated` из доверенных claims; реализация `CurrentUser` поверх `IHttpContextAccessor` |
 | `IUserProfileReader` | чтение профиля и ролей без отслеживания; реализация `UserProfileReader` |
 
-**Результаты.** `GetCurrentUserResult` объявлен в `GetCurrentUserQuery.cs` и
-содержит `UserDto`, `Unauthenticated` и `ProfileUnavailable(string Message)`.
-Внешней обёртки `Result` нет.
+**Результаты.** Внешний результат — `Result<GetCurrentUserResult, PipelineError>`:
+ветка `PipelineError` содержит `Unauthenticated` (политика требует только
+личность), `ValidationFailed` не создаётся. В успешной ветке находится
+бизнес-`GetCurrentUserResult`, объявленный в `GetCurrentUserQuery.cs` и
+содержащий `UserDto`, `Unauthenticated` и `ProfileUnavailable(string Message)`.
 
 | Вариант | Когда возвращается |
 |---|---|
 | `UserDto` | пользователь найден, активен, профиль и роль согласованы |
-| `GetCurrentUserResult.Unauthenticated` | `ICurrentUser.UserId` отсутствует |
+| `GetCurrentUserResult.Unauthenticated` | поздний/внутренний бизнес-вариант: `ICurrentUser.UserId` отсутствует в handler-е (прямой вызов или нестандартный checker); через стандартный конвейер неполный контекст раньше даёт `PipelineError.Unauthenticated`. Не `PipelineError` |
 | `GetCurrentUserResult.ProfileUnavailable(Message)` | профиль не найден, деактивирован, роли или обязательные поля повреждены; `Message` — внутренняя причина без персональных данных |
 
 **Ошибки валидации.** Отсутствуют: валидатора у запроса нет,
-`ValidationFailed` не формируется.
+`ValidationFailed` не формируется. Отказ `AuthorizationDecorator` —
+`PipelineError.Unauthenticated` в ветке ошибки внешнего `Result`.
 
 **Бизнес-отказы.** `Unauthenticated` и `ProfileUnavailable`. Будущий
 HTTP-слой должен логировать `ProfileUnavailable.Message` без персональных
@@ -938,13 +1042,16 @@ HTTP-слой должен логировать `ProfileUnavailable.Message` б�
   [UserProfileReader.cs](../Infrastructure/Persistence/Repositories/UserProfileReader.cs),
   [UserProfile.cs](../Application/Users/Profiles/UserProfile.cs),
   [CurrentUser.cs](../Infrastructure/Authentication/CurrentUser.cs),
-  [IdentityClaimTypes.cs](../Infrastructure/Authentication/IdentityClaimTypes.cs).
+  [IdentityClaimTypes.cs](../Infrastructure/Authentication/IdentityClaimTypes.cs),
+  [PermissionChecker.cs](../Infrastructure/Authorization/PermissionChecker.cs),
+  [AuthorizationDecorator`2.cs](../../../../BuildingBlocks/Anonymizer.BuildingBlocks/Pipeline/Decorators/AuthorizationDecorator%602.cs).
 - Unit-тесты: [GetCurrentUserQueryHandlerTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/GetCurrentUser/GetCurrentUserQueryHandlerTests.cs),
   [UserProfileMapperTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Users/Profiles/UserProfileMapperTests.cs),
   [UserDtoTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Users/Profiles/UserDtoTests.cs),
   [UserProfileTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Users/Profiles/UserProfileTests.cs),
   [CurrentUserTests.cs](../../../../tests/Anonymizer.Identity.Tests/Infrastructure/Authentication/CurrentUserTests.cs),
-  [IdentityServiceCollectionExtensionsTests.cs](../../../../tests/Anonymizer.Identity.Tests/Infrastructure/DependencyInjection/IdentityServiceCollectionExtensionsTests.cs).
+  [IdentityServiceCollectionExtensionsTests.cs](../../../../tests/Anonymizer.Identity.Tests/Infrastructure/DependencyInjection/IdentityServiceCollectionExtensionsTests.cs),
+  [IdentityAuthorizationPipelineTests.cs](../../../../tests/Anonymizer.Identity.Tests/Infrastructure/DependencyInjection/IdentityAuthorizationPipelineTests.cs).
 - Интеграционные тесты: [IdentityAuthenticationTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/IdentityAuthenticationTests.cs)
   (`GetCurrentUser_WithTrustedClaims_ReturnsProfileDto`),
   [IdentityPersistenceTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/IdentityPersistenceTests.cs)

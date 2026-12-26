@@ -17,6 +17,18 @@
 > Где исторический текст ниже противоречит ADR-0004 и
 > `docs/CONVENTIONS.md` (раздел «IPipeline, адаптеры и декораторы»), действует
 > новая норма.
+>
+> **Актуализация от 2026-12-27.** Внешний контракт CQRS дополнительно
+> изменён [ADR-0005](decisions/ADR-0005-authorization-and-permissions.md):
+> любая команда или запрос возвращают
+> `IPipeline<TRequest, Result<TResult, PipelineError>>`, где `PipelineError`
+> объединяет `ValidationFailed`, `Unauthenticated` и `Forbidden`;
+> `Result<TResult, ValidationFailed>` как отдельный внешний контракт и
+> операции без `Result` больше не действуют. Промпт ниже сохранён как
+> исторический текст раннего этапа адаптации union; актуальные нормы —
+> [ADR-0005](decisions/ADR-0005-authorization-and-permissions.md),
+> [docs/AUTHORIZATION.md](AUTHORIZATION.md) и действующая редакция
+> [CONVENTIONS.md](CONVENTIONS.md).
 
 ---
 

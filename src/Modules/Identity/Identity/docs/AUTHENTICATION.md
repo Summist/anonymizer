@@ -1,13 +1,17 @@
 # Аутентификация и серверные сессии Identity
 
 Документ описывает, как модуль создаёт и проверяет пароли, выпускает и
-проверяет непрозрачные серверные сессии, читает личность текущего
+проверяет непрозрачные серверные сессии, читает личность и роль текущего
 пользователя из доверенных claims и как в будущем с этим должен работать
-HTTP-слой. Фактическое состояние: пароли, выпуск сессии, проверка сессии и
-адаптер `CurrentUser` реализованы в `Domain`, `Application` и
-`Infrastructure`; HTTP-обработчик аутентификации, cookie, middleware и
-эндпоинты **не реализованы**. Все пароли, токены и идентификаторы ниже —
-синтетические плейсхолдеры.
+HTTP-слой. Фактическое состояние: пароли, выпуск сессии, проверка сессии с
+актуальной ролью и адаптер `CurrentUser` (`UserId?`, `SessionId?`, `Role?`,
+`IsAuthenticated`) реализованы в `Domain`, `Application` и `Infrastructure`;
+системная авторизация конвейера и `PermissionChecker` описаны в
+[AUTHORIZATION.md](AUTHORIZATION.md) и общей
+[docs/AUTHORIZATION.md](../../../../../docs/AUTHORIZATION.md).
+HTTP-обработчик аутентификации, cookie, middleware и эндпоинты
+**не реализованы**. Все пароли, токены и идентификаторы ниже — синтетические
+плейсхолдеры.
 
 ## Пароли
 
@@ -27,7 +31,9 @@ HTTP-слой. Фактическое состояние: пароли, выпу
    `PasswordPolicy.IsValidCreation`: не пробельный, длина 12–128 символов,
    без требований к составу. `UserAccountInput` не обрезает пароль.
 2. `SetupCommandHandler`, `RegisterCommandHandler` или
-   `CreateUserCommandHandler` передаёт команду в прикладной порт
+`CreateUserCommandHandler` (после предварительной авторизации и условной
+проверки `Users.CreateAdmin`, см. [AUTHORIZATION.md](AUTHORIZATION.md))
+передаёт команду в прикладной порт
    (`IInitialSetupService` или `IUserRegistrationService`).
 3. Инфраструктурный сервис создаёт доменного `User` через `User.Create`
    (профиль, но не пароль) и вызывает `UserAccountWriter.CreateAsync(user, password, role, ct)`.
@@ -307,8 +313,11 @@ sequenceDiagram
 `SessionValidator` (`internal sealed`, scoped, `Infrastructure/Sessions/SessionValidator.cs`)
 реализует `ISessionValidator`. Зависимости: `IdentityDbContext`,
 `ISessionTokenService`, `TimeProvider`. Порт возвращает
-`Task<Result<ValidatedSession, OperationError>>`; `ValidatedSession(Guid UserId, Guid SessionId)`
-содержит только два идентификатора проверенной сессии.
+`Task<Result<ValidatedSession, OperationError>>`;
+`ValidatedSession(Guid UserId, Guid SessionId, UserRole Role)` содержит
+проверенные идентификаторы сессии и актуальную системную роль владельца из
+БД. Схема БД не менялась: роли уже хранятся в `identity.user_roles` и
+`identity.roles`.
 
 Порядок `ValidateAsync(string? token, CancellationToken ct)`:
 
@@ -317,28 +326,42 @@ sequenceDiagram
    `OperationError(IdentityErrorCodes.InvalidSession, "Сессия недействительна.")`
    без хеширования и обращения к БД.
 3. Вычислить `tokenHash = _tokens.Hash(token!)`.
-4. Одной LINQ-проекцией с `AsNoTracking` выполнить соединение
-   `Sessions` и `Users` по `session.UserId == user.Id`, отфильтровать по
-   `session.TokenHash == tokenHash` и спроецировать `Session` и
-   `OwnerIsActive = user.IsActive` (`SingleOrDefaultAsync`). Хеш пароля,
-   `SecurityStamp`, профиль и роли не загружаются; сущности не отслеживаются.
-   Уникальный индекс `ux_sessions_token_hash` гарантирует не более одной
-   строки.
+4. Одним EF LINQ-запросом с `AsNoTracking`, материализуемым `ToListAsync`:
+   - `Sessions` фильтруются по `session.TokenHash == tokenHash`;
+   - `INNER JOIN` с `Users` по `session.UserId == user.Id` (сессия без
+     пользователя не даёт строки);
+   - `LEFT JOIN` с `UserRoles` по `user.Id == assignment.UserId` и `LEFT JOIN`
+     с `Roles` по `assignment.RoleId == assignedRole.Id` — пользователь без
+     ролей даёт одну строку с `RoleName = null`, а не исчезает из выборки;
+   - проекция: `Session`, `OwnerIsActive = user.IsActive`, `RoleName`
+     (исходное `assignedRole.Name` или `null`).
+   `PasswordHash`, `SecurityStamp` и профиль не загружаются; сущности не
+   отслеживаются.
 5. Проверить отмену после чтения.
-6. Если кандидат `null`, либо `!OwnerIsActive`, либо
-   `!Session.IsActiveAt(_clock.GetUtcNow())` — вернуть тот же единый
-   `InvalidSession`.
-7. Иначе вернуть `ValidatedSession(session.UserId, session.Id)`.
+6. Если `candidates.Count != 1` — вернуть единый `InvalidSession`. Ноль
+   строк означает отсутствие сессии/владельца; больше одной строки —
+   несколько назначений ролей; оба случая неотличимы для клиента.
+7. `UserRoleExtensions.TryParseRoleName(candidate.RoleName, out UserRole role)`:
+   `null`, отсутствующая, неизвестная, числовая, составная или набранная в
+   другом регистре роль — единый `InvalidSession`. `Enum.TryParse` не
+   используется.
+8. Если `!candidate.OwnerIsActive` или
+   `!candidate.Session.IsActiveAt(_clock.GetUtcNow())` — единый
+   `InvalidSession` (неактивный владелец, отзыв или истечение).
+9. Иначе вернуть
+   `ValidatedSession(candidate.Session.UserId, candidate.Session.Id, role)`.
 
 Все причины отказа — отсутствующий, пустой, некорректный по формату,
-неизвестный, отозванный, истёкший токен и неактивный владелец — дают один и
-тот же тип, код `identity.invalid_session` и сообщение «Сессия
-недействительна.». Токен и причина в сообщение не попадают. Валидатор не
-сохраняет личность, не меняет `HttpContext`, не работает с cookie, не
-вызывает `SaveChanges` и не пишет в БД. Поскольку чтение идёт без
-отслеживания, отзыв, истечение или деактивация владельца, зафиксированные
-другим контекстом, видны при следующей валидации в том же экземпляре
-валидатора.
+неизвестный, отозванный, истёкший токен, неактивный владелец, отсутствие
+роли, несколько ролей, неизвестная роль или неверный регистр её имени —
+дают один и тот же тип, код `identity.invalid_session` и сообщение «Сессия
+недействительна.». Токен, причина и имя роли в сообщение не попадают.
+Валидатор не сохраняет личность, не меняет `HttpContext`, не работает с
+cookie, не вызывает `SaveChanges` и не пишет в БД. Поскольку чтение идёт без
+отслеживания и без кеша, отзыв, истечение, деактивация владельца или смена
+его роли, зафиксированные другим контекстом, видны при следующей валидации
+в том же экземпляре валидатора. Роль в `ValidatedSession` — актуальная на
+момент проверки; при следующем запросе она читается снова.
 
 ```mermaid
 sequenceDiagram
@@ -353,47 +376,63 @@ sequenceDiagram
     else формат 43 символа base64url
         Validator->>Tokens: Hash(rawToken)
         Tokens-->>Validator: SHA-256 lower hex
-        Validator->>DB: SELECT session и owner.is_active JOIN, AsNoTracking
-        DB-->>Validator: строка или пусто
+        Validator->>DB: один запрос: Sessions INNER JOIN Users LEFT JOIN UserRoles/Roles, AsNoTracking
+        DB-->>Validator: 0, 1 или несколько строк: Session, OwnerIsActive, RoleName
         Validator->>Validator: проверка отмены
-        alt сессии нет или владелец неактивен или now не раньше ExpiresAtUtc или RevokedAtUtc задан
+        alt строк не ровно одна, или роль отсутствует/неизвестна/другой регистр, или владелец неактивен, или сессия неактивна
             Validator-->>Caller: OperationError identity.invalid_session
-        else сессия активна
-            Validator-->>Caller: ValidatedSession(UserId, SessionId)
+        else ровно одна строка, известная точная роль, активный владелец и активная сессия
+            Validator-->>Caller: ValidatedSession(UserId, SessionId, Role)
         end
     end
 ```
 
-### `CurrentUser`: чтение доверенных claims
+### `CurrentUser`: чтение доверенных claims и роли
 
 `CurrentUser` (`internal sealed`, scoped,
 `Infrastructure/Authentication/CurrentUser.cs`) реализует `ICurrentUser`.
 Зависимость — `IHttpContextAccessor`; `AddIdentityModule` вызывает
-`AddHttpContextAccessor()`. Адаптер:
+`AddHttpContextAccessor()`. Порт отдаёт `Guid? UserId`, `Guid? SessionId`,
+`UserRole? Role`, `bool IsAuthenticated`. Адаптер:
 
 - читает `_httpContextAccessor.HttpContext?.User` при каждом обращении к
-  `UserId` или `SessionId`, ничего не кешируя;
+  любому свойству, ничего не кешируя; публичных setter-ов и методов
+  инициализации нет;
 - использует только основную `ClaimsIdentity` из `HttpContext.User.Identity`.
-  Если она отсутствует или не аутентифицирована, оба значения равны `null`.
-  Если значение отсутствует, некорректно или равно `Guid.Empty`, соответствующий
-  идентификатор равен `null`. Другие личности не дополняют основную;
+  Если она отсутствует или не аутентифицирована, все значения пусты, даже
+  если вторичная личность аутентифицирована; другие личности не дополняют
+  основную;
+- для каждого из трёх типов claims требует **ровно одно** совпадение в
+  основной личности (`StringComparison.Ordinal`). Отсутствие, дублирование,
+  некорректное значение или `Guid.Empty` дают `null`/`false`; при
+  дублировании не берётся ни первое, ни последнее значение;
 - берёт идентификатор пользователя из claim
-  `ClaimTypes.NameIdentifier` (`IdentityClaimTypes.UserId`), а идентификатор
-  сессии — из claim `"session_id"` (`IdentityClaimTypes.SessionId`).
-  `IdentityClaimTypes` — `public static class` в
-  `Infrastructure/Authentication` с двумя константами;
+  `ClaimTypes.NameIdentifier` (`IdentityClaimTypes.UserId`), идентификатор
+  сессии — из claim `"session_id"` (`IdentityClaimTypes.SessionId`), роль —
+  из claim `ClaimTypes.Role` (`IdentityClaimTypes.Role`). `IdentityClaimTypes`
+  — `public static class` в `Infrastructure/Authentication` с тремя
+  константами. Значение роли разбирается точным
+  `UserRoleExtensions.TryParseRoleName`: известные канонические имена
+  `Admin`/`User`; неизвестное, числовое, составное или набранное в другом
+  регистре имя даёт `null`. `Enum.TryParse` не используется;
+- `IsAuthenticated` истинно только при одновременных корректных `UserId`,
+  `SessionId` и `Role`; иначе `false`;
 - не обращается к БД, не читает токены и cookie, не проверяет сессию, не
-  имеет публичных сеттеров или метода инициализации. Доверенную личность
-  должен сформировать только будущий обработчик аутентификации после
-  успешной проверки `ISessionValidator`; до этого и при повреждённых claims
-  оба свойства равны `null`.
+  вызывает `SessionValidator`. Доверенную личность должен сформировать
+  только будущий обработчик аутентификации после успешной проверки
+  `ISessionValidator`; до этого и при повреждённых claims значения пусты.
 
-`ICurrentUser` намеренно отдаёт только `Guid? UserId` и `Guid? SessionId`:
-email, роль и профиль Application читает из репозитория, чтобы решения
-принимались по актуальным данным БД, а не по потенциально устаревшим
-claims. `CreateUserCommandHandler` использует только `UserId`; запрос
-`GetCurrentUser` — только `UserId` для чтения профиля. `SessionId` в
-текущих сценариях не проверяется.
+`Role` и `IsAuthenticated` нужны для системной авторизации:
+`PermissionChecker` требует полный доверенный контекст и берёт разрешения
+роли из `RolePermissions`. `CreateUserCommandHandler` и
+`GetCurrentUserQueryHandler` по-прежнему читают `UserId`; `CreateUser`
+дополнительно использует `IPermissionChecker.HasPermission(Users.CreateAdmin)`
+при запросе роли `Admin`. Профиль и email для ответа `GetCurrentUser`
+Application читает из репозитория (`IUserProfileReader`, `AsNoTracking`), а
+не из claims. Роль в claims относится к моменту проверки сессии; в рамках
+уже начатого запроса она не перечитывается, поэтому критичные изменения
+полномочий дополнительно проверяются в транзакции владельца (см.
+[AUTHORIZATION.md](AUTHORIZATION.md)).
 
 ### Жизненный цикл серверной сессии
 
@@ -414,12 +453,13 @@ stateDiagram-v2
 
 | Состояние | Условие | Что видит `SessionValidator` |
 |---|---|---|
-| Создана | строка в `identity.sessions` вставлена и зафиксирована; `RevokedAtUtc` = `NULL` | до `ExpiresAtUtc` — `ValidatedSession` |
-| Активна | `RevokedAtUtc is null` и `now < ExpiresAtUtc` и владелец активен | `ValidatedSession(UserId, SessionId)` |
+| Создана | строка в `identity.sessions` вставлена и зафиксирована; `RevokedAtUtc` = `NULL` | до `ExpiresAtUtc` — `ValidatedSession` при ровно одной известной роли |
+| Активна | `RevokedAtUtc is null` и `now < ExpiresAtUtc`, владелец активен, ровно одна известная точная роль | `ValidatedSession(UserId, SessionId, Role)` |
 | Истекла | `now >= ExpiresAtUtc` | `invalid_session`; строка остаётся в БД |
 | Отозвана | `RevokedAtUtc` установлен в момент не раньше `CreatedAtUtc` | `invalid_session`; время первого отзыва не перезаписывается |
 | Владелец деактивирован | `identity.users.is_active = false` | `invalid_session`; сама строка сессии не меняется |
 | Владелец удалён | строки `identity.users` нет | каскадный `DELETE` удаляет сессии по `fk_sessions_users_user_id`; проверить токен нельзя |
+| Роль отсутствует, не одна, неизвестна или неверный регистр | нет строки `user_roles`/`roles`, несколько назначений, неизвестное/неканоническое имя | `invalid_session`; строка сессии не меняется |
 
 Сценарии `Logout`, `LogoutAll`, `ChangePassword`, `ResetPassword`, фоновая
 очистка истёкших/отозванных строк и ограничение числа активных сессий **не
@@ -497,18 +537,23 @@ production-сценария смены пароля пока нет.
 > JWT/Bearer. Готовы только контракты и адаптеры: `ISessionValidator` /
 > `SessionValidator`, `ICurrentUser` / `CurrentUser`, `IdentityClaimTypes`,
 > а также `ISessionIssuer`, возвращающий сырой токен и срок для будущей
-> cookie.
+> cookie. Системная авторизация конвейера (`AuthorizationDecorator`,
+> `PermissionChecker`, атрибуты сценариев) реализована отдельно; HTTP-
+> маппинг `PipelineError` в статусы — план.
 
 Целевая цепочка:
 
 ```text
 Браузер (cookie) → будущий SessionAuthenticationHandler
   → ISessionValidator.ValidateAsync(rawToken)
-      → ValidatedSession(UserId, SessionId)
-  → ClaimsPrincipal: ClaimTypes.NameIdentifier = UserId, "session_id" = SessionId
+      → ValidatedSession(UserId, SessionId, Role)
+  → ClaimsPrincipal: ClaimTypes.NameIdentifier = UserId, "session_id" = SessionId, ClaimTypes.Role = каноническое имя роли
   → HttpContext.User = principal
-  → CurrentUser (IHttpContextAccessor) → ICurrentUser
-  → Application: LoginCommandHandler / CreateUserCommandHandler / GetCurrentUserQueryHandler
+  → CurrentUser (IHttpContextAccessor) → ICurrentUser (UserId?, SessionId?, Role?, IsAuthenticated)
+  → PermissionChecker (IPermissionChecker: полный контекст + RolePermissions)
+  → AuthorizationDecorator проверяет политику сценария
+  → ValidationDecorator (если есть) → адаптер → бизнес-обработчик
+       (LoginCommandHandler / CreateUserCommandHandler / GetCurrentUserQueryHandler)
 ```
 
 Предполагаемые элементы HTTP-слоя (план из ADR-0002, в коде отсутствуют):
@@ -519,8 +564,9 @@ production-сценария смены пароля пока нет.
   продления);
 - обработчик аутентификации на каждом запросе читает cookie, вызывает
   `ISessionValidator` и при успехе формирует `ClaimsPrincipal` с claims
-  `IdentityClaimTypes.UserId` и `IdentityClaimTypes.SessionId`; при отказе
-  запрос остаётся анонимным, а недействительная cookie удаляется;
+  `IdentityClaimTypes.UserId`, `IdentityClaimTypes.SessionId` и
+  `IdentityClaimTypes.Role` (каноническое имя роли из `ValidatedSession`); при
+  отказе запрос остаётся анонимным, а недействительная cookie удаляется;
 - будущий HTTP-эндпоинт входа получает `LoginResult.Authenticated` с
   `SessionToken` и `ExpiresAtUtc` и устанавливает cookie; сам
   `LoginCommandHandler` cookie не трогает;
@@ -540,27 +586,29 @@ sequenceDiagram
     Browser->>Handler: HTTP-запрос с cookie сессии
     Handler->>Handler: извлечь сырой токен из cookie
     Handler->>Validator: ValidateAsync(rawToken, ct)
-    Validator->>DB: проверка сессии и активности владельца, AsNoTracking
+    Validator->>DB: один запрос: сессия, активность владельца и роли (LEFT JOIN), AsNoTracking
     alt сессия недействительна
         DB-->>Validator: нет действующей сессии
         Validator-->>Handler: OperationError identity.invalid_session
         Handler-->>Browser: анонимный запрос, cookie удаляется
     else сессия действует
-        DB-->>Validator: сессия и активный владелец
-        Validator-->>Handler: ValidatedSession(UserId, SessionId)
-        Handler->>Principal: claims NameIdentifier и session_id
+        DB-->>Validator: ровно одна строка с известной точной ролью и активным владельцем
+        Validator-->>Handler: ValidatedSession(UserId, SessionId, Role)
+        Handler->>Principal: claims NameIdentifier, session_id, ClaimTypes.Role
         Handler->>Handler: HttpContext.User = principal
-        Handler->>App: вызов сценария через IPipeline
-        App->>Current: UserId и SessionId из HttpContext.User
-        Current-->>App: Guid или null
-        App-->>Handler: результат Application
+        Handler->>App: вызов сценария через IPipeline&lt;TRequest, Result&lt;TResult, PipelineError&gt;&gt;
+        App->>Current: UserId, SessionId, Role, IsAuthenticated из HttpContext.User
+        Current-->>App: значения или null/false
+        App->>App: AuthorizationDecorator → PermissionChecker → ValidationDecorator → handler
+        App-->>Handler: Result&lt;TResult, PipelineError&gt; (бизнес-результат или ошибка конвейера)
         Handler-->>Browser: HTTP-ответ без деталей внутренних причин
     end
 ```
 
-В этой диаграмме сплошные участники `ISessionValidator`, `CurrentUser` и
-`IPipeline` соответствуют реализованным компонентам; обработчик
-аутентификации, чтение cookie, `ClaimsPrincipal` и HTTP-ответы — целевая
-архитектура, которой в коде нет. JWT, Bearer-токены и подписанные
-самостоятельные токены не используются: сессия — случайный непрозрачный
-токен, проверяемый по БД.
+В этой диаграмме `ISessionValidator`, `CurrentUser`, `PermissionChecker`,
+`AuthorizationDecorator`, `ValidationDecorator` и `IPipeline`
+соответствуют реализованным компонентам; обработчик аутентификации, чтение
+cookie, заполнение `ClaimsPrincipal` в реальном запросе, HTTP-маппинг и
+HTTP-ответы — целевая архитектура, которой в коде нет. JWT, Bearer-токены и
+подписанные самостоятельные токены не используются: сессия — случайный
+непрозрачный токен, проверяемый по БД.

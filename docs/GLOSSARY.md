@@ -30,9 +30,27 @@
 | Проверка остатков | Residue check | Повторная проверка файла после обезличивания. |
 | CQRS-lite | CQRS-lite | Разделение команд и запросов внутри модуля без отдельных баз и eventual consistency на старте. |
 | Конвейер выполнения | Pipeline | Единый типизированный `IPipeline<TRequest, TResponse>` — публичный вход сценария и общая точка подключения декораторов. |
-| Адаптер обработчика | Handler adapter | Типизированный мост от `IPipeline` к `ICommandHandler`/`IQueryHandler`; валидируемая версия помещает бизнес-результат в успешный внешний `Result`. |
-| Декоратор валидации | Validation decorator | Общий `ValidationDecorator<TRequest, TResult>`: запускает все `IValidator<TRequest>`, агрегирует ошибки во внешний `ValidationFailed` и вызывает следующий этап только при успехе. |
-| Внешний результат валидации | Outer validation result | `Result<TResult, ValidationFailed>` для валидируемой операции; бизнес-результат и `ValidationFailed` находятся на разных уровнях. |
+| Адаптер обработчика | Handler adapter | Типизированный мост от `IPipeline` к `ICommandHandler`/`IQueryHandler`; `CommandHandlerAdapter`/`QueryHandlerAdapter` помещают бизнес-результат в успешную ветку внешнего `Result<TResult, PipelineError>`. |
+| Декоратор валидации | Validation decorator | Общий `ValidationDecorator<TRequest, TResult>`: запускает все `IValidator<TRequest>`, агрегирует ошибки в `PipelineError.ValidationFailed` и вызывает следующий этап только при успехе. |
+| Декоратор авторизации | Authorization decorator | Общий `AuthorizationDecorator<TRequest, TResult>`: снаружи валидации проверяет политику доступа и возвращает `PipelineError.Unauthenticated`/`Forbidden` до вызова валидаторов и handler-а. |
+| Внешний результат валидации | Outer pipeline result | `Result<TResult, PipelineError>` для любой команды или запроса CQRS; ошибки `ValidationFailed`, `Unauthenticated`, `Forbidden` находятся в ветке `PipelineError`, а бизнес-результат — в успешной ветке. |
+| Ошибка конвейера | Pipeline error | `PipelineError(ValidationFailed, Unauthenticated, Forbidden)` — типизированная ожидаемая ошибка внешнего результата CQRS. |
+| Неаутентифицированный отказ конвейера | Unauthenticated | `PipelineError.Unauthenticated`: полный доверенный контекст не подтверждён; безопасная запись без данных. |
+| Запрещённый отказ конвейера | Forbidden | `PipelineError.Forbidden`: личность подтверждена, но системного разрешения политики нет; безопасная запись без данных. |
+| Атрибуты доступа | Authorization attributes | `AllowAnonymousAttribute`, `RequireAuthenticationAttribute`, `RequirePermissionAttribute` в `BuildingBlocks.Authorization`; ставятся на класс команды/запроса, не наследуются; отсутствие атрибута запрещает доступ. |
+| Политика авторизации | Authorization policy | Неизменяемая `AuthorizationPolicy` (Anonymous, Authenticated, RequirePermissions), построенная `AuthorizationPolicyResolver` по собственным атрибутам типа. |
+| Проверка разрешений | Permission checker | `IPermissionChecker` (`IsAuthenticated`, `HasPermission`); в Identity — scoped `PermissionChecker` по полному контексту `ICurrentUser` и карте `RolePermissions`, без БД и кеша. |
+| Системное разрешение | Permission (system) | Именованное право на системное действие, например `identity.users.create`; константы `IdentityPermissions`, карта ролей `RolePermissions`; сравнение точное ordinal. |
+| Системная роль | System role | Фиксированная роль `Admin` или `User` (`UserRole`), не зависящая от проектов; назначается доверенными сценариями Identity, не берётся из параметров клиента. |
+| Проектная роль | Project role | Будущая (план) базовая роль участника проекта: `Owner`, `Editor` или `Viewer`. В T-0006 не реализована. |
+| Ресурс | Resource | Объект, над которым выполняется действие (пользователь, проект, документ, ревизия, задание); доступ к нему проверяет владелец ресурса. |
+| ACL | Access control list | Общее название механизма прав на объект; будущие ACL Anonymizer — проектные роли, дополнительные проектные разрешения и индивидуальные разрешения документа. |
+| Дополнительное проектное разрешение | Additional project permission | Будущее (план) точечное право участника проекта сверх базовой роли (`project_member_permissions`); аддитивно, не меняет роль, не переживает удаление членства. |
+| Действующие разрешения | Effective permissions | Вычисляемое объединение источников прав пользователя на ресурс; для проекта — `RolePermissions ∪ AdditionalProjectPermissions`, для документа дополнительно индивидуальные разрешения; не хранится как готовая роль. |
+| ClaimsPrincipal | ClaimsPrincipal | Стандартный класс .NET — набор личностей в `HttpContext.User`; читается только `CurrentUser` в Infrastructure. |
+| ClaimsIdentity | ClaimsIdentity | Стандартная личность .NET; `CurrentUser` доверяет только основной аутентифицированной личности и требует ровно один claim каждого типа (`UserId`, `SessionId`, `Role`). |
+| Текущий пользователь | CurrentUser / ICurrentUser | Прикладной порт с `UserId?`, `SessionId?`, `Role?`, `IsAuthenticated` и его scoped-адаптер над доверенными claims; в Worker контекст инициатора должен передаваться явно. |
+| Восстановление и область | Restore / Restore__Scope | Прямое восстановление оригинала из маркированного файла. Действующее историческое значение по умолчанию — `company` (ADR-0000/0002); предложение `own_projects` не согласовано как замена; T-0006 поведение не менял. |
 | Бизнес-результат | Business result | Тип, который возвращает бизнес-обработчик: конкретный union (`LoginResult`, `SetupResult`), DTO или `Result` с ошибкой модуля; без `ValidationFailed`. |
 | Область декораторов | Decorate callback | Необязательная фабрика в регистрации Pipeline, задающая явный детерминированный порядок внешних декораторов. |
 | Внутренний keyed-обработчик | Keyed handler | Бизнес-обработчик, зарегистрированный scoped под приватным ключом DI и доступный только фабрике конвейера, а не потребителям напрямую. |

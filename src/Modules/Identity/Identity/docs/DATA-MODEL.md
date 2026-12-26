@@ -6,6 +6,17 @@
 подготовки документации не изменялись. Слой Presentation и другие модули не
 должны обращаться к таблицам `identity` напрямую.
 
+> **Актуализация T-0006 (2026-12-27).** Системная авторизация
+> (`IdentityPermissions`, `RolePermissions`, `PermissionChecker`) реализована
+> **в коде** и новых таблиц или колонок не требует. Схема `identity` и обе
+> миграции не менялись. `identity.role_claims` и `identity.user_claims` для
+> permissions не используются. Будущие таблицы `projects.*`
+> (`projects`, `documents`, `project_members`, `project_member_permissions`,
+> `document_permissions`) — только предварительный план из
+> [docs/AUTHORIZATION.md](../../../../../docs/AUTHORIZATION.md); в этой
+> схеме и в T-0006 их нет. `SessionValidator` теперь в том же одном запросе
+> читает и роли (см. [AUTHENTICATION.md](AUTHENTICATION.md#проверка-сессии-sessionvalidator)).
+
 ## Сущности и связи
 
 ```mermaid
@@ -99,7 +110,7 @@ erDiagram
 | Сессия | `Session` ([Session.cs](../Domain/Sessions/Session.cs)) | `identity.sessions` | непрозрачная серверная сессия; хранит только хеш токена |
 | Назначение роли | `IdentityUserRole<Guid>` (тип Identity) | `identity.user_roles` | связь пользователя и роли; в срезе ровно одна роль на пользователя |
 | Утверждения пользователя | `IdentityUserClaim<Guid>` | `identity.user_claims` | стандартная таблица Identity; сценариями не используется |
-| Утверждения роли | `IdentityRoleClaim<Guid>` | `identity.role_claims` | задел под permissions; сценариями не используется |
+| Утверждения роли | `IdentityRoleClaim<Guid>` | `identity.role_claims` | стандартная таблица Identity; для permissions не используется: системные разрешения заданы кодом (`RolePermissions`), сценариями таблица не заполняется и не читается |
 | Внешние входы | `IdentityUserLogin<Guid>` | `identity.user_logins` | задел под внешние провайдеры; не используется |
 | Токены внешних провайдеров | `IdentityUserToken<Guid>` | `identity.user_tokens` | задел под внешние провайдеры и подтверждение email; не используется |
 | История миграций | таблица EF Core | `identity."__EFMigrationsHistory"` | применённые миграции модуля |
@@ -305,7 +316,8 @@ snake_case выполнено только для колонок и таблиц
 учётных данных: `SessionIssuer` получает снимок `User` до проверки пароля,
 а затем под разделяемой блокировкой сверяет, что учётные данные не
 изменились, пока пароль проверялся и готовилась вставка сессии. Поскольку
-`SessionValidator` проверяет только состояние сессии и активность владельца,
+`SessionValidator` проверяет состояние сессии, активность владельца и ровно
+одну известную роль (но не пароль и не `SecurityStamp`),
 будущие смена и сброс пароля обязаны вместе с обновлением `SecurityStamp`
 отзывать все сессии пользователя в той же транзакции (порядок — в
 [AUTHENTICATION.md](AUTHENTICATION.md#конкурентная-выдача-и-смена-учётных-данных)).
@@ -328,6 +340,13 @@ snake_case выполнено только для колонок и таблиц
 - Неактивный владелец: `SessionValidator` читает `users.is_active` в том же
   запросе; при `false` возвращает `invalid_session`, не меняя строку
   сессии.
+- Роль: тот же запрос с `LEFT JOIN user_roles/roles` возвращает исходные
+  имена ролей; действующей считается только сессия владельца ровно с одной
+  известной ролью `Admin`/`User` с точным именем. Отсутствие роли,
+  несколько ролей, неизвестное или набранное в другом регистре имя дают
+  единый `invalid_session`. `ValidatedSession` содержит `Role`; строка
+  сессии при этом не меняется, а изменения ролей видны со следующей
+  проверки без кеша.
 - Удаление владельца: `fk_sessions_users_user_id` с `ON DELETE CASCADE`
   удаляет его сессии.
 - `Logout`, `LogoutAll`, `ChangePassword`, `ResetPassword`, ограничение числа
@@ -348,7 +367,7 @@ snake_case выполнено только для колонок и таблиц
 |---|---|---|---|
 | `Setup` | `InitialSetupService`: явная EF-транзакция; `LOCK TABLE identity.users IN EXCLUSIVE MODE`; затем `AnyAsync`; `UserManager.CreateAsync`; поиск роли `Admin` по `normalized_name` с `FOR SHARE`; `AddToRoleAsync`; `SaveChangesAsync` | только после того, как `UserAccountWriter` вернул созданного пользователя (пользователь и роль записаны) | при выходе без commit транзакция освобождается с откатом; если запись уже началась (`ContinueSetupAsync`), `finally` при `!committed` вызывает `ChangeTracker.Clear()`. `SetupAlreadyInitialized` и доменный отказ профиля до записи контекст не меняют |
 | `Register` | `UserRegistrationService.RegisterAsync`: явная EF-транзакция; `AnyAsync` по `identity.users`; при наличии пользователей — `UserAccountWriter` с `FOR SHARE` на целевой роли; табличной блокировки нет | только после успешного `UserAccountWriter` (пользователь и роль) и `SaveChangesAsync` | при любом выходе без commit — откат; в `CreateAndCommitAsync` `finally` при `!committed` вызывает `ChangeTracker.Clear()`. `SetupRequired` возвращается до записи |
-| `CreateUser` | `UserRegistrationService.CreateAsAdministratorAsync`: явная EF-транзакция; `SELECT is_active ... FROM identity.users WHERE id = @id FOR UPDATE`; затем `SELECT r.name ... user_roles JOIN roles ... FOR SHARE OF ur, r`; при успехе — тот же `UserAccountWriter` с `FOR SHARE` на целевой роли | только после успешной проверки полномочий, записи пользователя и роли | как в `Register`; `Forbidden` возвращается до начала записи и контекст не очищает |
+| `CreateUser` | до транзакции: `AuthorizationDecorator` (личность + `Users.Create`), валидация и handler (при `Role == Admin` — `Users.CreateAdmin`, бизнес-`Forbidden` без вызова порта); затем `UserRegistrationService.CreateAsAdministratorAsync`: явная EF-транзакция; `SELECT is_active ... FROM identity.users WHERE id = @id FOR UPDATE`; затем `SELECT r.name ... user_roles JOIN roles ... FOR SHARE OF ur, r`; при успехе — тот же `UserAccountWriter` с `FOR SHARE` на целевой роли | только после успешной проверки полномочий, записи пользователя и роли | как в `Register`; бизнес-`Forbidden` транзакционной проверки возвращается до начала записи и контекст не очищает; отказы конвейера и условный `Forbidden` handler-а происходят до вызова порта и БД не затрагивают |
 | `Login` (выпуск сессии) | `SessionIssuer.IssueAsync`: токен, хеш и `Session.Create` до транзакции; затем явная EF-транзакция; `SELECT security_stamp ... WHERE id = @id AND is_active FOR SHARE`; `AddAsync`; `SaveChangesAsync`; `CommitAsync` | только после успешного `CommitAsync`; `Issued` возвращается после commit | при отказе/отмене/сбое до commit транзакция откатывается; `finally` при `!committed` вызывает `DetachPreparedSession(session)` и отсоединяет только эту сессию (`EntityState.Detached`), `ChangeTracker.Clear()` не вызывается |
 | `GetCurrentUser` | транзакции нет, только `AsNoTracking`-чтение | — | — |
 
