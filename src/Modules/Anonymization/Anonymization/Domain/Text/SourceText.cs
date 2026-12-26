@@ -1,4 +1,5 @@
-using Anonymizer.Anonymization.Domain.Exceptions;
+using Anonymizer.Anonymization.Domain.Errors;
+using Anonymizer.BuildingBlocks.Results;
 
 namespace Anonymizer.Anonymization.Domain.Text;
 
@@ -10,7 +11,9 @@ namespace Anonymizer.Anonymization.Domain.Text;
 /// окно является одним из фрагментов, а <see cref="Offset"/> задаёт его глобальную позицию в документе.<br/>
 /// Позиции измеряются в UTF-16 code units и являются сквозными для документа: суррогатная пара занимает две позиции,<br/>
 /// но границы диапазона не могут проходить внутри неё. Текст не нормализуется и не обрезается.<br/>
-/// Экземпляр не является <c>record</c>, чтобы автоматическое текстовое представление не раскрывало содержимое документа.
+/// Создание окна, проверка диапазона и чтение фрагмента возвращают <c>Result&lt;TValue, OperationError&gt;</c><br/>
+/// с типизированным отказом, а не выбрасывают доменные исключения. Экземпляр не является <c>record</c>, чтобы<br/>
+/// автоматическое текстовое представление не раскрывало содержимое документа.
 /// </remarks>
 public sealed class SourceText
 {
@@ -54,36 +57,41 @@ public sealed class SourceText
     /// <summary>
     /// Создаёт неизменяемое окно текста без копирования строки.
     /// </summary>
-    /// <param name="value">Текст окна; не может быть <see langword="null"/>, пустая строка допустима.</param>
+    /// <param name="value">Текст окна или <see langword="null"/>; пустая строка допустима.</param>
     /// <param name="offset">Глобальная позиция первого символа окна в UTF-16-координатах документа; по умолчанию 0.</param>
-    /// <returns>Новое окно текста, хранящее ссылку на исходную строку.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="value"/> равен <see langword="null"/>.</exception>
-    /// <exception cref="AnonymizationDomainException">
-    /// Смещение отрицательно или его сумма с длиной текста выходит за пределы <see cref="long"/>.<br/>
-    /// Код ошибки — <see cref="AnonymizationDomainErrorCode.InvalidRange"/>.
-    /// </exception>
+    /// <returns>
+    /// <c>Result&lt;SourceText, OperationError&gt;</c>: новое окно текста, хранящее ссылку на исходную строку,<br/>
+    /// или <see cref="OperationError"/> с кодом <see cref="AnonymizationErrorCodes.InvalidText"/> при <see langword="null"/><br/>
+    /// и с кодом <see cref="AnonymizationErrorCodes.InvalidRange"/> при недопустимом смещении или переполнении глобального конца.
+    /// </returns>
     /// <remarks>
     /// Строки в .NET неизменяемы, поэтому копирование не требуется. Для обычного документа без разбиения на окна<br/>
-    /// достаточно значения <paramref name="offset"/> по умолчанию.
+    /// достаточно значения <paramref name="offset"/> по умолчанию. Невалидные аргументы возвращаются ожидаемым<br/>
+    /// отказом <see cref="OperationError"/>, а не исключением. Сообщения отказов безопасны и не содержат переданных строк и координат.
     /// </remarks>
-    public static SourceText Create(string value, long offset = 0)
+    public static Result<SourceText, OperationError> Create(string? value, long offset = 0)
     {
-        // null — ошибка вызова; пустая строка допустима и создаёт окно нулевой длины.
-        ArgumentNullException.ThrowIfNull(value);
+        // Отсутствующий текст нельзя представить окном; возвращаем типизированный отказ до проверки смещения.
+        if (value is null)
+        {
+            return new OperationError(
+                AnonymizationErrorCodes.InvalidText,
+                "Текст окна не может отсутствовать.");
+        }
 
         // Окно не может начинаться раньше начала логического текста документа.
         if (offset < 0)
         {
-            throw new AnonymizationDomainException(
-                AnonymizationDomainErrorCode.InvalidRange,
-                "Начало окна текста не может быть отрицательным.");
+            return new OperationError(
+                AnonymizationErrorCodes.InvalidRange,
+                "Смещение окна текста не может быть отрицательным.");
         }
 
         // Проверяем переполнение до сложения, чтобы глобальный конец окна оставался корректной координатой.
         if (offset > long.MaxValue - value.Length)
         {
-            throw new AnonymizationDomainException(
-                AnonymizationDomainErrorCode.InvalidRange,
+            return new OperationError(
+                AnonymizationErrorCodes.InvalidRange,
                 "Конец окна текста выходит за допустимый предел координат.");
         }
 
@@ -92,36 +100,95 @@ public sealed class SourceText
     }
 
     /// <summary>
+    /// Проверяет, что диапазон целиком принадлежит окну и его границы не разрезают суррогатные пары.
+    /// </summary>
+    /// <param name="range">Непустой диапазон в глобальных UTF-16-координатах документа; значение по умолчанию недопустимо.</param>
+    /// <returns>
+    /// <c>Result&lt;TextRange, OperationError&gt;</c>: переданный проверенный диапазон или
+    /// <see cref="OperationError"/> с кодом <see cref="AnonymizationErrorCodes.InvalidRange"/>
+    /// для <see langword="default"/> и разреза суррогатной пары либо с кодом
+    /// <see cref="AnonymizationErrorCodes.RangeOutOfBounds"/> при выходе за границы окна.
+    /// </returns>
+    /// <remarks>
+    /// Метод не создаёт строку и не возвращает текст: он предназначен для проверки диапазонов,<br/>
+    /// например координат находок от детекторов, без копирования персональных данных.<br/>
+    /// Проверяются те же границы и суррогатные пары, что и в <see cref="GetText(TextRange)"/>.<br/>
+    /// Отказ содержит только стабильный код и безопасное сообщение и не содержит текста документа.
+    /// </remarks>
+    public Result<TextRange, OperationError> ValidateRange(TextRange range)
+    {
+        // Проверяем диапазон общим правилом, не создавая строку с фрагментом документа.
+        OperationError? failure = ValidateRangeCore(range);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        // Успешный вариант возвращает проверенный диапазон как подтверждение пройденной проверки.
+        return range;
+    }
+
+    /// <summary>
     /// Возвращает фрагмент текста по глобальному диапазону, не изменяя окно.
     /// </summary>
     /// <param name="range">Непустой диапазон в глобальных UTF-16-координатах документа; значение по умолчанию недопустимо.</param>
-    /// <returns>Копия символов окна, покрытых диапазоном.</returns>
-    /// <exception cref="AnonymizationDomainException">
-    /// Диапазон не инициализирован (<see langword="default"/>), имеет недопустимые координаты или разрезает<br/>
-    /// суррогатную пару (код <see cref="AnonymizationDomainErrorCode.InvalidRange"/>);<br/>
-    /// либо диапазон выходит за границы окна (код <see cref="AnonymizationDomainErrorCode.RangeOutOfBounds"/>).
-    /// </exception>
+    /// <returns>
+    /// <c>Result&lt;string, OperationError&gt;</c>: копия символов окна, покрытых диапазоном, или
+    /// <see cref="OperationError"/> с кодом <see cref="AnonymizationErrorCodes.InvalidRange"/>
+    /// для <see langword="default"/> и разреза суррогатной пары либо с кодом
+    /// <see cref="AnonymizationErrorCodes.RangeOutOfBounds"/> при выходе за границы окна.
+    /// </returns>
     /// <remarks>
     /// Диапазон задаётся в координатах всего документа, а не относительно начала окна.<br/>
     /// Копируется только запрошенный фрагмент; для большого документа не следует без необходимости запрашивать весь текст.<br/>
-    /// Сообщение об ошибке содержит только координаты и длину окна, но не его текст.
+    /// Отказ содержит только стабильный код и безопасное сообщение и не содержит текста документа.
     /// </remarks>
-    public string GetText(TextRange range)
+    public Result<string, OperationError> GetText(TextRange range)
+    {
+        // Проверяем границы окна и суррогатные пары до копирования фрагмента.
+        OperationError? failure = ValidateRangeCore(range);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        // Переводим глобальные координаты в локальные индексы строки; после проверки границ они помещаются в int.
+        int localStart = checked((int)(range.Start - Offset));
+        int localEnd = checked((int)(range.End - Offset));
+
+        // Возвращаем только запрошенный фрагмент: исходная строка окна остаётся неизменной.
+        return _value.Substring(localStart, localEnd - localStart);
+    }
+
+    /// <summary>
+    /// Проверяет диапазон относительно окна и границ суррогатных пар, не копируя текст.
+    /// </summary>
+    /// <param name="range">Проверяемый диапазон в глобальных UTF-16-координатах документа.</param>
+    /// <returns>
+    /// <see cref="OperationError"/> с кодом и безопасным сообщением причины, если диапазон недопустим;<br/>
+    /// <see langword="null"/>, если диапазон прошёл проверку.
+    /// </returns>
+    /// <remarks>
+    /// Приватный помощник используется и для проверки без выделения памяти, и для чтения фрагмента.<br/>
+    /// Сначала отклоняется невалидный диапазон, затем проверяются границы окна и суррогатные пары.<br/>
+    /// Возвращаемый <see langword="null"/> означает успех только внутри этого класса и не выходит в публичный API.
+    /// </remarks>
+    private OperationError? ValidateRangeCore(TextRange range)
     {
         // default(TextRange) имеет нулевую длину; отклоняем его до проверки границ, чтобы не вернуть пустую строку.
-        if (range.Start < 0 || range.Length <= 0)
+        if (range.Start < 0 || range.Length <= 0 || range.Length > long.MaxValue - range.Start)
         {
-            throw new AnonymizationDomainException(
-                AnonymizationDomainErrorCode.InvalidRange,
+            return new OperationError(
+                AnonymizationErrorCodes.InvalidRange,
                 "Диапазон текста не инициализирован или имеет недопустимые координаты.");
         }
 
         // Диапазон должен целиком принадлежать окну [Offset, End), иначе текст по нему прочитать нельзя.
         if (range.Start < Offset || range.End > End)
         {
-            throw new AnonymizationDomainException(
-                AnonymizationDomainErrorCode.RangeOutOfBounds,
-                $"Диапазон [{range.Start}, {range.End}) выходит за пределы окна текста [{Offset}, {End}).");
+            return new OperationError(
+                AnonymizationErrorCodes.RangeOutOfBounds,
+                "Диапазон выходит за пределы окна текста.");
         }
 
         // Переводим глобальные координаты в локальные индексы строки; после проверки границ они помещаются в int.
@@ -131,13 +198,13 @@ public sealed class SourceText
         // Суррогатная пара неделима: диапазон не может начинаться или заканчиваться между её половинами.
         if (!IsCodePointBoundary(localStart) || !IsCodePointBoundary(localEnd))
         {
-            throw new AnonymizationDomainException(
-                AnonymizationDomainErrorCode.InvalidRange,
-                "Диапазон разрезает суррогатную пару; границы диапазона должны проходить по границам символов Unicode.");
+            return new OperationError(
+                AnonymizationErrorCodes.InvalidRange,
+                "Диапазон текста не может разрезать суррогатную пару.");
         }
 
-        // Возвращаем только запрошенный фрагмент: исходная строка окна остаётся неизменной.
-        return _value.Substring(localStart, localEnd - localStart);
+        // null означает, что диапазон прошёл все проверки; вызывающий код продолжает чтение или возвращает успех.
+        return null;
     }
 
     /// <summary>

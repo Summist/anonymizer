@@ -41,7 +41,7 @@
 Единственный пользовательский интерфейс — **WebUI в браузере**. Загрузка, ревью находок, экспорт и восстановление оригиналов выполняются в одном веб-интерфейсе; отдельный десктоп-клиент не планируется.
 
 > [!IMPORTANT]
-> Сейчас ранний этап разработки. В `main` уже есть доменное ядро `Anonymization` (`TextRange`, `SourceText`, `Finding`), контракты CQRS в `BuildingBlocks`, общая инфраструктура PostgreSQL, минимальный `Web.Api` с health-check, тесты и стенд замеров. Слоя `Application`, адаптеров форматов, NER, ревью, маркеров, экспорта, восстановления, `Worker`, `Migrator`, WebUI и деплоя ещё нет. Подробности — в разделе [«Статус проекта»](#статус-проекта).
+> Сейчас ранний этап разработки. В репозитории уже есть доменное ядро `Anonymization` (`TextRange`, `SourceText`, `Finding`, `EntityCategory`, строковые коды отказов и общие `Result`/`OperationError`), контракты CQRS и два общих типа результатов в `BuildingBlocks`, общая инфраструктура PostgreSQL, минимальный `Web.Api` с health-check, тесты и стенд замеров. В ветке T-0009 добавлен первый срез `Application` — сценарий `ScanText` с портом `IEntityDetector`. Адаптеров форматов, NER, ревью, маркеров, экспорта, восстановления, `Worker`, `Migrator`, WebUI и деплоя ещё нет. Подробности — в разделе [«Статус проекта»](#статус-проекта).
 
 ## Возможности
 
@@ -92,19 +92,22 @@ flowchart LR
 Архитектура — модульный монолит по бизнес-модулям. В целевом составе:
 модули `Identity`, `Projects`, `Anonymization`, `Jobs`, `Audit`; общие
 проекты `BuildingBlocks` и `Infrastructure`; хосты `Web.Api`, `Worker` и
-`Migrator`. Сейчас в решении есть `BuildingBlocks` (только CQRS-контракты),
-`Infrastructure` (регистрация `NpgsqlDataSource`), минимальный `Web.Api` и
-`Anonymization` с доменным ядром; остальные модули и хосты ещё не созданы.
+`Migrator`. Сейчас в решении есть `BuildingBlocks` (контракты CQRS,
+`Result<TValue, TError>` и `OperationError`), `Infrastructure` (регистрация
+`NpgsqlDataSource`), минимальный `Web.Api` и `Anonymization` с доменным ядром
+на общих результатах; в ветке T-0009 добавлен первый срез `Application` —
+`ScanText`. Остальные модули и хосты ещё не созданы.
 Каждый модуль публикует только контракты, владеет своей схемой PostgreSQL и
 имеет собственный README. CQRS-lite использует собственные абстракции, а
 фоновые задания и прогресс будут храниться в PostgreSQL. Подробности — в
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 **Модули:** `Identity` · `Projects` · `Anonymization` · `Jobs` · `Audit`.
-Сейчас код есть только у `Anonymization` (доменное ядро); `BuildingBlocks` и
-`Infrastructure` — общие библиотеки, а не бизнес-модули. README есть у
-`Anonymization`, `BuildingBlocks`, `Infrastructure`, `Web.Api`, тестов и стенда
-замеров.
+Сейчас код есть у `Anonymization`: доменное ядро на общих
+`Result`/`OperationError` и первый срез `Application` — `ScanText`;
+`BuildingBlocks` и `Infrastructure` — общие библиотеки, а не бизнес-модули.
+README есть у `Anonymization`,
+`BuildingBlocks`, `Infrastructure`, `Web.Api`, тестов и стенда замеров.
 
 <!--
   Демонстрация: после первого сквозного сценария добавить сюда GIF интерфейса,
@@ -113,18 +116,22 @@ flowchart LR
 
 ## Статус проекта
 
-Проект в ранней разработке. В текущем `main`:
+Проект в ранней разработке. В ветке T-0009:
 
 - решение `.NET 11` / C# 15 из семи проектов: `BuildingBlocks`,
   `Infrastructure`, `Web.Api`, `Anonymization`, два тестовых проекта и
   `Benchmarks`;
-- `Anonymizer.BuildingBlocks` — только контракты CQRS (`ICommand`,
-  `ICommandHandler`, `IQuery`, `IQueryHandler`); общего UnitOfWork,
-  диспетчера и реализаций нет;
+- `Anonymizer.BuildingBlocks` — контракты CQRS (`ICommand`,
+  `ICommandHandler`, `IQuery`, `IQueryHandler`), общий
+  `Result<TValue, TError>` и `OperationError`; из T-0006 перенесены только эти
+  два типа результатов, конвейера и общего UnitOfWork пока нет;
 - `Anonymizer.Anonymization` — доменное ядро текста и находок (`TextRange`,
-  `SourceText`, `Finding`, `EntityCategory`), 77 доменных unit-тестов; слоёв
-  `Application`, `Infrastructure`, `Presentation`, адаптеров форматов, NER,
-  ревью, маркеров, экспорта и восстановления пока нет;
+  `SourceText`, `Finding`, `EntityCategory`, `AnonymizationErrorCodes` и
+  `Result<TValue, OperationError>` вместо доменных исключений) и срез
+  `Application`: `ScanTextQuery` с портом `IEntityDetector`, `ScanTextResult`
+  и валидацией входа через FluentValidation. В ветке 145 тестов: 105 доменных
+  и 40 прикладных. Слоёв `Infrastructure` и `Presentation`, адаптеров форматов,
+  NER, ревью, маркеров, экспорта и восстановления пока нет;
 - `Anonymizer.Infrastructure` — общая инфраструктура с регистрацией
   `NpgsqlDataSource` для PostgreSQL; модульных `DbContext`, миграций и
   транзакций ещё нет;
@@ -132,11 +139,15 @@ flowchart LR
   `/health/ready`, OpenAPI в Development и 12 интеграционными тестами на
   PostgreSQL 18 через Testcontainers;
 - `Anonymizer.Benchmarks` — отдельный стенд замеров доменных значений,
-  памяти, `ArrayPool`/арены и JSON; в продукт не входит.
+  памяти, `ArrayPool`/арены и JSON; в продукт не входит. Замеры 2026-12-26
+  показали упаковку структур при возврате через `Result` (около 32 Б на
+  `TextRange` и 72 Б на `Finding`), поэтому старые выводы до union сохранены
+  только как история.
 
 Ещё не созданы `Identity`, `Projects`, `Jobs`, `Audit`, `Worker`, `Migrator`,
-WebUI (`frontend/`), `deploy/`, адаптеры форматов, NER, `Anonymization.Contracts`
-и сквозной пользовательский сценарий. План развития — в
+WebUI (`frontend/`), `deploy/`, адаптеры форматов, NER, `Anonymization.Contracts`,
+остальные сценарии Application и сквозной пользовательский сценарий. План
+развития — в
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Быстрый старт
@@ -152,7 +163,7 @@ WebUI (`frontend/`), `deploy/`, адаптеры форматов, NER, `Anonymi
 dotnet restore src/Anonymizer.slnx
 dotnet build src/Anonymizer.slnx -c Debug --no-restore --nologo -v:m
 
-# Доменные unit-тесты Anonymization (без Docker)
+# Тесты Anonymization (без Docker)
 dotnet test src/tests/Anonymizer.Anonymization.Tests --no-build -v:q
 
 # Быстрая локальная проверка без Docker

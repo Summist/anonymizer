@@ -1,6 +1,7 @@
 using Anonymizer.Anonymization.Domain.Categories;
-using Anonymizer.Anonymization.Domain.Exceptions;
+using Anonymizer.Anonymization.Domain.Errors;
 using Anonymizer.Anonymization.Domain.Text;
+using Anonymizer.BuildingBlocks.Results;
 
 namespace Anonymizer.Anonymization.Domain.Findings;
 
@@ -14,9 +15,9 @@ namespace Anonymizer.Anonymization.Domain.Findings;
 /// когда будут реальные детекторы и сценарии ревью.<br/>
 /// Это неизменяемая структура-значение: она хранится в массиве или списке без отдельного объекта в куче, а равенство<br/>
 /// выполняется по значению. Значение по умолчанию (<see langword="default"/>) невалидно: у него пустой диапазон<br/>
-/// и неопределённая категория. Фабрика <see cref="Create"/> отклоняет такой диапазон и категорию, поэтому находки<br/>
-/// следует создавать только через неё.<br/>
-/// Границы диапазона относительно конкретного <see cref="SourceText"/> проверяются при чтении текста, а не в фабрике.
+/// и неопределённая категория. Фабрика <see cref="Create"/> возвращает <c>Result&lt;Finding, OperationError&gt;</c><br/>
+/// с <see cref="OperationError"/> для недопустимого диапазона или неизвестной категории, не выбрасывая исключений.<br/>
+/// Границы диапазона относительно конкретного <see cref="SourceText"/> проверяются при валидации и чтении текста, а не в фабрике.
 /// </remarks>
 public readonly record struct Finding
 {
@@ -47,33 +48,36 @@ public readonly record struct Finding
     /// </summary>
     /// <param name="range">Непустой диапазон текста; значение по умолчанию недопустимо.</param>
     /// <param name="category">Категория из фиксированного набора <see cref="EntityCategory"/>.</param>
-    /// <returns>Новый неизменяемый кандидат-находка.</returns>
-    /// <exception cref="AnonymizationDomainException">
-    /// Диапазон не инициализирован или пуст (код <see cref="AnonymizationDomainErrorCode.InvalidRange"/>) либо<br/>
-    /// значение <paramref name="category"/> не определено в <see cref="EntityCategory"/><br/>
-    /// (код <see cref="AnonymizationDomainErrorCode.InvalidCategory"/>).
-    /// </exception>
+    /// <returns>
+    /// <c>Result&lt;Finding, OperationError&gt;</c>: новый неизменяемый кандидат-находка или
+    /// <see cref="OperationError"/> с кодом <see cref="AnonymizationErrorCodes.InvalidRange"/>
+    /// для невалидного диапазона либо с кодом <see cref="AnonymizationErrorCodes.InvalidCategory"/>
+    /// для значения вне объявленного набора категорий.
+    /// </returns>
     /// <remarks>
     /// Фабрика не проверяет, помещается ли диапазон в конкретный текст и не разрезает ли он суррогатную пару:<br/>
-    /// для этого нужен <see cref="SourceText"/>, которого у находки нет. Эти границы проверяет чтение текста.<br/>
-    /// Проверка диапазона также защищает от <see langword="default"/>, который структура может получить в обход конструктора.
+    /// для этого нужен <see cref="SourceText"/>, которого у находки нет. Эти границы проверяют<br/>
+    /// <see cref="SourceText.ValidateRange(TextRange)"/> и <see cref="SourceText.GetText(TextRange)"/>.<br/>
+    /// Проверка диапазона также защищает от <see langword="default"/>, который структура может получить в обход конструктора.<br/>
+    /// При нескольких нарушениях возвращается код первого проверенного правила. Сообщения отказов безопасны и не содержат<br/>
+    /// координат, категорий или исходного текста.
     /// </remarks>
-    public static Finding Create(TextRange range, EntityCategory category)
+    public static Result<Finding, OperationError> Create(TextRange range, EntityCategory category)
     {
         // default(TextRange) и иное пустое значение дают Length <= 0; такая находка не указывает на место в тексте.
         if (range.Start < 0 || range.Length <= 0)
         {
-            throw new AnonymizationDomainException(
-                AnonymizationDomainErrorCode.InvalidRange,
+            return new OperationError(
+                AnonymizationErrorCodes.InvalidRange,
                 "Диапазон находки не инициализирован или имеет недопустимые координаты.");
         }
 
         // Неизвестное значение enum могло появиться из приведения числа; такую находку нельзя корректно обработать.
         if (!Enum.IsDefined(category))
         {
-            throw new AnonymizationDomainException(
-                AnonymizationDomainErrorCode.InvalidCategory,
-                "Категория сущности не входит в поддерживаемый набор категорий.");
+            return new OperationError(
+                AnonymizationErrorCodes.InvalidCategory,
+                "Категория находки не входит в поддерживаемый набор категорий.");
         }
 
         // Оба значения проверены, поэтому создаём неизменяемую находку-значение.

@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 
 using Anonymizer.Anonymization.Domain.Text;
 using Anonymizer.Benchmarks.Shared;
+using Anonymizer.BuildingBlocks.Results;
 
 using BenchmarkDotNet.Attributes;
 
@@ -36,7 +37,13 @@ public class SnippetReadingBenchmarks
     public void Setup()
     {
         // Строки с вымышленным телефоном повторяются, чтобы каждому диапазону соответствовал реальный текст.
-        _source = SourceText.Create(SyntheticData.CreatePhoneLines(Count));
+        SourceText source = SourceText.Create(SyntheticData.CreatePhoneLines(Count)) switch
+        {
+            SourceText value => value,
+            OperationError error => throw new InvalidOperationException(
+                $"Невозможный отказ SourceText.Create на синтетических данных: {error.Code}.")
+        };
+        _source = source;
         _ranges = SyntheticData.CreatePhoneRanges(Count);
     }
 
@@ -51,7 +58,12 @@ public class SnippetReadingBenchmarks
         long checksum = 0;
         for (int i = 0; i < _ranges.Length; i++)
         {
-            string snippet = _source.GetText(_ranges[i]);
+            string snippet = _source.GetText(_ranges[i]) switch
+            {
+                string value => value,
+                OperationError error => throw new InvalidOperationException(
+                    $"Невозможный отказ SourceText.GetText на синтетических данных: {error.Code}.")
+            };
             checksum += snippet.Length + snippet[0];
         }
 

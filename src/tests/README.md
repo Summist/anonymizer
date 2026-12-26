@@ -9,7 +9,7 @@
 
 | Проект | Назначение | Особенности запуска |
 |---|---|---|
-| `Anonymizer.Anonymization.Tests` | Доменные unit-тесты `Anonymization`: `TextRange`, `SourceText`, `Finding` | Без Docker; входят в `check.ps1 -Quick` |
+| `Anonymizer.Anonymization.Tests` | Доменные unit-тесты `Anonymization` и тесты Application-сценария `ScanText` | Без Docker; входят в `check.ps1 -Quick` |
 | `Anonymizer.Integration.Tests` | Интеграционные тесты PostgreSQL и `Web.Api`: health-check, DI, запуск хоста; в дальнейшем API и сквозные сценарии | Нужен Docker Desktop; PostgreSQL 18 поднимается через Testcontainers |
 
 Сейчас в решении два тестовых проекта. По мере развития модулей появятся
@@ -47,18 +47,46 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Full
 
 ## Доменные тесты Anonymization
 
-`Anonymizer.Anonymization.Tests/Domain` содержит 77 тестов:
+`Anonymizer.Anonymization.Tests/Domain` содержит 105 тестов:
 
-- `Domain/Text/TextRangeTests.cs` — инварианты непустого полуоткрытого
-  диапазона, координаты `long`, вложенность и пересечение, невалидный
-  `default`;
+- `Domain/Text/TextRangeTests.cs` — `Result<TextRange, OperationError>`,
+  точный код `anonymization.invalid_range`, инварианты и координаты `long`,
+  граница `long.MaxValue`, равенство, вложенность, касание, пересечение и
+  `false` для невалидного `default`;
 - `Domain/Text/SourceTextTests.cs` — окно над строкой, глобальные координаты,
-  переводы строк, суррогатные пары и отсутствие исходного текста в ошибках;
-- `Domain/Findings/FindingTests.cs` — `Finding`, проверка категории и
-  невалидный `default`.
+  пробелы, переводы строк, пустое окно, суррогатные пары при нулевом и
+  ненулевом смещении, комбинируемые символы, `ValidateRange` и `GetText` с
+  одинаковыми причинами отказа, точные строковые коды и отсутствие исходного
+  текста в ошибках и строковых представлениях;
+- `Domain/Findings/FindingTests.cs` — `Finding` только из диапазона и
+  категории, значения enum `Phone=1`/`Email=2`/`Inn=3`,
+  `Result<Finding, OperationError>`, приоритет `InvalidRange` при двух
+  дефектах и безопасный `ToString`.
 
-Слоёв `Application`, `Infrastructure` и `Presentation` у модуля пока нет;
-тесты сценариев появятся в этом же проекте.
+## Тесты Application
+
+`Anonymizer.Anonymization.Tests/Application` содержит 40 прикладных тестов:
+
+- `Application/Features/ScanText/ScanTextQueryValidatorTests.cs` — правила
+  FluentValidation: обязательность и предел длины текста в UTF-16-единицах,
+  включительные границы и отсутствие эха текста в ошибках;
+- `Application/Common/ValidationFailedTests.cs` — преобразование ошибок
+  FluentValidation в `FieldError` с camelCase-именем поля и сохранение
+  порядка сообщений;
+- `Application/Features/ScanText/ScanTextQueryHandlerTests.cs` — успешный путь,
+  сохранение исходного текста без нормализации, объединение находок
+  нескольких детекторов, удаление точных дубликатов, сохранение пересечений,
+  сортировка, валидация входа, технические ошибки при сбоях и некорректных
+  находках с точными новыми кодами
+  `anonymization.range_out_of_bounds`/`anonymization.invalid_range`,
+  отмена при валидации, вызове детектора и чтении находок,
+  безопасный `ToString` запроса;
+- `Application/Fakes/FakeEntityDetector.cs` — управляемый фейк порта
+  `IEntityDetector`.
+
+В ветке T-0009 — 145 тестов, из них 105 доменных и 40 прикладных. Слоёв
+`Infrastructure` и `Presentation` у модуля пока нет. Новые сценарии
+`Application` получат тесты в этом же проекте.
 
 ## Интеграционные тесты PostgreSQL
 

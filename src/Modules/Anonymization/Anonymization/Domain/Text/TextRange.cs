@@ -1,4 +1,6 @@
-using Anonymizer.Anonymization.Domain.Exceptions;
+using Anonymizer.Anonymization.Domain.Errors;
+using Anonymizer.Anonymization.Domain.Findings;
+using Anonymizer.BuildingBlocks.Results;
 
 namespace Anonymizer.Anonymization.Domain.Text;
 
@@ -8,13 +10,14 @@ namespace Anonymizer.Anonymization.Domain.Text;
 /// <remarks>
 /// Координаты измеряются в UTF-16 code units и отсчитываются от начала логического текста документа.<br/>
 /// Начало входит в диапазон, конец не входит; длина всегда положительна, а конец вычисляется как <c>Start + Length</c>.<br/>
-/// Это неизменяемая структура-значение: она хранится прямо в <see cref="Anonymizer.Anonymization.Domain.Findings.Finding"/> или массиве и не создаёт<br/>
+/// Это неизменяемая структура-значение: она хранится прямо в <see cref="Finding"/> или массиве и не создаёт<br/>
 /// отдельный объект в куче. Равенство выполняется по значению, а get-only свойства нельзя изменить через <c>with</c>.<br/>
 /// Значение по умолчанию (<see langword="default"/>) невалидно, потому что имеет нулевую длину. Фабрика <see cref="Create"/><br/>
-/// такое значение не создаёт, а публичные операции проверяют длину и отклоняют невалидный диапазон кодом<br/>
-/// <see cref="AnonymizationDomainErrorCode.InvalidRange"/>.<br/>
+/// возвращает <c>Result&lt;TextRange, OperationError&gt;</c>: новое значение или <see cref="OperationError"/> с кодом<br/>
+/// <see cref="AnonymizationErrorCodes.InvalidRange"/>. Операции <see cref="Contains"/> и <see cref="Overlaps"/> с невалидным<br/>
+/// диапазоном возвращают <see langword="false"/>, не выбрасывая исключений.<br/>
 /// Диапазон не хранит текст и не знает о конкретном <see cref="SourceText"/>: попадание в окно и границы суррогатных пар<br/>
-/// проверяет <see cref="SourceText.GetText(TextRange)"/>.
+/// проверяют <see cref="SourceText.ValidateRange(TextRange)"/> и <see cref="SourceText.GetText(TextRange)"/>.
 /// </remarks>
 public readonly record struct TextRange
 {
@@ -50,34 +53,38 @@ public readonly record struct TextRange
     /// </summary>
     /// <param name="start">Неотрицательное начало диапазона в UTF-16-координатах документа.</param>
     /// <param name="length">Положительная длина диапазона в UTF-16 code units.</param>
-    /// <returns>Новый неизменяемый диапазон <c>[start, start + length)</c>.</returns>
-    /// <exception cref="AnonymizationDomainException">
-    /// Начало отрицательно, длина не положительна или вычисление конца выходит за пределы <see cref="long"/>.<br/>
-    /// Код ошибки — <see cref="AnonymizationDomainErrorCode.InvalidRange"/>.
-    /// </exception>
-    public static TextRange Create(long start, long length)
+    /// <returns>
+    /// <c>Result&lt;TextRange, OperationError&gt;</c>: новый неизменяемый диапазон <c>[start, start + length)</c><br/>
+    /// или <see cref="OperationError"/> с кодом <see cref="AnonymizationErrorCodes.InvalidRange"/>.
+    /// </returns>
+    /// <remarks>
+    /// Отрицательное начало, неположительная длина или переполнение при вычислении конца возвращаются<br/>
+    /// ожидаемым отказом <see cref="OperationError"/>, а не исключением. Проверка переполнения выполняется до сложения.<br/>
+    /// Сообщение отказа безопасно и не содержит переданных координат.
+    /// </remarks>
+    public static Result<TextRange, OperationError> Create(long start, long length)
     {
         // Отрицательное начало не может указывать на позицию в тексте документа.
         if (start < 0)
         {
-            throw new AnonymizationDomainException(
-                AnonymizationDomainErrorCode.InvalidRange,
+            return new OperationError(
+                AnonymizationErrorCodes.InvalidRange,
                 "Начало диапазона текста не может быть отрицательным.");
         }
 
         // Пустой диапазон не может обозначать находку или заменяемый фрагмент.
         if (length <= 0)
         {
-            throw new AnonymizationDomainException(
-                AnonymizationDomainErrorCode.InvalidRange,
+            return new OperationError(
+                AnonymizationErrorCodes.InvalidRange,
                 "Длина диапазона текста должна быть положительной.");
         }
 
         // Проверяем переполнение до сложения, чтобы конец диапазона не стал отрицательным.
         if (length > long.MaxValue - start)
         {
-            throw new AnonymizationDomainException(
-                AnonymizationDomainErrorCode.InvalidRange,
+            return new OperationError(
+                AnonymizationErrorCodes.InvalidRange,
                 "Конец диапазона текста выходит за допустимый предел координат.");
         }
 
@@ -90,21 +97,20 @@ public readonly record struct TextRange
     /// </summary>
     /// <param name="other">Проверяемый диапазон; значение по умолчанию недопустимо.</param>
     /// <returns>
-    /// <see langword="true"/>, если <paramref name="other"/> начинается не раньше текущего и заканчивается не позже него,<br/>
-    /// включая совпадение диапазонов; иначе <see langword="false"/>.
+    /// <see langword="true"/>, если оба диапазона валидны, а <paramref name="other"/> начинается не раньше текущего<br/>
+    /// и заканчивается не позже него, включая совпадение диапазонов; иначе <see langword="false"/>.
     /// </returns>
-    /// <exception cref="AnonymizationDomainException">
-    /// Текущий диапазон или <paramref name="other"/> не инициализирован либо имеет недопустимые координаты.<br/>
-    /// Код ошибки — <see cref="AnonymizationDomainErrorCode.InvalidRange"/>.
-    /// </exception>
     /// <remarks>
-    /// Соседний диапазон, касающийся границы, не считается вложенным.
+    /// Невалидный текущий диапазон или невалидный <paramref name="other"/> (включая <see langword="default"/>) даёт<br/>
+    /// <see langword="false"/> без исключения. Соседний диапазон, касающийся границы, не считается вложенным.
     /// </remarks>
     public bool Contains(TextRange other)
     {
-        // default-структура имеет нулевую длину; проверяем оба операнда, чтобы не работать с невалидным значением.
-        EnsureValid();
-        other.EnsureValid();
+        // default-структура имеет нулевую длину; с невалидными операндами не работаем и возвращаем false.
+        if (!IsValid() || !other.IsValid())
+        {
+            return false;
+        }
 
         // Полуоткрытые диапазоны вложены, если их границы не выходят за границы текущего.
         return other.Start >= Start && other.End <= End;
@@ -115,40 +121,36 @@ public readonly record struct TextRange
     /// </summary>
     /// <param name="other">Проверяемый диапазон; значение по умолчанию недопустимо.</param>
     /// <returns>
-    /// <see langword="true"/>, если диапазоны пересекаются, включая совпадение и вложенность; иначе <see langword="false"/>.
+    /// <see langword="true"/>, если оба диапазона валидны и пересекаются, включая совпадение и вложенность;<br/>
+    /// иначе <see langword="false"/>.
     /// </returns>
-    /// <exception cref="AnonymizationDomainException">
-    /// Текущий диапазон или <paramref name="other"/> не инициализирован либо имеет недопустимые координаты.<br/>
-    /// Код ошибки — <see cref="AnonymizationDomainErrorCode.InvalidRange"/>.
-    /// </exception>
     /// <remarks>
-    /// Полуоткрытые диапазоны, идущие встык, не пересекаются: конец одного равен началу другого и не входит в него.
+    /// Невалидный текущий диапазон или невалидный <paramref name="other"/> (включая <see langword="default"/>) даёт<br/>
+    /// <see langword="false"/> без исключения. Полуоткрытые диапазоны, идущие встык, не пересекаются:<br/>
+    /// конец одного равен началу другого и не входит в него.
     /// </remarks>
     public bool Overlaps(TextRange other)
     {
-        // default-структура имеет нулевую длину; проверяем оба операнда до вычисления пересечения.
-        EnsureValid();
-        other.EnsureValid();
+        // default-структура имеет нулевую длину; с невалидными операндами не работаем и возвращаем false.
+        if (!IsValid() || !other.IsValid())
+        {
+            return false;
+        }
 
         // Пересечение есть, когда начало каждого диапазона строго раньше конца другого.
         return Start < other.End && other.Start < End;
     }
 
     /// <summary>
-    /// Проверяет, что значение диапазона пригодно для доменных операций.
+    /// Проверяет, пригодно ли значение диапазона для доменных операций.
     /// </summary>
-    /// <exception cref="AnonymizationDomainException">
-    /// Диапазон не инициализирован (<see langword="default"/>) или имеет недопустимые координаты.<br/>
-    /// Код ошибки — <see cref="AnonymizationDomainErrorCode.InvalidRange"/>.
-    /// </exception>
-    private void EnsureValid()
+    /// <returns>
+    /// <see langword="true"/>, если диапазон инициализирован, имеет положительную длину и не переполняет координату конца;<br/>
+    /// иначе <see langword="false"/>.
+    /// </returns>
+    private bool IsValid()
     {
         // Структура может прийти как default с Length = 0; такие значения нельзя использовать как диапазон.
-        if (Start < 0 || Length <= 0 || Length > long.MaxValue - Start)
-        {
-            throw new AnonymizationDomainException(
-                AnonymizationDomainErrorCode.InvalidRange,
-                "Диапазон текста не инициализирован или имеет недопустимые координаты.");
-        }
+        return Start >= 0 && Length > 0 && Length <= long.MaxValue - Start;
     }
 }

@@ -2,11 +2,14 @@
 
 **Статус:** живой контракт. Документ — каноническое описание целевой
 архитектуры. Сейчас в решении есть `Anonymizer.BuildingBlocks` с контрактами
-CQRS, `Anonymizer.Infrastructure` с общей инфраструктурой PostgreSQL,
+CQRS и двумя общими типами результатов, `Anonymizer.Infrastructure` с общей
+инфраструктурой PostgreSQL,
 минимальный хост `Anonymizer.Web.Api` с health-check,
-`Anonymizer.Integration.Tests`, а в ветке T-0008 — `Anonymizer.Anonymization`
-с доменным ядром, `Anonymizer.Anonymization.Tests` и стенд
-`Anonymizer.Benchmarks`; остальные проекты появятся при реализации.
+`Anonymizer.Integration.Tests`, а в ветке T-0009 — `Anonymizer.Anonymization`
+с доменным ядром на общих `Result<TValue, TError>` и `OperationError` и
+первым срезом `Application/ScanText`,
+`Anonymizer.Anonymization.Tests` и стенд `Anonymizer.Benchmarks`; остальные
+проекты появятся при реализации.
 Действующие решения зафиксированы в ADR-0000, ADR-0002, ADR-0003 и этом
 документе; ADR-0001 является историческим.
 
@@ -73,12 +76,13 @@ flowchart LR
 
 15 production-проектов (12 библиотек и 3 хоста), 8 тестовых проектов и 1 проект
 бенчмарков. Внутренние слои модуля — папки, а не отдельные `.csproj`. Сейчас в
-решении есть `Anonymizer.BuildingBlocks` с контрактами CQRS,
+решении есть `Anonymizer.BuildingBlocks` с контрактами CQRS и результатами,
 `Anonymizer.Infrastructure` с общей инфраструктурой PostgreSQL и регистрацией
 в DI, минимальный хост `Anonymizer.Web.Api` с health-check,
-`Anonymizer.Integration.Tests`, а в ветке T-0008 — `Anonymizer.Anonymization`
-с доменным ядром `Domain`, `Anonymizer.Anonymization.Tests` и
-`Anonymizer.Benchmarks`; остальные проекты появятся при реализации. README
+`Anonymizer.Integration.Tests`, а в ветке T-0009 — `Anonymizer.Anonymization`
+с доменным ядром `Domain` и `Application/Features/ScanText`,
+`Anonymizer.Anonymization.Tests` и `Anonymizer.Benchmarks`; остальные проекты
+появятся при реализации. README
 есть у `BuildingBlocks`, слоя `src/Infrastructure/`, проекта `Web.Api` и
 модуля `Anonymization`.
 
@@ -109,6 +113,16 @@ flowchart LR
 - `IQuery<TResult>` и `IQueryHandler<in TQuery, TResult>` — запрос и его
   обработчик.
 
+В каталоге `Results/` из решений T-0006 перенесены только два общих типа:
+`Result<TValue, TError>` (пространство имён `Anonymizer.BuildingBlocks.Results`,
+`public readonly union` C# 15) и `OperationError(string Code, string Message)`.
+Успешное значение или ожидаемый отказ возвращаются неявным преобразованием;
+`OperationError` несёт стабильный строковый код и безопасное русское
+сообщение без текста, значений ПДн и исключений. Константы кодов объявляет
+модуль, например `AnonymizationErrorCodes` со значениями
+`anonymization.invalid_range`, `anonymization.range_out_of_bounds`,
+`anonymization.invalid_category`, `anonymization.invalid_text`.
+
 Обработчики возвращают `Task<TResult>` и получают обязательный
 `CancellationToken`. Интерфейсы не реализуют диспетчер, не выполняют автопоиск
 обработчиков и не используют MediatR или pipeline behaviors. Обобщённые файлы
@@ -123,12 +137,15 @@ flowchart LR
 открывается внутри сервиса модуля, а не в общей абстракции.
 
 Типизированные идентификаторы при реальной необходимости допустимы, но сейчас
-не добавляются. Универсального `Result<T>` нет: ожидаемые исходы сценариев
-описываются конкретными union-типами в `Application` модулей. В
-`BuildingBlocks` запрещены доменные типы, `DbContext`, SQL, адаптеры, HTTP,
-логирование и настройки мониторинга. README `BuildingBlocks` описывает
-назначение, состав CQRS и границы проекта; следующие типы добавляются
-отдельными задачами по мере реальной потребности.
+не добавляются. Отдельного `Result<T>` с одним параметром нет; общий
+`Result<TValue, TError>` выражает один успешный результат и один ожидаемый
+отказ. Конкретные `readonly union` остаются точечным инструментом для
+нескольких семантически разных исходов. Конвейер `IPipeline`, `Unit`,
+`ValidationFailed`, `FieldError` и декораторы из T-0006 в эту ветку пока не
+перенесены. В `BuildingBlocks` запрещены доменные типы, `DbContext`, SQL,
+адаптеры, HTTP, логирование и настройки мониторинга. README `BuildingBlocks`
+описывает назначение, состав CQRS и результатов, границы проекта; следующие
+типы добавляются отдельными задачами по мере реальной потребности.
 
 ## Общая инфраструктура
 
@@ -214,14 +231,19 @@ Scalar/Swagger UI не подключены.
   диспетчер. MediatR и внешние библиотеки CQRS не используются.
 - Одна PostgreSQL, сильная согласованность, без отдельных read-баз.
   Материализованные read-модели — только по доказанной потребности.
-- Ожидаемые исходы команд и запросов выражаются конкретными union-типами
-  C# 15. Например, `RestoreDocument` возвращает один из вариантов
-  «восстановлено», «маркер не найден», «неверная контрольная сумма»,
-  «доступ запрещён». Вызывающий код обязан обработать все варианты.
+- Обычная операция с одним успешным результатом и одним ожидаемым отказом
+  возвращает общий `Result<TValue, OperationError>` C# 15 с кодом-константой
+  модуля. Для нескольких семантически разных исходов, например у
+  `RestoreDocument` («восстановлено», «маркер не найден», «неверная
+  контрольная сумма», «доступ запрещён»), используется конкретный
+  `readonly union`. Вызывающий код обязан обработать все варианты явным
+  исчерпывающим `switch`; правила чтения и запрет обёрток закреплены в
+  T-0006 и [ADR-0003](decisions/ADR-0003-anonymization-domain.md).
 - Union-результаты остаются в домене и `Application`; на границе HTTP и БД
-  используются DTO и сущности. Исключения — для неожиданных сбоев, которые
-  перехватываются на границе хоста и не отдают пользователю чувствительные
-  детали.
+  используются DTO и сущности. Доменные ожидаемые отказы
+  (`AnonymizationErrorCodes`, `OperationError`) не являются исключениями.
+  Исключения — для неожиданных и технических сбоев; они перехватываются на
+  границе хоста и не отдают пользователю чувствительные детали.
 
 ## Фоновые задания и прогресс
 
@@ -337,9 +359,12 @@ sequenceDiagram
 ## Тестирование и бенчмарки
 
 - Unit и property-based тесты — в тестовом проекте каждого модуля.
-- Сейчас `Anonymizer.Anonymization.Tests` содержит 77 доменных тестов
-  `TextRange`, `SourceText` и `Finding`; слоёв `Application`, `Infrastructure`
-  и `Presentation` у модуля пока нет. Решения по домену и стенду закреплены в
+- Сейчас `Anonymizer.Anonymization.Tests` в ветке T-0009 содержит 145 тестов,
+  из них 105 доменных (`TextRange`, `SourceText`, `Finding` с общими
+  `Result`/`OperationError`) и 40 прикладных (`ScanText`, валидатор
+  FluentValidation, `ValidationFailed.From`). Слоёв `Infrastructure` и
+  `Presentation` пока нет. Решения по домену, общим результатам, причинам
+  отказа и стенду закреплены в
   [ADR-0003](decisions/ADR-0003-anonymization-domain.md).
 - Contract и golden — для форматов, маркеров и каталожных контрактов.
 - `Anonymizer.Integration.Tests` — API, PostgreSQL, MinIO, ClamAV,
@@ -355,7 +380,10 @@ sequenceDiagram
   сравнения с базовой линией. Стенд `Anonymizer.Benchmarks` содержит замеры
   значений, списков, `ArrayPool`/арены, чтения текста, JSON-сериализации и
   ручную `gc`-пробу; он не входит в продуктовые проекты. См.
-  [TESTING.md](TESTING.md) и README стенда.
+  [TESTING.md](TESTING.md) и README стенда. Замеры 2026-12-26 показали
+  упаковку структур при возврате через `Result`: около 32 Б на `TextRange` и
+  72 Б на `Finding`; это учтено в выводах, но продуктовые пулы и арена не
+  внедрялись.
 
 ## Решения
 

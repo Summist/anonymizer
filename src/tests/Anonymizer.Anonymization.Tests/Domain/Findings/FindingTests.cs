@@ -1,7 +1,7 @@
 using Anonymizer.Anonymization.Domain.Categories;
-using Anonymizer.Anonymization.Domain.Exceptions;
 using Anonymizer.Anonymization.Domain.Findings;
 using Anonymizer.Anonymization.Domain.Text;
+using Anonymizer.BuildingBlocks.Results;
 
 using Xunit;
 
@@ -20,19 +20,20 @@ public sealed class FindingTests
     [InlineData(EntityCategory.Phone)]
     [InlineData(EntityCategory.Email)]
     [InlineData(EntityCategory.Inn)]
-    public void Create_ValidRangeAndCategory_SetsRangeAndCategory(EntityCategory category)
+    public void Create_ValidRangeAndCategory_ReturnsFindingWithValues(EntityCategory category)
     {
-        // Создаём кандидата из диапазона телефона и проверяем, что фабрика сохранила переданные значения.
-        var range = TextRange.Create(6L, 16L);
+        // Создаём кандидата из диапазона телефона и проверяем успешный вариант union-результата.
+        TextRange range = CreateRange(6L, 16L);
 
-        var finding = Finding.Create(range, category);
+        Result<Finding, OperationError> result = Finding.Create(range, category);
+        Finding finding = Assert.IsType<Finding>(result.Value);
 
         Assert.Equal(range, finding.Range);
         Assert.Equal(category, finding.Category);
     }
 
     /// <summary>
-    /// Проверяет, что неопределённое значение перечисления категорий отклоняется доменной ошибкой.
+    /// Проверяет, что неопределённое значение перечисления категорий возвращается <see cref="OperationError"/> с кодом <c>anonymization.invalid_category</c>.
     /// </summary>
     /// <param name="categoryValue">Числовое значение категории вне объявленного набора.</param>
     [Theory]
@@ -40,28 +41,74 @@ public sealed class FindingTests
     [InlineData(4)]
     [InlineData(-1)]
     [InlineData(999)]
-    public void Create_UndefinedCategory_ThrowsInvalidCategory(int categoryValue)
+    public void Create_UndefinedCategory_ReturnsInvalidCategoryFailure(int categoryValue)
     {
         // Значение вне объявленных категорий не должно создавать находку, которую нельзя корректно обработать.
-        var range = TextRange.Create(6L, 16L);
+        TextRange range = CreateRange(6L, 16L);
 
-        AnonymizationDomainException exception = Assert.Throws<AnonymizationDomainException>(
-            () => Finding.Create(range, (EntityCategory)categoryValue));
+        Result<Finding, OperationError> result = Finding.Create(range, (EntityCategory)categoryValue);
 
-        Assert.Equal(AnonymizationDomainErrorCode.InvalidCategory, exception.Code);
+        OperationError failure = Assert.IsType<OperationError>(result.Value);
+        Assert.Equal("anonymization.invalid_category", failure.Code);
+        Assert.False(string.IsNullOrWhiteSpace(failure.Message));
     }
 
     /// <summary>
-    /// Проверяет, что невалидный диапазон по умолчанию отклоняется доменной ошибкой до проверки категории.
+    /// Проверяет, что невалидный диапазон по умолчанию возвращается отказом с кодом <c>anonymization.invalid_range</c> до проверки категории.
     /// </summary>
     [Fact]
-    public void Create_DefaultRange_ThrowsInvalidRange()
+    public void Create_DefaultRange_ReturnsInvalidRangeFailure()
     {
         // default(TextRange) имеет нулевую длину; структура-находка не должна принимать его как валидное место в тексте.
-        AnonymizationDomainException exception = Assert.Throws<AnonymizationDomainException>(
-            () => Finding.Create(default, EntityCategory.Phone));
+        Result<Finding, OperationError> result = Finding.Create(default, EntityCategory.Phone);
 
-        Assert.Equal(AnonymizationDomainErrorCode.InvalidRange, exception.Code);
+        OperationError failure = Assert.IsType<OperationError>(result.Value);
+        Assert.Equal("anonymization.invalid_range", failure.Code);
+        Assert.False(string.IsNullOrWhiteSpace(failure.Message));
+    }
+
+    /// <summary>
+    /// Проверяет, что при недопустимом диапазоне и неизвестной категории возвращается код отказа диапазона.
+    /// </summary>
+    [Fact]
+    public void Create_DefaultRangeAndUndefinedCategory_ReturnsInvalidRangeFailure()
+    {
+        // Оба аргумента нарушают инварианты; диапазон проверяется первым и определяет причину отказа.
+        Result<Finding, OperationError> result = Finding.Create(default, (EntityCategory)999);
+
+        OperationError failure = Assert.IsType<OperationError>(result.Value);
+        Assert.Equal("anonymization.invalid_range", failure.Code);
+        Assert.False(string.IsNullOrWhiteSpace(failure.Message));
+    }
+
+    /// <summary>
+    /// Проверяет, что числовые значения поддерживаемых категорий сущностей остались прежними.
+    /// </summary>
+    [Fact]
+    public void EntityCategory_SupportedValues_RemainStable()
+    {
+        // Числовые значения категорий являются доменными обозначениями и не должны меняться незаметно.
+        Assert.Equal(1, (int)EntityCategory.Phone);
+        Assert.Equal(2, (int)EntityCategory.Email);
+        Assert.Equal(3, (int)EntityCategory.Inn);
+    }
+
+    /// <summary>
+    /// Проверяет, что публичное состояние находки ограничено диапазоном и категорией.
+    /// </summary>
+    [Fact]
+    public void Finding_PublicSurface_ExposesOnlyRangeAndCategory()
+    {
+        // Находка не должна раскрывать исходный текст, статус или уверенность через дополнительные свойства.
+        string[] propertyNames = typeof(Finding)
+            .GetProperties()
+            .Select(property => property.Name)
+            .Order()
+            .ToArray();
+
+        Assert.True(typeof(Finding).IsValueType);
+        Assert.Equal(new[] { nameof(Finding.Category), nameof(Finding.Range) }, propertyNames);
+        Assert.All(typeof(Finding).GetProperties(), property => Assert.False(property.CanWrite));
     }
 
     /// <summary>
@@ -71,11 +118,11 @@ public sealed class FindingTests
     public void Create_SameRangeAndCategory_ProducesEqualFindings()
     {
         // Равенство по значению полезно для сравнения кандидатов и проверок без привязки к ссылке.
-        var range = TextRange.Create(6L, 16L);
-        var first = Finding.Create(range, EntityCategory.Phone);
-        var second = Finding.Create(TextRange.Create(6L, 16L), EntityCategory.Phone);
-        var differentCategory = Finding.Create(range, EntityCategory.Email);
-        var differentRange = Finding.Create(TextRange.Create(7L, 16L), EntityCategory.Phone);
+        TextRange range = CreateRange(6L, 16L);
+        Finding first = CreateFinding(range, EntityCategory.Phone);
+        Finding second = CreateFinding(CreateRange(6L, 16L), EntityCategory.Phone);
+        Finding differentCategory = CreateFinding(range, EntityCategory.Email);
+        Finding differentRange = CreateFinding(CreateRange(7L, 16L), EntityCategory.Phone);
 
         Assert.Equal(first, second);
         Assert.Equal(first.GetHashCode(), second.GetHashCode());
@@ -90,12 +137,38 @@ public sealed class FindingTests
     public void ToString_ValidFinding_DoesNotContainSourceText()
     {
         // Находка не хранит исходное значение, поэтому её ToString не может раскрыть синтетический телефон.
-        var finding = Finding.Create(TextRange.Create(6L, 16L), EntityCategory.Phone);
+        Finding finding = CreateFinding(CreateRange(6L, 16L), EntityCategory.Phone);
 
         string text = finding.ToString();
 
         Assert.Contains(nameof(EntityCategory.Phone), text);
         Assert.DoesNotContain("+7", text);
         Assert.DoesNotContain("900", text);
+    }
+
+    /// <summary>
+    /// Создаёт валидный диапазон через union-фабрику для построения тестовых находок.
+    /// </summary>
+    /// <param name="start">Начало диапазона.</param>
+    /// <param name="length">Положительная длина диапазона.</param>
+    /// <returns>Успешный вариант результата фабрики диапазонов.</returns>
+    private static TextRange CreateRange(long start, long length)
+    {
+        // В тестах используются только корректные координаты, поэтому извлекаем успешный вариант.
+        Result<TextRange, OperationError> result = TextRange.Create(start, length);
+        return Assert.IsType<TextRange>(result.Value);
+    }
+
+    /// <summary>
+    /// Создаёт валидную находку через union-фабрику для проверки её поведения.
+    /// </summary>
+    /// <param name="range">Валидный диапазон находки.</param>
+    /// <param name="category">Поддерживаемая категория сущности.</param>
+    /// <returns>Успешный вариант результата фабрики находок.</returns>
+    private static Finding CreateFinding(TextRange range, EntityCategory category)
+    {
+        // В тестах передаются только корректные значения, поэтому извлекаем успешный вариант.
+        Result<Finding, OperationError> result = Finding.Create(range, category);
+        return Assert.IsType<Finding>(result.Value);
     }
 }

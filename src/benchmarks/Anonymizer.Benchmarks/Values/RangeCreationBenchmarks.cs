@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 
 using Anonymizer.Anonymization.Domain.Text;
+using Anonymizer.BuildingBlocks.Results;
 
 using BenchmarkDotNet.Attributes;
 
@@ -56,7 +57,12 @@ public class RangeCreationBenchmarks
         long checksum = 0;
         for (int i = 0; i < Count; i++)
         {
-            var range = TextRange.Create(i * 8L, 16L);
+            TextRange range = TextRange.Create(i * 8L, 16L) switch
+            {
+                TextRange value => value,
+                OperationError error => throw new InvalidOperationException(
+                    $"Невозможный отказ TextRange.Create на синтетических данных: {error.Code}.")
+            };
             ranges[i] = range;
             checksum += range.Start + range.Length + range.End;
         }

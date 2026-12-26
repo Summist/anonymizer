@@ -1,5 +1,4 @@
 using Anonymizer.Anonymization.Domain.Categories;
-using Anonymizer.Anonymization.Domain.Exceptions;
 using Anonymizer.Anonymization.Domain.Text;
 
 namespace Anonymizer.Benchmarks.Values;
@@ -46,33 +45,32 @@ internal sealed record TextRangeClass
     /// <param name="start">Неотрицательное начало диапазона.</param>
     /// <param name="length">Положительная длина диапазона.</param>
     /// <returns>Новый диапазон <c>[start, start + length)</c>.</returns>
-    /// <exception cref="AnonymizationDomainException">
-    /// Начало отрицательно, длина не положительна или конец выходит за пределы <see cref="long"/>.<br/>
-    /// Код ошибки — <see cref="AnonymizationDomainErrorCode.InvalidRange"/>.
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Начало отрицательно, длина не положительна или конец выходит за пределы <see cref="long"/>.
     /// </exception>
     public static TextRangeClass Create(long start, long length)
     {
         // Повторяем проверки доменного TextRange, чтобы сравнение времени было сопоставимым.
         if (start < 0)
         {
-            throw new AnonymizationDomainException(
-                AnonymizationDomainErrorCode.InvalidRange,
+            throw new ArgumentOutOfRangeException(
+                nameof(start),
                 "Начало диапазона текста не может быть отрицательным.");
         }
 
         // Нулевая и отрицательная длина запрещены так же, как в доменном диапазоне.
         if (length <= 0)
         {
-            throw new AnonymizationDomainException(
-                AnonymizationDomainErrorCode.InvalidRange,
+            throw new ArgumentOutOfRangeException(
+                nameof(length),
                 "Длина диапазона текста должна быть положительной.");
         }
 
         // До сложения проверяем, что вычисляемый конец не переполнит long.
         if (length > long.MaxValue - start)
         {
-            throw new AnonymizationDomainException(
-                AnonymizationDomainErrorCode.InvalidRange,
+            throw new ArgumentOutOfRangeException(
+                nameof(length),
                 "Конец диапазона текста выходит за допустимый предел координат.");
         }
 
@@ -118,9 +116,8 @@ internal sealed record FindingClass
     /// <param name="category">Категория из фиксированного набора <see cref="EntityCategory"/>.</param>
     /// <returns>Новая неизменяемая находка-класс.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="range"/> равен <see langword="null"/>.</exception>
-    /// <exception cref="AnonymizationDomainException">
-    /// Значение <paramref name="category"/> не определено в <see cref="EntityCategory"/>.<br/>
-    /// Код ошибки — <see cref="AnonymizationDomainErrorCode.InvalidCategory"/>.
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Значение <paramref name="category"/> не определено в <see cref="EntityCategory"/>.
     /// </exception>
     public static FindingClass Create(TextRangeClass range, EntityCategory category)
     {
@@ -130,8 +127,8 @@ internal sealed record FindingClass
         // Повторяем проверку категории, чтобы стоимость фабрики была сопоставимой с прежней доменной находкой.
         if (!Enum.IsDefined(category))
         {
-            throw new AnonymizationDomainException(
-                AnonymizationDomainErrorCode.InvalidCategory,
+            throw new ArgumentOutOfRangeException(
+                nameof(category),
                 "Категория сущности не входит в поддерживаемый набор категорий.");
         }
 
@@ -177,25 +174,24 @@ internal sealed record FindingClassWithStructRange
     /// <param name="range">Непустой доменный диапазон-структура; значение по умолчанию недопустимо.</param>
     /// <param name="category">Категория из фиксированного набора <see cref="EntityCategory"/>.</param>
     /// <returns>Новая неизменяемая гибридная находка.</returns>
-    /// <exception cref="AnonymizationDomainException">
-    /// Диапазон пуст (код <see cref="AnonymizationDomainErrorCode.InvalidRange"/>) или категория не определена<br/>
-    /// (код <see cref="AnonymizationDomainErrorCode.InvalidCategory"/>).
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Диапазон пуст или категория не определена.
     /// </exception>
     public static FindingClassWithStructRange Create(TextRange range, EntityCategory category)
     {
         // Проверяем диапазон до категории, чтобы гибридная фабрика отклоняла default так же, как доменная.
         if (range.Start < 0 || range.Length <= 0)
         {
-            throw new AnonymizationDomainException(
-                AnonymizationDomainErrorCode.InvalidRange,
+            throw new ArgumentOutOfRangeException(
+                nameof(range),
                 "Диапазон находки не инициализирован или имеет недопустимые координаты.");
         }
 
         // Повторяем проверку категории, чтобы стоимость фабрики была сопоставимой с доменной находкой.
         if (!Enum.IsDefined(category))
         {
-            throw new AnonymizationDomainException(
-                AnonymizationDomainErrorCode.InvalidCategory,
+            throw new ArgumentOutOfRangeException(
+                nameof(category),
                 "Категория сущности не входит в поддерживаемый набор категорий.");
         }
 

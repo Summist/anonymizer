@@ -29,11 +29,12 @@
 используется для микробенчмарков; нагрузочные тесты API и очереди идут
 отдельно и не смешиваются с unit-тестами.
 
-Сейчас в ветке T-0008 работают 77 доменных тестов
-`Anonymizer.Anonymization.Tests` и 12 интеграционных тестов
+Сейчас в ветке T-0009 работают 145 тестов `Anonymizer.Anonymization.Tests`
+(105 доменных и 40 прикладных) и 12 интеграционных тестов
 `Anonymizer.Integration.Tests`. Стенд `Anonymizer.Benchmarks` содержит 16
 методов BenchmarkDotNet (75 случаев с учётом `Params`) и ручную `gc`-пробу;
-его замеры не входят в unit-тесты и не требуют Docker.
+утверждённый фильтр текущего цикла запускает 13 методов и 66 случаев без
+`Serialization`. Замеры не входят в unit-тесты и не требуют Docker.
 
 ## Команды
 
@@ -68,19 +69,46 @@ dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- gc
 
 ## Доменные тесты Anonymization
 
-`src/tests/Anonymizer.Anonymization.Tests/Domain` содержит 77 тестов:
+`src/tests/Anonymizer.Anonymization.Tests/Domain` содержит 105 тестов:
 
-- `Text/TextRangeTests.cs` — инварианты непустого полуоткрытого диапазона,
-  координаты `long`, вложенность и пересечение, невалидный `default`;
+- `Text/TextRangeTests.cs` — `Result<TextRange, OperationError>`, точный
+  строковый код `anonymization.invalid_range`, инварианты непустого
+  полуоткрытого диапазона, координаты `long` и точная граница
+  `long.MaxValue`, равенство, вложенность, касание, пересечение и `false` для
+  невалидного `default`;
 - `Text/SourceTextTests.cs` — окно над строкой, глобальные координаты,
-  переводы строк, суррогатные пары и отсутствие исходного текста в ошибках;
-- `Findings/FindingTests.cs` — `Finding`, проверка категории и невалидный
-  `default`.
+  переводы строк, пробелы и пустой текст, суррогатные пары при нулевом и
+  ненулевом смещении, комбинируемые символы, одинаковые причины
+  `ValidateRange`/`GetText`, точные строковые коды, непустые безопасные
+  сообщения и отсутствие исходного текста в ошибках и строковых
+  представлениях;
+- `Findings/FindingTests.cs` — `Finding` только с диапазоном и категорией,
+  значения enum `Phone=1`/`Email=2`/`Inn=3`, `Result<Finding, OperationError>`,
+  точные коды, приоритет `InvalidRange` при двух дефектах и безопасный
+  `ToString`.
 
-Слоёв `Application`, `Infrastructure` и `Presentation` у `Anonymization` пока
-нет; продуктовые `ArrayPool`-буферы и JSON-writer в T-0008 не добавлялись.
+`src/tests/Anonymizer.Anonymization.Tests/Application` содержит 40 тестов
+первого среза `Application`: `ScanTextQueryValidator` (FluentValidation),
+`ValidationFailed.From` и `ScanTextQueryHandler`. Обработчик разбирает
+`Result` исчерпывающим `switch`, сохраняет `ValidationFailed` для ошибок
+входа и технические `InvalidOperationException` с точными новыми кодами
+`anonymization.invalid_range`/`anonymization.range_out_of_bounds` при
+нарушении контракта детектора. Тесты отмены проверяют последнее правило
+валидатора с ошибкой и без неё, а также остановку при чтении первой находки.
+Слоёв `Infrastructure` и `Presentation` у
+`Anonymization` пока нет; продуктовые `ArrayPool`-буферы, арена и JSON-writer
+не добавлялись.
 Замеры и обоснования решений — в `src/benchmarks/Anonymizer.Benchmarks/README.md`
 и [ADR-0003](decisions/ADR-0003-anonymization-domain.md).
+
+Повторные замеры 2026-12-26 (13 методов, 66 случаев, `ShortRun`) и
+`gc`-проба показывают упаковку успешных структур при возврате через общий
+`Result`: около 32 Б на `TextRange` и 72 Б на `Finding` относительно истории
+до union. `ArrayPool`/арена убирают большой массив и Gen2, но не эти временные
+аллокации; `GetText` сохраняет 56 Б на сниппет. Ручная `gc`-проба после
+исправления таймера подтверждает удержание и освобождение памяти. Время
+шумное, выводы об ускорении не делаются. Подробности и ограничения — в README
+стенда.
 
 ## Интеграционные тесты PostgreSQL и Web.Api
 
