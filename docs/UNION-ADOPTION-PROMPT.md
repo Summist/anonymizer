@@ -6,6 +6,18 @@
 рабочем дереве. Агент сначала проводит аудит и предлагает план; код он
 начинает менять после одобрения — этого требует [AGENTS.md](../AGENTS.md).
 
+> **Актуализация 2026-12-26.** Промпт ниже описывает предыдущий этап внедрения
+> `Result<TValue, TError>` и исторические примеры с `ValidationFailed` внутри
+> бизнес-union. Актуальный канон CQRS — [ADR-0004](decisions/ADR-0004-cqrs-validation-pipeline.md):
+> публичный контракт сценария `IPipeline<TRequest, TResponse>`; валидируемая
+> операция снаружи возвращает `Result<TResult, ValidationFailed>`, а
+> `SetupResult`/`LoginResult` и другие бизнес-union не содержат
+> `ValidationFailed`; валидацию выполняет общий `ValidationDecorator` в
+> `BuildingBlocks`, а не бизнес-обработчик и не отдельные `IValidated*Handler`.
+> Где исторический текст ниже противоречит ADR-0004 и
+> `docs/CONVENTIONS.md` (раздел «IPipeline, адаптеры и декораторы»), действует
+> новая норма.
+
 ---
 
 ## Основной промпт

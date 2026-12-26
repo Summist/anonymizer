@@ -3,6 +3,14 @@
 **Статус:** принято
 **Дата:** 2026-12-21
 
+> **Уточнение от 2026-12-26:** части о форме результатов, валидации и
+> сохранении ниже дополнены [ADR-0004](ADR-0004-cqrs-validation-pipeline.md) и
+> фактическим состоянием ветки T-0006. `ValidationFailed` больше не входит в
+> `SetupResult`/`LoginResult`, валидация вынесена в общий
+> `ValidationDecorator` конвейера `IPipeline`, а сохранение Identity идёт через
+> локальный `IIdentityUnitOfWork`. Планы по Carter/HTTP ниже относятся к
+> будущему Presentation-этапу и в текущей ветке не реализованы.
+
 ## Контекст
 
 Модуль `Identity` начинает локальный режим: первый администратор, вход по email и
@@ -63,12 +71,19 @@ Identity Core закрывает учётные записи, пароли, но
 - для нескольких семантически разных исходов сохранены конкретные union:
   `InitialSetupResult(User, SetupAlreadyInitialized, InitialSetupFailed)` и
   `InitialSetupFailureReason` — в `IInitialSetupService.cs`; union команды
-  `SetupResult(UserDto, SetupAlreadyInitialized, ValidationFailed, InitialSetupFailed)`
+  `SetupResult(UserDto, SetupAlreadyInitialized, InitialSetupFailed)`
   — в `SetupCommand.cs`. `SetupAlreadyInitialized` и `InitialSetupFailed`
   переиспользуются обоими union без статических контейнеров и `using static`.
   Общие `ValidationFailed` и `FieldError` перенесены в `BuildingBlocks.Results`;
-  ошибки FluentValidation преобразует extension-метод `ToValidationFailed`,
-  а `ValidationFailedMapper` из Identity удалён;
+  ошибки FluentValidation преобразует extension-метод `ToValidationFailed`
+  внутри общего `ValidationDecorator`. `ValidationFailed` теперь только `TError`
+  внешнего `Result<TResult, ValidationFailed>` валидируемой операции.
+  `LoginResult(Authenticated, InvalidCredentials)` также не содержит
+  `ValidationFailed`. Внешние контракты выполнения —
+  `IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>>` и
+  `IPipeline<LoginCommand, Result<LoginResult, ValidationFailed>>`;
+  `GetCurrentUserQuery` использует `IPipeline<GetCurrentUserQuery, GetCurrentUserResult>`
+  без валидационной обёртки;
 - `IdentityDomainException` удалён: бизнес-отказы не бросаются, а технические
   сбои (БД, EF, сеть, отмена), ошибки программиста и контракта выражаются
   стандартными исключениями (`ArgumentNullException`,
@@ -248,11 +263,15 @@ snake_case; история миграций EF — в схеме `identity`.
 
 Эндпоинты — вертикальные слайсы Carter (`ICarterModule`) с request/response
 моделями рядом; `MapIdentityEndpoints` подключает только слайсы Identity.
+Это план Presentation/T-0007: в текущей ветке Carter, HTTP-эндпоинты,
+Antiforgery, cookie-слой и вызовы `UseAuthentication`/`UseAuthorization`
+ещё не реализованы. Фактический
 `AddIdentityModule(IServiceCollection, string connectionString)` регистрирует
-DbContext, репозитории, обработчики, Identity, аутентификацию, авторизацию,
-Antiforgery и `TimeProvider`. Подключение к `Web.Api` и вызовы
-`UseAuthentication`/`UseAuthorization` выполняет T-0007; сам модуль хосты не
-меняет.
+`IdentityDbContext`, `AddIdentityCore<User>` с ролями и EF stores,
+`IInitialSetupService`, `TimeProvider` через `TryAddSingleton`, а также
+конвейеры и валидаторы Setup/Login/GetCurrentUser через BuildingBlocks DI.
+Production-реализации портов Login/GetCurrentUser, репозитории сессий и
+аутентификация/авторизация в этой ветке отсутствуют; модуль не меняет хосты.
 
 ### 10. Роли и permissions
 
@@ -269,11 +288,14 @@ Antiforgery и `TimeProvider`. Подключение к `Web.Api` и вызов
 
 ### 11. Транзакционная граница
 
-В этом срезе Identity использует EF-транзакции на собственном `IdentityDbContext`
-(включая атомарный bootstrap). `IUnitOfWork`/`IDbTransactionContext` из
-`BuildingBlocks` не задействованы: общая транзакция понадобится, когда
-появится `Audit.Contracts` и запись аудита входа/выхода в ту же границу.
-Контракты Application при этом менять не потребуется.
+Identity использует EF-транзакции на собственном `IdentityDbContext` (включая
+атомарный bootstrap). Общего `IUnitOfWork`/`IDbTransactionContext` в
+`BuildingBlocks` нет. В Application для подготовки и сохранения сессии Login
+явно используется локальный модульный порт `IIdentityUnitOfWork`:
+`ISessionRepository.AddAsync` только добавляет сущность в контекст, а
+`LoginCommandHandler` после выпуска токена и создания сессии вызывает
+`IIdentityUnitOfWork.SaveChangesAsync`. Общая транзакция с аудитом появится
+только при реализации `Audit.Contracts` и отдельного решения о её границе.
 
 ### 12. Зависимости
 

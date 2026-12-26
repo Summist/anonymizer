@@ -1,274 +1,135 @@
 # Статус
 
-**Обновлено:** 2026-12-21
-**Этап:** 0 — каркас и правила игры
-**Ветка:** chore/remove-common-unit-of-work (локально, не смержена)
-**Общее состояние:** единый ADR и документация готовы; оболочка переведена на .NET 11, SDK 11.0.101 установлен, линтер проверен; в `BuildingBlocks` объявлены только контракты CQRS; общий UnitOfWork и транзакционные примитивы удалены; общая инфраструктура переименована в `Anonymizer.Infrastructure` и содержит регистрацию `NpgsqlDataSource` для health-check и будущих технических адаптеров; минимальный хост `Anonymizer.Web.Api` с health-check и OpenAPI в Development работает; в `Anonymizer.Integration.Tests` 12 интеграционных тестов на Testcontainers; модулей, `Worker`, `Migrator` и фронтенда пока нет
+**Обновлено:** 2026-12-26
+**Ветка:** `feat/T-0006-identity-local-auth` (локальные изменения не закоммичены; HEAD `3341839`)
+**Состояние:** единый `IPipeline` и рефакторинг Identity реализованы, сборка и все тесты зелёные.
 
 ## Что работает
 
-- Контракт агентов, правила участия, политика безопасности, кодекс
-  поведения, лицензия, changelog и шаблон сторонних компонентов.
-- В `AGENTS.md`, `docs/CONVENTIONS.md` и `CONTRIBUTING.md` закреплено: каждый
-  метод типа, включая приватные, а также методы интерфейсов и другие
-  объявления без тела получает русскую XML-документацию. XML-блок идёт
-  непосредственно перед объявлением и содержит весь контракт метода; обычные
-  комментарии `//` перед ним не ставятся. В каждом реализованном методе с
-  телом внутри тела находятся отдельные обычные поясняющие комментарии.
-  Для обобщённых типов имя файла включает обратную кавычку и число параметров
-  типа; в объявлении на C# этот суффикс не пишется.
-- [ADR-0000](../docs/decisions/ADR-0000-current-solution.md) — единый
-  актуальный снимок крупных решений: продукт, WebUI-only, модульная структура,
-  23 физических проекта, CQRS-lite, очередь и аудит, .NET 11, стиль и
-  линтер, ключи, обновления, безопасность и процесс. Прежние дробные ADR
-  удалены до первого коммита.
-- [ADR-0001](../docs/decisions/ADR-0001-postgres-infrastructure.md) — исторический
-  документ: общие транзакционные контракты и примитивы удалены; из него
-  сохраняет силу выбор Testcontainers и PostgreSQL 18 для интеграционных
-  тестов.
-- [ARCHITECTURE.md](../docs/ARCHITECTURE.md) описывает module-first монолит:
-  `Identity`, `Projects`, `Anonymization`, `Jobs`, `Audit`,
-  `BuildingBlocks`; хосты `Web.Api`, `Worker`, `Migrator`.
-- Зафиксирован физический состав: 23 `.csproj` по ADR-0000; с появлением
-  `Anonymizer.Infrastructure` по ADR-0001 целевой состав — 24 проекта:
-  12 production-библиотек классов, 3 исполняемых хоста, 8 тестовых проектов и
-  1 исполняемый проект бенчмарков. Внутренние слои модулей — папки, а не
-  отдельные проекты.
-- CQRS-lite на собственных абстракциях без MediatR; результаты операций по
-  умолчанию — общий `Result<TValue, TError>` C# 15 из `BuildingBlocks.Results`
-  (обычный отказ — `OperationError` со стабильным строковым кодом модуля и
-  безопасным сообщением; типизированный отказ — `Result<TValue, TError>`,
-  например `ValidationFailed`). Конкретный `public readonly union` применяется
-  точечно для нескольких семантически разных исходов; общие
-  `ValidationFailed`/`FieldError` и extension-методы `ToValidationFailed`
-  лежат в `BuildingBlocks.Results`.
-- Очередь заданий в PostgreSQL, прогресс WebSocket/SignalR с резервным
-  polling; технические ошибки идут в логи, а не в `Audit`.
-- [global.json](../global.json) фиксирует .NET SDK 11.0.101;
-  [Directory.Build.props](../Directory.Build.props) задаёт `net11.0`,
-  C# 15, nullable, предупреждения и анализаторы как ошибки, генерацию
-  XML-документации.
-- [.editorconfig](../.editorconfig) жёстко фиксирует стиль. Для встроенных и
-  остальных неочевидных типов нужен явный тип (IDE0008), а когда тип назван
-  справа, требуется `var` (IDE0007); по отзыву мейнтейнера
-  `csharp_style_var_when_type_is_apparent = true:error`. Также ошибками
-  являются блочный namespace, отсутствие фигурных скобок, неявные
-  модификаторы доступа, не-readonly поля, не-sealed классы и нарушения имён.
-- Официальный .NET SDK 11.0.101 установлен в `C:\Program Files\dotnet`
-  (архив сверен по SHA-512 из релизных метаданных Microsoft):
-  - `dotnet --list-sdks` показывает `10.0.401` и `11.0.101`;
-  - `dotnet --version` по `global.json` в репозитории — `11.0.101`;
-  - пустое решение собирается с ожидаемым предупреждением об отсутствии
-    проектов;
-  - чистый пример проходит `dotnet build` с 0 предупреждений и 0 ошибок и
-    `dotnet format --verify-no-changes` с кодом 0;
-  - пример с `var` падает на сборке: `error IDE0008: Использовать явный тип
-    вместо var`;
-  - дополнительные нарушения дают `IDE0161`, `IDE0011`, `IDE0040`,
-    `IDE0044`, `CA1822`, `CA1852` как ошибки.
-- Вне репозитория работает демонстрационный полигон
-  `D:\projects\anonymizer-lint-demo`: копии `.editorconfig` и
-  `Directory.Build.props`, 17 нумерованных пар `Bad\NN_*.cs` и
-  `Good\NN_*.cs`, классы `Formatting\BadFormatting.cs` и
-  `Formatting\GoodFormatting.cs`, карта наблюдений в `README.md`. Демо
-  нацелено на `net10.0` и C# 14 только потому, что установленная Visual Studio
-  ещё не поддерживает `net11.0` (см. ниже).
-- Сборка демо даёт 10 ошибок: `IDE0007` — 1, `IDE0008` — 2, `IDE0161` — 1,
-  `IDE0011` — 1, `IDE0040` — 3, `IDE0044` — 1, `CA1852` — 1. Ошибки
-  соответствуют намеренным нарушениям в `Bad\`. После завершения фонового
-  анализа всего решения Visual Studio 18.10 показывает в **Error List**
-  **25 ошибок**: эти 10 ошибок сборки и ещё 15 диагностик живого анализатора.
-- `dotnet format style --verify-no-changes --no-restore` находит в демо
-  ровно 24 стилевые диагностики: к девяти ошибкам сборки из `IDE*`
-  добавляются `IDE0003` — 5, `IDE0049` — 8, `IDE1006` — 2. Эти 15
-  диагностик не попадают в сборку: Visual Studio показывает их в Error List
-  после фонового анализа, а CLI проверяет через `dotnet format style`.
-- Правило `csharp_style_implicit_object_creation_when_type_is_apparent = false:error`
-  в проверенном окружении не дало ни ошибки сборки, ни `IDE0090` в VS или
-  `dotnet format style` на примере `Widget widget = new();`; прямая сборка
-  SDK 11.0.101 дала те же 10 ошибок без `IDE0090`.
-  В минимальном отдельном проекте вариант `true:error` выдавал `IDE0090` на
-  `new Widget()`, а `false:error` не давал диагностики на `new()` даже с
-  явным `dotnet_diagnostic.IDE0090.severity = error`.
-- Настройки переносов и пробелов не дают ошибок сборки:
-  `dotnet format whitespace --verify-no-changes --no-restore` сообщает только
-  о намеренно сжатом `Formatting\BadFormatting.cs` и не трогает
-  `Formatting\GoodFormatting.cs`. Проверки выполнялись во внешнем демо и
-  продуктовый код репозитория не затрагивали.
-- README переработан: центрированная шапка, бейджи .NET 11 и C# 15,
-  описание продукта, модулей, интерфейса, статуса и документации.
-- `docs/ru/` удалён; уникальные материалы перенесены в `docs/CODE-MAP.md` и
-  `docs/GLOSSARY.md`. OpenCode и десктопный клиент исключены.
-- `CHANGELOG.md` очищен до первого релиза; история подготовительной работы
-  остаётся в Git. ADR-0000 хранит только крупные решения, детальные правила
-  стиля и документации методов находятся в `CONVENTIONS.md`.
-- `src/Anonymizer.slnx` подключает четыре проекта: `Anonymizer.BuildingBlocks`,
-  `Anonymizer.Infrastructure`, `Anonymizer.Web.Api` (папка `/Hosts/`) и
-  `Anonymizer.Integration.Tests`.
-  В `BuildingBlocks` в каталоге `CQRS/` объявлены четыре интерфейса:
-  `ICommand<TResult>`, `ICommandHandler<in TCommand, TResult>`,
-  `IQuery<TResult>` и `IQueryHandler<in TQuery, TResult>`. Обработчики
-  возвращают `Task<TResult>` и получают обязательный `CancellationToken`;
-  в каталоге `Results/` лежат общие `Result<TValue, TError>`, `OperationError`,
-  `Unit`, `ValidationFailed`, `FieldError` и `ValidationFailedExtensions`;
-  диспетчера и универсального `Result<T>` нет. Общего UnitOfWork и
-  транзакционных контрактов в `BuildingBlocks` нет: сохранением и транзакциями
-  управляет инфраструктура конкретного модуля (`DbContext` для EF Core; явная
-  транзакция — только для нескольких шагов, блокировки или гонки).
-  Настройки .NET 11, C# 15, nullable, анализаторов и документации проект
-  наследует из `Directory.Build.props`. README модуля лежит в
-  `src/BuildingBlocks/README.md`.
-- `Anonymizer.Infrastructure` — общая техническая инфраструктура. Сейчас в
-  каталоге `Postgres/DependencyInjection/` есть расширение
-  `AddPostgresInfrastructure(this IServiceCollection, string connectionString)`:
-  оно проверяет аргументы и регистрирует `NpgsqlDataSource` как singleton.
-  Источник данных используется health-check `Web.Api` и пригодится будущим
-  техническим адаптерам (например, Dapper). Модульные `DbContext`, миграции,
-  репозитории и транзакции остаются в инфраструктуре модулей; будущие общие
-  адаптеры (Redis, Outbox) добавляются каталогами внутри
-  `Anonymizer.Infrastructure` по мере реальной потребности. Описание — в
-  `src/Infrastructure/Anonymizer.Infrastructure/README.md`.
-- `Anonymizer.Integration.Tests` содержит 12 тестовых случаев `Web.Api` на
-  реальном PostgreSQL 18 через `Testcontainers.PostgreSql 4.17.0`: health-check
-  (live, ready 200/503, таймаут, OpenAPI в Development и его отсутствие вне
-  Development), DI (`AddPostgresInfrastructure`, singleton `NpgsqlDataSource`,
-  `SELECT 1`) и ошибка старта без строки подключения. Фикстура сама поднимает и
-  удаляет контейнер; локальный PostgreSQL не используется. Для прогона нужен
-  Docker Desktop; `scripts/check.ps1 -Quick` интеграционные тесты исключает и
-  Docker не требует.
-- Ветка `chore/T-0003-using-directive-groups` (локальный коммит `a333fd7`)
-  включает `dotnet_separate_import_directive_groups = true` в `.editorconfig`
-  и правило группировки `using` по корневым пространствам имён в
-  `docs/CONVENTIONS.md`; `dotnet format` раскладывает директивы с пустыми
-  строками между группами. `T-0002` стоит поверх этого коммита. Обе ветки
-  локальные и в `main` не смержены.
-- `scripts/dev.ps1 -NoDocker` завершается успешно и печатает будущие команды
-  запуска. Оба скрипта сохранены в UTF-8 с BOM, чтобы Windows PowerShell 5.1
-  правильно читал русский текст.
-- В `Anonymizer.Infrastructure` добавлено расширение
-  `AddPostgresInfrastructure(this IServiceCollection, string connectionString)` в
-  `Postgres/DependencyInjection/PostgresServiceCollectionExtensions.cs` (пространство имён
-  `Anonymizer.Infrastructure.Postgres.DependencyInjection`). Оно проверяет
-  непустую строку подключения и регистрирует `NpgsqlDataSource` как singleton.
-  Транзакционные контексты и UnitOfWork из инфраструктуры удалены; контракты
-  `BuildingBlocks.Persistence` также удалены. Пакет
-  `Microsoft.Extensions.DependencyInjection.Abstractions`
-  отдельно не подключается: в .NET 11 его сборка входит в базовый
-  `Microsoft.NETCore.App`, а явная ссылка отклоняется restore с `NU1510`.
-  Добавлен `src/Infrastructure/README.md` о слое инфраструктуры и будущих
-  адаптерах; README проекта описывает регистрацию источника данных в DI.
-- Добавлен `src/Hosts/Anonymizer.Web.Api` (`Microsoft.NET.Sdk.Web`, `net11.0`):
-  тонкий композиционный корень без MVC-контроллеров, Carter/FastEndpoints,
-  Identity, rate limiting, Scalar/Swagger UI и бизнес-эндпоинтов. `Program.cs`
-  читает `ConnectionStrings:Postgres`, вызывает `AddPostgresInfrastructure` и
-  только в Development включает `AddOpenApi()`/`MapOpenApi()`
-  (`/openapi/v1.json`). При отсутствии или пробельной строке подключения хост
-  падает на старте с `InvalidOperationException`, называющей ключ и способы
-  настройки и не печатающей значение. Секретов в репозитории нет:
-  `appsettings.json` содержит только логирование, для разработки
-  предусмотрены user-secrets (`UserSecretsId = anonymizer-web-api`) и
-  `ConnectionStrings__Postgres`; профиль `http` запускает хост в Development на
-  `http://localhost:5080`. Для `WebApplicationFactory<Program>` internal-класс
-  `Program` открыт тестовой сборке через `InternalsVisibleTo`.
-- Health-check оформлен вертикальным слайсом `Endpoints/Health/`
-  (`HealthEndpoints`, `HealthResponse`, `HealthStatus`): `GET /health/live`
-  отвечает `200 {"status":"ok"}` без обращения к БД; `GET /health/ready`
-  открывает соединение через `NpgsqlDataSource`, выполняет `SELECT 1` с
-  лимитом около двух секунд и учётом `HttpContext.RequestAborted`, возвращает
-  `200 {"status":"ok"}` или `503 {"status":"unavailable"}`. Строка подключения,
-  пароль и стек исключения не попадают в ответ и логи: в лог пишется только
-  предупреждение с типом исключения. Health-маршруты регистрируются отдельной
-  группой и не зависят от будущего rate limiting. Модель ответа типизирована:
-  `HealthStatus` (`Ok`/`Unavailable`) сериализуется строками `ok`/`unavailable`.
-- В `Anonymizer.Integration.Tests` 12 тестовых случаев Web.Api:
-  `HealthEndpointsTests` (live без БД, ready 200, ready 503 с
-  проверкой тела и логов, таймаут около двух секунд через молчащий TCP-приёмник,
-  OpenAPI в Development и его отсутствие вне Development),
-  `WebApiDependencyInjectionTests` (пустая строка подключения, singleton
-  `NpgsqlDataSource`, `SELECT 1` через разрешённый из DI источник данных)
-  и `WebApiStartupTests` (ошибка старта без строки подключения). Тесты
-  используют `WebApplicationFactory<Program>`, общую фикстуру
-  `PostgresDatabaseFixture` (у неё появилось свойство `ConnectionString`) и
-  xUnit-коллекцию `PostgresWebApiCollectionDefinition` с одним контейнером на
-  два класса.
+- .NET 11 / C# 15, nullable, анализаторы и предупреждения как ошибки;
+  `dotnet test src/Anonymizer.slnx --nologo -v:q` — **345 тестов, 0 падений**:
+  - `Anonymizer.BuildingBlocks.Tests` — 34 быстрых теста без PostgreSQL;
+  - `Anonymizer.Identity.Tests` — 283 быстрых теста без PostgreSQL;
+  - `Anonymizer.Integration.Tests` — 28 тестов с PostgreSQL 18 в Testcontainers/Docker.
+- `BuildingBlocks`:
+  - существующие `ICommand<TResult>`, `ICommandHandler<TCommand,TResult>`,
+    `IQuery<TResult>`, `IQueryHandler<TQuery,TResult>` не изменены;
+  - единый `IPipeline<in TRequest,TResponse>` с `ExecuteAsync`;
+  - `CommandHandlerAdapter` и `QueryHandlerAdapter` для операций без валидации;
+  - `ValidatedCommandHandlerAdapter` и `ValidatedQueryHandlerAdapter`, неявно
+    помещающие бизнес-результат в успешный внешний `Result<TResult,ValidationFailed>`;
+  - один `ValidationDecorator<TRequest,TResult>` для команд и запросов: все
+    валидаторы вызываются последовательно, ошибки агрегируются, при ошибке
+    следующий этап не вызывается, ноль валидаторов — ошибка конфигурации,
+    исключения и отмена пробрасываются;
+  - `PipelineServiceCollectionExtensions`: `AddCommandPipeline`, `AddQueryPipeline`,
+    `AddValidatedCommandPipeline`, `AddValidatedQueryPipeline`,
+    `AddCommandValidator`, `AddQueryValidator`; keyed-сокрытие внутреннего
+    handler-а, публичный только финальный `IPipeline`, scoped lifetime,
+    необязательный `decorate` для внешних декораторов, ошибки повторной и
+    смешанной регистрации;
+  - типы результатов и `ToValidationFailed` сохранены; `ValidationFailed` теперь
+    только `TError` внешнего `Result` валидируемой операции.
+- `Identity`:
+  - `SetupResult(UserDto, SetupAlreadyInitialized, InitialSetupFailed)` и
+    `LoginResult(LoginResult.Authenticated, LoginResult.InvalidCredentials)` без
+    `ValidationFailed`;
+  - `SetupCommandHandler` возвращает `SetupResult` и зависит только от
+    `IInitialSetupService` и `TimeProvider`;
+  - `LoginCommandHandler` возвращает `LoginResult`, зависит от шести портов,
+    включая сохранённый `IIdentityUnitOfWork`; бизнес-логика входа, фиктивная
+    проверка пароля, выпуск и сохранение сессии на 12 часов сохранены;
+  - `GetCurrentUserQueryHandler` возвращает `GetCurrentUserResult` без внешней
+    обёртки и без `ValidationDecorator`;
+  - общие доменные правила `EmailRules`, `UsernameRules`, `PersonNameRules`,
+    `PasswordPolicy`; нормализация ФИО и формат email централизованы и
+    используются валидаторами, командами, доменом, EF-конфигурацией и опциями
+    Identity; публичные константы `User.*` оставлены совместимыми алиасами;
+  - `UserProfileMapper` / `UserProfileViolation` — единая проверка и нормализация
+    сохранённого профиля для трёх сценариев; пробельное отчество нормализуется в
+    `null` одинаково везде; нарушение переводится в бизнес-исход сценария;
+  - `InitialSetupService` проверяет наличие роли `Admin` внутри транзакции до
+    создания пользователя; широкий `catch (InvalidOperationException)` удалён;
+  - `AddIdentityModule` регистрирует `TimeProvider.System` через
+    `TryAddSingleton`, `IInitialSetupService`, конвейеры Setup/Login/GetCurrentUser
+    и валидаторы через общие расширения `BuildingBlocks.DependencyInjection`.
+- Тесты:
+  - 34 теста BuildingBlocks покрывают адаптеры, `ValidationDecorator` (включая
+    отмену токена внутри успешного валидатора), DI, сокрытие inner, scoped
+    lifetime, несколько валидаторов, порядок декораторов и отказ регистрации
+    конвейера при уже существующем публичном контракте handler-а или регистрации
+    того же класса под другим сервисным типом;
+  - 283 теста Identity покрывают домен, правила, mapper, валидаторы,
+    бизнес-обработчики, реальные цепочки валидации, DI модуля без PostgreSQL;
+    отдельный тест собирает `AddIdentityModule` с подставленными фейками всех
+    отсутствующих портов при `ValidateOnBuild=true` и `ValidateScopes=true`;
+  - интеграционные тесты покрывают Web.Api health/DI/OpenAPI и PostgreSQL:
+    миграции/seed, атомарный setup, откат без роли, гонку, email с апострофом
+    и публичный `IPipeline` Setup (невалидный ввод не создаёт строк, валидный
+    создаёт администратора с ролью `Admin`); проверены приоритет доменной ошибки
+    профиля перед отсутствием роли и назначение роли с другим регистром `Name`,
+    но совпадающим `NormalizedName`; отдельный тест обновления базы с
+    легаси-пользователем подтверждает пустые ФИО и fail-closed маппера.
+- Документация:
+  - `AGENTS.md`, `docs/CONVENTIONS.md`, `docs/ARCHITECTURE.md`,
+    `docs/TESTING.md`, `docs/CODE-MAP.md`, `docs/GLOSSARY.md`,
+    `src/BuildingBlocks/README.md`, `src/Modules/Identity/README.md`,
+    `src/tests/README.md`;
+  - новый [ADR-0004](decisions/ADR-0004-cqrs-validation-pipeline.md); обновлены
+    [ADR-0000](decisions/ADR-0000-current-solution.md) и
+    [ADR-0002](decisions/ADR-0002-identity-local-auth.md).
 
 ## В процессе и ещё не сделано
 
-- В репозитории есть `Anonymizer.BuildingBlocks`, `Anonymizer.Infrastructure`,
-  `Anonymizer.Web.Api` и `Anonymizer.Integration.Tests`; реализаций обработчиков
-  CQRS, модулей, `Anonymizer.Worker`, `Anonymizer.Migrator`, остальных типов и
-  README модулей пока нет. Ветка `chore/remove-common-unit-of-work` локальная;
-  следующий шаг — ревью, затем merge делает человек.
-- Установленная Visual Studio 18.10.12224.181 содержит MSBuild 18.10.1, а
-  .NET SDK 11.0.101 требует MSBuild не ниже 18.11.0. Поэтому Visual Studio
-  не может разрешить `Microsoft.NET.Sdk` для `net11.0` (`MSB4236`, `MSB4276`)
-  и показывает проект выгруженным, хотя CLI `dotnet` с SDK 11 собирает текущий
-  проект. Перед работой с проектами в Visual Studio её нужно обновить до
-  версии с MSBuild не ниже 18.11.0; один и тот же `.editorconfig` уже
-  воспроизводит правила в демо на `net10.0`.
-- [Directory.Packages.props](../Directory.Packages.props) содержит только
-  версии пакетов, используемых текущими проектами:
-  `Microsoft.AspNetCore.Mvc.Testing` `11.0.1`,
-  `Microsoft.AspNetCore.OpenApi` `11.0.1`, EF Core `11.0.1`,
-  `Microsoft.EntityFrameworkCore.Relational` `11.0.1`,
-  `Microsoft.NET.Test.Sdk` `18.13.0`, `Npgsql` `11.0.0`,
-  `Npgsql.EntityFrameworkCore.PostgreSQL` `11.0.0`,
-  `Testcontainers.PostgreSql` `4.17.0`, `xunit` `2.9.3` и
-  `xunit.runner.visualstudio` `3.1.5`.
-  `Microsoft.Extensions.DependencyInjection.Abstractions` отдельно не
-  подключается: в .NET 11 его сборка входит в базовый `Microsoft.NETCore.App`,
-  а явная ссылка даёт `NU1510`. Версии для будущих проектов добавляются при их
-  появлении.
-- Каркас фронтенда, CI, подписанный релизный манифест и updater.
+- Нет production-реализаций портов Login/GetCurrentUser:
+  `IUserRepository`, `IPasswordVerifier`, `ISessionTokenService`,
+  `ISessionRepository`, `IIdentityUnitOfWork`, `ICurrentUser`,
+  `IUserProfileReader`. Поэтому соответствующие `IPipeline` регистрируются, но
+  разрешаются полностью только с тестовыми заменами портов; Setup разрешается
+  реально.
+- `Web.Api` не подключает `AddIdentityModule`; Presentation-слоя, HTTP-эндпоинтов,
+  cookie-слоя и маппинга `ValidationFailed` в `ProblemDetails` пока нет.
+- LoggingDecorator, MetricsDecorator, TransactionDecorator и другие внешние
+  декораторы не реализованы. `decorate` и общий `IPipeline` — точки их будущего
+  подключения; проверены только тестовыми двойниками.
+- Нет автоматического теста, искусственно вызывающего техническое
+  `InvalidOperationException` внутри `UserManager.AddToRoleAsync`: широкий catch
+  удалён, ожидаемый путь отсутствия роли покрыт интеграционным тестом, а
+  технические сбои EF/БД и ранее не превращались в бизнес-результат.
+- Схема БД и миграции не менялись. Интеграционный тест подтверждает, что
+  пользователи, созданные до миграции `AddUserProfileFields`, получают пустые
+  ФИО и fail-closed в общем маппере Login/GetCurrentUser; для dev/test баз
+  данные пересоздаются, реальные ФИО не придумываются.
+- Замер Scrutor против собственного сканирования не проводился; в этой схеме
+  Scrutor не нужен. Отдельное решение о внедрении зависимости остаётся за
+  мейнтейнером.
 
 ## Дальше
 
-1. Проверить и согласовать T-0002; влить сначала
-   `chore/T-0003-using-directive-groups`, затем
-   `feat/T-0002-postgres-transactions` (merge и push выполняет мейнтейнер по
-   отдельной команде).
-2. В будущих `Worker` и `Migrator` использовать EF Core и собственные
-   `DbContext` модулей; `AddPostgresInfrastructure` при необходимости даёт им
-   `NpgsqlDataSource` для health-check и точечного Dapper/сырого SQL.
-3. Установить .NET 11 SDK 11.0.101 в CI и обновить Visual Studio до версии,
-   поддерживающей `net11.0`.
-4. Начать `Identity` и `Projects` по TDD с падающих тестов.
-5. Создать каркас фронтенда с русскими ресурсами.
-6. Подключить CI и первый сквозной сценарий; реализовать релизный манифест и
-   безопасное обновление.
+1. Реализовать инфраструктурные адаптеры портов Login и GetCurrentUser в
+   `Identity.Infrastructure` (Identity UserManager/EF, верификатор пароля,
+   криптостойкий выпуск/хеш токена, репозиторий сессий, `IIdentityUnitOfWork`,
+   чтение текущего пользователя из сессии), затем интеграционные сценарии
+   Login/GetCurrentUser с PostgreSQL.
+2. Подключить `AddIdentityModule` и Presentation Identity в `Web.Api`; на HTTP-
+   границе разбирать внешний `Result<...,ValidationFailed>` двухуровневым
+   `switch`, маппить `ValidationFailed` в `ProblemDetails` без PII.
+3. При необходимости добавить первые внешние декораторы `LoggingDecorator` и
+   `MetricsDecorator` через `decorate`, не меняя обработчики и адаптеры.
+4. При необходимости отдельно обсудить миграцию существующих записей с пустыми
+   ФИО и замер/решение по Scrutor.
 
 ## Блокеры
 
-- Для работы с проектами `net11.0` в Visual Studio установленную 18.10 нужно
-  обновить; CLI `dotnet` с системным SDK 11.0.101 уже собирает текущий проект.
-- В установленной Visual Studio 2026 18.10.12224.181 нет визуального
-  конструктора EditorConfig: Microsoft сначала убрал открытие дизайнера по
-  умолчанию ([Roslyn #80524](https://github.com/dotnet/roslyn/pull/80524)),
-  затем удалил его совсем
-  ([Roslyn #84272](https://github.com/dotnet/roslyn/pull/84272)).
-  `.editorconfig` открывается как текст; это единственный формат настройки.
-  Для визуальной проверки диагностик использован внешний демо-проект.
-- Ветка `chore/remove-common-unit-of-work` пока локальная: merge и push
-  выполняет мейнтейнер по отдельной команде.
-- Интеграционные тесты требуют запущенного Docker Desktop (Testcontainers);
-  без него `Category=Integration` и `check.ps1 -Full` не пройдут. `-Quick`
-  работает без Docker.
-- Target-typed `new()` по решению мейнтейнера остаётся нежелательным, но
-  встроенный анализатор не умеет его запрещать. От отдельного
-  Roslyn-анализатора, тестового проекта и новых проектов решили отказаться;
-  до появления иного инструмента правило остаётся пожеланием в
-  `.editorconfig` без автоматической ошибки.
+Нет блокеров для текущего объёма. Полный production-вход и текущий пользователь
+через `Web.Api` заблокированы до реализации перечисленных адаптеров и подключения
+модуля к хосту.
 
 ## Заметки
 
-- Первый коммит `c30d4c7` («Добавил базовый каркас проекта») опубликован в
-  ветке `main` репозитория
-  [Summist/anonymizer](https://github.com/Summist/anonymizer). В GitHub
-  заполнены описание и темы репозитория; в README подключён бейдж-ссылка на
-  репозиторий, все бейджи проверены. Последующие коммиты и push агент
-  выполняет только по явной команде мейнтейнера.
-- Реальные документы хранятся вне репозитория.
-- `LICENSE` остаётся на английском: это юридический текст Apache-2.0.
-- Production-реализация общей инфраструктуры сейчас — только регистрация
-  `NpgsqlDataSource` в `Anonymizer.Infrastructure`. Остальные модули, хосты,
-  обработчики CQRS и README модулей ещё предстоит создать по целевому дереву.
+- Незакоммиченные изменения находятся в рабочем дереве; коммиты, push и merge
+  выполняет мейнтейнер после ревью.
+- Временные проверочные проекты для `IPipeline` создавались только вне
+  репозитория и в решение не входят.
+- Тесты с PostgreSQL требуют Docker Desktop и образ `postgres:18`; быстрые
+  проекты `BuildingBlocks.Tests` и `Identity.Tests` запускаются без Docker.

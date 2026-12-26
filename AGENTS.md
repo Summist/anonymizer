@@ -86,7 +86,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Quick
 ## Карта репозитория
 
 - `src/` — решение, `BuildingBlocks`, `Modules`, `Hosts`, `tests`, `benchmarks`.
-- `src/Modules/<Модуль>/` — код модуля; его `README.md` появится вместе с кодом.
+- `src/Modules/<Модуль>/` — код модуля и его `README.md` с границами и контрактами.
 - `frontend/` — приложение на React и TypeScript.
 - `docs/` — архитектура, конвенции, тестирование, ADR, статус.
 - `fixtures/corpus/` — синтетические тестовые документы.
@@ -119,13 +119,27 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Quick
   union» в `docs/CONVENTIONS.md`: обычный результат —
   `Result<TValue, OperationError>` из `BuildingBlocks.Results` со стабильным
   строковым кодом модуля и безопасным русским сообщением; типизированный
-  отказ — `Result<TValue, TError>` (например, `ValidationFailed`);
+  отказ — `Result<TValue, TError>`;
   конкретный `public readonly union` — только для нескольких семантически
   разных исходов. Ожидаемые бизнес-отказы возвращаются результатом, а не
   исключением; технические сбои, отмена и ошибки контракта остаются
   стандартными исключениями. Внутренние причины, которые клиент не должен
   различать, не раскрываются в общем `OperationError.Message`; их логирует и
   скрывает граница Presentation.
+- Публичный контракт каждого CQRS-сценария — `IPipeline<TRequest, TResponse>`.
+  Бизнес-обработчики `ICommandHandler<TCommand, TResult>` и `IQueryHandler<TQuery, TResult>`
+  возвращают только бизнес-результат и не содержат FluentValidation. Для
+  валидируемой операции снаружи возвращается `Result<TResult, ValidationFailed>`;
+  `ValidationFailed` не входит в конкретные бизнес-union. Валидацию,
+  логирование, метрики и другие сквозные механизмы реализуют общие декораторы
+  `IPipeline` в `BuildingBlocks`, а не обработчики и не отдельные виды
+  handler-интерфейсов. Операции без валидации не оборачиваются в
+  `Result<..., ValidationFailed>`.
+- Не использовать для валидации и преобразования результатов `static abstract`,
+  `dynamic`, рефлексию, небезопасные приведения, фабрики преобразования ошибок
+  на каждую команду и исключения для ожидаемых ошибок валидации. Типизация,
+  адаптеры и явная регистрация в Microsoft.Extensions.DependencyInjection
+  должны обеспечивать это без дополнительных абстракций.
 - Документировать каждый метод типа, включая `private`, `internal` и
   `protected`, а также методы интерфейсов и другие объявления без тела:
   русская XML-документация (`/// <summary>`, при необходимости `<param>`,
@@ -170,7 +184,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Quick
 - `dotnet test` запускать с `--no-build` после успешной сборки.
 - Это чистая реализация. Не копировать код из декомпилированных прототипов.
 - Реальные документы хранятся вне репозитория.
-- Экземпляр SQL по умолчанию — `.\SQLEXPRESS`, а не `localhost:1433`.
+- Проект использует PostgreSQL; интеграционные тесты поднимают `postgres:18`
+  через Testcontainers/Docker. Локальный SQL Server и `.\SQLEXPRESS` не используются.
 - Держать вывод сборки коротким: `--nologo -v:m`.
 - Неиспользуемые `using` запрещены: `IDE0005` включён как ошибка сборки.
 - Причины недоступности профиля/отказа входа возвращать понятным текстом в
@@ -181,10 +196,22 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Quick
   `Anonymizer.BuildingBlocks.Results`. Не заводить собственные
   `Result`/`Outcome`/`AppResult`/`Ok`/`Err` и не дублировать
   `ValidationFailed`/`FieldError` в модулях. Не читать union через `.Value is`,
-  касты или `switch` по `.Value`: только исчерпывающий `switch` expression
-  напрямую по результату. Конкретный union объявляется в файле владельца
+  касты или `switch` по `.Value` в рабочем коде: только исчерпывающий `switch`
+  напрямую по результату; в тестах допустим `Assert.IsType<T>` для чтения
+  ожидаемого варианта. У валидируемой операции чтение двухуровневое: сначала
+  внешний `Result` (`ValidationFailed` или бизнес-результат), затем бизнес-union.
+  `ValidationFailed` — только `TError` внешнего `Result` валидируемой операции,
+  никогда не вариант `SetupResult`, `LoginResult` или другого бизнес-union.
+  Конкретный union объявляется в файле владельца
   верхнеуровневым типом; его кейсы по умолчанию вкладываются, общие кейсы и
   успешные сущности/DTO переиспользуются.
+- Декораторы `IPipeline` детерминированно оборачивают следующий этап через
+  явную область видимости `decorate`; валидация идёт внутри внешних
+  декораторов и снаружи типизированного адаптера. Регистрация выполняется
+  централизованными generic-расширениями `BuildingBlocks.DependencyInjection`;
+  внутренний handler скрыт keyed-регистрацией и не должен разрешаться
+  потребителями напрямую. Подробности и примеры — в `src/BuildingBlocks/README.md`
+  и `docs/CONVENTIONS.md`.
 
 ## Карта документации
 
@@ -196,8 +223,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Quick
 - `docs/OBSERVABILITY.md` — метрики, логи, трейсы, дашборды, алерты.
 - `docs/RUNBOOKS.md` — процедуры инцидентов.
 - `docs/decisions/ADR-0000-current-solution.md` — единый снимок всех решений.
+- `docs/decisions/ADR-0004-cqrs-validation-pipeline.md` — единый `IPipeline`, адаптеры и декораторы валидации.
 - `docs/CODE-MAP.md` — навигация по коду для мейнтейнера.
 - `docs/GLOSSARY.md` — словарь терминов и соответствий идентификаторам кода.
-- `src/BuildingBlocks/` — общий технический проект с контрактами CQRS и
-  транзакций; `README.md` описывает его назначение и границы.
-- README модулей появятся вместе с кодом и будут описывать их границы и контракты.
+- `src/BuildingBlocks/` — общий технический проект с контрактами CQRS, единым
+  `IPipeline`, адаптерами и декораторами; `README.md` описывает его назначение и границы.
+- `src/Modules/Identity/README.md` описывает границы, сценарии и DI модуля Identity.

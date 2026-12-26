@@ -1,0 +1,208 @@
+# ADR-0004: Единый IPipeline, типизированные адаптеры и декораторы CQRS
+
+**Статус:** принято
+**Дата:** 2026-12-26
+
+## Контекст
+
+Первые сценарии Identity (`Setup`, `Login`) вручную вызывали `IValidator<T>` внутри
+бизнес-обработчиков и возвращали `ValidationFailed` вариантом бизнес-union. Это
+смешивало бизнес-исходы с ошибками входного формата, дублировало техническую
+обвязку в каждом handler-е и не давало единого места для логирования, метрик и
+других сквозных механизмов. Попытка ввести отдельные `IValidatedCommandHandler` и
+`IValidatedQueryHandler` также разделяла обработчики на два несовместимых вида и
+затрудняла подключение общих декораторов.
+
+Требовалось:
+
+- сохранить существующие CQRS-контракты и независимость бизнес-обработчиков от
+  валидации и логирования;
+- для валидируемой операции снаружи возвращать `Result<TResult, ValidationFailed>`,
+  а бизнес-обработчик оставить с бизнес-результатом `TResult`;
+- обеспечить строгую типобезопасность без `static abstract`, `dynamic`, рефлексии
+  во время выполнения, небезопасных приведений, фабрик преобразования ошибок на
+  каждую команду и исключений для ожидаемых ошибок валидации;
+- не оборачивать операции без валидации лишним `Result<..., ValidationFailed>`;
+- централизованно регистрировать сценарии через стандартный
+  Microsoft.Extensions.DependencyInjection и исключить случайный обход валидации.
+
+## Решение
+
+### 1. Единый контракт выполнения
+
+В `BuildingBlocks.Pipeline` введён единственный контракт:
+
+```csharp
+public interface IPipeline<in TRequest, TResponse>
+{
+    Task<TResponse> ExecuteAsync(TRequest request, CancellationToken cancellationToken);
+}
+```
+
+Существующие `ICommand<TResult>`, `ICommandHandler<TCommand, TResult>`,
+`IQuery<TResult>` и `IQueryHandler<TQuery, TResult>` не изменены. Бизнес-обработчик
+возвращает `Task<TResult>` и не содержит FluentValidation.
+
+Поток выполнения:
+
+```text
+Endpoint / вызывающий код
+  → IPipeline<TRequest, TResponse>
+      → LoggingDecorator (будущее)
+          → MetricsDecorator (будущее)
+              → ValidationDecorator
+                  → HandlerAdapter
+                      → ICommandHandler / IQueryHandler
+```
+
+Все декораторы реализуют один `IPipeline<TRequest, TResponse>` и оборачивают
+следующий этап того же типа. Внешний декоратор не знает, валидируемый ли это
+сценарий: его `TResponse` — либо `Result<TResult, ValidationFailed>`, либо
+непосредственно бизнес-результат.
+
+### 2. Типизированные адаптеры
+
+В `BuildingBlocks.Pipeline.Adapters` объявлены четыре тонких адаптера:
+
+- `CommandHandlerAdapter<TCommand, TResult>` и `QueryHandlerAdapter<TQuery, TResult>`
+  реализуют `IPipeline<TCommand, TResult>` / `IPipeline<TQuery, TResult>` для
+  невалидируемых операций и возвращают результат handler-а напрямую;
+- `ValidatedCommandHandlerAdapter<TCommand, TResult>` и
+  `ValidatedQueryHandlerAdapter<TQuery, TResult>` реализуют
+  `IPipeline<TCommand, Result<TResult, ValidationFailed>>` и
+  `IPipeline<TQuery, Result<TResult, ValidationFailed>>`; они вызывают
+  бизнес-обработчик и штатным неявным преобразованием union помещают его
+  результат в успешный внешний вариант.
+
+Адаптер не создаёт `ValidationFailed`: бизнес-отказы (`SetupAlreadyInitialized`,
+`InvalidCredentials` и т. п.) остаются вариантами внутри `TResult`, а технические
+исключения и отмена не перехватываются. Никаких фабрик преобразования ошибок или
+небезопасных приведений не требуется.
+
+### 3. Один ValidationDecorator для команд и запросов
+
+`ValidationDecorator<TRequest, TResult>` реализует
+`IPipeline<TRequest, Result<TResult, ValidationFailed>>` и не имеет ограничений
+`ICommand`/`IQuery`. Он принимает следующий `IPipeline` того же типа и коллекцию
+`IEnumerable<IValidator<TRequest>>`.
+
+- Все валидаторы вызываются последовательно с исходным запросом и одним
+  `CancellationToken`; перед каждым следующим валидатором и перед вызовом
+  handler-а повторно проверяется отмена токена.
+- Ошибки всех валидаторов агрегируются в порядке регистрации и преобразуются в
+  `ValidationFailed` существующим `ToValidationFailed()`; следующий этап при
+  ошибках не вызывается.
+- Успех возвращает результат следующего этапа без изменений.
+- Ноль валидаторов — `InvalidOperationException` при создании декоратора
+  (fail-closed): валидируемая операция не должна молча выполниться без проверок.
+- `null` запроса → `ArgumentNullException`; предотменённый токен →
+  `OperationCanceledException` до валидаторов и следующего этапа.
+- Технические исключения и отмена не перехватываются и не подменяются
+  `ValidationFailed`.
+
+`IValidatedCommandHandler` и `IValidatedQueryHandler` не вводятся.
+
+### 4. Централизованная регистрация и защита от обхода
+
+`BuildingBlocks.DependencyInjection.PipelineServiceCollectionExtensions` содержит
+generic-методы `AddCommandPipeline`, `AddQueryPipeline`,
+`AddValidatedCommandPipeline`, `AddValidatedQueryPipeline`,
+`AddCommandValidator` и `AddQueryValidator`.
+
+- `THandler` регистрируется keyed scoped с приватным ключом, созданным внутри
+  generic-хелпера, и не доступен как обычный `ICommandHandler`/`IQueryHandler` или
+  конкретный тип через контейнер.
+- Наружу регистрируется только финальный scoped `IPipeline<TRequest, TResponse>`;
+  его фабрика собирает адаптер, при необходимости `ValidationDecorator` и
+  применяет необязательный `decorate` для внешних декораторов.
+- Регистрация не использует сканирование сборок и рефлексию; new зависимости не
+  добавлялись. `BuildingBlocks` уже подключает FluentValidation; для
+  `IServiceCollection` используется framework reference ASP.NET Core.
+- Обработчики, адаптеры, валидаторы и конвейеры — scoped. `TimeProvider`
+  регистрируется через `TryAddSingleton(TimeProvider.System)`.
+- `AddCommandValidator`/`AddQueryValidator` добавляют разные типы валидаторов в
+  порядке регистрации без дублирования одного типа реализации.
+- Повторная или смешанная регистрация одного сценария, уже существующая
+  публичная регистрация `ICommandHandler`/`IQueryHandler` этого сценария или
+  регистрация того же класса handler-а под другим сервисным типом отклоняются
+  `InvalidOperationException` на этапе регистрации без изменения коллекции.
+- Внешние декораторы добавляются явной вложенностью в `decorate`:
+  `Logging → Metrics → Validation → Adapter → Handler`. Они не меняют
+  бизнес-обработчики, адаптеры и `ValidationDecorator`.
+
+### 5. Внешний и внутренний результаты
+
+- Для валидируемых `Setup` и `Login` внешний контракт —
+  `IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>>` и
+  `IPipeline<LoginCommand, Result<LoginResult, ValidationFailed>>`.
+- `SetupResult(UserDto, SetupAlreadyInitialized, InitialSetupFailed)` и
+  `LoginResult(LoginResult.Authenticated, LoginResult.InvalidCredentials)` больше
+  не содержат `ValidationFailed`.
+- `GetCurrentUserQuery` не валидируется: его контракт —
+  `IPipeline<GetCurrentUserQuery, GetCurrentUserResult>` без внешней обёртки и
+  без `ValidationDecorator`; используется обычный адаптер.
+- Чтение результата двухуровневое: сначала внешний `Result` исчерпывающим
+  `switch`, затем в успешной ветке — бизнес-union. В тестах допустим
+  `Assert.IsType<T>` по одному ожидаемому варианту за проверку.
+
+### 6. Identity и общие правила профиля
+
+- `SetupCommandHandler` зависит от `IInitialSetupService` и `TimeProvider`,
+  возвращает `SetupResult`; `LoginCommandHandler` зависит от `IUserRepository`,
+  `IPasswordVerifier`, `ISessionTokenService`, `ISessionRepository`,
+  `IIdentityUnitOfWork` и `TimeProvider`, возвращает `LoginResult`.
+  `IIdentityUnitOfWork` сохранён без изменений и вызывается после подготовки
+  сессии.
+- Валидаторы команд остаются в Application и используют общие доменные правила
+  `EmailRules`, `UsernameRules`, `PersonNameRules`, `PasswordPolicy`. Правила не
+  зависят от FluentValidation и применяются также доменом, EF-конфигурацией и
+  опциями Identity.
+- `UserProfileMapper` — единая точка проверки и нормализации сохранённого
+  профиля и ролей для Setup, Login и GetCurrentUser. Он возвращает
+  `Result<UserDto, UserProfileViolation>`; сценарии переводят нарушение в свои
+  бизнес-исходы с безопасными внутренними причинами. Пробельное отчество
+  нормализуется в `null` одинаково во всех сценариях.
+- `InitialSetupService` проверяет наличие роли `Admin` по `NormalizedName`
+  внутри транзакции после успешного `User.Create`/`UserManager.CreateAsync` и
+  до `AddToRoleAsync`; при отсутствии роли транзакция откатывается.
+  Широкий `catch (InvalidOperationException)` удалён, технические исключения
+  не маскируются бизнес-отказом. Приоритет доменной ошибки профиля и
+  `UserCreationFailed` сохранён, а роль с другим регистром `Name`, но тем же
+  `NormalizedName`, принимается так же, как её ищет `UserManager`.
+
+## Отклонённые альтернативы
+
+- **Ручная валидация в business handler-ах.** Дублирует обвязку, смешивает
+  валидацию с бизнес-исходом и не даёт общего порядка декораторов.
+- **`IValidatedCommandHandler`/`IValidatedQueryHandler`.** Разделяет handler-ы на
+  несовместимые виды и требует отдельных путей регистрации и декораторов.
+- **Маркеры команд со `static abstract` или фабриками преобразования.** Лишняя
+  церемония на каждом сценарии; типизированные адаптеры и `IPipeline` решают
+  задачу без них.
+- **Один `ICommandHandler<TCommand, Result<TResult, ValidationFailed>>` для
+  всех операций.** Заставляет и невалидируемые операции возвращать внешний
+  `Result` и смешивает бизнес-результат с ошибками валидации.
+- **MediatR, рефлексивный диспетчер, Scrutor или сканирование сборок.** Не
+  нужны для явной типобезопасной регистрации; добавляют неявность и зависимости.
+  Замер альтернатив автоматического сканирования остаётся отдельной задачей.
+- **Транзакционный декоратор сейчас.** Обмен с БД требует отдельного решения о
+  границе транзакции; `IIdentityUnitOfWork` остаётся явным модульным портом.
+
+## Последствия
+
+- Endpoint/вызывающий код зависит только от `IPipeline<TRequest, TResponse>`;
+  бизнес-обработчики остаются простыми и тестируемыми напрямую.
+- Новый валидируемый сценарий требует handler-а, валидатора и одной явной
+  регистрации через `AddValidatedCommandPipeline`/`AddValidatedQueryPipeline`.
+  Операция без валидации регистрируется через `AddCommandPipeline`/`AddQueryPipeline`.
+- Logging, Metrics, Transaction и другие сквозные механизмы в этом этапе не
+  реализованы; их точки подключения — внешние `decorate` и общий `IPipeline`.
+- Реализации портов `IUserRepository`, `IPasswordVerifier`,
+  `ISessionTokenService`, `ISessionRepository`, `IIdentityUnitOfWork`,
+  `ICurrentUser`, `IUserProfileReader` и подключение Identity к `Web.Api`
+  остаются отдельным этапом. Модуль уже регистрирует соответствующие конвейеры,
+  но для разрешения Login/GetCurrentUser нужны эти адаптеры (в тестах —
+  управляемые замены портов).
+- `BuildingBlocks` теперь имеет framework reference ASP.NET Core ради DI; новых
+  NuGet-пакетов нет. Решение о внедрении Scrutor и замер скорости сканирования
+  не входит в данный ADR.

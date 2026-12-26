@@ -14,7 +14,8 @@
 
 | Уровень | Что покрывает | Где | Когда |
 |---|---|---|---|
-| Unit | Домен, диапазоны, находки, маркеры, правила, сценарии | `src/tests/Anonymizer.Identity.Tests`, `Anonymizer.Projects.Tests`, `Anonymizer.Anonymization.Tests`, `Anonymizer.Jobs.Tests`, `Anonymizer.Audit.Tests` | Каждое изменение |
+| Unit | Контракты `IPipeline`, адаптеры, декораторы, DI-расширения | `src/tests/Anonymizer.BuildingBlocks.Tests` | Каждое изменение |
+| Unit | Домен Identity, правила профиля, валидаторы, mapper, бизнес-обработчики, DI модуля без PostgreSQL | `src/tests/Anonymizer.Identity.Tests` | Каждое изменение |
 | Property-based | Инварианты диапазонов, маркеров, CSV, OOXML | Тестовые проекты соответствующих модулей | Каждое изменение |
 | Contract | Адаптеры документов, провайдеры входа, порты хранилища | Тестовые проекты модулей | Каждое изменение |
 | Golden | Round-trip DOCX/XLSX, HTML-проекция, отчёты об остатках | `Anonymizer.Anonymization.Tests` и `fixtures/corpus/` | Каждое изменение |
@@ -25,15 +26,22 @@
 | Performance | Горячие пути, API, очередь, память NER | `src/benchmarks/Anonymizer.Benchmarks` | По расписанию и перед оптимизацией |
 | Mutation | Качество набора тестов на критических модулях | CI | По расписанию, опционально |
 
-Тестовых проектов восемь: пять модульных и три сквозных. `BenchmarkDotNet`
-используется для микробенчмарков; нагрузочные тесты API и очереди идут
-отдельно и не смешиваются с unit-тестами.
+Фактически в этой ветке три тестовых проекта: `Anonymizer.BuildingBlocks.Tests`
+(общие Pipeline/DI-примитивы), `Anonymizer.Identity.Tests` (быстрые тесты
+Identity) и `Anonymizer.Integration.Tests` (PostgreSQL и Web.Api). Проекты
+будущих модулей из таблицы появятся вместе с соответствующими модулями.
+`BenchmarkDotNet` используется для микробенчмарков; нагрузочные тесты API и
+очереди идут отдельно и не смешиваются с unit-тестами.
 
 ## Команды
 
 ```bash
 # Бэкенд
 dotnet test src/Anonymizer.slnx --no-build -v:q
+
+# Только быстрые тесты Pipeline и Identity (Docker не нужен)
+dotnet test src/tests/Anonymizer.BuildingBlocks.Tests/Anonymizer.BuildingBlocks.Tests.csproj --nologo -v:q
+dotnet test src/tests/Anonymizer.Identity.Tests/Anonymizer.Identity.Tests.csproj --nologo -v:q
 
 # Интеграционные тесты PostgreSQL (нужен Docker Desktop)
 dotnet test src/Anonymizer.slnx --no-build -v:q --filter "Category=Integration"
@@ -54,11 +62,45 @@ pwsh ./scripts/check.ps1 -Full
 поэтому Docker для него не нужен. Для `Category=Integration` и
 `check.ps1 -Full` нужен запущенный Docker Desktop.
 
+## Тесты Pipeline, декораторов и Identity
+
+`Anonymizer.BuildingBlocks.Tests` не ссылается на Identity и не требует
+PostgreSQL. Он покрывает:
+
+- `IPipeline<in TRequest, TResponse>` и четыре адаптера: прямая передача
+  запроса/токена и бизнес-результата без обёртки, а для валидируемых — неявное
+  преобразование бизнес-результата в успешный внешний
+  `Result<TResult, ValidationFailed>` без создания `ValidationFailed` адаптером;
+- единый `ValidationDecorator` для команд и запросов: валидный и невалидный
+  ввод, несколько валидаторов и ошибок в порядке регистрации, ноль валидаторов
+  (fail-closed), `null`, предотмена, отмена токена внутри успешного валидатора
+  без запуска следующих валидаторов и handler-а, передача токена, неизменность
+  результата, проброс исключений валидатора/следующего этапа;
+- централизованную регистрацию: только внешний `IPipeline` доступен через DI,
+  keyed-обработчик/адаптер/декоратор не резолвятся как обычные сервисы,
+  scoped lifetime, повторная/смешанная регистрация отклоняется, публичный
+  `ICommandHandler`/`IQueryHandler` или тот же класс под другим сервисным типом
+  блокирует регистрацию конвейера без изменения коллекции, несколько
+  валидаторов и явный порядок `decorate` (`Logging → Metrics → Validation →
+  Handler` на тестовых двойниках).
+
+`Anonymizer.Identity.Tests` покрывает `EmailRules`, `UsernameRules`,
+`PersonNameRules`, `PasswordPolicy`, паритет валидаторов FluentValidation и
+домена, `UserProfileMapper`/`UserProfileViolation`, бизнес-обработчики Setup,
+Login и GetCurrentUser с фейками, реальные цепочки `ValidationDecorator →
+адаптер → handler`, а также `AddIdentityModule` без PostgreSQL: настоящая
+регистрация Setup/Login/GetCurrentUser, реальные валидаторы, сокрытие inner,
+scoped lifetime. Тесты модуля подставляют фейки отсутствующих production-портов
+Login/GetCurrentUser и не выдают их за полную реализацию; один тест проверяет
+`ValidateOnBuild=true` и `ValidateScopes=true` после подстановки всех таких
+фейков. Без них полный граф модуля пока не собирается — это известный пробел
+до реализации адаптеров.
+
 ## Интеграционные тесты PostgreSQL и Web.Api
 
-Сейчас в `src/tests/Anonymizer.Integration.Tests` находятся 12 тестовых случаев
-минимального хоста `Anonymizer.Web.Api`. Они используют
-`Testcontainers.PostgreSql 4.17.0` и образ `postgres:18`:
+Сейчас в `src/tests/Anonymizer.Integration.Tests` находятся тесты минимального
+хоста `Anonymizer.Web.Api` и модуля Identity на реальном PostgreSQL. Они
+используют `Testcontainers.PostgreSql 4.17.0` и образ `postgres:18`:
 
 - фикстура `PostgresDatabaseFixture` сама поднимает контейнер, ждёт готовности
   PostgreSQL, создаёт `NpgsqlDataSource`, а после тестов останавливает
@@ -75,7 +117,18 @@ pwsh ./scripts/check.ps1 -Full
 
 Общего UnitOfWork в решении нет: транзакции и сохранение принадлежат
 инфраструктуре модулей. Интеграционные тесты проверяют health-check, DI
-`NpgsqlDataSource` и запуск хоста `Anonymizer.Web.Api`.
+`NpgsqlDataSource`, запуск хоста `Anonymizer.Web.Api`, а также миграции и
+первичную настройку Identity. Для Identity проверяются миграции и seed ролей,
+обновление базы с легаси-пользователем (пустые ФИО, fail-closed маппера),
+создание администратора, приоритет доменной ошибки профиля перед отсутствием
+роли и поиск роли по `NormalizedName`,
+отсутствующее отчество, повторный setup, гонка параллельных вызовов, отсутствие
+роли `Admin` и откат, доменные отказы профиля при прямом вызове сервиса,
+email с апострофом и публичный `IPipeline<SetupCommand,
+Result<SetupResult, ValidationFailed>>`: невалидный ввод не создаёт строк,
+валидный создаёт ровно одного администратора с ролью `Admin`. Чистые DI-тесты
+scoped lifetime, не использующие БД, перенесены в `Anonymizer.Identity.Tests`
+и не требуют Docker.
 
 ### Интеграционные тесты Web.Api
 

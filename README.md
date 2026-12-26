@@ -41,7 +41,12 @@
 Единственный пользовательский интерфейс — **WebUI в браузере**. Загрузка, ревью находок, экспорт и восстановление оригиналов выполняются в одном веб-интерфейсе; отдельный десктоп-клиент не планируется.
 
 > [!IMPORTANT]
-> Сейчас этап 0: готовы документация и архитектурные решения, создан первый проект — библиотека `Anonymizer.BuildingBlocks` с контрактами CQRS и транзакций; production-реализаций пока нет. Актуальное состояние — в [docs/STATUS.md](docs/STATUS.md).
+> В ветке T-0006 уже есть `Anonymizer.BuildingBlocks` с единым `IPipeline`,
+> адаптерами и декоратором валидации, модуль `Identity` (Domain/Application/
+> Infrastructure, первичная настройка в PostgreSQL), `Anonymizer.Infrastructure`,
+> `Web.Api` с health-check и три тестовых проекта. WebUI, остальные модули,
+> production-адаптеры входа и подключение Identity к HTTP ещё не реализованы.
+> Актуальное состояние — в [docs/STATUS.md](docs/STATUS.md).
 
 ## Возможности
 
@@ -84,7 +89,7 @@ flowchart LR
 
 Архитектура — модульный монолит по бизнес-модулям. `Web.Api` и `Worker` — тонкие хосты, `Migrator` применяет миграции; логика и данные разделены между `Identity`, `Projects`, `Anonymization`, `Jobs` и `Audit`. Каждый модуль публикует только контракты, владеет своей схемой PostgreSQL и имеет собственный README. CQRS-lite использует собственные абстракции, а фоновые задания и прогресс хранятся в PostgreSQL. Подробности — в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-**Модули:** `Identity` · `Projects` · `Anonymization` · `Jobs` · `Audit` · `BuildingBlocks`. У `BuildingBlocks` уже есть README с назначением и границами; README остальных модулей появятся вместе с их кодом.
+**Модули:** `Identity` · `Projects` · `Anonymization` · `Jobs` · `Audit` · `BuildingBlocks`. В этой ветке уже есть [README BuildingBlocks](src/BuildingBlocks/README.md) и [README Identity](src/Modules/Identity/Identity/README.md); README остальных модулей появятся вместе с их кодом.
 
 <!--
   Демонстрация: после первого сквозного сценария добавить сюда GIF интерфейса,
@@ -93,27 +98,35 @@ flowchart LR
 
 ## Статус проекта
 
-Проект находится на **этапе 0 — «Каркас и правила игры»**. Уже есть документация, единый ADR-0000, архитектурные решения, оболочка сборки под .NET 11, строгий `.editorconfig` и первый проект — библиотека `Anonymizer.BuildingBlocks` с контрактами CQRS и транзакций. Остальные проекты, реализации модулей, WebUI, тесты, CI и деплой появятся на следующих этапах. План развития — в [docs/ROADMAP.md](docs/ROADMAP.md).
+Проект развивается поэтапно. В текущей ветке реализованы общие примитивы
+`BuildingBlocks` (CQRS, единый `IPipeline`, адаптеры, `ValidationDecorator`,
+результаты, DI), домен/Application/Infrastructure модуля `Identity` с общими
+правилами профиля и атомарным первичным setup в PostgreSQL, а также быстрые
+и интеграционные тесты. Остальные модули, WebUI, production-адаптеры Login/
+GetCurrentUser, HTTP-эндпоинты Identity и деплой появятся на следующих этапах.
+Подробности — в [docs/STATUS.md](docs/STATUS.md) и
+[docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Быстрый старт
 
 > [!WARNING]
-> Команды ниже описывают целевой рабочий процесс. Сейчас собирается только библиотека `Anonymizer.BuildingBlocks` с контрактами CQRS и транзакций; остальные проекты, `frontend/` и `deploy/` ещё не созданы, поэтому команды запуска приложения, WebUI и инфраструктуры пока не выполнятся. Для `dotnet`-команд нужен установленный .NET 11 SDK 11.0.101.
+> Для сборки и тестов нужен .NET SDK 11.0.101. Интеграционные тесты требуют
+> Docker Desktop с образом `postgres:18` (Testcontainers); быстрые тесты
+> `BuildingBlocks.Tests` и `Identity.Tests` запускаются без Docker. `frontend/`
+> и `deploy/docker-compose.yml` в этой ветке ещё не созданы.
 
 ```bash
-# Инфраструктура — после появления deploy/docker-compose.yml
-docker compose -f deploy/docker-compose.yml up -d
-
-# Бэкенд — после появления проекта Web.Api
+# Сборка и все тесты backend (интеграционным нужен Docker Desktop)
 dotnet restore src/Anonymizer.slnx
-dotnet run --project src/Hosts/Anonymizer.Web.Api
+dotnet build src/Anonymizer.slnx -c Debug --nologo -v:m
+dotnet test src/Anonymizer.slnx --no-build -v:q
 
-# WebUI — после появления frontend/
-npm --prefix frontend install
-npm --prefix frontend run dev
+# Быстрые тесты без Docker
+dotnet test src/tests/Anonymizer.BuildingBlocks.Tests/Anonymizer.BuildingBlocks.Tests.csproj --nologo -v:q
+dotnet test src/tests/Anonymizer.Identity.Tests/Anonymizer.Identity.Tests.csproj --nologo -v:q
 
 # Локальная проверка
-pwsh ./scripts/check.ps1 -Quick
+powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Quick
 ```
 
 ## Документация

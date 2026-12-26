@@ -68,9 +68,10 @@ ADR-0001 и фиксируют только значимые изменения 
   нужен .NET 11 SDK 11.0.101. Конфигурация оболочки переводится на .NET 11
   без создания проектов и кода.
 - Nullable reference types и implicit usings включены. Предупреждения — ошибки.
-- Внешние NuGet-пакеты — только под конкретную задачу. Не используются
-  MediatR, AutoMapper, FluentValidation как обязательные зависимости,
-  Hangfire, MassTransit и универсальные DDD-фреймворки.
+- Внешние NuGet-пакеты — только под конкретную задачу. FluentValidation
+  используется в `BuildingBlocks` и валидаторах модулей (см. ADR-0004);
+  MediatR, AutoMapper, Hangfire, MassTransit и универсальные DDD-фреймворки
+  не используются.
 
 ## 3. Модульный монолит и физические проекты
 
@@ -99,10 +100,13 @@ ADR-0001 и фиксируют только значимые изменения 
 
 ### Физическая структура
 
-Одно решение `src/Anonymizer.slnx` и **23 физических проекта**:
+Одно решение `src/Anonymizer.slnx`. Целевой состав с учётом
+`Anonymizer.Infrastructure` из ADR-0001 и `Anonymizer.BuildingBlocks.Tests`
+из ADR-0004 — **25 физических проектов**:
 
-- **11 production-библиотек классов:**
+- **12 production-библиотек классов:**
   - `Anonymizer.BuildingBlocks` — 1;
+  - `Anonymizer.Infrastructure` — 1;
   - контракты: `Anonymizer.Identity.Contracts`,
     `Anonymizer.Projects.Contracts`, `Anonymizer.Anonymization.Contracts`,
     `Anonymizer.Jobs.Contracts`, `Anonymizer.Audit.Contracts` — 5;
@@ -110,17 +114,19 @@ ADR-0001 и фиксируют только значимые изменения 
     `Anonymizer.Anonymization`, `Anonymizer.Jobs`, `Anonymizer.Audit` — 5.
 - **3 исполняемых хоста:** `Anonymizer.Web.Api`, `Anonymizer.Worker`,
   `Anonymizer.Migrator`.
-- **8 тестовых проектов:** `Anonymizer.Identity.Tests`,
+- **9 тестовых проектов:** `Anonymizer.BuildingBlocks.Tests`, `Anonymizer.Identity.Tests`,
   `Anonymizer.Projects.Tests`, `Anonymizer.Anonymization.Tests`,
   `Anonymizer.Jobs.Tests`, `Anonymizer.Audit.Tests`,
   `Anonymizer.Architecture.Tests`, `Anonymizer.Integration.Tests`,
   `Anonymizer.Security.Tests`.
 - **1 исполняемый проект бенчмарков:** `Anonymizer.Benchmarks`.
 
-Итого 14 production-проектов, 8 тестовых и 1 проект бенчмарков. Всего 23
-проекта: 11 production-библиотек, 3 исполняемых хоста, 8 тестовых
-библиотек и 1 исполняемый бенчмарк. Фронтенд — отдельный npm-проект и в
-эти 23 не входит.
+Итого 15 production-проектов, 9 тестовых и 1 проект бенчмарков; всего 25.
+Фактически в ветке T-0006 созданы семь проектов: `Anonymizer.BuildingBlocks`,
+`Anonymizer.Infrastructure`, `Anonymizer.Identity`, `Anonymizer.Web.Api`,
+`Anonymizer.BuildingBlocks.Tests`, `Anonymizer.Identity.Tests` и
+`Anonymizer.Integration.Tests`. Остальные целевые проекты появятся вместе с
+модулями. Фронтенд — отдельный npm-проект и в эти 24 не входит.
 
 Внутри модуля `Domain`, `Application`, `Infrastructure`, `Presentation` —
 папки одного проекта реализации, а не отдельные `.csproj`. Простые модули
@@ -128,15 +134,21 @@ ADR-0001 и фиксируют только значимые изменения 
 
 Целевые каталоги: `src/BuildingBlocks`, `src/Modules/<Модуль>`,
 `src/Hosts`, `src/tests`, `src/benchmarks`, `frontend/`, `deploy/`,
-`fixtures/corpus/`, `docs/`. На этапе 0 создаются только документация и
-оболочка; проекты, код и README модулей не создаются.
+`fixtures/corpus/`, `docs/`. Историческая запись этапа 0 сохранена в ADR-0002;
+в ветке T-0006 уже существуют `BuildingBlocks`, `Infrastructure`, `Web.Api`,
+модуль `Identity` и три тестовых проекта. Целевой состав остальных модулей
+описан в [ARCHITECTURE.md](../../ARCHITECTURE.md).
 
 ### `BuildingBlocks`
 
 Один минимальный общий проект. Допустимо:
 
 - `CQRS/` — собственные интерфейсы `ICommand`, `ICommandHandler`, `IQuery`,
-  `IQueryHandler` без MediatR, автопоиска и pipeline behaviors;
+  `IQueryHandler` без изменений и без MediatR;
+- `Pipeline/` — единый `IPipeline<TRequest, TResponse>`, типизированные адаптеры
+  handler-ов (`Adapters/`) и общие декораторы (`Decorators/ValidationDecorator`);
+- `DependencyInjection/` — централизованная регистрация конвейеров через
+  стандартный Microsoft DI без рефлексии и сканирования сборок;
 - `Results/` — общие технические типы результатов операций:
   `Result<TValue, TError>`, `OperationError`, `Unit`, `ValidationFailed`,
   `FieldError` и extension-методы `ValidationFailedExtensions` для
@@ -147,9 +159,9 @@ ADR-0001 и фиксируют только значимые изменения 
 Запрещено: доменные типы, коды и правила, бизнес-логика, `DbContext`, SQL,
 миграции, репозитории, базовые `Entity`/`AggregateRoot`, HTTP, middleware,
 адаптеры MinIO/KMS/ClamAV/AD/NER/форматов, настройки наблюдаемости.
-`FluentValidation` подключён только для extension-методов преобразования
-ошибок валидации. `IJobQueue` принадлежит `Jobs.Contracts`, `IAuditRecorder` —
-`Audit.Contracts`.
+`FluentValidation` используется для валидаторов, общего декоратора и
+extension-методов преобразования ошибок. `IJobQueue` принадлежит
+`Jobs.Contracts`, `IAuditRecorder` — `Audit.Contracts`.
 
 ### Границы и взаимодействие
 
@@ -161,18 +173,21 @@ ADR-0001 и фиксируют только значимые изменения 
   интеграционные контракты. Внутренние слои чужого модуля недоступны.
 - Синхронный вызов внутри процесса допустим через контракт, когда ответ
   нужен сразу. Длительная работа выполняется через `Jobs`.
-- Изменение состояния, постановка задания и запись аудита могут входить в
-  одну транзакцию PostgreSQL через `IUnitOfWork`. Общая транзакционная
-  граница допустима, прямой доступ к чужим таблицам — нет.
+- Сохранение изменений выполняет инфраструктура затронутого модуля в его
+  собственной транзакции PostgreSQL (в Identity — локальный
+  `IIdentityUnitOfWork`). Общего `IUnitOfWork` в `BuildingBlocks` нет.
+  Межмодульная согласованность достигается контрактами и идемпотентностью,
+  а для распределённых шагов в будущем — транзакционным Outbox; прямой доступ
+  к чужим таблицам запрещён.
 - Модули не ссылаются на хосты. Хосты — тонкие точки сборки, знающие все
   модули. Направления зависимостей проверяются
   `Anonymizer.Architecture.Tests`.
-- У каждого модуля в будущем появится короткий `README.md`: назначение, что
+- У каждого модуля есть или появится короткий `README.md`: назначение, что
   входит и не входит, данные, контракты, зависимости, сценарии, тесты,
   ссылки. README `BuildingBlocks` фиксирует допустимое содержимое. README
   слоёв по умолчанию не ведутся; только для нетривиальных внутренних узлов
-  вроде `Formats` или `PostgresQueue`. На этапе 0 README модулей не
-  создаются; они появятся вместе с кодом.
+  вроде `Formats` или `PostgresQueue`. README модуля появляется вместе с его
+  кодом; для Identity он уже создан.
 
 ### Хосты, CQRS-lite и результаты
 
@@ -180,7 +195,8 @@ ADR-0001 и фиксируют только значимые изменения 
 - `Worker` — постоянный процесс исполнения заданий.
 - `Migrator` — короткоживущая утилита: применяет миграции всех модулей и
   завершается. Не постоянный сервис и не бизнес-модуль.
-- CQRS-lite внутри каждого модуля: команды и запросы разделены, общая
+- CQRS-lite внутри каждого модуля: команды и запросы разделены, публичный вход
+  сценария — `IPipeline<TRequest, TResponse>`, общая
   PostgreSQL, сильная согласованность, без отдельных read-баз и eventual
   consistency на старте. Материализованные read-модели — по потребности.
 - Ожидаемые результаты операций по умолчанию выражаются общим
@@ -189,24 +205,33 @@ ADR-0001 и фиксируют только значимые изменения 
   стабильный строковый `Code` и безопасное русское `Message`; константы кодов
   и типы ошибок принадлежат модулям. Для команд без значения используется
   `Result<Unit, OperationError>`. Когда нужен типизированный отказ, тот же
-  generic применяется как `Result<TValue, TError>`, например
-  `Result<TValue, ValidationFailed>`. Отдельного `Result<T>` и `Outcome` с
-  третьим слотом валидации нет.
+  generic применяется как `Result<TValue, TError>`, а для валидируемой
+  CQRS-операции внешний результат — `Result<TResult, ValidationFailed>`.
+  Отдельного `Result<T>` и `Outcome` с третьим слотом валидации нет.
 - Конкретный `public readonly union` — точечный инструмент для нескольких
   семантически разных исходов с разными данными, реакциями или статусами
-  (`InitialSetupResult`, `GetCurrentUserResult`, `SetupResult`). Он объявляется
+  (`InitialSetupResult`, `GetCurrentUserResult`, `SetupResult`, `LoginResult`).
+  Бизнес-union не содержит `ValidationFailed`. Он объявляется
   верхнеуровневым типом в файле владельца, кейсы по умолчанию вкладываются в
   него, общие кейсы объявляются рядом и переиспользуются; успешные сущности и
   DTO переиспользуются. Простые операции с одним успехом и одним отказом
   (`User.Create`, `Role.Create`, `Session.Create`, `Session.Revoke`) используют
   `Result<T, OperationError>`, а не собственный `...Result`.
 - Ожидаемые ошибки валидации по полям представлены общими
-  `ValidationFailed`/`FieldError` из `BuildingBlocks.Results`; преобразование
-  ошибок FluentValidation выполняют extension-методы `ToValidationFailed`.
+  `ValidationFailed`/`FieldError` из `BuildingBlocks.Results` только как
+  `TError` внешнего `Result` валидируемой операции; `ValidationFailed` не входит
+  в бизнес-union. Общий `ValidationDecorator` в `BuildingBlocks` выполняет все
+  валидаторы FluentValidation и агрегирует ошибки; бизнес-обработчики не
+  вызывают FluentValidation вручную. Операции без валидации не оборачиваются в
+  `Result<..., ValidationFailed>`. Типизированные адаптеры и регистрация
+  закреплены в [ADR-0004](ADR-0004-cqrs-validation-pipeline.md).
 - Результаты читаются только исчерпывающим `switch` expression напрямую по
   результату; запрещены `.Value is`, касты и `switch` по `.Value`,
   `if/else`-цепочки по вариантам, `switch`-statement и ветки `_`/`var`/
-  `default` в union-switch. Для нового типа-варианта конкретного union
+  `default` в union-switch (кроме явной технической ветки неизвестного enum).
+  Валидируемый результат читается в два уровня: внешний `Result`, затем
+  бизнес-union. В тестах допустим `Assert.IsType<T>` по одному варианту.
+  Для нового типа-варианта конкретного union
   компилятор даёт CS8509; новый строковый код ошибки или член enum проверяется
   явными маппингами и тестами.
 - Для состояний с поведением допустимы `closed`-иерархии. Результаты и

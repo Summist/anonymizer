@@ -7,8 +7,9 @@
 
 **Цель:** репозиторий, процесс и цикл проверки существуют до первой фичи.
 
-- Каркас решения по [ARCHITECTURE.md](ARCHITECTURE.md): 14 production-,
-  8 тестовых проектов и проект бенчмарков; модули `Identity`, `Projects`,
+- Каркас решения по [ARCHITECTURE.md](ARCHITECTURE.md): целевой состав уточнён
+  до 15 production- и 9 тестовых проектов (с `Anonymizer.Infrastructure` и
+  `Anonymizer.BuildingBlocks.Tests`) и проекта бенчмарков; модули `Identity`, `Projects`,
   `Anonymization`, `Jobs`, `Audit`, `BuildingBlocks` и три хоста.
 - Локальная проверка и CI.
 - Docker Compose: приложение, PostgreSQL, MinIO, ClamAV.

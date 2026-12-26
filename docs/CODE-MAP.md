@@ -1,167 +1,152 @@
 # Карта кода
 
-> Навигация по структуре проекта. Сейчас существуют `Anonymizer.BuildingBlocks`
-> с контрактами CQRS, `Anonymizer.Infrastructure` с общей инфраструктурой
-> PostgreSQL и DI-регистрацией, минимальный хост `Anonymizer.Web.Api` с
-> health-check и `Anonymizer.Integration.Tests` с интеграционными тестами на
-> Testcontainers. Остальные проекты и каталоги из дерева ниже — целевые.
-> Каноническое описание архитектуры — [ARCHITECTURE.md](ARCHITECTURE.md),
-> решения — [ADR-0000](decisions/ADR-0000-current-solution.md) и
-> [ADR-0002](decisions/ADR-0002-identity-local-auth.md); ADR-0001 исторический.
+> Навигация по фактической структуре ветки T-0006. Сейчас существуют
+> `Anonymizer.BuildingBlocks` (CQRS, `IPipeline`, адаптеры, общие декораторы,
+> результаты), модуль `Anonymizer.Identity` (Domain/Application/Infrastructure),
+> `Anonymizer.Infrastructure` с PostgreSQL/DI, минимальный хост
+> `Anonymizer.Web.Api` с health-check и три тестовых проекта.
+> Будущие модули (`Projects`, `Anonymization`, `Jobs`, `Audit`) и их каталоги
+> появятся отдельными задачами. Каноническое описание архитектуры —
+> [ARCHITECTURE.md](ARCHITECTURE.md), ключевые решения —
+> [ADR-0000](decisions/ADR-0000-current-solution.md),
+> [ADR-0002](decisions/ADR-0002-identity-local-auth.md) и
+> [ADR-0004](decisions/ADR-0004-cqrs-validation-pipeline.md).
 
-## Целевое дерево
+## Текущее дерево
 
 ```text
 src/
 ├── Anonymizer.slnx
 ├── BuildingBlocks/
 │   ├── README.md
-│   └── Anonymizer.BuildingBlocks/      CQRS/
+│   └── Anonymizer.BuildingBlocks/
+│       ├── CQRS/                         ICommand, ICommandHandler, IQuery, IQueryHandler
+│       ├── Pipeline/
+│       │   ├── IPipeline`2.cs
+│       │   ├── Adapters/                 CommandHandlerAdapter, QueryHandlerAdapter,
+│       │   │                             ValidatedCommandHandlerAdapter, ValidatedQueryHandlerAdapter
+│       │   └── Decorators/               ValidationDecorator
+│       ├── DependencyInjection/          PipelineServiceCollectionExtensions
+│       └── Results/                      Result, OperationError, Unit, ValidationFailed, FieldError, extensions
 ├── Infrastructure/
-│   ├── README.md                        назначение слоя и будущие адаптеры
-│   └── Anonymizer.Infrastructure/        README.md, Postgres/README.md, Postgres/DependencyInjection/
+│   └── Anonymizer.Infrastructure/        Postgres-адаптер и AddPostgresInfrastructure
 ├── Modules/
-│   ├── Identity/
-│   │   ├── README.md
-│   │   ├── Identity.Contracts/
-│   │   └── Identity/                   Domain/, Application/, Infrastructure/, Presentation/
-│   ├── Projects/
-│   │   ├── README.md
-│   │   ├── Projects.Contracts/
-│   │   └── Projects/                   Domain/, Application/, Infrastructure/, Presentation/
-│   ├── Anonymization/
-│   │   ├── README.md
-│   │   ├── Anonymization.Contracts/
-│   │   └── Anonymization/              Domain/, Application/, Infrastructure/, Presentation/
-│   ├── Jobs/
-│   │   ├── README.md
-│   │   ├── Jobs.Contracts/
-│   │   └── Jobs/                       Application/, Infrastructure/, Presentation/
-│   └── Audit/
-│       ├── README.md
-│       ├── Audit.Contracts/
-│       └── Audit/                      Domain/, Application/, Infrastructure/, Presentation/
+│   └── Identity/
+│       └── Identity/                     Anonymizer.Identity.csproj, README.md
+│           ├── Domain/                   Users, Roles, Sessions, Errors
+│           ├── Application/
+│           │   ├── Abstractions/         IInitialSetupService, IIdentityUnitOfWork, порты Login
+│           │   ├── Common/               UserDto, UserProfileMapper, UserProfileViolation
+│           │   └── Features/             Setup, Login, GetCurrentUser
+│           └── Infrastructure/
+│               ├── Persistence/          IdentityDbContext, конфигурации, миграции
+│               ├── Setup/                InitialSetupService
+│               └── DependencyInjection/  AddIdentityModule
 ├── Hosts/
-│   ├── Anonymizer.Web.Api/              README.md, Program.cs, Endpoints/Health/, Properties/
-│   ├── Anonymizer.Worker/
-│   └── Anonymizer.Migrator/
+│   └── Anonymizer.Web.Api/               Program.cs, Endpoints/Health/, README.md
 ├── tests/
-│   ├── Anonymizer.Identity.Tests/
-│   ├── Anonymizer.Projects.Tests/
-│   ├── Anonymizer.Anonymization.Tests/
-│   ├── Anonymizer.Jobs.Tests/
-│   ├── Anonymizer.Audit.Tests/
-│   ├── Anonymizer.Architecture.Tests/
-│   ├── Anonymizer.Integration.Tests/    HealthEndpointsTests, WebApiDependencyInjectionTests, WebApiStartupTests, PostgresDatabaseFixture, WebApiTestFactory*
-│   └── Anonymizer.Security.Tests/
-└── benchmarks/Anonymizer.Benchmarks/
-
-frontend/                               React, TypeScript, Vite
-deploy/                                 Docker Compose, updater, прокси
-fixtures/corpus/                        синтетические документы
-docs/                                   документация и ADR
+│   ├── README.md
+│   ├── Anonymizer.BuildingBlocks.Tests/  Pipeline/ (адаптеры и ValidationDecorator), DependencyInjection/
+│   ├── Anonymizer.Identity.Tests/        Domain, Application, Infrastructure/DependencyInjection
+│   └── Anonymizer.Integration.Tests/     PostgresDatabaseFixture, Web.Api, Identity/
+└── benchmarks/
 ```
 
-Целевой набор — 24 проекта: 15 production (12 библиотек и 3 хоста), 8 тестовых,
-1 бенчмарк.
-`Domain`, `Application`, `Infrastructure`, `Presentation` внутри модуля —
-папки; `Jobs` и `Audit` могут быть проще и не содержать все слои.
+`Module.Presentation`, отдельные `*.Contracts`, `Anonymizer.Worker`,
+`Anonymizer.Migrator`, будущие модули и frontend в этой ветке ещё не созданы.
 
 ## С чего начинать чтение
 
-По мере появления кода:
-
-1. `src/Modules/Identity/` — пользователи, вход, роли и будущий README.
-2. `src/Modules/Projects/` — проекты, файлы, ревизии, ключи и антивирус.
-3. `src/Modules/Anonymization/` — ядро: форматы, находки, ревью, маркеры,
-   экспорт, остатки, восстановление.
-4. `src/Modules/Jobs/` — очередь и Worker.
-5. `src/Modules/Audit/` — журнал действий.
-6. `src/BuildingBlocks/` — общие технические примитивы и контракты.
-7. `src/Infrastructure/README.md` и
-   `src/Infrastructure/Anonymizer.Infrastructure/` — слой общих технических
-   адаптеров; `Postgres/DependencyInjection/` с расширением
-   `AddPostgresInfrastructure`, которое регистрирует `NpgsqlDataSource`.
-8. `src/tests/Anonymizer.Integration.Tests/` — интеграционные тесты на реальном
-   PostgreSQL в контейнере Testcontainers: health-check, DI и хост Web.Api.
-9. `src/Hosts/Anonymizer.Web.Api/Program.cs` — композиция минимального хоста;
-   `Endpoints/Health/` — health-check; README хоста — запуск, DI и OpenAPI.
-10. `src/Hosts/Anonymizer.Worker/Program.cs` — обработка заданий.
-11. `src/Hosts/Anonymizer.Migrator/Program.cs` — одноразовое применение
-   миграций.
+1. `src/Modules/Identity/Identity/README.md` — границы модуля, сценарии,
+   фактически реализованные адаптеры и оставшиеся пробелы.
+2. `src/BuildingBlocks/README.md` — контракты CQRS, `IPipeline`, адаптеры,
+   `ValidationDecorator` и правила DI-регистрации.
+3. `src/Modules/Identity/Identity/Domain/Users/` — `User`, `EmailRules`,
+   `UsernameRules`, `PersonNameRules`, `PasswordPolicy`.
+4. `src/Modules/Identity/Identity/Application/Common/` — `UserProfileMapper` и
+   `UserProfileViolation`.
+5. `src/Modules/Identity/Identity/Application/Features/` — команды, запрос,
+   валидаторы FluentValidation и бизнес-обработчики.
+6. `src/Modules/Identity/Identity/Infrastructure/` — `AddIdentityModule`,
+   `IdentityDbContext`, миграции и `InitialSetupService`.
+7. `src/BuildingBlocks/Anonymizer.BuildingBlocks/DependencyInjection/PipelineServiceCollectionExtensions.cs`
+   — как собирается конвейер и скрывается внутренний handler.
+8. `src/tests/Anonymizer.BuildingBlocks.Tests/` и
+   `src/tests/Anonymizer.Identity.Tests/` — быстрые тесты без Docker.
+9. `src/tests/Anonymizer.Integration.Tests/` — PostgreSQL, Web.Api и Identity.
 
 ## Области кода
 
 | Область | Где искать |
 |---|---|
-| CQRS-контракты | `src/BuildingBlocks/Anonymizer.BuildingBlocks/CQRS/` |
+| Контракты CQRS | `src/BuildingBlocks/Anonymizer.BuildingBlocks/CQRS/` |
+| Единый `IPipeline` | `src/BuildingBlocks/Anonymizer.BuildingBlocks/Pipeline/IPipeline`2.cs` |
+| Типизированные адаптеры handler-ов | `src/BuildingBlocks/Anonymizer.BuildingBlocks/Pipeline/Adapters/` |
+| Общий декоратор валидации | `src/BuildingBlocks/Anonymizer.BuildingBlocks/Pipeline/Decorators/` |
+| Централизованная регистрация конвейеров | `src/BuildingBlocks/Anonymizer.BuildingBlocks/DependencyInjection/PipelineServiceCollectionExtensions.cs` |
+| Общие результаты и ошибки | `src/BuildingBlocks/Anonymizer.BuildingBlocks/Results/` |
+| Доменные сущности и правила Identity | `src/Modules/Identity/Identity/Domain/` |
+| Пользователи, правила email/username/ФИО, парольная политика | `src/Modules/Identity/Identity/Domain/Users/` |
+| Профиль и единый mapper | `src/Modules/Identity/Identity/Application/Common/` |
+| Setup: команда, `SetupResult`, валидатор, handler | `src/Modules/Identity/Identity/Application/Features/Setup/` |
+| Login: команда, `LoginResult`, валидатор, handler | `src/Modules/Identity/Identity/Application/Features/Login/` |
+| GetCurrentUser: запрос, результат, handler | `src/Modules/Identity/Identity/Application/Features/GetCurrentUser/` |
+| Порты Identity | `src/Modules/Identity/Identity/Application/Abstractions/` |
+| EF Core, миграции и seed ролей | `src/Modules/Identity/Identity/Infrastructure/Persistence/` |
+| Атомарный первичный setup | `src/Modules/Identity/Identity/Infrastructure/Setup/InitialSetupService.cs` |
+| Регистрация модуля Identity | `src/Modules/Identity/Identity/Infrastructure/DependencyInjection/IdentityServiceCollectionExtensions.cs` |
 | Инфраструктура PostgreSQL | `src/Infrastructure/Anonymizer.Infrastructure/Postgres/` |
-| Регистрация `NpgsqlDataSource` в DI | `src/Infrastructure/Anonymizer.Infrastructure/Postgres/DependencyInjection/` |
-| Health-check | `src/Hosts/Anonymizer.Web.Api/Endpoints/Health/` |
-| Композиция Web.Api и OpenAPI в Development | `src/Hosts/Anonymizer.Web.Api/Program.cs` |
-| Интеграционные тесты PostgreSQL и Web.Api | `src/tests/Anonymizer.Integration.Tests/` |
-| Вход, сессии, роли | `src/Modules/Identity/` |
-| Проекты, документы, ревизии | `src/Modules/Projects/Domain/`, `Application/` |
-| MinIO, KMS/Vault, ClamAV, карантин | `src/Modules/Projects/Infrastructure/` |
-| Текст, диапазоны, сущности, маркеры | `src/Modules/Anonymization/Domain/` |
-| Команды и запросы обезличивания | `src/Modules/Anonymization/Application/` |
-| DOCX, XLSX, CSV, TXT/MD | `src/Modules/Anonymization/Infrastructure/Formats/` |
-| NER и правила | `src/Modules/Anonymization/Infrastructure/Ner/`, `Detection/` |
-| Очередь PostgreSQL | `src/Modules/Jobs/Infrastructure/PostgresQueue/` |
-| Журнал действий | `src/Modules/Audit/` |
-| HTTP, SignalR/WebSocket, SPA | `src/Hosts/Anonymizer.Web.Api/` |
-| Обработчики заданий в Worker | `src/Hosts/Anonymizer.Worker/` |
-| Миграции всех модулей | `src/Hosts/Anonymizer.Migrator/` |
-| UI проекта | `frontend/src/features/project/` |
-| UI ревью | `frontend/src/features/review/` |
-| UI результата | `frontend/src/features/result/` |
-| UI восстановления | `frontend/src/features/restore/` |
-| Локализация | `frontend/src/i18n/` |
+| Health-check и композиция Web.Api | `src/Hosts/Anonymizer.Web.Api/` |
+| Быстрые тесты Pipeline | `src/tests/Anonymizer.BuildingBlocks.Tests/` |
+| Быстрые тесты Identity | `src/tests/Anonymizer.Identity.Tests/` |
+| Интеграционные тесты PostgreSQL | `src/tests/Anonymizer.Integration.Tests/` |
 
-## Как читать запрос
+## Как проходит запрос
+
+Валидируемая команда:
 
 ```text
-HTTP endpoint модуля (Web.Api)
-  → команда или запрос Application этого модуля
-    → домен модуля
-    → порт → Infrastructure своего модуля
-      → PostgreSQL (своя схема) / MinIO / KMS / ClamAV
-    → при необходимости контракт другого модуля
+Endpoint (в будущем)
+  → IPipeline<LoginCommand, Result<LoginResult, ValidationFailed>>
+    → ValidationDecorator (FluentValidation, все валидаторы)
+      → ValidatedCommandHandlerAdapter
+        → LoginCommandHandler
+          → IUserRepository / IPasswordVerifier / ISessionTokenService
+          → ISessionRepository + IIdentityUnitOfWork
+          → LoginResult внутри успешного внешнего Result
 ```
 
-Длительная операция:
+Невалидируемый запрос `GetCurrentUserQuery`:
 
 ```text
-Web.Api → команда → состояние модуля + Outbox-сообщение (одна локальная EF-транзакция)
-Web.Api → 202 Accepted + job_id
-Worker → Jobs → обработчик модуля → результат, прогресс, аудит
-Web.Api → WebSocket/SignalR → браузер
+IPipeline<GetCurrentUserQuery, GetCurrentUserResult>
+  → QueryHandlerAdapter
+    → GetCurrentUserQueryHandler
+      → ICurrentUser / IUserProfileReader
+      → GetCurrentUserResult без Result<..., ValidationFailed>
 ```
+
+`Web.Api` пока не подключает модуль Identity и не содержит HTTP-эндпоинтов
+аутентификации. Публичные реализации портов Login/GetCurrentUser в Infrastructure
+ещё не созданы; подробности — в README модуля.
 
 ## Где искать ответы
 
 | Вопрос | Куда смотреть |
 |---|---|
-| Как запустить Web.Api и настроить строку подключения? | `src/Hosts/Anonymizer.Web.Api/README.md` |
-| Как устроены health-check и DI PostgreSQL? | `src/Hosts/Anonymizer.Web.Api/Endpoints/Health/`, `src/Infrastructure/Anonymizer.Infrastructure/Postgres/DependencyInjection/PostgresServiceCollectionExtensions.cs` |
-| Как устроены модули и границы? | [ARCHITECTURE.md](ARCHITECTURE.md), ADR-0000 |
-| Кто пользователь и как войти? | `src/Modules/Identity/`, ADR-0000 |
-| Как хранятся файлы, ревизии и ключи? | `src/Modules/Projects/`, ADR-0000 |
-| Как находится ИНН/СНИЛС/телефон? | `Anonymization/Infrastructure/Detection/` |
-| Как устроен маркер? | `Anonymization/Domain/Markers/`, ADR-0000 |
-| Как восстанавливаются оригиналы? | `Anonymization/Application/Commands/RestoreDocument/`, ADR-0000 |
-| Как проверяются остатки? | `Anonymization/Domain/Documents/`, адаптеры форматов |
-| Как шифруется проект? | `Projects/Infrastructure/Encryption/`, ADR-0000 |
-| Как работает антивирус? | `Projects/Infrastructure/Scanning/`, `SECURITY.md` |
-| Как устроена очередь и прогресс? | `src/Modules/Jobs/`, ADR-0000 |
-| Где история действий и ошибки? | `src/Modules/Audit/`, ADR-0000 |
-| Как обновляется приложение? | [DEVOPS.md](DEVOPS.md), ADR-0000 |
-| Почему так решили? | [docs/decisions/](decisions/) |
-| Что сейчас в работе? | [STATUS.md](STATUS.md) |
+| Как создать новую валидируемую команду или запрос? | `src/BuildingBlocks/README.md`, `docs/CONVENTIONS.md` (раздел «IPipeline, адаптеры и декораторы») |
+| Почему `ValidationFailed` не входит в `LoginResult`/`SetupResult`? | `docs/decisions/ADR-0004-cqrs-validation-pipeline.md` |
+| Как устроены правила email, username, ФИО и пароля? | `src/Modules/Identity/Identity/Domain/Users/` |
+| Почему сохранённый профиль проверяется в одном месте? | `Application/Common/UserProfileMapper.cs` |
+| Где `IIdentityUnitOfWork` и как сохраняется сессия? | `Application/Abstractions/IIdentityUnitOfWork.cs`, `Application/Features/Login/LoginCommandHandler.cs` |
+| Как работает первичная настройка и откат? | `Infrastructure/Setup/InitialSetupService.cs`, `src/tests/Anonymizer.Integration.Tests/Identity/` |
+| Что пока не реализовано в Identity? | `src/Modules/Identity/Identity/README.md` (раздел «Что реализовано не полностью») |
+| Как запустить проверки? | `docs/TESTING.md`, `src/tests/README.md` |
+| Почему принято то или иное решение? | `docs/decisions/` |
+| Что сейчас в работе и что изменилось? | [STATUS.md](STATUS.md) |
 
 ## Правило
 
-Когда появится код, у каждого модуля будет короткий README. Если файл
-переехал или появился новый ключевой тип — обнови эту карту и README
-затронутого модуля в том же PR. Карта должна отвечать на вопрос «с чего
-начать», а не пересказывать код.
+Если файл переехал или появился новый ключевой тип, обновляйте эту карту,
+README затронутого модуля и ADR/статус в том же изменении. Карта должна
+отвечать на вопрос «с чего начать», а не пересказывать код.

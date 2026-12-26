@@ -104,7 +104,9 @@
 
 Этот раздел заменяет прежние разрозненные правила о union и является
 рабочим каноном Anonymizer. Архитектурное решение и его причины записаны в
-[ADR-0000](decisions/ADR-0000-current-solution.md).
+[ADR-0000](decisions/ADR-0000-current-solution.md); единый конвейер CQRS,
+адаптеры и декораторы валидации закреплены в
+[ADR-0004](decisions/ADR-0004-cqrs-validation-pipeline.md).
 
 ### Базовые типы
 
@@ -139,16 +141,20 @@
 вариантом конкретного union или типом `TError` модуля; логирует и скрывает её
 граница Presentation.
 
-`FluentValidation` подключён в `BuildingBlocks` только ради extension-методов
-преобразования ошибок валидации. Другие внешние зависимости в `BuildingBlocks`
-без отдельного решения не добавляются.
+`FluentValidation` подключён в `BuildingBlocks` для общих декораторов валидации
+и extension-методов преобразования ошибок. `ValidationFailed` — только `TError`
+внешнего `Result<TResult, ValidationFailed>` валидируемой операции; он не может
+быть вариантом бизнес-union. Другие внешние зависимости в `BuildingBlocks` без
+отдельного решения не добавляются.
 
 ### Какой результат выбрать
 
 | Ситуация | Решение |
 |---|---|
 | Обычная операция: один успешный результат и ожидаемый отказ | `Result<TValue, OperationError>`; код — константа модуля |
-| Нужен типизированный отказ: ошибка по полям, код или запись модуля | `Result<TValue, TError>`; например, `ValidationFailed` или тип ошибки модуля |
+| Валидируемая команда или запрос | внешний `IPipeline<TRequest, Result<TResult, ValidationFailed>>`; бизнес-обработчик возвращает только `TResult` |
+| Операция без валидации | `IPipeline<TRequest, TResult>` без `Result<..., ValidationFailed>` и без `ValidationDecorator` |
+| Нужен типизированный отказ внутри бизнес-результата | `Result<TValue, TError>` с типом ошибки модуля или конкретный бизнес-union |
 | Операция без успешного значения | `Result<Unit, OperationError>` |
 | Несколько семантически разных исходов: разные данные, реакции или статус, важна закрытость набора | конкретный `public readonly union`; кейсы по умолчанию вкладываются в него |
 
@@ -158,13 +164,20 @@ API. `TValue` и `TError` должны быть различимы: не исп�
 или другим `Result`.
 
 Конкретный union — точечный инструмент, а не шаблон на каждый метод. Сейчас
-он оправдан там, где исходов больше двух и они действительно разные:
+он оправдан там, где исходов несколько и они действительно разные:
 `InitialSetupResult(User, SetupAlreadyInitialized, InitialSetupFailed)` и
 `InitialSetupFailureReason` в `IInitialSetupService.cs`;
 `GetCurrentUserResult(UserDto, GetCurrentUserResult.Unauthenticated,
 GetCurrentUserResult.ProfileUnavailable)` в `GetCurrentUserQuery.cs`;
-`SetupResult(UserDto, SetupAlreadyInitialized, ValidationFailed, InitialSetupFailed)`
-в `SetupCommand.cs`.
+`SetupResult(UserDto, SetupAlreadyInitialized, InitialSetupFailed)`
+в `SetupCommand.cs`; `LoginResult(LoginResult.Authenticated,
+LoginResult.InvalidCredentials)` в `LoginCommand.cs`.
+
+`ValidationFailed` не входит в эти бизнес-union. Для валидируемого Setup
+внешний результат — `Result<SetupResult, ValidationFailed>`, для Login —
+`Result<LoginResult, ValidationFailed>`. Бизнес-отказ (`SetupAlreadyInitialized`,
+`InitialSetupFailed`, `InvalidCredentials`) остаётся вариантом внутри успешного
+внешнего `Result`, а ошибка FluentValidation — его `TError`.
 
 Простые операции с успехом и одним отказом не получают собственный
 `...Result`: `User.Create`, `Role.Create`, `Session.Create` и `Session.Revoke`
@@ -176,9 +189,12 @@ GetCurrentUserResult.ProfileUnavailable)` в `GetCurrentUserQuery.cs`;
 
 ### Ожидаемый исход или исключение
 
-- Ожидаемый бизнес-исход (невалидный пользовательский ввод, нарушение
-  доменного правила, «уже инициализировано», «не найдено», конфликт, отказ
-  шага сценария) возвращается вариантом `Result` или конкретного union.
+- Ожидаемый бизнес-исход (нарушение доменного правила, «уже инициализировано»,
+  «не найдено», конфликт, отказ шага сценария) возвращается вариантом `Result`
+  или конкретного бизнес-union.
+- Ошибка входных данных FluentValidation возвращается внешним
+  `ValidationFailed` из `ValidationDecorator`; исключения для неё не бросаются
+  и в бизнес-union она не попадает.
 - Технические сбои БД/EF/сети/файлов, `OperationCanceledException`, ошибки
   DI/конфигурации, `null` в обязательном аргументе, неизвестное значение enum
   от внутреннего кода, повреждённые данные и невозможный по контракту исход
@@ -191,7 +207,13 @@ GetCurrentUserResult.ProfileUnavailable)` в `GetCurrentUserQuery.cs`;
 ### Размещение
 
 Общие generic-типы и extension-методы лежат в
-`src/BuildingBlocks/Anonymizer.BuildingBlocks/Results`. Конкретный union
+`src/BuildingBlocks/Anonymizer.BuildingBlocks/Results`. Единый контракт
+выполнения `IPipeline<TRequest, TResponse>` лежит в `Pipeline/`, типизированные
+адаптеры handler-ов — в `Pipeline/Adapters`, общие декораторы — в
+`Pipeline/Decorators`, централизованная регистрация Microsoft DI — в
+`DependencyInjection/PipelineServiceCollectionExtensions.cs`. Валидаторы
+конкретных команд и запросов и общие доменные правила остаются в модуле.
+Конкретный union
 объявляется отдельным верхнеуровневым `public readonly union` в том же файле,
 что и владелец (сущность, команда, запрос или интерфейс порта). Общие кейсы
 нескольких union объявляются рядом с основным union как обычные
@@ -230,10 +252,34 @@ throw «неизвестный вариант» после частичных п
 Новый строковый `OperationError.Code` или член enum компилятор так не
 проверит: обновляйте явные маппинги, HTTP-границу и тесты.
 
+У валидируемой операции чтение двухуровневое. Сначала исчерпывающе читается
+внешний `Result<TResult, ValidationFailed>`, затем в успешной ветке — бизнес-union:
+
+```csharp
+return result switch
+{
+    ValidationFailed failed => MapValidationProblem(failed),
+    LoginResult business => business switch
+    {
+        LoginResult.Authenticated authenticated => IssueCookie(authenticated),
+        LoginResult.InvalidCredentials => MapInvalidCredentials()
+    }
+};
+```
+
+`ValidationDecorator` не разбирает бизнес-результат: при успешной проверке он
+возвращает результат следующего `IPipeline` без изменений, а при ошибках
+создаёт внешний `ValidationFailed` штатным `ToValidationFailed()`.
+`ValidatedCommandHandlerAdapter` и `ValidatedQueryHandlerAdapter` — единственное
+место, где бизнес-результат становится успешным вариантом внешнего `Result`.
+
 ### Тесты и границы
 
 - В тестах один тест проверяет один ожидаемый вариант через
-  `Assert.IsType<TExpected>(result.Value)` и затем его данные. `IsType` по
+  `Assert.IsType<TExpected>(result.Value)` и затем его данные. Для внешнего
+  `Result<LoginResult, ValidationFailed>` сначала проверяется внешний вариант
+  (`ValidationFailed` либо `LoginResult`), затем при необходимости —
+  `Assert.IsType<LoginResult.Authenticated>(business.Value)`. `IsType` по
   `.Value` допустим в тестах; ветвление `if (result.Value is ...)` в рабочем
   коде и тестах запрещено. Покрывайте все варианты, значимые коды ошибок и
   сообщения; не ослабляйте тесты ради сборки.
@@ -246,6 +292,54 @@ throw «неизвестный вариант» после частичных п
 - Другие модули видят только `*.Contracts` с явными типами; протаскивать
   доменные union или generic-результат в межмодульный контракт без отдельного
   решения нельзя.
+
+## IPipeline, адаптеры и декораторы
+
+Единый публичный контракт выполнения команды или запроса — только
+`IPipeline<in TRequest, TResponse>` с методом
+`Task<TResponse> ExecuteAsync(TRequest request, CancellationToken cancellationToken)`.
+Существующие `ICommand<TResult>`, `ICommandHandler<TCommand, TResult>`,
+`IQuery<TResult>` и `IQueryHandler<TQuery, TResult>` не меняются:
+бизнес-обработчики возвращают только бизнес-результат.
+
+- Валидируемая команда снаружи имеет
+  `IPipeline<TCommand, Result<TResult, ValidationFailed>>`; запрос —
+  `IPipeline<TQuery, Result<TResult, ValidationFailed>>`. Внутренний адаптер
+  вызывает `ICommandHandler<TCommand, TResult>` или `IQueryHandler<TQuery, TResult>`.
+- Операция без валидации использует `IPipeline<TRequest, TResult>` с
+  `CommandHandlerAdapter` или `QueryHandlerAdapter`; `ValidationDecorator` и
+  внешний `Result<..., ValidationFailed>` для неё не создаются.
+- Единый `ValidationDecorator<TRequest, TResult>` реализует
+  `IPipeline<TRequest, Result<TResult, ValidationFailed>>` и не имеет
+  ограничений command/query. Он передаёт тот же запрос и `CancellationToken`
+  каждому `IValidator<TRequest>`; все валидаторы выполняются последовательно,
+  ошибки агрегируются в порядке регистрации. При ошибках следующий этап не
+  вызывается, технические исключения и отмена пробрасываются без перехвата.
+  Ноль валидаторов — `InvalidOperationException` при создании декоратора.
+- Любой внешний декоратор, включая будущие логирование и метрики, реализует
+  общий `IPipeline<TRequest, TResponse>` и оборачивает `next` того же типа.
+  Он не зависит от бизнес-результата: `TResponse` может быть как
+  `GetCurrentUserResult`, так и `Result<LoginResult, ValidationFailed>`.
+- `ValidationDecorator` всегда находится снаружи адаптера и бизнес-обработчика.
+  Внешние декораторы применяются через необязательный параметр `decorate`
+  регистрации; порядок задаётся явной вложенностью: `Logging → Metrics →
+  Validation → Adapter → Handler`. Изменение бизнес-обработчиков и декораторов
+  для добавления нового внешнего слоя не требуется.
+- `AddCommandPipeline`, `AddQueryPipeline`, `AddValidatedCommandPipeline`,
+  `AddValidatedQueryPipeline`, `AddCommandValidator`, `AddQueryValidator`
+  находятся в `BuildingBlocks.DependencyInjection` и используют только
+  стандартный Microsoft.Extensions.DependencyInjection. Рефлексия, сканирование
+  сборок, `static abstract`, `dynamic`, небезопасные приведения и фабрики
+  преобразования ошибок на команду запрещены.
+- Регистрация скрывает `THandler` под keyed-сервисом с приватным ключом и
+  публикует только финальный `IPipeline<TRequest, TResponse>`. Внутренние
+  обработчики, адаптеры и `ValidationDecorator` нельзя получить как обычные
+  сервисы. Повторная или смешанная регистрация одного сценария — явная
+  `InvalidOperationException`. Обработчики, адаптеры, валидаторы и конвейеры —
+  scoped; `TimeProvider` регистрируется singleton через `TryAddSingleton`.
+- `IIdentityUnitOfWork` — локальный модульный порт сохранения Identity, а не
+  общий UnitOfWork. Он остаётся зависимостью бизнес-обработчика Login и
+  вызывается после подготовки сессии репозиторием.
 
 ## Модули и зависимости
 
@@ -261,13 +355,17 @@ throw «неизвестный вариант» после частичных п
   (`DbContext` для EF Core); прямые запросы в чужие таблицы запрещены.
   Межмодульная согласованность при необходимости строится через контракты,
   события и Outbox, а не через общую транзакцию разных ORM.
-- `BuildingBlocks` содержит только технические примитивы: CQRS-контракты и
-  типы результатов (`Result<TValue, TError>`, `OperationError`, `Unit`,
+- `BuildingBlocks` содержит только технические примитивы: CQRS-контракты,
+  `IPipeline`, типизированные адаптеры handler-ов, общие декораторы и типы
+  результатов (`Result<TValue, TError>`, `OperationError`, `Unit`,
   `ValidationFailed`, `FieldError` и `ValidationFailedExtensions`). Доменные
-  типы, коды и правила, адаптеры и универсальные репозитории туда не кладутся.
+  типы, коды и правила, конкретные адаптеры инфраструктуры и универсальные
+  репозитории туда не кладутся.
 - `Web.Api`, `Worker`, `Migrator` — тонкие хосты без бизнес-логики.
 - CQRS-lite внутри модуля: команды и запросы разделены, MediatR и
-  рефлексивные диспетчеры не используются.
+  рефлексивные диспетчеры не используются. Сквозные механизмы подключаются
+  только общими `IPipeline`-декораторами в `BuildingBlocks`; новые модули и
+  сценарии обязаны регистрироваться через тот же Pipeline.
 - Базовый ORM — EF Core + Npgsql. `Jobs` использует Npgsql и явный SQL.
   Dapper допустим только после бенчмарка для конкретного горячего пути.
 - Новые NuGet-пакеты добавляются осознанно и с одобрения мейнтейнера.
@@ -296,7 +394,9 @@ throw «неизвестный вариант» после частичных п
 
 ## Имена
 
-- C#: `PascalCase` для типов и членов, `_camelCase` для приватных полей.
+- C#: `PascalCase` для типов и членов; все константы, включая приватные
+  `const`, называются в `PascalCase` без ведущего подчёркивания; `_camelCase`
+  используется для приватных полей, не являющихся константами.
 - TypeScript: `PascalCase` для компонентов и типов, `camelCase` для функций
   и переменных.
 - Тесты: английские идентификаторы, шаблон `Method_Scenario_Expected`;

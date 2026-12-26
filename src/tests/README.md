@@ -9,14 +9,15 @@
 
 | Проект | Назначение | Особенности запуска |
 |---|---|---|
-| `Anonymizer.Integration.Tests` | Интеграционные тесты PostgreSQL и `Web.Api`: health-check, DI, запуск хоста; в дальнейшем API и сквозные сценарии | Нужен Docker Desktop; PostgreSQL 18 поднимается через Testcontainers |
+| `Anonymizer.BuildingBlocks.Tests` | `IPipeline`, адаптеры, `ValidationDecorator`, DI-расширения и порядок декораторов | Быстрый, без БД и Docker |
+| `Anonymizer.Identity.Tests` | Домен/правила Identity, валидаторы, mapper, бизнес-обработчики, цепочки валидации и DI модуля без PostgreSQL | Быстрый, без БД и Docker; отсутствующие порты заменяются фейками |
+| `Anonymizer.Integration.Tests` | PostgreSQL и `Web.Api`: health-check, DI, запуск хоста, миграции и первичная настройка Identity, включая публичный `IPipeline` Setup | Нужен Docker Desktop; PostgreSQL 18 поднимается через Testcontainers |
 
-По мере развития модулей появятся их тестовые проекты
-(`Anonymizer.Identity.Tests`, `Anonymizer.Projects.Tests`,
+По мере развития модулей появятся их тестовые проекты (`Anonymizer.Projects.Tests`,
 `Anonymizer.Anonymization.Tests`, `Anonymizer.Jobs.Tests`,
 `Anonymizer.Audit.Tests`), а также `Anonymizer.Architecture.Tests` и
-`Anonymizer.Security.Tests`. Каждый новый проект добавляется в
-`src/Anonymizer.slnx` в папку `/tests/`.
+`Anonymizer.Security.Tests`. Каждый новый проект добавляется в `src/Anonymizer.slnx`
+в папку `/tests/`.
 
 ## Запуск
 
@@ -28,6 +29,10 @@ dotnet build src/Anonymizer.slnx -c Debug --no-restore --nologo -v:m
 
 # Только интеграционные тесты (нужен Docker Desktop)
 dotnet test src/Anonymizer.slnx --no-build -v:q --filter "Category=Integration"
+
+# Только быстрые тесты без Docker
+dotnet test src/tests/Anonymizer.BuildingBlocks.Tests/Anonymizer.BuildingBlocks.Tests.csproj --nologo -v:q
+dotnet test src/tests/Anonymizer.Identity.Tests/Anonymizer.Identity.Tests.csproj --nologo -v:q
 
 # Быстрая локальная проверка без Docker
 powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Quick
@@ -63,6 +68,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Full
   `Web.Api`;
 - `Anonymizer.Integration.Tests/WebApiTestFactory.cs` — фабрика тестового
   хоста.
+- `Anonymizer.Integration.Tests/Identity/IdentityDatabaseTests.cs` — миграции и
+  seed ролей Identity;
+- `Anonymizer.Integration.Tests/Identity/IdentityInitialSetupTests.cs` —
+  атомарный setup через PostgreSQL, откаты, гонка и публичный Pipeline Setup.
 
 ## Правила
 

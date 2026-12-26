@@ -1,11 +1,14 @@
 # Архитектура
 
-**Статус:** живой контракт. Документ — каноническое описание целевой
-архитектуры. Сейчас в решении есть `Anonymizer.BuildingBlocks` с контрактами
-CQRS, `Anonymizer.Infrastructure` с общей инфраструктурой PostgreSQL,
-минимальный хост `Anonymizer.Web.Api` с health-check и
-`Anonymizer.Integration.Tests`; остальные проекты появятся при реализации.
-Действующие решения зафиксированы в ADR-0000, ADR-0002 и этом документе;
+**Статус:** живой контракт. Документ описывает целевую архитектуру и фактическое
+состояние ветки T-0006. Сейчас в решении есть `Anonymizer.BuildingBlocks` с
+контрактами CQRS, единым `IPipeline`, адаптерами и декораторами,
+`Anonymizer.Infrastructure` с общей инфраструктурой PostgreSQL, модуль
+`Anonymizer.Identity` (Setup, Login, GetCurrentUser, EF Core и первичная
+настройка), минимальный хост `Anonymizer.Web.Api` с health-check и три тестовых
+проекта: `Anonymizer.BuildingBlocks.Tests`, `Anonymizer.Identity.Tests`,
+`Anonymizer.Integration.Tests`. Остальные модули и хосты появятся при реализации.
+Действующие решения зафиксированы в ADR-0000, ADR-0002, ADR-0004 и этом документе;
 ADR-0001 является историческим.
 
 ## Контекст
@@ -55,8 +58,9 @@ flowchart LR
 
 ## Состав решения
 
-Одно решение `src/Anonymizer.slnx` объединяет **24 проекта** с учётом
-инфраструктурного проекта по ADR-0001:
+Одно решение `src/Anonymizer.slnx` объединяет **25 проектов** в целевом
+составе с учётом `Anonymizer.Infrastructure` по ADR-0001 и
+`Anonymizer.BuildingBlocks.Tests` по ADR-0004:
 
 | Группа | Проекты | Количество |
 |---|---|---:|
@@ -65,19 +69,18 @@ flowchart LR
 | Контракты модулей | `Anonymizer.Identity.Contracts`, `Anonymizer.Projects.Contracts`, `Anonymizer.Anonymization.Contracts`, `Anonymizer.Jobs.Contracts`, `Anonymizer.Audit.Contracts` | 5 |
 | Реализации модулей | `Anonymizer.Identity`, `Anonymizer.Projects`, `Anonymizer.Anonymization`, `Anonymizer.Jobs`, `Anonymizer.Audit` | 5 |
 | Хосты | `Anonymizer.Web.Api`, `Anonymizer.Worker`, `Anonymizer.Migrator` | 3 |
+| Тесты BuildingBlocks | `Anonymizer.BuildingBlocks.Tests` | 1 |
 | Тесты модулей | `Anonymizer.Identity.Tests`, `Anonymizer.Projects.Tests`, `Anonymizer.Anonymization.Tests`, `Anonymizer.Jobs.Tests`, `Anonymizer.Audit.Tests` | 5 |
 | Сквозные тесты | `Anonymizer.Architecture.Tests`, `Anonymizer.Integration.Tests`, `Anonymizer.Security.Tests` | 3 |
 | Бенчмарки | `Anonymizer.Benchmarks` | 1 |
 
-15 production-проектов (12 библиотек и 3 хоста), 8 тестовых проектов и 1 проект
-бенчмарков. Внутренние слои модуля — папки, а не отдельные `.csproj`. Сейчас в
-решении есть `Anonymizer.BuildingBlocks` с контрактами CQRS,
-`Anonymizer.Infrastructure` с общей инфраструктурой PostgreSQL и регистрацией
-в DI, минимальный хост `Anonymizer.Web.Api` с health-check и
-`Anonymizer.Integration.Tests`; остальные проекты появятся при реализации.
-README есть у `BuildingBlocks`, слоя `src/Infrastructure/`, проекта
-`Anonymizer.Infrastructure` и `Web.Api`; README модулей будут созданы вместе с
-кодом.
+Целевой набор — 25 проектов (15 production, 9 тестовых и 1 бенчмарк). Фактически
+в этой ветке семь проектов: production — `Anonymizer.BuildingBlocks`,
+`Anonymizer.Infrastructure`, `Anonymizer.Identity`, `Anonymizer.Web.Api`;
+тестовые — `Anonymizer.BuildingBlocks.Tests`, `Anonymizer.Identity.Tests`,
+`Anonymizer.Integration.Tests`. Внутренние слои модуля — папки, а не отдельные
+`.csproj`. README есть у `BuildingBlocks`, слоя `src/Infrastructure/`, проекта
+`Anonymizer.Infrastructure`, `Web.Api` и модуля `Identity`.
 
 ## Модули
 
@@ -98,19 +101,36 @@ README есть у `BuildingBlocks`, слоя `src/Infrastructure/`, проек�
 
 ## BuildingBlocks
 
-`Anonymizer.BuildingBlocks` — минимальный общий проект. Сейчас в каталоге
-`CQRS/` объявлены интерфейсы:
+`Anonymizer.BuildingBlocks` — общий проект технических примитивов. В каталоге
+`CQRS/` объявлены неизменные бизнес-контракты:
 
 - `ICommand<TResult>` и `ICommandHandler<in TCommand, TResult>` — команда и её
   обработчик;
 - `IQuery<TResult>` и `IQueryHandler<in TQuery, TResult>` — запрос и его
   обработчик.
 
-Обработчики возвращают `Task<TResult>` и получают обязательный
-`CancellationToken`. Интерфейсы не реализуют диспетчер, не выполняют автопоиск
-обработчиков и не используют MediatR или pipeline behaviors. Обобщённые файлы
-именуются с суффиксом арности: например, ``ICommand`1.cs`` и
-``ICommandHandler`2.cs``.
+Бизнес-обработчики возвращают `Task<TResult>` и получают обязательный
+`CancellationToken`; `TResult` — только бизнес-результат, без `ValidationFailed`.
+Общие сквозные механизмы реализованы через единый
+`IPipeline<in TRequest, TResponse>` и типизированные адаптеры:
+
+- `CommandHandlerAdapter`/`QueryHandlerAdapter` — для операций без валидации;
+- `ValidatedCommandHandlerAdapter`/`ValidatedQueryHandlerAdapter` — для
+  валидируемых операций с внешним `Result<TResult, ValidationFailed>`;
+- `ValidationDecorator<TRequest, TResult>` — общий декоратор FluentValidation
+  для команд и запросов; все валидаторы выполняются последовательно, ошибки
+  агрегируются, при ошибке следующий этап не вызывается;
+- будущие Logging/Metrics/Transaction декораторы реализуют тот же `IPipeline`
+  и добавляются через `decorate` без изменения обработчиков и адаптеров.
+
+`DependencyInjection/PipelineServiceCollectionExtensions` централизованно
+регистрирует сценарии через стандартный Microsoft DI: только финальный
+`IPipeline` публичен, внутренний handler скрыт keyed-регистрацией с приватным
+ключом, адаптеры и декоратор не являются обычными сервисами. Повторная или
+смешанная регистрация отклоняется. Рефлексии, сканирования сборок, `static
+abstract`, `dynamic` и фабрик преобразования ошибок на команду нет. Подробности
+— в [ADR-0004](decisions/ADR-0004-cqrs-validation-pipeline.md) и
+`src/BuildingBlocks/README.md`.
 
 Общего UnitOfWork в `BuildingBlocks` нет. Транзакциями и сохранением управляют
 средства доступа к данным в инфраструктуре конкретного модуля. Для основного
@@ -123,12 +143,16 @@ README есть у `BuildingBlocks`, слоя `src/Infrastructure/`, проек�
 не добавляются. В `BuildingBlocks/Results` лежат технические типы результатов:
 общий `Result<TValue, TError>`, `OperationError`, `Unit`, `ValidationFailed`,
 `FieldError` и extension-методы `ToValidationFailed` для ошибок
-FluentValidation. Обычный результат операции — `Result<TValue, OperationError>`;
-конкретные union остаются для нескольких семантически разных исходов и
-объявляются по правилам [CONVENTIONS.md](CONVENTIONS.md#результаты-операций-и-union).
+FluentValidation. `ValidationFailed` — только `TError` внешнего
+`Result<TResult, ValidationFailed>` валидируемой операции, не вариант
+бизнес-union. Обычный результат операции — `Result<TValue, OperationError>`;
+конкретные бизнес-union (`SetupResult`, `LoginResult`, `GetCurrentUserResult`)
+остаются для нескольких семантически разных исходов и объявляются по правилам
+[CONVENTIONS.md](CONVENTIONS.md#результаты-операций-и-union).
 Библиотека не содержит доменных типов, кодов и правил, `DbContext`, SQL,
 адаптеров, HTTP, логирования и настроек мониторинга. README `BuildingBlocks`
-описывает назначение, состав CQRS и `Results`, а также границы проекта.
+описывает назначение, состав CQRS, `IPipeline`, адаптеров, декораторов и `Results`,
+а также границы проекта.
 
 ## Общая инфраструктура
 
@@ -210,27 +234,33 @@ Scalar/Swagger UI не подключены.
 ## CQRS-lite и результаты
 
 - Команды и запросы разделены внутри `Application` каждого модуля.
-- Обработчики вызываются напрямую через DI или собственный тонкий
-  диспетчер. MediatR и внешние библиотеки CQRS не используются.
+- Публичный вход сценария — `IPipeline<TRequest, TResponse>`, получаемый из
+  Microsoft DI. Бизнес-обработчики вызываются через типизированные адаптеры;
+  MediatR, рефлексивные диспетчеры и отдельные `IValidated*Handler` не
+  используются. Единый механизм обязателен для всех будущих модулей.
 - Одна PostgreSQL, сильная согласованность, без отдельных read-баз.
   Материализованные read-модели — только по доказанной потребности.
 - Ожидаемые исходы команд и запросов по умолчанию выражаются общим
   `Result<TValue, TError>` из `Anonymizer.BuildingBlocks.Results`: обычная
   форма — `Result<TValue, OperationError>` со стабильным строковым кодом и
-  безопасным сообщением, типизированная — `Result<TValue, ValidationFailed>`
-  или `Result<TValue, TError>` с типом ошибки модуля. Конкретный
+  безопасным сообщением, типизированная — `Result<TValue, TError>` с типом
+  ошибки модуля. Ошибки FluentValidation возвращаются только во внешнем
+  `Result<TResult, ValidationFailed>` валидируемого Pipeline; операции без
+  валидации не оборачиваются. Конкретный
   `public readonly union` применяется точечно для нескольких семантически
   разных исходов (например, `RestoreDocument`: «восстановлено», «маркер не
   найден», «неверная контрольная сумма», «доступ запрещён»). Он объявляется
   отдельным верхнеуровневым типом в файле владельца; кейсы по умолчанию
   вкладываются в него, общие кейсы и успешные сущности/DTO переиспользуются.
   Все варианты читаются исчерпывающим `switch` expression напрямую по
-  результату; подробные правила — в
+  результату; для валидируемой операции чтение двухуровневое (внешний
+  `Result`, затем бизнес-union). Подробные правила — в
   [CONVENTIONS.md](CONVENTIONS.md#результаты-операций-и-union).
-- Ожидаемый бизнес-отказ (невалидный пользовательский ввод, доменная проверка
-  пользовательских данных, «уже существует», неверные учётные данные, отказ
-  шага сценария) возвращается union-вариантом, а не исключением или `null`.
-  Доменные фабрики для пользовательского ввода следуют тому же правилу.
+- Ожидаемый бизнес-отказ (доменная проверка сохранённых/переданных данных,
+  «уже существует», неверные учётные данные, отказ шага сценария) возвращается
+  union-вариантом, а не исключением или `null`. Ошибка входного формата
+  FluentValidation возвращается внешним `ValidationFailed`; для неё исключения
+  не используются. Доменные фабрики следуют тому же правилу.
 - Union-результаты остаются в домене и `Application`; на границе HTTP и БД
   используются DTO и сущности. Исключения — для неожиданных сбоев, которые
   перехватываются на границе хоста и не отдают пользователю чувствительные
@@ -350,12 +380,17 @@ sequenceDiagram
 
 ## Тестирование и бенчмарки
 
-- Unit и property-based тесты — в тестовом проекте каждого модуля.
+- `Anonymizer.BuildingBlocks.Tests` — быстрые тесты `IPipeline`, адаптеров,
+  `ValidationDecorator` и DI-расширений без PostgreSQL.
+- `Anonymizer.Identity.Tests` — домен и правила профиля, mapper, валидаторы,
+  бизнес-обработчики, реальные цепочки валидации и DI модуля без PostgreSQL.
 - Contract и golden — для форматов, маркеров и каталожных контрактов.
 - `Anonymizer.Integration.Tests` — API, PostgreSQL, MinIO, ClamAV,
   WebSocket и сквозные сценарии с реальными зависимостями. Сейчас в нём
   проверки `Web.Api` (health-check, DI, OpenAPI, ошибка старта без строки
-  подключения). Тестовая база поднимается в Docker через
+  подключения), миграций/seed Identity, атомарного setup, его откатов и гонки,
+  а также публичный `IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>>`.
+  Тестовая база поднимается в Docker через
   `Testcontainers.PostgreSql`, локальный PostgreSQL не требуется.
 - `Anonymizer.Architecture.Tests` — границы модулей, слоёв и владение
   схемами.
@@ -367,13 +402,17 @@ sequenceDiagram
 ## Решения
 
 - [ADR-0000](decisions/ADR-0000-current-solution.md) — единый снимок всех
-  действующих решений: продукт, модули, 23 проекта, CQRS-lite, очередь и
+  действующих решений: продукт, модули, целевой состав 25 проектов, CQRS-lite, очередь и
   аудит, .NET 11, стиль и линтер, ключи, обновления и инженерные правила.
 - [ADR-0001](decisions/ADR-0001-postgres-infrastructure.md) — историческое
   решение об инфраструктурном проекте PostgreSQL и транзакционных примитивах;
   общий UnitOfWork и примитивы удалены, актуальная инфраструктура описана
   выше. Полезная часть ADR-0001 — выбор Testcontainers для интеграционных
   тестов.
+- [ADR-0004](decisions/ADR-0004-cqrs-validation-pipeline.md) — единый
+  `IPipeline<in TRequest, TResponse>`, типизированные адаптеры, общий
+  `ValidationDecorator`, внешний `Result<TResult, ValidationFailed>` и
+  централизованная регистрация DI.
 
 ## Открытые вопросы
 
