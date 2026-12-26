@@ -1,6 +1,7 @@
 using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Abstractions.Authentication;
 using Anonymizer.Identity.Application.Abstractions.Services;
+using Anonymizer.Identity.Application.Authorization;
 using Anonymizer.Identity.Application.Features.CreateUser;
 using Anonymizer.Identity.Application.Users.Creation;
 using Anonymizer.Identity.Application.Users.Profiles;
@@ -17,8 +18,11 @@ namespace Anonymizer.Identity.Tests.Application.Features.CreateUser;
 /// </summary>
 /// <remarks>
 /// Транзакция, проверка прав по базе, дублей и назначение роли принадлежат инфраструктуре<br/>
-/// и проверяются интеграционными тестами. Здесь <see cref="IUserRegistrationService"/> и <see cref="ICurrentUser"/><br/>
-/// заменены фейками, чтобы проверить только протокол обработчика.
+/// и проверяются интеграционными тестами. Здесь <see cref="IUserRegistrationService"/>, <see cref="ICurrentUser"/><br/>
+/// и <see cref="Anonymizer.BuildingBlocks.Authorization.IPermissionChecker"/> заменены фейками, чтобы проверить<br/>
+/// протокол обработчика, включая дополнительное разрешение <c>Users.CreateAdmin</c> для роли администратора.<br/>
+/// Вызывающий моделируется явно: администратор имеет роль <see cref="UserRole.Admin"/> и<br/>
+/// <see cref="FakeCurrentUser.IsAuthenticated"/> истинно, анонимный — нет.
 /// </remarks>
 public sealed class CreateUserCommandHandlerTests
 {
@@ -74,7 +78,8 @@ public sealed class CreateUserCommandHandlerTests
         User created = CreateUser();
         AdministrativeUserCreationResult outcome = created;
         registration.AdministrativeCreationOutcome = outcome;
-        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(administratorId));
+        FakePermissionChecker permissionChecker = CreateAdministratorPermissionChecker();
+        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(administratorId), permissionChecker);
         CreateUserCommand command = CreateValidCommand(role);
         using var cancellation = new CancellationTokenSource();
 
@@ -107,6 +112,18 @@ public sealed class CreateUserCommandHandlerTests
         Assert.Equal(Patronymic, account.Patronymic);
         Assert.Equal(_createdAtUtc, registration.RequestedCreateCreatedAtUtc);
         Assert.Equal(cancellation.Token, registration.RequestedCreateCancellationToken);
+
+        // Обработчик проверяет только CreateAdmin и только для роли Admin; Users.Create остаётся декоратору.
+        if (role == UserRole.Admin)
+        {
+            Assert.Equal(1, permissionChecker.HasPermissionCallCount);
+            Assert.Equal(IdentityPermissions.Users.CreateAdmin, permissionChecker.RequestedPermission);
+        }
+        else
+        {
+            Assert.Equal(0, permissionChecker.HasPermissionCallCount);
+            Assert.Null(permissionChecker.RequestedPermission);
+        }
     }
 
     /// <summary>
@@ -120,15 +137,17 @@ public sealed class CreateUserCommandHandlerTests
         var registration = new FakeUserRegistrationService();
         AdministrativeUserCreationResult outcome = CreateUser();
         registration.AdministrativeCreationOutcome = outcome;
-        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(null));
+        FakePermissionChecker permissionChecker = CreateAdministratorPermissionChecker();
+        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(null), permissionChecker);
 
         // Выполняем команду от имени неаутентифицированного вызывающего.
         CreateUserResult result = await handler.HandleAsync(CreateValidCommand(UserRole.User), CancellationToken.None);
 
-        // Ожидаем Unauthenticated и полное отсутствие вызовов порта.
+        // Ожидаем Unauthenticated и полное отсутствие вызовов порта и проверки разрешений.
         Assert.IsType<CreateUserResult.Unauthenticated>(result.Value);
         Assert.Equal(0, registration.CreateAsAdministratorCallCount);
         Assert.Equal(0, registration.RegisterCallCount);
+        Assert.Equal(0, permissionChecker.HasPermissionCallCount);
     }
 
     /// <summary>
@@ -142,15 +161,17 @@ public sealed class CreateUserCommandHandlerTests
         var registration = new FakeUserRegistrationService();
         AdministrativeUserCreationResult outcome = CreateUser();
         registration.AdministrativeCreationOutcome = outcome;
-        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(Guid.Empty));
+        FakePermissionChecker permissionChecker = CreateAdministratorPermissionChecker();
+        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(Guid.Empty), permissionChecker);
 
         // Выполняем команду от имени вызывающего с пустым идентификатором.
-        CreateUserResult result = await handler.HandleAsync(CreateValidCommand(UserRole.User), CancellationToken.None);
+        CreateUserResult result = await handler.HandleAsync(CreateValidCommand(UserRole.Admin), CancellationToken.None);
 
-        // Ожидаем Unauthenticated и отсутствие обращений к порту.
+        // Ожидаем Unauthenticated и отсутствие обращений к порту и проверке разрешений.
         Assert.IsType<CreateUserResult.Unauthenticated>(result.Value);
         Assert.Equal(0, registration.CreateAsAdministratorCallCount);
         Assert.Equal(0, registration.RegisterCallCount);
+        Assert.Equal(0, permissionChecker.HasPermissionCallCount);
     }
 
     /// <summary>
@@ -164,7 +185,10 @@ public sealed class CreateUserCommandHandlerTests
         var administratorId = Guid.NewGuid();
         AdministrativeUserCreationResult outcome = new AdministrativeUserCreationResult.Forbidden();
         var registration = new FakeUserRegistrationService { AdministrativeCreationOutcome = outcome };
-        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(administratorId));
+        CreateUserCommandHandler handler = CreateHandler(
+            registration,
+            CreateCaller(administratorId),
+            CreateAdministratorPermissionChecker());
 
         // Выполняем команду и проверяем ожидаемый бизнес-отказ.
         CreateUserResult result = await handler.HandleAsync(CreateValidCommand(UserRole.User), CancellationToken.None);
@@ -187,7 +211,10 @@ public sealed class CreateUserCommandHandlerTests
         var administratorId = Guid.NewGuid();
         AdministrativeUserCreationResult outcome = new RegistrationConflict();
         var registration = new FakeUserRegistrationService { AdministrativeCreationOutcome = outcome };
-        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(administratorId));
+        CreateUserCommandHandler handler = CreateHandler(
+            registration,
+            CreateCaller(administratorId),
+            CreateAdministratorPermissionChecker());
 
         // Выполняем команду и проверяем ожидаемый бизнес-отказ.
         CreateUserResult result = await handler.HandleAsync(CreateValidCommand(UserRole.User), CancellationToken.None);
@@ -209,9 +236,12 @@ public sealed class CreateUserCommandHandlerTests
         var administratorId = Guid.NewGuid();
         AdministrativeUserCreationResult outcome = new RegistrationRoleUnavailable();
         var registration = new FakeUserRegistrationService { AdministrativeCreationOutcome = outcome };
-        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(administratorId));
+        CreateUserCommandHandler handler = CreateHandler(
+            registration,
+            CreateCaller(administratorId),
+            CreateAdministratorPermissionChecker());
 
-        // Выполняем команду и проверяем ожидаемый бизнес-отказ.
+        // Выполняем команду с ролью Admin: дополнительное разрешение у фейка есть, поэтому вызов доходит до порта.
         CreateUserResult result = await handler.HandleAsync(CreateValidCommand(UserRole.Admin), CancellationToken.None);
 
         // Недоступность роли возвращается без подмены запретом или успехом.
@@ -221,7 +251,7 @@ public sealed class CreateUserCommandHandlerTests
     }
 
     /// <summary>
-    /// Проверяет, что заранее отменённый вызов не доходит до порта регистрации.
+    /// Проверяет, что заранее отменённый вызов не доходит до порта регистрации и проверки разрешений.
     /// </summary>
     /// <returns>Задача проверки предотмены.</returns>
     [Fact]
@@ -231,17 +261,19 @@ public sealed class CreateUserCommandHandlerTests
         var registration = new FakeUserRegistrationService();
         AdministrativeUserCreationResult outcome = CreateUser();
         registration.AdministrativeCreationOutcome = outcome;
-        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(Guid.NewGuid()));
+        FakePermissionChecker permissionChecker = CreateAdministratorPermissionChecker();
+        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(Guid.NewGuid()), permissionChecker);
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
 
-        // Ожидаем отмену до обращения к сервису регистрации.
+        // Ожидаем отмену до обращения к сервису регистрации и проверке прав.
         await Assert.ThrowsAsync<OperationCanceledException>(
-            () => handler.HandleAsync(CreateValidCommand(UserRole.User), cancellation.Token));
+            () => handler.HandleAsync(CreateValidCommand(UserRole.Admin), cancellation.Token));
 
-        // Побочных вызовов порта быть не должно.
+        // Побочных вызовов порта и проверки разрешений быть не должно.
         Assert.Equal(0, registration.CreateAsAdministratorCallCount);
         Assert.Equal(0, registration.RegisterCallCount);
+        Assert.Equal(0, permissionChecker.HasPermissionCallCount);
     }
 
     /// <summary>
@@ -254,7 +286,10 @@ public sealed class CreateUserCommandHandlerTests
         // Имитируем сбой внутри инфраструктуры при административном создании.
         var expected = new InvalidOperationException("Сбой административного создания.");
         var registration = new FakeUserRegistrationService { AdministrativeCreationException = expected };
-        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(Guid.NewGuid()));
+        CreateUserCommandHandler handler = CreateHandler(
+            registration,
+            CreateCaller(Guid.NewGuid()),
+            CreateAdministratorPermissionChecker());
 
         // Исключение должно дойти до вызывающего кода без преобразования в бизнес-отказ.
         InvalidOperationException actual = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -267,6 +302,170 @@ public sealed class CreateUserCommandHandlerTests
     }
 
     /// <summary>
+    /// Проверяет, что при наличии только Users.Create обычный пользователь создаётся без проверки CreateAdmin.
+    /// </summary>
+    /// <returns>Задача проверки успешного создания роли User.</returns>
+    [Fact]
+    public async Task HandleAsync_CheckerWithCreateOnly_UserRole_CallsServiceOnceAndReturnsUserDto()
+    {
+        // Аутентифицированный вызывающий имеет только общее разрешение Users.Create.
+        var registration = new FakeUserRegistrationService();
+        User created = CreateUser();
+        AdministrativeUserCreationResult outcome = created;
+        registration.AdministrativeCreationOutcome = outcome;
+        FakePermissionChecker permissionChecker = new FakePermissionChecker { IsAuthenticated = true }
+            .Grant(IdentityPermissions.Users.Create);
+        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(Guid.NewGuid()), permissionChecker);
+
+        // Для роли User дополнительное разрешение CreateAdmin не требуется.
+        CreateUserResult result = await handler.HandleAsync(CreateValidCommand(UserRole.User), CancellationToken.None);
+
+        // Порт вызывается ровно один раз, обработчик возвращает снимок, а checker не запрашивается.
+        UserDto dto = Assert.IsType<UserDto>(result.Value);
+        Assert.Equal(UserRole.User, dto.Role);
+        Assert.Equal(created.Id, dto.Id);
+        Assert.Equal(1, registration.CreateAsAdministratorCallCount);
+        Assert.Equal(0, registration.RegisterCallCount);
+        Assert.Equal(0, permissionChecker.HasPermissionCallCount);
+    }
+
+    /// <summary>
+    /// Проверяет, что без Users.CreateAdmin запрос роли Admin отклоняется бизнес-отказом Forbidden до порта.
+    /// </summary>
+    /// <returns>Задача проверки разграничения прав на создание администратора.</returns>
+    [Fact]
+    public async Task HandleAsync_CheckerWithCreateOnly_AdminRole_ReturnsForbiddenWithoutCallingService()
+    {
+        // Настраиваем успешный исход порта, чтобы убедиться: при запрете он не должен вызываться.
+        var registration = new FakeUserRegistrationService();
+        AdministrativeUserCreationResult outcome = CreateUser();
+        registration.AdministrativeCreationOutcome = outcome;
+        FakePermissionChecker permissionChecker = new FakePermissionChecker { IsAuthenticated = true }
+            .Grant(IdentityPermissions.Users.Create);
+        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(Guid.NewGuid()), permissionChecker);
+
+        // Роль Admin требует дополнительного разрешения, которого у checker нет.
+        CreateUserResult result = await handler.HandleAsync(CreateValidCommand(UserRole.Admin), CancellationToken.None);
+
+        // Возвращается бизнес-отказ Forbidden без обращения к порту; запрошен только CreateAdmin, не Users.Create.
+        Assert.IsType<CreateUserResult.Forbidden>(result.Value);
+        Assert.Equal(0, registration.CreateAsAdministratorCallCount);
+        Assert.Equal(0, registration.RegisterCallCount);
+        Assert.Equal(1, permissionChecker.HasPermissionCallCount);
+        Assert.Equal(IdentityPermissions.Users.CreateAdmin, permissionChecker.RequestedPermission);
+    }
+
+    /// <summary>
+    /// Проверяет, что с разрешением CreateAdmin (без общего Users.Create) прямой вызов обработчика для роли Admin доходит до порта.
+    /// </summary>
+    /// <returns>Задача проверки успешного создания администратора.</returns>
+    [Fact]
+    public async Task HandleAsync_CheckerWithCreateAdminOnly_AdminRole_CallsServiceAndReturnsUserDto()
+    {
+        // Обработчик отвечает только за дополнительное разрешение; общее Users.Create проверяет декоратор.
+        var registration = new FakeUserRegistrationService();
+        User created = CreateUser();
+        AdministrativeUserCreationResult outcome = created;
+        registration.AdministrativeCreationOutcome = outcome;
+        FakePermissionChecker permissionChecker = new FakePermissionChecker { IsAuthenticated = true }
+            .Grant(IdentityPermissions.Users.CreateAdmin);
+        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(Guid.NewGuid()), permissionChecker);
+
+        // Дополнительное разрешение выдано, поэтому порт вызывается один раз.
+        CreateUserResult result = await handler.HandleAsync(CreateValidCommand(UserRole.Admin), CancellationToken.None);
+
+        // Возвращается снимок созданного администратора, а checker запросил ровно CreateAdmin.
+        UserDto dto = Assert.IsType<UserDto>(result.Value);
+        Assert.Equal(UserRole.Admin, dto.Role);
+        Assert.Equal(created.Id, dto.Id);
+        Assert.Equal(1, registration.CreateAsAdministratorCallCount);
+        Assert.Equal(0, registration.RegisterCallCount);
+        Assert.Equal(1, permissionChecker.HasPermissionCallCount);
+        Assert.Equal(IdentityPermissions.Users.CreateAdmin, permissionChecker.RequestedPermission);
+    }
+
+    /// <summary>
+    /// Проверяет, что с обоими разрешениями Users.Create и Users.CreateAdmin роль Admin создаётся через порт.
+    /// </summary>
+    /// <returns>Задача проверки успешного создания администратора с полным набором прав.</returns>
+    [Fact]
+    public async Task HandleAsync_CheckerWithCreateAndCreateAdmin_AdminRole_CallsServiceAndReturnsUserDto()
+    {
+        // Администратор с полным набором нужных для сценария разрешений.
+        var registration = new FakeUserRegistrationService();
+        User created = CreateUser();
+        AdministrativeUserCreationResult outcome = created;
+        registration.AdministrativeCreationOutcome = outcome;
+        FakePermissionChecker permissionChecker = new FakePermissionChecker { IsAuthenticated = true }
+            .Grant(IdentityPermissions.Users.Create, IdentityPermissions.Users.CreateAdmin);
+        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(Guid.NewGuid()), permissionChecker);
+
+        // Запрос роли Admin проходит проверку дополнительного разрешения и доходит до порта.
+        CreateUserResult result = await handler.HandleAsync(CreateValidCommand(UserRole.Admin), CancellationToken.None);
+
+        // Порт вызывается один раз с ролью Admin, DTO содержит запрошенную роль.
+        UserDto dto = Assert.IsType<UserDto>(result.Value);
+        Assert.Equal(UserRole.Admin, dto.Role);
+        Assert.Equal(created.Id, dto.Id);
+        Assert.Equal(1, registration.CreateAsAdministratorCallCount);
+        Assert.Equal(UserRole.Admin, registration.RequestedCreateRole);
+        Assert.Equal(0, registration.RegisterCallCount);
+        Assert.Equal(1, permissionChecker.HasPermissionCallCount);
+        Assert.Equal(IdentityPermissions.Users.CreateAdmin, permissionChecker.RequestedPermission);
+    }
+
+    /// <summary>
+    /// Проверяет, что анонимный checker отклоняет создание администратора даже при выданном CreateAdmin.
+    /// </summary>
+    /// <returns>Задача проверки отказа при неаутентифицированном checker.</returns>
+    [Fact]
+    public async Task HandleAsync_AnonymousCheckerWithCreateAdminGranted_AdminRole_ReturnsForbiddenWithoutCallingService()
+    {
+        // IsAuthenticated=false означает анонимный контекст: выданное имя разрешения не должно действовать.
+        var registration = new FakeUserRegistrationService();
+        AdministrativeUserCreationResult outcome = CreateUser();
+        registration.AdministrativeCreationOutcome = outcome;
+        FakePermissionChecker permissionChecker = new FakePermissionChecker { IsAuthenticated = false }
+            .Grant(IdentityPermissions.Users.CreateAdmin);
+        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(Guid.NewGuid()), permissionChecker);
+
+        // Анонимный checker возвращает false, поэтому обработчик отказывает без вызова порта.
+        CreateUserResult result = await handler.HandleAsync(CreateValidCommand(UserRole.Admin), CancellationToken.None);
+
+        // Forbidden, ноль вызовов порта; checker был спрошен ровно про CreateAdmin.
+        Assert.IsType<CreateUserResult.Forbidden>(result.Value);
+        Assert.Equal(0, registration.CreateAsAdministratorCallCount);
+        Assert.Equal(0, registration.RegisterCallCount);
+        Assert.Equal(1, permissionChecker.HasPermissionCallCount);
+        Assert.Equal(IdentityPermissions.Users.CreateAdmin, permissionChecker.RequestedPermission);
+    }
+
+    /// <summary>
+    /// Проверяет, что аутентифицированный checker с пустым набором разрешений отклоняет создание администратора.
+    /// </summary>
+    /// <returns>Задача проверки отказа при отсутствии разрешений.</returns>
+    [Fact]
+    public async Task HandleAsync_AuthenticatedCheckerWithEmptyPermissions_AdminRole_ReturnsForbiddenWithoutCallingService()
+    {
+        // Аутентифицированный, но без единого разрешения checker не даёт создать администратора.
+        var registration = new FakeUserRegistrationService();
+        AdministrativeUserCreationResult outcome = CreateUser();
+        registration.AdministrativeCreationOutcome = outcome;
+        var permissionChecker = new FakePermissionChecker { IsAuthenticated = true };
+        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(Guid.NewGuid()), permissionChecker);
+
+        // Пустой набор разрешений даёт Forbidden до вызова порта.
+        CreateUserResult result = await handler.HandleAsync(CreateValidCommand(UserRole.Admin), CancellationToken.None);
+
+        // Проверяем бизнес-отказ, отсутствие вызовов порта и единственный запрос CreateAdmin.
+        Assert.IsType<CreateUserResult.Forbidden>(result.Value);
+        Assert.Equal(0, registration.CreateAsAdministratorCallCount);
+        Assert.Equal(0, registration.RegisterCallCount);
+        Assert.Equal(1, permissionChecker.HasPermissionCallCount);
+        Assert.Equal(IdentityPermissions.Users.CreateAdmin, permissionChecker.RequestedPermission);
+    }
+
+    /// <summary>
     /// Проверяет, что обработчик отклоняет отсутствующую команду до обращения к порту.
     /// </summary>
     /// <returns>Задача проверки контракта аргумента.</returns>
@@ -275,7 +474,10 @@ public sealed class CreateUserCommandHandlerTests
     {
         // Создаём исправный обработчик с аутентифицированным вызывающим и передаём null вместо команды.
         var registration = new FakeUserRegistrationService();
-        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(Guid.NewGuid()));
+        CreateUserCommandHandler handler = CreateHandler(
+            registration,
+            CreateCaller(Guid.NewGuid()),
+            CreateAdministratorPermissionChecker());
 
         // Ожидаем ошибку контракта вызова до любого обращения к сервису.
         ArgumentNullException exception = await Assert.ThrowsAsync<ArgumentNullException>(
@@ -297,6 +499,7 @@ public sealed class CreateUserCommandHandlerTests
         ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() => new CreateUserCommandHandler(
             null!,
             CreateCaller(Guid.NewGuid()),
+            new FakePermissionChecker(),
             new FakeTimeProvider(_createdAtUtc)));
 
         // Проверяем, что исключение указывает на конкретный параметр.
@@ -313,10 +516,28 @@ public sealed class CreateUserCommandHandlerTests
         ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() => new CreateUserCommandHandler(
             new FakeUserRegistrationService(),
             null!,
+            new FakePermissionChecker(),
             new FakeTimeProvider(_createdAtUtc)));
 
         // Проверяем, что исключение указывает на конкретный параметр.
         Assert.Equal("currentUser", exception.ParamName);
+    }
+
+    /// <summary>
+    /// Проверяет, что конструктор отклоняет отсутствующую проверку разрешений.
+    /// </summary>
+    [Fact]
+    public void Constructor_NullPermissionChecker_ThrowsArgumentNullException()
+    {
+        // Передаём null вместо IPermissionChecker.
+        ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() => new CreateUserCommandHandler(
+            new FakeUserRegistrationService(),
+            CreateCaller(Guid.NewGuid()),
+            null!,
+            new FakeTimeProvider(_createdAtUtc)));
+
+        // Проверяем, что исключение указывает на конкретный параметр.
+        Assert.Equal("permissionChecker", exception.ParamName);
     }
 
     /// <summary>
@@ -329,6 +550,7 @@ public sealed class CreateUserCommandHandlerTests
         ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() => new CreateUserCommandHandler(
             new FakeUserRegistrationService(),
             CreateCaller(Guid.NewGuid()),
+            new FakePermissionChecker(),
             null!));
 
         // Проверяем, что исключение указывает на конкретный параметр.
@@ -378,16 +600,32 @@ public sealed class CreateUserCommandHandlerTests
     /// <param name="userId">Идентификатор вызывающего пользователя или <see langword="null"/>.</param>
     /// <returns>Фейк <see cref="ICurrentUser"/> для проверки обработчика.</returns>
     /// <remarks>
+    /// Для непустого идентификатора явно моделируется аутентифицированный администратор с ролью Admin.<br/>
+    /// Для <see langword="null"/> и <see cref="Guid.Empty"/> контекст остаётся неаутентифицированным.<br/>
     /// SessionId всегда задан, чтобы тесты убедились: он не заменяет UserId и не влияет на аутентификацию.
     /// </remarks>
     private static FakeCurrentUser CreateCaller(Guid? userId)
     {
-        // Заполняем только доступные обработчику сведения о текущем запросе.
+        // Заполняем сведения о текущем запросе явно, без назначения роли Admin по умолчанию.
+        bool authenticated = userId is Guid id && id != Guid.Empty;
         return new FakeCurrentUser
         {
             UserId = userId,
-            SessionId = Guid.NewGuid()
+            SessionId = Guid.NewGuid(),
+            Role = authenticated ? UserRole.Admin : null,
+            IsAuthenticated = authenticated
         };
+    }
+
+    /// <summary>
+    /// Создаёт аутентифицированный checker администратора с обоими нужными сценарию разрешениями.
+    /// </summary>
+    /// <returns>Двойник с разрешениями Users.Create и Users.CreateAdmin.</returns>
+    private static FakePermissionChecker CreateAdministratorPermissionChecker()
+    {
+        // Явно выдаём оба разрешения: роль Admin сама по себе не даёт прав в ручном двойнике.
+        return new FakePermissionChecker { IsAuthenticated = true }
+            .Grant(IdentityPermissions.Users.Create, IdentityPermissions.Users.CreateAdmin);
     }
 
     /// <summary>
@@ -395,14 +633,16 @@ public sealed class CreateUserCommandHandlerTests
     /// </summary>
     /// <param name="registration">Фейковый сервис регистрации.</param>
     /// <param name="currentUser">Фейковый текущий пользователь.</param>
-    /// <returns>Обработчик, готовый к вызову HandleAsync без валидации входа.</returns>
+    /// <param name="permissionChecker">Настраиваемая проверка системных разрешений.</param>
+    /// <returns>Обработчик, готовый к вызову HandleAsync без валидации входа и декоратора авторизации.</returns>
     private static CreateUserCommandHandler CreateHandler(
         FakeUserRegistrationService registration,
-        FakeCurrentUser currentUser)
+        FakeCurrentUser currentUser,
+        FakePermissionChecker permissionChecker)
     {
         // Время фиксируем, чтобы проверять передачу createdAtUtc без зависимости от системных часов.
         var timeProvider = new FakeTimeProvider(_createdAtUtc);
 
-        return new CreateUserCommandHandler(registration, currentUser, timeProvider);
+        return new CreateUserCommandHandler(registration, currentUser, permissionChecker, timeProvider);
     }
 }

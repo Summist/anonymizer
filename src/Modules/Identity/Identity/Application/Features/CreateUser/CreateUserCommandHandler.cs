@@ -1,8 +1,11 @@
+using Anonymizer.BuildingBlocks.Authorization;
 using Anonymizer.BuildingBlocks.CQRS;
 using Anonymizer.Identity.Application.Abstractions.Authentication;
 using Anonymizer.Identity.Application.Abstractions.Services;
+using Anonymizer.Identity.Application.Authorization;
 using Anonymizer.Identity.Application.Users.Creation;
 using Anonymizer.Identity.Application.Users.Profiles;
+using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
 
 namespace Anonymizer.Identity.Application.Features.CreateUser;
@@ -11,10 +14,14 @@ namespace Anonymizer.Identity.Application.Features.CreateUser;
 /// Обрабатывает административное создание пользователя с выбранной ролью.
 /// </summary>
 /// <remarks>
-/// Бизнес-обработчик не выполняет FluentValidation: вход проверяет <c>ValidationDecorator</c> конвейера.<br/>
-/// Он получает идентификатор вызывающего из <c>ICurrentUser</c>, а актуальную активность и полномочия<br/>
-/// проверяет порт по данным БД. Роль администратора не берётся из claim-ов или сессии; сессия не создаётся.<br/>
-/// Технические сбои порта и отмена не перехватываются и не подменяются бизнес-отказом.
+/// Бизнес-обработчик не выполняет FluentValidation: вход проверяет <c>ValidationDecorator</c> конвейера,<br/>
+/// а общее разрешение <c>Users.Create</c> и подтверждённую личность — <c>AuthorizationDecorator</c>.<br/>
+/// Дополнительно для запрошенной роли <see cref="UserRole.Admin"/> обработчик сам требует системное<br/>
+/// разрешение <see cref="IdentityPermissions.Users.CreateAdmin"/> через <see cref="IPermissionChecker"/>:<br/>
+/// без него возвращается бизнес-отказ <see cref="CreateUserResult.Forbidden"/> до обращения к порту.<br/>
+/// Обработчик получает идентификатор вызывающего из <c>ICurrentUser</c>, а актуальную активность и полномочия<br/>
+/// проверяет порт по данным БД внутри транзакции. Роль администратора не берётся из claim-ов или сессии;<br/>
+/// сессия не создаётся. Технические сбои порта и отмена не перехватываются и не подменяются бизнес-отказом.
 /// </remarks>
 public sealed class CreateUserCommandHandler : ICommandHandler<CreateUserCommand, CreateUserResult>
 {
@@ -29,6 +36,11 @@ public sealed class CreateUserCommandHandler : ICommandHandler<CreateUserCommand
     private readonly ICurrentUser _currentUser;
 
     /// <summary>
+    /// Проверка системных разрешений текущего пользователя для дополнительного права создания администратора.
+    /// </summary>
+    private readonly IPermissionChecker _permissionChecker;
+
+    /// <summary>
     /// Источник текущего момента времени для создания учётной записи.
     /// </summary>
     private readonly TimeProvider _timeProvider;
@@ -38,21 +50,25 @@ public sealed class CreateUserCommandHandler : ICommandHandler<CreateUserCommand
     /// </summary>
     /// <param name="registrationService">Порт атомарного создания пользователя с проверкой полномочий и роли.</param>
     /// <param name="currentUser">Источник идентификатора текущего аутентифицированного пользователя.</param>
+    /// <param name="permissionChecker">Проверка дополнительного разрешения на создание администратора.</param>
     /// <param name="timeProvider">Источник текущего момента времени для создания учётной записи.</param>
     /// <exception cref="ArgumentNullException">Хотя бы одна зависимость равна <see langword="null"/>.</exception>
     public CreateUserCommandHandler(
         IUserRegistrationService registrationService,
         ICurrentUser currentUser,
+        IPermissionChecker permissionChecker,
         TimeProvider timeProvider)
     {
         // Проверяем зависимости до сохранения, чтобы ошибка конфигурации была явной.
         ArgumentNullException.ThrowIfNull(registrationService);
         ArgumentNullException.ThrowIfNull(currentUser);
+        ArgumentNullException.ThrowIfNull(permissionChecker);
         ArgumentNullException.ThrowIfNull(timeProvider);
 
-        // Сохраняем порты и источник времени: конкретные реализации подставляет DI-контейнер.
+        // Сохраняем порты, проверку разрешений и источник времени: конкретные реализации подставляет DI-контейнер.
         _registration = registrationService;
         _currentUser = currentUser;
+        _permissionChecker = permissionChecker;
         _timeProvider = timeProvider;
     }
 
@@ -64,7 +80,8 @@ public sealed class CreateUserCommandHandler : ICommandHandler<CreateUserCommand
     /// <returns>
     /// <see cref="UserDto"/> созданного активного пользователя с запрошенной ролью,<br/>
     /// <see cref="CreateUserResult.Unauthenticated"/> без идентификатора вызывающего,<br/>
-    /// <see cref="CreateUserResult.Forbidden"/> без действующих полномочий активного администратора,<br/>
+    /// <see cref="CreateUserResult.Forbidden"/> без действующих полномочий активного администратора<br/>
+    /// или без дополнительного разрешения на создание администратора,<br/>
     /// <see cref="RegistrationConflict"/> при дубле email или username либо<br/>
     /// <see cref="RegistrationRoleUnavailable"/> при недоступной целевой роли.
     /// </returns>
@@ -89,6 +106,14 @@ public sealed class CreateUserCommandHandler : ICommandHandler<CreateUserCommand
         if (_currentUser.UserId is not Guid administratorId || administratorId == Guid.Empty)
         {
             return new CreateUserResult.Unauthenticated();
+        }
+
+        // Создание администратора требует дополнительного разрешения; без него отказываем до вызова порта.
+        // Общее разрешение Users.Create проверяет AuthorizationDecorator, здесь его дублировать не нужно.
+        if (command.Role == UserRole.Admin
+            && !_permissionChecker.HasPermission(IdentityPermissions.Users.CreateAdmin))
+        {
+            return new CreateUserResult.Forbidden();
         }
 
         // Фиксируем момент создания заранее; транзакцией и проверкой актуальных полномочий владеет порт.
