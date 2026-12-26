@@ -10,7 +10,8 @@ namespace Anonymizer.Identity.Application.Abstractions;
 /// Репозиторий возвращает прочитанные данные без доменной проверки их согласованности: решение о том,<br/>
 /// что у пользователя ровно одна известная роль, принимает сценарий Application.<br/>
 /// Создание пользователей не входит в репозиторий: первичная настройка выполняется через<br/>
-/// <see cref="IInitialSetupService"/>, а будущие сценарии регистрации получат отдельный порт.
+/// <see cref="IInitialSetupService"/>, а самостоятельная и административная регистрация — через<br/>
+/// <see cref="IUserRegistrationService"/>.
 /// </remarks>
 public interface IUserRepository
 {

@@ -4,6 +4,7 @@ using Anonymizer.Identity.Domain.Errors;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Infrastructure.Persistence;
+using Anonymizer.Identity.Infrastructure.Registration;
 
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -23,8 +24,15 @@ namespace Anonymizer.Identity.Infrastructure.Setup;
 /// </remarks>
 public sealed class InitialSetupService : IInitialSetupService
 {
+    /// <summary>
+    /// Контекст EF Core, в котором открывается транзакция, берётся блокировка и очищается отслеживание.
+    /// </summary>
     private readonly IdentityDbContext _dbContext;
-    private readonly UserManager<User> _userManager;
+
+    /// <summary>
+    /// Компонент записи администратора и назначения роли в транзакции первичной настройки.
+    /// </summary>
+    private readonly UserAccountWriter _accountWriter;
 
     /// <summary>
     /// Создаёт сервис первичной настройки с контекстом EF Core и менеджером пользователей Identity.
@@ -38,9 +46,9 @@ public sealed class InitialSetupService : IInitialSetupService
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(userManager);
 
-        // Сохраняем зависимости: контекст и UserManager должны быть scoped и использовать одно подключение.
+        // Хеширование пароля и назначение роли выполняем в том же контексте.
         _dbContext = dbContext;
-        _userManager = userManager;
+        _accountWriter = new UserAccountWriter(dbContext, userManager);
     }
 
     /// <inheritdoc />
@@ -58,125 +66,101 @@ public sealed class InitialSetupService : IInitialSetupService
         cancellationToken.ThrowIfCancellationRequested();
 
         // Начинаем явную транзакцию: блокировка и все изменения до коммита должны быть в одной области.
-        IDbContextTransaction transaction = await _dbContext.Database
+        await using IDbContextTransaction transaction = await _dbContext.Database
             .BeginTransactionAsync(cancellationToken)
             .ConfigureAwait(false);
-        await using (transaction.ConfigureAwait(false))
+
+        // Берём исключительную блокировку таблицы пользователей до проверки и вставки.
+        // Она сериализует параллельные setup и не даёт создать двух администраторов.
+        await _dbContext.Database
+            .ExecuteSqlRawAsync("LOCK TABLE identity.users IN EXCLUSIVE MODE", cancellationToken)
+            .ConfigureAwait(false);
+
+        // После получения блокировки проверяем, не создал ли администратора предыдущий вызов.
+        if (await _dbContext.Users.AnyAsync(cancellationToken).ConfigureAwait(false))
         {
-            // Берём исключительную блокировку таблицы пользователей до проверки и вставки.
-            // Она сериализует параллельные setup и не даёт создать двух администраторов.
-            await _dbContext.Database
-                .ExecuteSqlRawAsync("LOCK TABLE identity.users IN EXCLUSIVE MODE", cancellationToken)
-                .ConfigureAwait(false);
-
-            // После получения блокировки проверяем, не создал ли администратора предыдущий вызов.
-            bool usersExist = await _dbContext.Users
-                .AnyAsync(cancellationToken)
-                .ConfigureAwait(false);
-            if (usersExist)
-            {
-                // Пользователи уже есть: откатываем пустую транзакцию и возвращаем ожидаемый исход.
-                await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
-                return new SetupAlreadyInitialized();
-            }
-
-            // Между проверкой и созданием отмена должна остановить операцию до записи в БД.
-            cancellationToken.ThrowIfCancellationRequested();
-
-            // Создаём доменную учётную запись с профилем; невалидный профиль возвращается вариантом отказа.
-            Result<User, OperationError> userCreateResult = User.Create(
-                email,
-                username,
-                firstName,
-                lastName,
-                patronymic,
-                createdAtUtc);
-
-            // Исчерпывающе читаем результат: успешное создание продолжает сценарий, OperationError откатывает транзакцию.
-            return userCreateResult switch
-            {
-                User administrator => await ContinueSetupAsync(
-                        administrator,
-                        password,
-                        transaction,
-                        cancellationToken)
-                    .ConfigureAwait(false),
-                OperationError error => await RollbackAndReturnFailureAsync(
-                        transaction,
-                        MapValidationFailure(error.Code),
-                        cancellationToken)
-                    .ConfigureAwait(false)
-            };
+            // При выходе без записи транзакция освободит блокировку.
+            return new SetupAlreadyInitialized();
         }
+
+        // Между проверкой и созданием отмена должна остановить операцию до записи в БД.
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // Создаём доменную учётную запись с профилем; невалидный профиль возвращается вариантом отказа.
+        Result<User, OperationError> userCreateResult = User.Create(
+            email,
+            username,
+            firstName,
+            lastName,
+            patronymic,
+            createdAtUtc);
+
+        // При отказе домена завершаем транзакцию до обращения к хранилищу.
+        return userCreateResult switch
+        {
+            User administrator => await ContinueSetupAsync(
+                    administrator,
+                    password,
+                    transaction,
+                    cancellationToken)
+                .ConfigureAwait(false),
+            OperationError error => new InitialSetupFailed(MapValidationFailure(error.Code))
+        };
     }
 
     /// <summary>
-    /// Продолжает первичную настройку для успешно созданной доменной учётной записи администратора.
+    /// Фиксирует первичную настройку после успешной записи администратора и назначения роли.
     /// </summary>
     /// <param name="administrator">Созданная доменная учётная запись администратора.</param>
     /// <param name="password">Пароль администратора в открытом виде для хеширования Identity.</param>
     /// <param name="transaction">Открытая транзакция, которой владеет сценарий первичной настройки.</param>
     /// <param name="cancellationToken">Токен отмены операции.</param>
-    /// <returns>Успешный результат с созданной учётной записью или ожидаемый отказ с откатом транзакции.</returns>
+    /// <returns>
+    /// Успешный результат с созданной учётной записью или ожидаемый отказ с откатом транзакции:<br/>
+    /// <see cref="InitialSetupFailureReason.UserCreationFailed"/> при отказе Identity создать пользователя<br/>
+    /// или <see cref="InitialSetupFailureReason.RoleAssignmentFailed"/> при недоступности роли <c>Admin</c>.
+    /// </returns>
     /// <exception cref="OperationCanceledException">Операция отменена через <paramref name="cancellationToken"/>.</exception>
+    /// <exception cref="DbUpdateException">
+    /// Сохранение изменений нарушило ограничение БД; техническое исключение не маскируется бизнес-отказом.
+    /// </exception>
     private async Task<InitialSetupResult> ContinueSetupAsync(
         User administrator,
         string password,
         IDbContextTransaction transaction,
         CancellationToken cancellationToken)
     {
-        // UserManager сохраняет пользователя и хеш пароля внутри текущей EF-транзакции.
-        IdentityResult createResult = await _userManager
-            .CreateAsync(administrator, password)
-            .ConfigureAwait(false);
-        if (!createResult.Succeeded)
+        // При любом выходе до фиксации освобождение транзакции откатит запись администратора.
+        bool committed = false;
+        try
         {
-            // Отказ валидации Identity — ожидаемый исход; откат не оставляет пользователя в БД.
-            return await RollbackAndReturnFailureAsync(
-                    transaction,
-                    InitialSetupFailureReason.UserCreationFailed,
-                    cancellationToken)
+            UserAccountWriteResult result = await _accountWriter
+                .CreateAsync(administrator, password, UserRole.Admin, cancellationToken)
                 .ConfigureAwait(false);
-        }
 
-        // Ищем роль по ключу Identity, а исходное имя проверяем так же, как при чтении профиля.
-        string? normalizedRoleName = _userManager.NormalizeName(nameof(UserRole.Admin));
-        string? roleName = await _dbContext.Roles
-            .Where(role => role.NormalizedName == normalizedRoleName)
-            .Select(role => role.Name)
-            .SingleOrDefaultAsync(cancellationToken)
-            .ConfigureAwait(false);
-        if (!UserRoleExtensions.TryParseRoleName(roleName, out UserRole parsedRole) || parsedRole != UserRole.Admin)
+            if (result.Succeeded)
+            {
+                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                committed = true;
+            }
+
+            return result switch
+            {
+                User created => created,
+                UserAccountWriteResult.CreationRejected =>
+                    new InitialSetupFailed(InitialSetupFailureReason.UserCreationFailed),
+                UserAccountWriteResult.RoleUnavailable =>
+                    new InitialSetupFailed(InitialSetupFailureReason.RoleAssignmentFailed)
+            };
+        }
+        finally
         {
-            // Откат сохраняет возможность повторить настройку после исправления роли.
-            return await RollbackAndReturnFailureAsync(
-                    transaction,
-                    InitialSetupFailureReason.RoleAssignmentFailed,
-                    cancellationToken)
-                .ConfigureAwait(false);
+            // Отмена и технический сбой также должны оставлять контекст пригодным для повторной настройки.
+            if (!committed)
+            {
+                _dbContext.ChangeTracker.Clear();
+            }
         }
-
-        // Технические исключения назначения роли не маскируем бизнес-отказом; ожидаемый случай уже обработан.
-        IdentityResult roleResult = await _userManager
-            .AddToRoleAsync(administrator, nameof(UserRole.Admin))
-            .ConfigureAwait(false);
-
-        if (!roleResult.Succeeded)
-        {
-            // Неуспешный IdentityResult назначения роли тоже откатывает созданного пользователя.
-            return await RollbackAndReturnFailureAsync(
-                    transaction,
-                    InitialSetupFailureReason.RoleAssignmentFailed,
-                    cancellationToken)
-                .ConfigureAwait(false);
-        }
-
-        // Явно сохраняем изменения перед фиксацией; для UserManager это дополнительная точка сохранения.
-        await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-        // Фиксируем создание пользователя и назначение роли одной транзакцией.
-        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return administrator;
     }
 
     /// <summary>
@@ -201,30 +185,5 @@ public sealed class InitialSetupService : IInitialSetupService
             _ => throw new InvalidOperationException(
                 "User.Create вернул неизвестный код отказа профиля пользователя.")
         };
-    }
-
-    /// <summary>
-    /// Откатывает транзакцию, очищает отслеживаемые изменения и возвращает ожидаемый отказ setup.
-    /// </summary>
-    /// <param name="transaction">Активная транзакция, которую нужно откатить.</param>
-    /// <param name="reason">Причина отказа для варианта <see cref="InitialSetupFailed"/>.</param>
-    /// <param name="cancellationToken">Токен отмены операции отката.</param>
-    /// <returns>Вариант <see cref="InitialSetupFailed"/> с указанной причиной.</returns>
-    /// <exception cref="OperationCanceledException">
-    /// Откат отменён через <paramref name="cancellationToken"/>.
-    /// </exception>
-    private async Task<InitialSetupResult> RollbackAndReturnFailureAsync(
-        IDbContextTransaction transaction,
-        InitialSetupFailureReason reason,
-        CancellationToken cancellationToken)
-    {
-        // Откатываем все изменения транзакции, включая уже сохранённые UserManager-ом строки.
-        await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
-
-        // Убираем отслеживаемые сущности, чтобы неуспешная попытка не сохранилась позже в этом же скоупе.
-        _dbContext.ChangeTracker.Clear();
-
-        // Возвращаем ожидаемый отказ вместо исключения или null.
-        return new InitialSetupFailed(reason);
     }
 }

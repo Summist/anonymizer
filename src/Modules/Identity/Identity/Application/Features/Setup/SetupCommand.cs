@@ -1,7 +1,6 @@
 using Anonymizer.BuildingBlocks.CQRS;
 using Anonymizer.Identity.Application.Abstractions;
 using Anonymizer.Identity.Application.Common;
-using Anonymizer.Identity.Domain.Users;
 
 namespace Anonymizer.Identity.Application.Features.Setup;
 
@@ -14,7 +13,7 @@ namespace Anonymizer.Identity.Application.Features.Setup;
 /// кроме необязательного отчества, которое становится <see langword="null"/>.<br/>
 /// Пароль не обрезается и не логируется: строковое представление команды не раскрывает её данных.
 /// </remarks>
-public sealed record SetupCommand : ICommand<SetupResult>
+public sealed record SetupCommand : UserAccountInput, ICommand<SetupResult>
 {
     /// <summary>
     /// Создаёт команду первичной настройки с нормализованными входными строками.
@@ -34,65 +33,10 @@ public sealed record SetupCommand : ICommand<SetupResult>
         string? firstName,
         string? lastName,
         string? patronymic = null)
+        : base(email, username, password, firstName, lastName, patronymic)
     {
-        // Email нормализуем сразу: валидатор и UserManager должны получить одинаковое значение.
-        Email = EmailRules.Normalize(email);
-
-        // Username обрезаем; допустимость символов и длины проверит валидатор и домен.
-        Username = UsernameRules.Normalize(username);
-
-        // Пароль не обрезаем: значимыми являются все введённые символы.
-        Password = password ?? string.Empty;
-
-        // Имя, фамилию и необязательное отчество приводим к каноническому виду до валидации.
-        FirstName = PersonNameRules.Normalize(firstName);
-        LastName = PersonNameRules.Normalize(lastName);
-        Patronymic = PersonNameRules.NormalizeOptional(patronymic);
+        // Единую нормализацию профиля и пароля выполняет общий базовый тип команды создания пользователя.
     }
-
-    /// <summary>
-    /// Возвращает нормализованный email будущего администратора.
-    /// </summary>
-    public string Email { get; }
-
-    /// <summary>
-    /// Возвращает нормализованный username будущего администратора.
-    /// </summary>
-    public string Username { get; }
-
-    /// <summary>
-    /// Возвращает пароль будущего администратора в открытом виде.
-    /// </summary>
-    public string Password { get; }
-
-    /// <summary>
-    /// Возвращает нормализованное имя будущего администратора.
-    /// </summary>
-    public string FirstName { get; }
-
-    /// <summary>
-    /// Возвращает нормализованную фамилию будущего администратора.
-    /// </summary>
-    public string LastName { get; }
-
-    /// <summary>
-    /// Возвращает нормализованное отчество будущего администратора или <see langword="null"/>.
-    /// </summary>
-    public string? Patronymic { get; }
-
-    /// <summary>
-    /// Возвращает имя типа команды без email, username, ФИО и пароля.
-    /// </summary>
-    /// <returns>Строка <c>SetupCommand</c>.</returns>
-    /// <remarks>
-    /// Секреты и персональные данные не должны попадать в логи или сообщения об ошибках.
-    /// </remarks>
-    public override string ToString()
-    {
-        // Не печатаем свойства команды: пароль является секретом, остальные поля — персональными данными.
-        return nameof(SetupCommand);
-    }
-
 }
 
 /// <summary>

@@ -9,7 +9,7 @@ namespace Anonymizer.Identity.Application.Common;
 /// Преобразует доменного пользователя или read-профиль в безопасный <see cref="UserDto"/> по единым правилам.
 /// </summary>
 /// <remarks>
-/// Маппер — общая точка проверки ролей и полей профиля для Setup, Login и GetCurrentUser.<br/>
+/// Маппер — общая точка проверки ролей и полей профиля для Setup, Register, CreateUser, Login и GetCurrentUser.<br/>
 /// Он нормализует email, username, ФИО и необязательное отчество теми же правилами, что домен и команды.<br/>
 /// Ожидаемое нарушение возвращается вариантом <see cref="UserProfileViolation"/> без исключения и без персональных данных;<br/>
 /// первый найденный отказ фиксирует детерминированный порядок проверки: роли → email → username → имя → фамилия → отчество.
@@ -40,6 +40,51 @@ public static class UserProfileMapper
             user.LastName,
             user.Patronymic,
             roleNames);
+    }
+
+    /// <summary>
+    /// Преобразует только что созданного пользователя с проверенной сценарием ролью в безопасный снимок.
+    /// </summary>
+    /// <param name="user">Доменная учётная запись, созданная и сохранённая инфраструктурой.</param>
+    /// <param name="role">Системная роль, точное назначение которой уже подтверждено инфраструктурой.</param>
+    /// <returns>Успешный <see cref="UserDto"/> или первое типизированное нарушение профиля.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="user"/> равен <see langword="null"/>.</exception>
+    /// <remarks>
+    /// Перегрузка нужна сценариям создания пользователя: роль известна из команды и проверена при назначении,<br/>
+    /// поэтому дополнительный запрос ролей не требуется. Для чтения сохранённого профиля используется<br/>
+    /// перегрузка, принимающая фактические имена ролей из БД. Неизвестное значение enum даёт <see cref="UserProfileViolation.InvalidRoleSet"/>.
+    /// </remarks>
+    public static Result<UserDto, UserProfileViolation> MapCreated(User user, UserRole role)
+    {
+        // Проверяем обязательную запись до преобразования значения роли и чтения её полей.
+        ArgumentNullException.ThrowIfNull(user);
+
+        // Неизвестное значение enum не подменяем ролью: профиль с такой ролью непригоден для DTO.
+        if (!UserRoleExtensions.TryGetRoleName(role, out string roleName))
+        {
+            return UserProfileViolation.InvalidRoleSet;
+        }
+
+        // Передаём точное каноническое имя роли в существующее ядро проверки и нормализации профиля.
+        return Map(user, [roleName]);
+    }
+
+    /// <summary>
+    /// Возвращает профиль, который порт регистрации обязан предоставить после успешного сохранения.
+    /// </summary>
+    /// <param name="user">Созданная учётная запись.</param>
+    /// <param name="role">Назначенная роль.</param>
+    /// <returns>Проверенный снимок пользователя.</returns>
+    /// <exception cref="InvalidOperationException">Порт вернул некорректный профиль после регистрации.</exception>
+    internal static UserDto MapRegistered(User user, UserRole role)
+    {
+        // Оба сценария регистрации получают проверенный профиль. Нарушение контракта не является отказом регистрации.
+        return MapCreated(user, role) switch
+        {
+            UserDto dto => dto,
+            UserProfileViolation violation => throw new InvalidOperationException(
+                $"Созданный пользователь не прошёл проверку профиля: {violation}.")
+        };
     }
 
     /// <summary>

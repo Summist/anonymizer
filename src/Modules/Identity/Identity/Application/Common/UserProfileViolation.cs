@@ -6,7 +6,8 @@ namespace Anonymizer.Identity.Application.Common;
 /// <remarks>
 /// Нарушение относится к данным профиля, а не к введённому пользователем вводу, и не содержит персональных данных.<br/>
 /// Сценарии сами переводят причину в собственный бизнес-исход: Setup — в <c>InitialSetupFailed</c>,<br/>
-/// Login — в <c>LoginResult.InvalidCredentials</c>, GetCurrentUser — в <c>GetCurrentUserResult.ProfileUnavailable</c>.
+/// Login — в <c>LoginResult.InvalidCredentials</c>, GetCurrentUser — в <c>GetCurrentUserResult.ProfileUnavailable</c>.<br/>
+/// Register и CreateUser считают нарушение профиля только что созданной валидной записи нарушением контракта инфраструктуры.
 /// </remarks>
 public enum UserProfileViolation
 {

@@ -1,11 +1,14 @@
 using Anonymizer.BuildingBlocks.DependencyInjection;
 using Anonymizer.Identity.Application.Abstractions;
+using Anonymizer.Identity.Application.Features.CreateUser;
 using Anonymizer.Identity.Application.Features.GetCurrentUser;
 using Anonymizer.Identity.Application.Features.Login;
+using Anonymizer.Identity.Application.Features.Register;
 using Anonymizer.Identity.Application.Features.Setup;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Infrastructure.Persistence;
+using Anonymizer.Identity.Infrastructure.Registration;
 using Anonymizer.Identity.Infrastructure.Setup;
 
 using Microsoft.EntityFrameworkCore;
@@ -61,14 +64,19 @@ public static class IdentityServiceCollectionExtensions
         // Источник времени — singleton, если хост или тест уже не зарегистрировал собственный.
         services.TryAddSingleton(TimeProvider.System);
 
-        // Регистрируем реализации Application-портов, доступные в этом срезе.
+        // Регистрируем реализации Application-портов: первичную настройку и атомарную регистрацию пользователей.
         services.AddScoped<IInitialSetupService, InitialSetupService>();
+        services.AddScoped<IUserRegistrationService, UserRegistrationService>();
 
-        // Setup — единственный полностью доступный сценарий: его зависимости и валидатор зарегистрированы.
+        // Setup, Register и CreateUser проходят через единый валидируемый Pipeline; CreateUser получает ICurrentUser от хоста.
         services.AddValidatedCommandPipeline<
             SetupCommand, SetupResult, SetupCommandHandler, SetupCommandValidator>();
+        services.AddValidatedCommandPipeline<
+            RegisterCommand, RegisterResult, RegisterCommandHandler, RegisterCommandValidator>();
+        services.AddValidatedCommandPipeline<
+            CreateUserCommand, CreateUserResult, CreateUserCommandHandler, CreateUserCommandValidator>();
 
-        // Login и GetCurrentUser регистрируются в едином Pipeline; их инфраструктурные порты появятся отдельным этапом.
+        // Login и GetCurrentUser также проходят через единый Pipeline; их инфраструктурные порты появятся отдельным этапом.
         services.AddValidatedCommandPipeline<
             LoginCommand, LoginResult, LoginCommandHandler, LoginCommandValidator>();
         services.AddQueryPipeline<

@@ -41,17 +41,10 @@ public sealed class Role : IdentityRole<Guid>
     /// </remarks>
     public static Result<Role, OperationError> Create(UserRole role)
     {
-        // Сопоставляем enum с именем роли через nameof; неизвестное значение даёт null без исключения.
-        string? roleName = role switch
+        // Получаем точное имя через единое доменное сопоставление enum без Enum.ToString и культуры.
+        if (!UserRoleExtensions.TryGetRoleName(role, out string roleName))
         {
-            UserRole.Admin => nameof(UserRole.Admin),
-            UserRole.User => nameof(UserRole.User),
-            _ => null
-        };
-
-        // Неизвестная роль возвращается ожидаемым отказом, а не бросается исключением.
-        if (roleName is null)
-        {
+            // Неизвестная роль возвращается ожидаемым отказом, а не бросается исключением.
             return new OperationError(
                 IdentityErrorCodes.InvalidRole,
                 "Роль не входит в фиксированный набор системных ролей.");

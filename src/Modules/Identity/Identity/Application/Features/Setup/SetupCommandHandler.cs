@@ -97,7 +97,7 @@ public sealed class SetupCommandHandler : ICommandHandler<SetupCommand, SetupRes
     {
         // Единый маппер проверяет сохранённый профиль и возвращает DTO либо типизированное нарушение.
         Result<UserDto, UserProfileViolation> profileResult =
-            UserProfileMapper.Map(administrator, [nameof(UserRole.Admin)]);
+            UserProfileMapper.MapCreated(administrator, UserRole.Admin);
 
         // Переводим нарушение профиля в прежний бизнес-отказ setup без исключений для ожидаемых случаев.
         return profileResult switch
