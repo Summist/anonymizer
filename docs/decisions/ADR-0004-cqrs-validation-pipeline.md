@@ -87,8 +87,8 @@ Endpoint / вызывающий код
 `IEnumerable<IValidator<TRequest>>`.
 
 - Все валидаторы вызываются последовательно с исходным запросом и одним
-  `CancellationToken`; перед каждым следующим валидатором и перед вызовом
-  handler-а повторно проверяется отмена токена.
+  `CancellationToken`. Отмена проверяется перед каждым валидатором и после
+  последнего. При одновременной отмене и ошибках полей приоритет имеет отмена.
 - Ошибки всех валидаторов агрегируются в порядке регистрации и преобразуются в
   `ValidationFailed` существующим `ToValidationFailed()`; следующий этап при
   ошибках не вызывается.
@@ -115,9 +115,8 @@ generic-методы `AddCommandPipeline`, `AddQueryPipeline`,
 - Наружу регистрируется только финальный scoped `IPipeline<TRequest, TResponse>`;
   его фабрика собирает адаптер, при необходимости `ValidationDecorator` и
   применяет необязательный `decorate` для внешних декораторов.
-- Регистрация не использует сканирование сборок и рефлексию; new зависимости не
-  добавлялись. `BuildingBlocks` уже подключает FluentValidation; для
-  `IServiceCollection` используется framework reference ASP.NET Core.
+- Регистрация обходится без сканирования сборок и рефлексии. В .NET 11
+  `Microsoft.Extensions.DependencyInjection.Abstractions` входит в `Microsoft.NETCore.App`.
 - Обработчики, адаптеры, валидаторы и конвейеры — scoped. `TimeProvider`
   регистрируется через `TryAddSingleton(TimeProvider.System)`.
 - `AddCommandValidator`/`AddQueryValidator` добавляют разные типы валидаторов в
@@ -167,8 +166,11 @@ generic-методы `AddCommandPipeline`, `AddQueryPipeline`,
   до `AddToRoleAsync`; при отсутствии роли транзакция откатывается.
   Широкий `catch (InvalidOperationException)` удалён, технические исключения
   не маскируются бизнес-отказом. Приоритет доменной ошибки профиля и
-  `UserCreationFailed` сохранён, а роль с другим регистром `Name`, но тем же
-  `NormalizedName`, принимается так же, как её ищет `UserManager`.
+  `UserCreationFailed` сохранён. Совпадения `NormalizedName` недостаточно.
+  Исходное имя проверяет `UserRoleExtensions.TryParseRoleName`, как и при
+  чтении профиля. Ожидается именно `Admin`. При расхождении настройка
+  возвращает `RoleAssignmentFailed` и откатывает создание пользователя,
+  чтобы после исправления роли можно было повторить настройку.
 
 ## Отклонённые альтернативы
 
@@ -203,6 +205,6 @@ generic-методы `AddCommandPipeline`, `AddQueryPipeline`,
   остаются отдельным этапом. Модуль уже регистрирует соответствующие конвейеры,
   но для разрешения Login/GetCurrentUser нужны эти адаптеры (в тестах —
   управляемые замены портов).
-- `BuildingBlocks` теперь имеет framework reference ASP.NET Core ради DI; новых
-  NuGet-пакетов нет. Решение о внедрении Scrutor и замер скорости сканирования
-  не входит в данный ADR.
+- Для регистрации конвейеров в `BuildingBlocks` не потребовались новые пакеты
+  или ссылка на `Microsoft.AspNetCore.App`. Выбор Scrutor и замеры сканирования
+  остаются за рамками этого решения.

@@ -1,14 +1,14 @@
 # Статус
 
 **Обновлено:** 2026-12-26
-**Ветка:** `feat/T-0006-identity-local-auth` (локальные изменения не закоммичены; HEAD `3341839`)
+**Ветка:** `feat/T-0006-identity-local-auth`
 **Состояние:** единый `IPipeline` и рефакторинг Identity реализованы, сборка и все тесты зелёные.
 
 ## Что работает
 
 - .NET 11 / C# 15, nullable, анализаторы и предупреждения как ошибки;
-  `dotnet test src/Anonymizer.slnx --nologo -v:q` — **345 тестов, 0 падений**:
-  - `Anonymizer.BuildingBlocks.Tests` — 34 быстрых теста без PostgreSQL;
+  `dotnet test src/Anonymizer.slnx --no-build -v:q` — **346 тестов, 0 падений**:
+  - `Anonymizer.BuildingBlocks.Tests` — 35 быстрых тестов без PostgreSQL;
   - `Anonymizer.Identity.Tests` — 283 быстрых теста без PostgreSQL;
   - `Anonymizer.Integration.Tests` — 28 тестов с PostgreSQL 18 в Testcontainers/Docker.
 - `BuildingBlocks`:
@@ -48,14 +48,15 @@
   - `UserProfileMapper` / `UserProfileViolation` — единая проверка и нормализация
     сохранённого профиля для трёх сценариев; пробельное отчество нормализуется в
     `null` одинаково везде; нарушение переводится в бизнес-исход сценария;
-  - `InitialSetupService` проверяет наличие роли `Admin` внутри транзакции до
-    создания пользователя; широкий `catch (InvalidOperationException)` удалён;
+  - `InitialSetupService` после создания пользователя в транзакции проверяет
+    исходное имя роли `Admin` по тем же правилам, что и при чтении профиля.
+    При несовпадении имени транзакция откатывается;
   - `AddIdentityModule` регистрирует `TimeProvider.System` через
     `TryAddSingleton`, `IInitialSetupService`, конвейеры Setup/Login/GetCurrentUser
     и валидаторы через общие расширения `BuildingBlocks.DependencyInjection`.
 - Тесты:
-  - 34 теста BuildingBlocks покрывают адаптеры, `ValidationDecorator` (включая
-    отмену токена внутри успешного валидатора), DI, сокрытие inner, scoped
+  - 35 тестов BuildingBlocks покрывают адаптеры, `ValidationDecorator` (включая
+    приоритет отмены при ошибках полей), DI, сокрытие inner, scoped
     lifetime, несколько валидаторов, порядок декораторов и отказ регистрации
     конвейера при уже существующем публичном контракте handler-а или регистрации
     того же класса под другим сервисным типом;
@@ -67,13 +68,13 @@
     миграции/seed, атомарный setup, откат без роли, гонку, email с апострофом
     и публичный `IPipeline` Setup (невалидный ввод не создаёт строк, валидный
     создаёт администратора с ролью `Admin`); проверены приоритет доменной ошибки
-    профиля перед отсутствием роли и назначение роли с другим регистром `Name`,
-    но совпадающим `NormalizedName`; отдельный тест обновления базы с
+    профиля перед отсутствием роли, чтение профиля из БД, откат при имени
+    `admin` и повторная настройка после исправления роли. Тест обновления базы с
     легаси-пользователем подтверждает пустые ФИО и fail-closed маппера.
 - Документация:
   - `AGENTS.md`, `docs/CONVENTIONS.md`, `docs/ARCHITECTURE.md`,
     `docs/TESTING.md`, `docs/CODE-MAP.md`, `docs/GLOSSARY.md`,
-    `src/BuildingBlocks/README.md`, `src/Modules/Identity/README.md`,
+    `src/BuildingBlocks/README.md`, `src/Modules/Identity/Identity/README.md`,
     `src/tests/README.md`;
   - новый [ADR-0004](decisions/ADR-0004-cqrs-validation-pipeline.md); обновлены
     [ADR-0000](decisions/ADR-0000-current-solution.md) и
@@ -127,8 +128,6 @@
 
 ## Заметки
 
-- Незакоммиченные изменения находятся в рабочем дереве; коммиты, push и merge
-  выполняет мейнтейнер после ревью.
 - Временные проверочные проекты для `IPipeline` создавались только вне
   репозитория и в решение не входят.
 - Тесты с PostgreSQL требуют Docker Desktop и образ `postgres:18`; быстрые

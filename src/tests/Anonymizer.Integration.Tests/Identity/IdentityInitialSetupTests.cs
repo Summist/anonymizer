@@ -114,6 +114,12 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
             .ToListAsync();
         string assignedRole = Assert.Single(roles);
         Assert.Equal(nameof(UserRole.Admin), assignedRole);
+
+        // Прочитанные из базы данные должны давать тот же профиль, что и при последующем входе.
+        Result<UserDto, UserProfileViolation> profile = UserProfileMapper.Map(persistedUser, roles);
+        UserDto dto = Assert.IsType<UserDto>(profile.Value);
+        Assert.Equal(createdUser.Id, dto.Id);
+        Assert.Equal(UserRole.Admin, dto.Role);
     }
 
     /// <summary>
@@ -268,11 +274,11 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
     }
 
     /// <summary>
-    /// Проверяет, что предпроверка роли ищет её по нормализованному имени так же, как UserManager при назначении.
+    /// Проверяет откат при несовпадении регистра имени роли и повторную настройку после исправления роли.
     /// </summary>
-    /// <returns>Задача асинхронной проверки роли с другим регистром отображаемого имени.</returns>
+    /// <returns>Задача проверки согласованности настройки и чтения профиля.</returns>
     [Fact]
-    public async Task TryCreateAdministratorAsync_AdminRoleNameDifferentCase_SucceedsByNormalizedName()
+    public async Task TryCreateAdministratorAsync_AdminRoleNameDifferentCase_RollsBackAndAllowsRetry()
     {
         // Меняем только отображаемое имя роли, оставляя NormalizedName равным ADMIN, как у Identity.
         string connectionString = await CreateDatabaseAsync();
@@ -288,25 +294,32 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
             await setupContext.SaveChangesAsync();
         }
 
-        // Предпроверка по NormalizedName не должна отвергать роль, которую UserManager найдёт и назначит.
-        InitialSetupResult result = await RunSetupAsync(
-            provider,
-            AdminEmail,
-            AdminUsername,
-            AdminPassword);
-        Assert.IsType<User>(result.Value);
+        // Нормализованное имя совпадает, но сохранённую роль не сможет прочитать доменная модель.
+        InitialSetupResult result = await RunSetupAsync(provider, AdminEmail, AdminUsername, AdminPassword);
+        InitialSetupFailed failure = Assert.IsType<InitialSetupFailed>(result.Value);
+        Assert.Equal(InitialSetupFailureReason.RoleAssignmentFailed, failure.Reason);
 
-        // Связь пользователь-роль сохранена и указывает на эту же роль с исходным NormalizedName.
-        await using AsyncServiceScope verificationScope = provider.CreateAsyncScope();
-        IdentityDbContext verificationContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        var assignedRole = await (
-                from userRole in verificationContext.UserRoles
-                join role in verificationContext.Roles on userRole.RoleId equals role.Id
-                select new { role.Id, role.Name, role.NormalizedName })
-            .SingleAsync();
-        Assert.Equal(adminRoleId, assignedRole.Id);
-        Assert.Equal("admin", assignedRole.Name);
-        Assert.Equal(nameof(UserRole.Admin).ToUpperInvariant(), assignedRole.NormalizedName);
+        // Проверяем откат в новом контексте и исправляем только имя существующей роли.
+        await using (AsyncServiceScope verificationScope = provider.CreateAsyncScope())
+        {
+            IdentityDbContext context = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            Assert.False(await context.Users.AnyAsync());
+            Assert.False(await context.UserRoles.AnyAsync());
+            Role role = await context.Roles.SingleAsync(item => item.Id == adminRoleId);
+            Assert.Equal("admin", role.Name);
+            Assert.Equal(nameof(UserRole.Admin).ToUpperInvariant(), role.NormalizedName);
+            role.Name = nameof(UserRole.Admin);
+            await context.SaveChangesAsync();
+        }
+
+        // Незавершённая настройка не должна препятствовать повторной попытке.
+        InitialSetupResult retry = await RunSetupAsync(provider, AdminEmail, AdminUsername, AdminPassword);
+        User administrator = Assert.IsType<User>(retry.Value);
+        await using AsyncServiceScope finalScope = provider.CreateAsyncScope();
+        IdentityDbContext finalContext = finalScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        IdentityUserRole<Guid> assignment = await finalContext.UserRoles.SingleAsync();
+        Assert.Equal(adminRoleId, assignment.RoleId);
+        Assert.Equal(administrator.Id, assignment.UserId);
     }
 
     /// <summary>

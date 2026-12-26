@@ -139,14 +139,16 @@ public sealed class InitialSetupService : IInitialSetupService
                 .ConfigureAwait(false);
         }
 
-        // Проверяем роль в той же транзакции по NormalizedName — тем же ключу, по которому её ищет UserManager.
-        string normalizedRoleName = nameof(UserRole.Admin).ToUpperInvariant();
-        bool adminRoleExists = await _dbContext.Roles
-            .AnyAsync(role => role.NormalizedName == normalizedRoleName, cancellationToken)
+        // Ищем роль по ключу Identity, а исходное имя проверяем так же, как при чтении профиля.
+        string? normalizedRoleName = _userManager.NormalizeName(nameof(UserRole.Admin));
+        string? roleName = await _dbContext.Roles
+            .Where(role => role.NormalizedName == normalizedRoleName)
+            .Select(role => role.Name)
+            .SingleOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
-        if (!adminRoleExists)
+        if (!UserRoleExtensions.TryParseRoleName(roleName, out UserRole parsedRole) || parsedRole != UserRole.Admin)
         {
-            // Отсутствие роли — ожидаемый отказ назначения: откат удаляет уже созданного в транзакции пользователя.
+            // Откат сохраняет возможность повторить настройку после исправления роли.
             return await RollbackAndReturnFailureAsync(
                     transaction,
                     InitialSetupFailureReason.RoleAssignmentFailed,

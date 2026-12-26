@@ -228,4 +228,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Quick
 - `docs/GLOSSARY.md` — словарь терминов и соответствий идентификаторам кода.
 - `src/BuildingBlocks/` — общий технический проект с контрактами CQRS, единым
   `IPipeline`, адаптерами и декораторами; `README.md` описывает его назначение и границы.
-- `src/Modules/Identity/README.md` описывает границы, сценарии и DI модуля Identity.
+- `src/Modules/Identity/Identity/README.md` описывает границы, сценарии и DI модуля Identity.
