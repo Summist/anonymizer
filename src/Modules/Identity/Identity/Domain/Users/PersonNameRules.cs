@@ -32,6 +32,14 @@ public static class PersonNameRules
 
         // Сначала убираем пробелы по краям; внутренние необычные пробельные символы оставляем для проверки правил.
         string trimmed = value.Trim();
+
+        // Если повторяющихся обычных пробелов внутри нет, Trim уже дал каноническое значение: возвращаем его без StringBuilder и новой строки.
+        if (trimmed.IndexOf("  ", StringComparison.Ordinal) < 0)
+        {
+            return trimmed;
+        }
+
+        // Схлопывание требуется только при нескольких обычных пробелах подряд; собираем результат в StringBuilder.
         var builder = new StringBuilder(trimmed.Length);
         bool previousWasSpace = false;
 

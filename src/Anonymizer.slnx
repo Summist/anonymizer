@@ -21,4 +21,7 @@
     <Project Path="tests/Anonymizer.Identity.Tests/Anonymizer.Identity.Tests.csproj" />
     <Project Path="tests/Anonymizer.Integration.Tests/Anonymizer.Integration.Tests.csproj" />
   </Folder>
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/Anonymizer.Identity.Benchmarks/Anonymizer.Identity.Benchmarks.csproj" />
+  </Folder>
 </Solution>
