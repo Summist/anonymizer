@@ -10,8 +10,9 @@
 | Проект | Назначение | Особенности запуска |
 |---|---|---|
 | `Anonymizer.BuildingBlocks.Tests` | 35 тестов: `IPipeline`, адаптеры, `ValidationDecorator`, DI-расширения и порядок декораторов | Быстрый, без БД и Docker |
-| `Anonymizer.Identity.Tests` | 332 теста: домен и правила Identity, `TryGetRoleName`, общие компоненты и валидаторы создания учётной записи, mapper, бизнес-обработчики Setup/Register/CreateUser/Login/GetCurrentUser, цепочки валидации и DI модуля без PostgreSQL | Быстрый, без БД и Docker; отсутствующие порты заменяются фейками |
-| `Anonymizer.Integration.Tests` | 56 тестов: PostgreSQL и `Web.Api` — health-check, DI, запуск хоста, миграции и первичная настройка Identity, публичный `IPipeline` Setup, самостоятельная регистрация и административное создание пользователя | Нужен Docker Desktop; PostgreSQL 18 поднимается через Testcontainers |
+| `Anonymizer.Identity.Tests` | 428 тестов: домен и правила Identity (`PersonNameRules`, `PasswordPolicy`, `TryGetRoleName`), `UserProfileMapper`, общие компоненты и валидаторы создания учётной записи, бизнес-обработчики Setup/Register/CreateUser/Login/GetCurrentUser, `CurrentUser`, `PasswordVerifier`, `SessionTokenService`, форматы и результаты сессий, цепочки валидации и DI модуля без PostgreSQL | Быстрый, без БД и Docker; production-порты зарегистрированы, фейки используются для управляемых ответов |
+| `Anonymizer.Integration.Tests` | 100 тестов: PostgreSQL и `Web.Api` — health-check, DI, запуск хоста, миграции и первичная настройка Identity, публичный `IPipeline` Setup, самостоятельная регистрация и административное создание, вход, выпуск и проверка сессий, репозитории и единица работы | Нужен Docker Desktop; PostgreSQL 18 поднимается через Testcontainers |
+| `Anonymizer.Identity.Benchmarks` (в `src/benchmarks/`, не в `src/tests/`) | BenchmarkDotNet-замеры вариантов `PersonNameRules.Normalize` (`MemoryDiagnoser`, `Release`) | Не тестовый проект; запускается вручную, Docker не нужен |
 
 По мере развития модулей появятся их тестовые проекты (`Anonymizer.Projects.Tests`,
 `Anonymizer.Anonymization.Tests`, `Anonymizer.Jobs.Tests`,
@@ -19,8 +20,9 @@
 `Anonymizer.Security.Tests`. Каждый новый проект добавляется в `src/Anonymizer.slnx`
 в папку `/tests/`.
 
-Фактический прогон ветки T-0006 на 2026-12-26: **423 теста, 0 падений и
-0 пропусков** (35 + 332 + 56).
+Фактический полный прогон ветки T-0006 на 2026-12-26: сборка `Debug` успешна
+(0 предупреждений, 0 ошибок); **563 теста, 0 падений и 0 пропусков**
+(35 + 428 + 100).
 
 ## Запуск
 
@@ -37,6 +39,9 @@ dotnet test src/Anonymizer.slnx --no-build -v:q --filter "Category=Integration"
 dotnet test src/tests/Anonymizer.BuildingBlocks.Tests/Anonymizer.BuildingBlocks.Tests.csproj --nologo -v:q
 dotnet test src/tests/Anonymizer.Identity.Tests/Anonymizer.Identity.Tests.csproj --nologo -v:q
 
+# Бенчмарки PersonNameRules (BenchmarkDotNet, Release)
+dotnet run -c Release --project src/benchmarks/Anonymizer.Identity.Benchmarks/Anonymizer.Identity.Benchmarks.csproj -- --filter "*"
+
 # Быстрая локальная проверка без Docker
 powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Quick
 
@@ -46,6 +51,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Full
 
 `check.ps1 -Quick` исключает тесты с `Category=Integration` и `Category=E2E`.
 `check.ps1 -Full` запускает все тесты и требует запущенного Docker Desktop.
+Методика, команда, отчёт и выводы по бенчмаркам — в
+[README бенчмарков](../benchmarks/Anonymizer.Identity.Benchmarks/README.md).
 
 ## Интеграционные тесты PostgreSQL
 
@@ -85,30 +92,74 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Full
   неверный регистр исходного имени роли, отсутствие роли `Admin` и
   администратор с дополнительной ролью `User`, защита строк до фиксации,
   отмена и повторная попытка после технического сбоя.
+- `Anonymizer.Integration.Tests/Identity/IdentityAuthenticationTests.cs` (5) —
+  сквозной вход с настоящими адаптерами: в БД только хеш токена, `PasswordHash`
+  не меняется; отказы не создают сессий; повреждённый профиль даёт
+  `InvalidCredentials`; `GetCurrentUser` по доверенным claims; `CreateUser`
+  администратором по доверенным claims.
+- `Anonymizer.Integration.Tests/Identity/SessionIssuerTests.cs` (17) — выпуск
+  сессии на реальном PostgreSQL: 12-часовой срок по управляемым часам, хеш
+  вместо сырого токена, независимые сессии, `CredentialsChanged` при
+  удалении/деактивации/смене `SecurityStamp`, отказ при несохранённых
+  изменениях контекста без потери изменений вызывающего, отмена и технические
+  сбои с откатом и точечным отсоединением, повтор в той же области, гонки `FOR SHARE`
+  против `FOR UPDATE`, параллельные входы одного пользователя и независимость
+  разных пользователей.
+- `Anonymizer.Integration.Tests/Identity/SessionValidatorTests.cs` (12 случаев:
+  9 `[Fact]` + `[Theory]` с 3 `[InlineData]`) — действующий токен возвращает
+  `UserId`/`SessionId`; отсутствующий/некорректный/неизвестный токен даёт
+  единый `identity.invalid_session`; граница срока, отзыв через репозиторий и
+  `Session.Revoke`, деактивация владельца, видимость изменений других
+  контекстов без нового scope, отсутствие влияния на `ICurrentUser` и
+  `HttpContext`, отсутствие отслеживания.
+- `Anonymizer.Integration.Tests/Identity/IdentityPersistenceTests.cs` (10) —
+  `AddAsync` только отслеживает, `FindByIdAsync` возвращает отслеживаемую
+  сессию для доменного `Revoke`, `IIdentityUnitOfWork.SaveChangesAsync`
+  сохраняет/откатывает, `UserRepository` и `UserProfileReader` читают через
+  `AsNoTracking`/проекции без `PasswordHash` в профиле, отмена предотменённым
+  токеном до сохранения (отмена и сбой во время сохранения проверяются в
+  `SessionIssuerTests`).
+- `Anonymizer.Integration.Tests/Identity/IdentityDatabaseTestBase.cs` — общая
+  подготовка БД для новых классов аутентификации, сессий и персистентности.
 
 ## Что покрыто и что нет
 
-- Быстрые тесты Identity покрывают `UserRoleExtensions.TryGetRoleName`,
-  `Role.Create` и `UserProfileMapper.MapCreated`, общую нормализацию
-  `UserAccountInput`, общие правила `UserCreationValidator<TCommand>` и
-  сообщения валидаторов Setup/Register/CreateUser, бизнес-обработчики
-  Register и CreateUser со всеми вариантами результатов, а также реальные
-  конвейеры Register и CreateUser через `ValidationDecorator` без PostgreSQL.
-  Тесты обработчиков подставляют `FakeUserRegistrationService`; для CreateUser
-  дополнительно используется `FakeCurrentUser`.
-- Интеграционные тесты Identity проверяют атомарность и откаты на реальном
-  PostgreSQL; `Register` разрешается из реального модуля, а `CreateUser`
-  получает тестовую реализацию `ICurrentUser`. Production-адаптеров
-  `IUserRepository`, `IPasswordVerifier`, `ISessionTokenService`,
-  `ISessionRepository`, `IIdentityUnitOfWork`, `IUserProfileReader` и
-  `ICurrentUser` пока нет, поэтому HTTP-сценарии входа, выхода, `/me` и
-  административного создания через реальный `Web.Api` не проверяются.
-- HTTP-эндпоинтов, cookie-слоя, CSRF, rate limiting, подтверждения email и
-  аудита ещё нет. Защита последнего администратора и журналирование новых
-  действий также остаются вне текущего набора проверок.
+- Быстрые тесты Identity покрывают `PersonNameRulesTests` (13 методов),
+  `PasswordPolicy`, `UserRoleExtensions.TryGetRoleName`, `Role.Create`,
+  `UserProfileMapper`, общую нормализацию `UserAccountInput`, общие правила
+  `UserCreationValidator<TCommand>` и сообщения валидаторов
+  Setup/Register/CreateUser, бизнес-обработчики всех пяти сценариев со всеми
+  вариантами результатов, `CurrentUserTests` (13 случаев),
+  `PasswordVerifierTests` (9), `SessionTokenServiceTests` (3),
+  `SessionIssueResultTests` (2), `SessionTokenFormatTests` (12 случаев),
+  `SessionLifetimeTests` (1), а также реальные конвейеры и DI модуля без
+  PostgreSQL. `IdentityServiceCollectionExtensionsTests` (6) проверяют
+  регистрацию без подмен (`ValidateOnBuild=true`, `ValidateScopes=true`),
+  сокрытие внутренних компонентов, scoped/singleton lifetimes и тестовую
+  подмену портов.
+- Фейки (`FakeCurrentUser`, `FakePasswordVerifier`, `FakeUserRepository`,
+  `FakeUserProfileReader`, `FakeUserRegistrationService`,
+  `FakeInitialSetupService`, `FakeTimeProvider`, `FakeSessionIssuer`)
+  используются для управляемых ответов в быстрых тестах. Неиспользуемые
+  `FakeIdentityUnitOfWork`, `FakeSessionRepository` и `FakeSessionTokenService`
+  удалены. Production-реализации всех портов зарегистрированы в
+  `AddIdentityModule`, поэтому полный граф конвейеров собирается без подмен.
+- Интеграционные тесты Identity проверяют на реальном PostgreSQL атомарность
+  и откаты setup/регистрации/выпуска сессии, реальный вход с `UserRepository`,
+  `PasswordVerifier`, `SessionIssuer`, чтение профиля и сессий,
+  `SessionValidator`, репозитории и единицу работы. `Web.Api` по-прежнему не
+  подключает модуль Identity.
+- Чего нет и что не покрыто: HTTP-эндпоинтов (включая вход, выход, `/me`,
+  регистрацию), cookie-слоя, CSRF, `SessionAuthenticationHandler`, смены и
+  восстановления пароля, подтверждения email и реальной отправки писем по
+  SMTP, аудита, rate limiting/lockout, защиты последнего администратора,
+  фоновой очистки сессий и внешних декораторов. Конкурентная ротация
+  `SecurityStamp` в `SessionIssuerTests` моделируется вручную, поскольку
+  production-сценария смены пароля ещё нет.
 - `Anonymizer.Integration.Tests` требует запущенного Docker Desktop и образа
   `postgres:18`; `Anonymizer.BuildingBlocks.Tests` и
-  `Anonymizer.Identity.Tests` работают без Docker и PostgreSQL.
+  `Anonymizer.Identity.Tests` работают без Docker и PostgreSQL. Документ не
+  заявляет стопроцентное покрытие.
 
 ## Правила
 

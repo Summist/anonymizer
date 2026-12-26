@@ -290,3 +290,120 @@ generic-методы `AddCommandPipeline`, `AddQueryPipeline`,
 - Для регистрации конвейеров в `BuildingBlocks` не потребовались новые пакеты
   или ссылка на `Microsoft.AspNetCore.App`. Выбор Scrutor и замеры сканирования
   остаются за рамками этого решения.
+
+## Актуализация от 2026-12-26 (T-0006): три порта Login, DI и границы `ValidationFailed`
+
+Настоящий раздел — **дополнение к истории решения, а не её переписывание**.
+Решения выше о едином `IPipeline`, адаптерах, `ValidationDecorator`,
+keyed-сокрытии handler-ов и `Application` без FluentValidation сохранены.
+Прежние фразы о том, что `ICurrentUser` и порты входа/сессий не имеют
+production-реализаций, относятся к предыдущему срезу; ниже — фактическое
+состояние ветки T-0006. Полная картина — в
+[ADR-0002](ADR-0002-identity-local-auth.md) и
+[документации модуля Identity](../../src/Modules/Identity/Identity/README.md).
+
+### Контракты и состав Application
+
+- Внешние контракты не изменились:
+  `IPipeline<LoginCommand, Result<LoginResult, ValidationFailed>>`,
+  `IPipeline<GetCurrentUserQuery, GetCurrentUserResult>` без валидационной
+  обёртки; `ValidationFailed` остаётся только внешним `TError`
+  валидируемых операций и не входит в бизнес-union. Скрытые
+  keyed-регистрации внутренних обработчиков сохранены.
+- Каталог `Application/Common` удалён. Компоненты сгруппированы по
+  назначению: `Application/Users/Creation` (`UserAccountInput`,
+  `UserCreationValidator<TCommand>`, `RegistrationConflict`,
+  `RegistrationRoleUnavailable`), `Application/Users/Profiles` (`UserDto`,
+  `UserProfile`, `UserProfileMapper`, `UserProfileViolation`),
+  `Application/Abstractions/Authentication`, `Application/Abstractions/Persistence`,
+  `Application/Abstractions/Services` и `Application/Sessions`
+  (`SessionLifetime.Default` = 12 часов, `SessionTokenFormat` = 43 символа
+  base64url). Пути в разделах 5–7 выше, указывающие на
+  `Application/Common` и `Application/Abstractions` без подкаталогов,
+  заменяются этими.
+- `LoginCommandHandler` теперь зависит ровно от трёх портов:
+  `IUserRepository`, `IPasswordVerifier`, `ISessionIssuer`. Он возвращает
+  `LoginResult` и делегирует проверку пароля, а также выпуск и атомарное
+  сохранение сессии соответствующим портам. `CredentialsChanged` от
+  `ISessionIssuer` переводится в
+  `LoginResult.InvalidCredentials("Учётные данные изменились во время входа.")`.
+  Обработчик не генерирует токен и хеш, не создаёт сессию, не открывает
+  транзакцию, не сохраняет и не знает `TimeProvider`, срок жизни,
+  `ISessionValidator`, `DbContext` и HTTP. Транзакция, проверка
+  `SecurityStamp`, срок жизни и токены принадлежат `SessionIssuer` в
+  `Infrastructure/Sessions`.
+- `GetCurrentUserQueryHandler` зависит от `ICurrentUser` и
+  `IUserProfileReader`; без `UserId` возвращает
+  `GetCurrentUserResult.Unauthenticated` без обращения к БД. Остальные
+  обработчики (`Setup`, `Register`, `CreateUser`) сохраняют прежние
+  зависимости и возвращают бизнес-результат без FluentValidation.
+
+### Результаты вне `ValidationFailed`
+
+- `SessionIssueResult` — конкретный `public readonly union` порта
+  `ISessionIssuer`: `Issued(Token, ExpiresAtUtc)` или `CredentialsChanged`.
+  `Issued.ToString()` не раскрывает сырой токен. Это результат порта
+  прикладного сценария, а не `ValidationFailed`; преобразование выполняет
+  `LoginCommandHandler` внутри бизнес-результата.
+- `ISessionValidator.ValidateAsync` возвращает штатный
+  `Result<ValidatedSession, OperationError>` с единственным безопасным
+  отказом `IdentityErrorCodes.InvalidSession` (`identity.invalid_session`).
+  `ValidatedSession(UserId, SessionId)` содержит только проверенные
+  идентификаторы. Это не union и не `ValidationFailed`; валидатор не
+  участвует в `ValidationDecorator` и не выдаёт ошибок полей FluentValidation.
+- Внешний `Result<LoginResult, ValidationFailed>` читается двухуровнево:
+  сначала `ValidationFailed` либо `LoginResult`, затем вариант
+  `LoginResult.Authenticated` / `InvalidCredentials`. Внутренние отказы
+  `InvalidCredentials` по-прежнему несут только безопасную причину для лога
+  границы. `GetCurrentUser` остаётся невалидируемым запросом.
+
+### Состав DI и lifetimes
+
+`AddIdentityModule(services, connectionString)`:
+
+- `AddDbContext<IdentityDbContext>` — scoped; `AddIdentityCore<User>` с
+  `PasswordPolicy` (создание 12–128 символов) и `UsernameRules`,
+  `AddRoles<Role>()`, `AddEntityFrameworkStores<IdentityDbContext>()`;
+  `IPasswordHasher<User>` и `UserManager<User>` из Identity — scoped;
+  `TryAddSingleton(TimeProvider.System)`; `AddHttpContextAccessor()`
+  (стандартный singleton).
+- scoped: `IInitialSetupService → InitialSetupService`,
+  `IUserRegistrationService → UserRegistrationService`,
+  `IUserRepository → UserRepository`,
+  `IUserProfileReader → UserProfileReader`,
+  `ISessionRepository → SessionRepository`,
+  `IIdentityUnitOfWork → IdentityUnitOfWork`,
+  `ISessionIssuer → SessionIssuer`, `ISessionValidator → SessionValidator`,
+  `IPasswordVerifier → PasswordVerifier`,
+  `ICurrentUser → CurrentUser`.
+- singleton: `ISessionTokenService → SessionTokenService`, `TimeProvider`,
+  `IHttpContextAccessor`, `DummyPasswordHashCache`. Кеш хранит созданную
+  по требованию пару `DummyPasswordHash` из фиктивного пользователя и хеша.
+  `IPasswordHasher<User>` остаётся в области текущего запроса.
+- Конвейеры `Setup`, `Register`, `CreateUser` и `Login` регистрируются
+  `AddValidatedCommandPipeline`, `GetCurrentUserQuery` — `AddQueryPipeline`;
+  конвейеры, валидаторы и адаптеры scoped, внутренние handler-ы скрыты
+  keyed-регистрацией и не разрешаются как обычные сервисы. Повторная и
+  смешанная регистрация отклоняются как прежде.
+- Регистрация без подмен проходит `ValidateOnBuild=true` и
+  `ValidateScopes=true` и разрешает все пять публичных конвейеров; это
+  проверено тестом без PostgreSQL. Тестовая подмена портов после
+  `AddIdentityModule` (последняя регистрация побеждает) работает и
+  проверена сквозным тестом реального конвейера входа с фейками. Подробно —
+  в [TESTING.md](../../src/Modules/Identity/Identity/docs/TESTING.md).
+
+### Последствия
+
+- Прикладные обработчики остаются небольшими: транзакции, токены, пароли,
+  HTTPS-независимая проверка сессии и доступ к данным находятся за портами.
+  `ValidationDecorator` и внешние `decorate`-декораторы по-прежнему не знают
+  о бизнес-вариантах.
+- `IIdentityUnitOfWork` содержит только `SaveChangesAsync`; методы
+  конкретных сценариев в нём не появляются. `ISessionRepository` содержит
+  только `AddAsync` и `FindByIdAsync` (отслеживаемая сессия для доменного
+  `Revoke`).
+- HTTP-эндпоинты, `SessionAuthenticationHandler`, cookie/CSRF и
+  `Presentation` не реализованы; `Web.Api` модуль не подключает. План по
+  http-границе и смене пароля — в
+  [ADR-0002](ADR-0002-identity-local-auth.md) и
+  [AUTHENTICATION.md](../../src/Modules/Identity/Identity/docs/AUTHENTICATION.md).

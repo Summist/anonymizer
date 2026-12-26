@@ -1,0 +1,1083 @@
+# Сценарии использования модуля Identity
+
+Документ описывает пять реализованных сценариев модуля и отдельно —
+запланированные сценарии, которых в коде ещё нет. В диаграммах `ct` означает
+`CancellationToken`. Общая архитектура конвейера, транзакций и результатов —
+в [ARCHITECTURE.md](ARCHITECTURE.md), правила аутентификации — в
+[AUTHENTICATION.md](AUTHENTICATION.md), схема данных — в
+[DATA-MODEL.md](DATA-MODEL.md).
+
+## Реализованные сценарии
+
+| Сценарий | Тип | Внешний контракт | Транзакция |
+|---|---|---|---|
+| [Setup](#setup--первичная-настройка-первого-администратора) | команда | `IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>>` | да, `InitialSetupService` |
+| [Register](#register--самостоятельная-регистрация) | команда | `IPipeline<RegisterCommand, Result<RegisterResult, ValidationFailed>>` | да, `UserRegistrationService` |
+| [CreateUser](#createuser--административное-создание-пользователя) | команда | `IPipeline<CreateUserCommand, Result<CreateUserResult, ValidationFailed>>` | да, `UserRegistrationService` |
+| [Login](#login--вход-по-email-и-паролю) | команда | `IPipeline<LoginCommand, Result<LoginResult, ValidationFailed>>` | да, `SessionIssuer`; проверка пароля вне транзакции |
+| [GetCurrentUser](#getcurrentuser--профиль-текущего-пользователя) | запрос | `IPipeline<GetCurrentUserQuery, GetCurrentUserResult>` | нет, только чтение |
+
+Общие свойства команд создания пользователя (`Setup`, `Register`,
+`CreateUser`):
+
+- Команды наследуют `UserAccountInput`. Его конструктор нормализует email и
+  username удалением пробелов по краям, ФИО — удалением краевых пробелов и
+  схлопыванием повторных обычных пробелов, отчество — так же, причём пустая
+  или пробельная строка становится `null`. Пароль сохраняется без изменений:
+  пробелы по краям для него значимы.
+- `ToString()` команд возвращает только имя типа и не раскрывает профиль или
+  пароль.
+- Валидаторы наследуют `UserCreationValidator<TCommand>` и проверяют только
+  входной формат, без обращения к БД. Домен и инфраструктура повторно
+  проверяют профиль и роль; бизнес-отказы возвращаются вариантами union.
+- Все три сценария создают активного пользователя с `IsActive = true`,
+  `CreatedAtUtc` из `TimeProvider` и ролью, назначенной через Identity.
+  Сессия, cookie и автоматический вход не создаются.
+- Технические исключения (БД, EF, `UserManager`, отмена, сбой commit) не
+  перехватываются и не подменяются бизнес-результатом.
+
+### Setup — первичная настройка первого администратора
+
+**Назначение.** Создать первого администратора с ролью `Admin`, только пока
+в таблице `identity.users` нет ни одного пользователя. Сценарий является
+единственным способом создать первую учётную запись; `Register` до его
+завершения возвращает `SetupRequired`.
+
+**Входные данные.** `SetupCommand` (файл
+[SetupCommand.cs](../Application/Features/Setup/SetupCommand.cs)):
+`SetupCommand(string? email, string? username, string? password, string? firstName, string? lastName, string? patronymic = null)`.
+Поля нормализуются базовым `UserAccountInput`; роль не передаётся — она
+всегда `Admin`.
+
+**Предусловия.**
+
+- Применены миграции модуля; роли `Admin` и `User` существуют, причём
+  исходное имя роли `Admin` записано именно как `Admin`.
+- В `identity.users` нет пользователей. Проверка выполняется внутри
+  транзакции после получения табличной блокировки, а не до неё.
+- Аутентификация не требуется: HTTP-слоя в срезе нет, а сам сценарий по
+  замыслу доступен анонимно до создания первого администратора.
+
+**Контракт конвейера.**
+`IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>>` →
+`ValidationDecorator<SetupCommand, SetupResult>` →
+`ValidatedCommandHandlerAdapter<SetupCommand, SetupResult>` →
+`ICommandHandler<SetupCommand, SetupResult>` (`SetupCommandHandler`).
+Валидатор — `SetupCommandValidator : UserCreationValidator<SetupCommand>`.
+
+**Последовательность действий.**
+
+1. `ValidationDecorator` вызывает `SetupCommandValidator`. Ошибки полей
+   возвращаются снаружи как `ValidationFailed`; обработчик не вызывается.
+2. `SetupCommandHandler.HandleAsync` проверяет `command` на `null`, затем
+   проверяет отмену и фиксирует `createdAtUtc = TimeProvider.GetUtcNow()`.
+3. Обработчик вызывает
+   `IInitialSetupService.TryCreateAdministratorAsync(email, username, password, firstName, lastName, patronymic, createdAtUtc, ct)`.
+4. `InitialSetupService` проверяет отмену, открывает явную EF-транзакцию и
+   выполняет `LOCK TABLE identity.users IN EXCLUSIVE MODE`. Параллельные
+   вызовы setup ждут освобождения блокировки, после чего видят уже
+   созданного администратора.
+5. Сервис проверяет `AnyAsync` по `identity.users`. Если пользователи есть,
+   возвращается `SetupAlreadyInitialized`; транзакция закрывается без commit,
+   блокировка освобождается.
+6. Иначе сервис ещё раз проверяет отмену и вызывает доменную фабрику
+   `User.Create(email, username, firstName, lastName, patronymic, createdAtUtc)`.
+   Отказ домена (`OperationError` с кодом профиля) переводится в
+   `InitialSetupFailed` с причиной `InvalidEmail`, `InvalidUsername`,
+   `InvalidFirstName`, `InvalidLastName` или `InvalidPatronymic`; запись не
+   начинается.
+7. Для валидного `User` вызывается `UserAccountWriter.CreateAsync(user, password, UserRole.Admin, ct)`:
+   `UserManager<User>.CreateAsync(user, password)` хеширует пароль и назначает
+   Identity-поля; затем читается роль по `normalized_name` канонического
+   имени `Admin` с `FOR SHARE`, исходное `name` проверяется через
+   `UserRoleExtensions.TryParseRoleName` на точное совпадение с `Admin`;
+   выполняется `AddToRoleAsync(user, "Admin")`; затем
+   `IdentityDbContext.SaveChangesAsync`.
+8. Только при успешной записи пользователя и роли `InitialSetupService`
+   вызывает `transaction.CommitAsync`. При отказе `UserManager` или роли
+   транзакция откатывается, а `finally` очищает `ChangeTracker`. Исключения и
+   отмена после начала записи также приводят к откату и очистке контекста.
+9. Обработчик читает `InitialSetupResult` исчерпывающим `switch`. Для
+   созданного `User` вызывается
+   `UserProfileMapper.MapCreated(administrator, UserRole.Admin)`; успешный
+   результат — `UserDto`, нарушение профиля переводится в
+   `InitialSetupFailed` с соответствующей причиной. Внешний адаптер помещает
+   `SetupResult` в успешный вариант `Result<SetupResult, ValidationFailed>`.
+
+```mermaid
+sequenceDiagram
+    actor Caller as Вызывающий код
+    participant Pipeline as IPipeline
+    participant Validator as ValidationDecorator
+    participant Handler as SetupCommandHandler
+    participant Service as InitialSetupService
+    participant Writer as UserAccountWriter
+    participant Identity as UserManager
+    participant DB as PostgreSQL
+    Caller->>Pipeline: ExecuteAsync(SetupCommand, ct)
+    Pipeline->>Validator: ExecuteAsync
+    Note over Validator: SetupCommandValidator
+    alt ошибки валидации
+        Validator-->>Caller: ValidationFailed
+    else ввод корректен
+        Validator->>Handler: HandleAsync
+        Handler->>Handler: null, отмена, TimeProvider.GetUtcNow
+        Handler->>Service: TryCreateAdministratorAsync
+        Service->>DB: BEGIN
+        Service->>DB: LOCK TABLE identity.users IN EXCLUSIVE MODE
+        Service->>DB: есть ли пользователи?
+        alt пользователи уже есть
+            Service-->>Handler: SetupAlreadyInitialized
+            Handler-->>Caller: SetupAlreadyInitialized
+        else таблица пуста
+            Service->>Service: User.Create
+            alt профиль отклонён доменом
+                Service-->>Handler: InitialSetupFailed с причиной
+                Handler-->>Caller: InitialSetupFailed
+            else профиль валиден
+                Service->>Writer: CreateAsync(user, password, Admin, ct)
+                Writer->>Identity: CreateAsync(user, password)
+                Identity-->>Writer: IdentityResult, пароль захеширован
+                Writer->>DB: SELECT name FROM identity.roles FOR SHARE
+                Writer->>Identity: AddToRoleAsync(user, Admin)
+                Writer->>DB: SaveChangesAsync в транзакции
+                alt пользователь и роль записаны
+                    Writer-->>Service: User
+                    Service->>DB: COMMIT
+                    Service-->>Handler: User
+                    Handler->>Handler: UserProfileMapper.MapCreated
+                    Handler-->>Caller: SetupResult с UserDto
+                else отказ создания или роли
+                    Writer-->>Service: CreationRejected или RoleUnavailable
+                    Service->>Service: ChangeTracker.Clear и откат
+                    Service-->>Handler: InitialSetupFailed
+                    Handler-->>Caller: InitialSetupFailed
+                end
+            end
+        end
+    end
+```
+
+**Зависимости обработчика.**
+
+| Зависимость | Назначение |
+|---|---|
+| `IInitialSetupService` | атомарное создание администратора; реализация `InitialSetupService` |
+| `TimeProvider` | момент создания учётной записи; singleton `TimeProvider.System` через `TryAddSingleton` |
+
+**Результаты.** `SetupResult` объявлен в `SetupCommand.cs` и содержит
+варианты `UserDto`, `SetupAlreadyInitialized` и `InitialSetupFailed`.
+`ValidationFailed` возможен только во внешнем `Result`.
+
+| Вариант | Когда возвращается |
+|---|---|
+| `UserDto` | администратор создан, роль `Admin` назначена и транзакция зафиксирована |
+| `SetupAlreadyInitialized` | в `identity.users` уже есть хотя бы один пользователь |
+| `InitialSetupFailed(InitialSetupFailureReason)` | `UserCreationFailed` — `UserManager.CreateAsync` вернул неуспешный `IdentityResult`; `RoleAssignmentFailed` — роль `Admin` отсутствует, её исходное имя не совпадает с `Admin` или `AddToRoleAsync` не сработал; `InvalidEmail`, `InvalidUsername`, `InvalidFirstName`, `InvalidLastName`, `InvalidPatronymic` — доменный отказ профиля или нарушение, найденное маппером после создания |
+
+**Ошибки валидации.** Валидатор — `SetupCommandValidator`, наследует все
+правила `UserCreationValidator<SetupCommand>`. Имена полей во внешнем
+`ValidationFailed` — camelCase.
+
+| Поле | Правило | Сообщение |
+|---|---|---|
+| `email` | обязательно | «Укажите email.» |
+| `email` | не длиннее 320 символов | «Email не может быть длиннее 320 символов.» |
+| `email` | формат `EmailAddressAttribute`, без пробельных и управляющих символов | «Укажите корректный email.» |
+| `username` | обязательно | «Укажите username.» |
+| `username` | длина 3–50 символов | «Username должен содержать от 3 до 50 символов.» |
+| `username` | только латинские буквы, цифры, `.`, `_`, `-` | «Username может содержать только латинские буквы, цифры, точку, дефис и подчёркивание.» |
+| `password` | обязательно | «Укажите пароль.» |
+| `password` | не пробельный, длина 12–128 символов | «Пароль должен содержать от 12 до 128 символов.» |
+| `firstName` | обязательно | «Укажите имя.» |
+| `firstName` | не длиннее 100 символов | «Имя не может быть длиннее 100 символов.» |
+| `firstName` | буквы Unicode, пробел, дефис, апостроф | «Имя может содержать только буквы, пробелы, дефис и апостроф.» |
+| `lastName` | обязательно | «Укажите фамилию.» |
+| `lastName` | не длиннее 100 символов | «Фамилия не может быть длиннее 100 символов.» |
+| `lastName` | буквы Unicode, пробел, дефис, апостроф | «Фамилия может содержать только буквы, пробелы, дефис и апостроф.» |
+| `patronymic` | необязательно; если задано — не длиннее 100 символов | «Отчество не может быть длиннее 100 символов.» |
+| `patronymic` | необязательно; буквы Unicode, пробел, дефис, апостроф | «Отчество может содержать только буквы, пробелы, дефис и апостроф.» |
+
+**Бизнес-отказы.** `SetupAlreadyInitialized` — повторный вызов или
+параллельный вызов после фиксации первого администратора;
+`InitialSetupFailed` — причины из таблицы результатов. Технические сбои
+`UserManager`, EF, PostgreSQL, отмена и ошибка commit остаются исключениями.
+
+**Транзакционная граница и изменяемые данные.** Границей владеет
+`InitialSetupService`: явная EF-транзакция, `LOCK TABLE identity.users IN EXCLUSIVE MODE`,
+проверка пустоты, запись через `UserAccountWriter`, commit только после
+успеха. В одной транзакции меняются `identity.users` (новая строка) и
+`identity.user_roles` (назначение `Admin`); строка роли читается с
+`FOR SHARE`. `identity.sessions` не затрагивается. При выходе без commit
+транзакция откатывается; если запись уже началась, `ChangeTracker.Clear()`
+выполняется в `finally`. `SetupAlreadyInitialized` и доменный отказ профиля
+возвращаются до записи. Подробнее — в
+[DATA-MODEL.md](DATA-MODEL.md#транзакционные-гарантии).
+
+**Исходники и тесты.**
+
+- Исходники: [SetupCommand.cs](../Application/Features/Setup/SetupCommand.cs),
+  [SetupCommandHandler.cs](../Application/Features/Setup/SetupCommandHandler.cs),
+  [SetupCommandValidator.cs](../Application/Features/Setup/SetupCommandValidator.cs),
+  [IInitialSetupService.cs](../Application/Abstractions/Services/IInitialSetupService.cs),
+  [InitialSetupService.cs](../Infrastructure/Setup/InitialSetupService.cs),
+  [UserAccountWriter.cs](../Infrastructure/Registration/UserAccountWriter.cs),
+  [UserProfileMapper.cs](../Application/Users/Profiles/UserProfileMapper.cs).
+- Unit-тесты: [SetupCommandTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/Setup/SetupCommandTests.cs),
+  [SetupCommandValidatorTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/Setup/SetupCommandValidatorTests.cs),
+  [SetupValidationTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/Setup/SetupValidationTests.cs),
+  [SetupCommandHandlerTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/Setup/SetupCommandHandlerTests.cs),
+  [IdentityServiceCollectionExtensionsTests.cs](../../../../tests/Anonymizer.Identity.Tests/Infrastructure/DependencyInjection/IdentityServiceCollectionExtensionsTests.cs).
+- Интеграционные тесты: [IdentityInitialSetupTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/IdentityInitialSetupTests.cs)
+  (создание, повтор, отсутствие и регистр роли, гонка, публичный конвейер),
+  [IdentityRegistrationEdgeCaseTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/IdentityRegistrationEdgeCaseTests.cs)
+  (отмена после вставки и повтор).
+
+### Register — самостоятельная регистрация
+
+**Назначение.** Создать обычного пользователя с ролью `User` после
+завершения первичной настройки. Роль не передаётся: сценарий всегда
+назначает `User`. Аутентификация вызывающего не проверяется и
+`ICurrentUser` не используется. Сессия и автоматический вход не создаются.
+
+**Входные данные.** `RegisterCommand` (файл
+[RegisterCommand.cs](../Application/Features/Register/RegisterCommand.cs)):
+`RegisterCommand(string? email, string? username, string? password, string? firstName, string? lastName, string? patronymic = null)`.
+Нормализация — как в `Setup`; роль отсутствует.
+
+**Предусловия.**
+
+- Первичная настройка завершена: в `identity.users` есть хотя бы один
+  пользователь. Иначе возвращается `RegisterResult.SetupRequired`.
+- Роль `User` существует, её исходное имя `User`; при нарушении —
+  `RegistrationRoleUnavailable`.
+- Нормализованные `NormalizedEmail` и `NormalizedUserName` не должны
+  совпадать с существующими: гонки разрешают уникальные индексы
+  `ux_users_normalized_email` и `ux_users_normalized_user_name`.
+
+**Контракт конвейера.**
+`IPipeline<RegisterCommand, Result<RegisterResult, ValidationFailed>>` →
+`ValidationDecorator<RegisterCommand, RegisterResult>` →
+`ValidatedCommandHandlerAdapter<RegisterCommand, RegisterResult>` →
+`ICommandHandler<RegisterCommand, RegisterResult>` (`RegisterCommandHandler`).
+Валидатор — `RegisterCommandValidator : UserCreationValidator<RegisterCommand>`.
+
+**Последовательность действий.**
+
+1. `ValidationDecorator` проверяет команду `RegisterCommandValidator`; при
+   ошибках возвращается внешний `ValidationFailed`.
+2. `RegisterCommandHandler.HandleAsync` проверяет `command` на `null`,
+   проверяет отмену, фиксирует `createdAtUtc = TimeProvider.GetUtcNow()`.
+3. Обработчик вызывает
+   `IUserRegistrationService.RegisterAsync(command, createdAtUtc, ct)`.
+4. `UserRegistrationService.RegisterAsync` проверяет аргумент и отмену,
+   открывает явную EF-транзакцию и проверяет `AnyAsync` по `identity.users`.
+   Если пользователей нет, возвращает `SelfRegistrationResult.SetupRequired`;
+   транзакция закрывается без commit, запись не начинается.
+5. Иначе вызывается общий `CreateAndCommitAsync(transaction, account, UserRole.User, createdAtUtc, ct)`:
+   доменная фабрика `User.Create` создаёт сущность (отказ после валидации —
+   нарушение контракта, `InvalidOperationException`); затем
+   `UserAccountWriter.CreateAsync` создаёт пользователя через
+   `UserManager.CreateAsync` (хеширование пароля), читает роль `User` с
+   `FOR SHARE` по `normalized_name`, проверяет точное исходное имя `User`,
+   вызывает `AddToRoleAsync` и `SaveChangesAsync`.
+6. `DbUpdateException`, базовое исключение которого — `PostgresException` с
+   SQLSTATE `23505` и именем ограничения `ux_users_normalized_email` или
+   `ux_users_normalized_user_name`, превращается в `RegistrationConflict`.
+   Неуспешный `IdentityResult` с непустым набором кодов, целиком состоящим
+   из `DuplicateEmail` и/или `DuplicateUserName`, также даёт
+   `RegistrationConflict`. Смешанные или иные коды — `InvalidOperationException`
+   только с кодами, без описаний и персональных данных.
+7. Только при `UserAccountWriteResult.Succeeded` выполняется
+   `transaction.CommitAsync`. При отказе роли или ином выходе без commit
+   транзакция откатывается, `finally` вызывает `ChangeTracker.Clear()`.
+8. Обработчик читает `SelfRegistrationResult`: созданный `User` превращается
+   в `UserDto` через `UserProfileMapper.MapRegistered(user, UserRole.User)`;
+   `SetupRequired`, `RegistrationConflict` и `RegistrationRoleUnavailable`
+   становятся одноимёнными вариантами `RegisterResult`. Нарушение профиля у
+   только что созданной записи — `InvalidOperationException`.
+
+```mermaid
+sequenceDiagram
+    actor Caller as Вызывающий код
+    participant Pipeline as IPipeline
+    participant Validator as ValidationDecorator
+    participant Handler as RegisterCommandHandler
+    participant Service as UserRegistrationService
+    participant Writer as UserAccountWriter
+    participant Identity as UserManager
+    participant DB as PostgreSQL
+    Caller->>Pipeline: ExecuteAsync(RegisterCommand, ct)
+    Pipeline->>Validator: ExecuteAsync
+    Note over Validator: RegisterCommandValidator
+    alt ошибки валидации
+        Validator-->>Caller: ValidationFailed
+    else ввод корректен
+        Validator->>Handler: HandleAsync
+        Handler->>Handler: null, отмена, TimeProvider.GetUtcNow
+        Handler->>Service: RegisterAsync(command, createdAtUtc, ct)
+        Service->>DB: BEGIN
+        Service->>DB: AnyAsync по identity.users
+        alt пользователей ещё нет
+            Service-->>Handler: SelfRegistrationResult.SetupRequired
+            Handler-->>Caller: RegisterResult.SetupRequired
+        else пользователи есть
+            Service->>Service: User.Create
+            Service->>Writer: CreateAsync(user, password, User, ct)
+            Writer->>Identity: CreateAsync(user, password)
+            Identity-->>Writer: IdentityResult, пароль захеширован
+            Writer->>DB: SELECT name FROM identity.roles FOR SHARE
+            Writer->>Identity: AddToRoleAsync(user, User)
+            Writer->>DB: SaveChangesAsync в транзакции
+            alt запись успешна
+                Writer-->>Service: User
+                Service->>DB: COMMIT
+                Service-->>Handler: User
+                Handler->>Handler: UserProfileMapper.MapRegistered
+                Handler-->>Caller: RegisterResult с UserDto
+            else дубль email или username
+                Service->>Service: откат, ChangeTracker.Clear
+                Service-->>Handler: RegistrationConflict
+                Handler-->>Caller: RegistrationConflict
+            else роль User недоступна
+                Service->>Service: откат, ChangeTracker.Clear
+                Service-->>Handler: RegistrationRoleUnavailable
+                Handler-->>Caller: RegistrationRoleUnavailable
+            end
+        end
+    end
+```
+
+**Зависимости обработчика.**
+
+| Зависимость | Назначение |
+|---|---|
+| `IUserRegistrationService` | атомарная проверка предусловий, создание пользователя и роли; реализация `UserRegistrationService` |
+| `TimeProvider` | момент создания учётной записи |
+
+**Результаты.** `RegisterResult` объявлен в `RegisterCommand.cs`:
+`UserDto`, `RegisterResult.SetupRequired`, `RegistrationConflict`,
+`RegistrationRoleUnavailable`.
+
+| Вариант | Когда возвращается |
+|---|---|
+| `UserDto` | пользователь с ролью `User` создан и транзакция зафиксирована |
+| `RegisterResult.SetupRequired` | в `identity.users` ещё нет пользователей |
+| `RegistrationConflict` | нормализованный email или username уже занят; дубль обнаружен по кодам Identity или по уникальному индексу PostgreSQL |
+| `RegistrationRoleUnavailable` | роль `User` отсутствует, её исходное имя не равно `User` с учётом регистра или `AddToRoleAsync` не сработал |
+
+**Ошибки валидации.** Валидатор — `RegisterCommandValidator`; собственных
+правил не добавляет и наследует таблицу сообщений из раздела [Setup](#setup--первичная-настройка-первого-администратора):
+поля `email`, `username`, `password`, `firstName`, `lastName`, `patronymic`.
+Роли в команде нет, поэтому поля `role` и ошибки роли у `Register`
+отсутствуют.
+
+**Бизнес-отказы.** `SetupRequired` — до первичной настройки;
+`RegistrationConflict` — дубль email или username, в том числе после
+параллельной команды; `RegistrationRoleUnavailable` — нет роли `User` или
+её исходное имя не совпадает с каноническим. Остальные отказы
+`IdentityResult` и технические сбои не маскируются.
+
+**Транзакционная граница и изменяемые данные.** Собственная явная
+транзакция EF в `UserRegistrationService.RegisterAsync`; табличная
+блокировка не берётся. Проверка наличия пользователей выполняется в этой
+транзакции; при отсутствии пользователей запись не начинается. В случае
+успеха в одной транзакции добавляются строка `identity.users` и строка
+`identity.user_roles`; строка целевой роли удерживается `FOR SHARE` до
+конца транзакции. При любом выходе без commit — откат; после начала записи
+`ChangeTracker.Clear()` очищает контекст. `identity.sessions` не
+затрагивается. Ограничения уникальности и разбор ошибок — в
+[DATA-MODEL.md](DATA-MODEL.md#транзакционные-гарантии).
+
+**Исходники и тесты.**
+
+- Исходники: [RegisterCommand.cs](../Application/Features/Register/RegisterCommand.cs),
+  [RegisterCommandHandler.cs](../Application/Features/Register/RegisterCommandHandler.cs),
+  [RegisterCommandValidator.cs](../Application/Features/Register/RegisterCommandValidator.cs),
+  [IUserRegistrationService.cs](../Application/Abstractions/Services/IUserRegistrationService.cs),
+  [UserRegistrationService.cs](../Infrastructure/Registration/UserRegistrationService.cs),
+  [UserAccountWriter.cs](../Infrastructure/Registration/UserAccountWriter.cs).
+- Unit-тесты: [RegisterCommandTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/Register/RegisterCommandTests.cs),
+  [RegisterCommandHandlerTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/Register/RegisterCommandHandlerTests.cs),
+  [RegistrationPipelineTests.cs](../../../../tests/Anonymizer.Identity.Tests/Infrastructure/DependencyInjection/RegistrationPipelineTests.cs).
+- Интеграционные тесты: [IdentityRegistrationTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/IdentityRegistrationTests.cs)
+  (порядок setup, успех, дубли, гонки, отсутствие роли),
+  [IdentityRegistrationEdgeCaseTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/IdentityRegistrationEdgeCaseTests.cs)
+  (неверный регистр роли, гонки `Register+CreateUser`, отмена после вставки).
+
+### CreateUser — административное создание пользователя
+
+**Назначение.** Действующий активный администратор создаёт пользователя с
+запрошенной ролью `User` или `Admin`. Полномочия не берутся из claims или
+сессии: из `ICurrentUser` приходит только идентификатор вызывающего, а его
+активность и роли читаются из БД внутри транзакции создания. Новый
+пользователь, в том числе администратор, не получает сессию и может сразу
+выполнять `CreateUser`, если ему назначена роль `Admin`.
+
+**Входные данные.** `CreateUserCommand` (файл
+[CreateUserCommand.cs](../Application/Features/CreateUser/CreateUserCommand.cs)):
+`CreateUserCommand(string? email, string? username, string? password, string? firstName, string? lastName, UserRole role, string? patronymic = null)`.
+`role` — значение `UserRole.Admin` или `UserRole.User`; допустимость
+проверяет валидатор через `UserRoleExtensions.TryGetRoleName`.
+
+**Предусловия.**
+
+- В `ICurrentUser.UserId` есть непустой идентификатор вызывающего. Если
+  `UserId` равен `null` или `Guid.Empty`, возвращается
+  `CreateUserResult.Unauthenticated` без обращения к БД. `SessionId` в этой
+  проверке не участвует.
+- В `identity.users` существует активная запись вызывающего, и ей назначена
+  ровно одна роль с точным исходным именем `Admin`. Иначе возвращается
+  `CreateUserResult.Forbidden` без раскрытия причины.
+- Целевая роль (та же, что запрошена) существует в `identity.roles` с точным
+  исходным именем. Если удалена роль `Admin`, каскадно удаляются и
+  назначения, поэтому вызывающий перестаёт быть администратором и получает
+  `Forbidden` ещё до проверки целевой роли.
+
+**Контракт конвейера.**
+`IPipeline<CreateUserCommand, Result<CreateUserResult, ValidationFailed>>` →
+`ValidationDecorator<CreateUserCommand, CreateUserResult>` →
+`ValidatedCommandHandlerAdapter<CreateUserCommand, CreateUserResult>` →
+`ICommandHandler<CreateUserCommand, CreateUserResult>` (`CreateUserCommandHandler`).
+Валидатор — `CreateUserCommandValidator : UserCreationValidator<CreateUserCommand>`
+с дополнительным правилом `role`.
+
+**Последовательность действий.**
+
+1. `ValidationDecorator` вызывает `CreateUserCommandValidator`: общие
+   правила профиля и пароля, затем правило роли. Ошибки дают внешний
+   `ValidationFailed` до обращения к `ICurrentUser` и БД.
+2. `CreateUserCommandHandler.HandleAsync` проверяет `command` на `null`, затем
+   проверяет отмену. Предотменённый токен даёт
+   `OperationCanceledException` даже при отсутствии аутентификации.
+3. Обработчик читает `_currentUser.UserId`. Если значение отсутствует или
+   равно `Guid.Empty`, возвращается `CreateUserResult.Unauthenticated`
+   (без `TimeProvider` и без вызова порта).
+4. Обработчик фиксирует `createdAtUtc = TimeProvider.GetUtcNow()` и вызывает
+   `IUserRegistrationService.CreateAsAdministratorAsync(administratorId, command, command.Role, createdAtUtc, ct)`.
+5. `UserRegistrationService` проверяет аргументы (`account` не `null`;
+   пустой `administratorId` или неизвестная роль — `ArgumentException`),
+   проверяет отмену и открывает явную EF-транзакцию.
+6. `LockAndCheckAdministratorAsync` выполняет `SELECT is_active FROM identity.users WHERE id = @id FOR UPDATE`.
+   Если строка не найдена или не активна — `Forbidden`. Затем отдельным
+   запросом читает `r.name` из `identity.user_roles` и `identity.roles` с
+   `FOR SHARE OF ur, r`. Требуется ровно одна роль, распознанная как
+   `UserRole.Admin`. Иначе — `Forbidden`. Блокировки удерживаются до конца
+   транзакции.
+7. После успешной проверки вызывается тот же `CreateAndCommitAsync`, что и в
+   `Register`, но с запрошенной ролью: `User.Create`, `UserAccountWriter`
+   (создание через `UserManager`, `FOR SHARE` на целевой роли, точная
+   проверка её имени, `AddToRoleAsync`, `SaveChangesAsync`), разбор дублей и
+   откатов. Commit — только при успешной записи.
+8. Обработчик читает `AdministrativeUserCreationResult`: `User` превращается
+   в `UserDto` через `UserProfileMapper.MapRegistered(user, command.Role)`,
+   `Forbidden` — в `CreateUserResult.Forbidden`, остальные варианты
+   переходят как есть. Нарушение профиля созданной записи —
+   `InvalidOperationException`.
+
+```mermaid
+sequenceDiagram
+    actor Caller as Вызывающий код
+    participant Pipeline as IPipeline
+    participant Validator as ValidationDecorator
+    participant Handler as CreateUserCommandHandler
+    participant Current as ICurrentUser
+    participant Service as UserRegistrationService
+    participant Writer as UserAccountWriter
+    participant DB as PostgreSQL
+    Caller->>Pipeline: ExecuteAsync(CreateUserCommand, ct)
+    Pipeline->>Validator: ExecuteAsync
+    Note over Validator: CreateUserCommandValidator<br/>профиль, пароль, роль
+    alt ошибки валидации
+        Validator-->>Caller: ValidationFailed
+    else ввод корректен
+        Validator->>Handler: HandleAsync
+        Handler->>Handler: null, отмена
+        Handler->>Current: UserId
+        Current-->>Handler: Guid или null
+        alt UserId отсутствует или Guid.Empty
+            Handler-->>Caller: CreateUserResult.Unauthenticated
+        else UserId задан
+            Handler->>Handler: TimeProvider.GetUtcNow
+            Handler->>Service: CreateAsAdministratorAsync(administratorId, account, role, createdAtUtc, ct)
+            Service->>DB: BEGIN
+            Service->>DB: SELECT is_active FROM identity.users WHERE id = @id FOR UPDATE
+            alt вызывающий не найден или неактивен
+                Service-->>Handler: AdministrativeUserCreationResult.Forbidden
+                Handler-->>Caller: CreateUserResult.Forbidden
+            else вызывающий активен
+                Service->>DB: SELECT r.name JOIN user_roles, roles FOR SHARE OF ur, r
+                alt ролей не одна или это не Admin
+                    Service-->>Handler: AdministrativeUserCreationResult.Forbidden
+                    Handler-->>Caller: CreateUserResult.Forbidden
+                else вызывающий — активный Admin
+                    Service->>Service: User.Create
+                    Service->>Writer: CreateAsync(user, password, role, ct)
+                    Writer->>DB: UserManager.CreateAsync и AddToRoleAsync
+                    Writer->>DB: FOR SHARE на целевой роли и SaveChangesAsync
+                    alt запись успешна
+                        Writer-->>Service: User
+                        Service->>DB: COMMIT
+                        Service-->>Handler: User
+                        Handler->>Handler: UserProfileMapper.MapRegistered
+                        Handler-->>Caller: CreateUserResult с UserDto
+                    else дубль или роль недоступна
+                        Service->>Service: откат, ChangeTracker.Clear
+                        Service-->>Handler: RegistrationConflict или RegistrationRoleUnavailable
+                        Handler-->>Caller: соответствующий вариант
+                    end
+                end
+            end
+        end
+    end
+```
+
+**Зависимости обработчика.**
+
+| Зависимость | Назначение |
+|---|---|
+| `IUserRegistrationService` | проверка полномочий и атомарное создание пользователя; реализация `UserRegistrationService` |
+| `ICurrentUser` | идентификатор вызывающего из доверенных claims; реализация `CurrentUser` |
+| `TimeProvider` | момент создания учётной записи |
+
+**Результаты.** `CreateUserResult` объявлен в `CreateUserCommand.cs`:
+`UserDto`, `CreateUserResult.Unauthenticated`, `CreateUserResult.Forbidden`,
+`RegistrationConflict`, `RegistrationRoleUnavailable`.
+
+| Вариант | Когда возвращается |
+|---|---|
+| `UserDto` | пользователь с запрошенной ролью создан и транзакция зафиксирована |
+| `CreateUserResult.Unauthenticated` | `ICurrentUser.UserId` равен `null` или `Guid.Empty`; БД не затрагивается |
+| `CreateUserResult.Forbidden` | вызывающий отсутствует, неактивен, имеет не ровно одну роль или его единственная роль не `Admin`; запись не начинается |
+| `RegistrationConflict` | дубль нормализованного email или username |
+| `RegistrationRoleUnavailable` | целевая роль отсутствует, её исходное имя не совпадает с каноническим или `AddToRoleAsync` не сработал |
+
+**Ошибки валидации.** Валидатор — `CreateUserCommandValidator`. Он
+наследует таблицу сообщений из раздела [Setup](#setup--первичная-настройка-первого-администратора)
+для полей `email`, `username`, `password`, `firstName`, `lastName`,
+`patronymic` и добавляет одно правило:
+
+| Поле | Правило | Сообщение |
+|---|---|---|
+| `role` | значение должно быть известно `UserRoleExtensions.TryGetRoleName` (только `Admin` или `User`; неизвестные и составные значения отклоняются) | «Укажите одну из ролей: Admin или User.» |
+
+**Бизнес-отказы.** `Unauthenticated` — нет идентификатора вызывающего;
+`Forbidden` — нет активной записи с единственной ролью `Admin` (в том
+числе после удаления роли `Admin`); `RegistrationConflict` и
+`RegistrationRoleUnavailable` — как в `Register`. Авторизация выполняется
+раньше проверки целевой роли. При прямом вызове порта с `null`-учёткой,
+пустым `administratorId` или неизвестной ролью — стандартные
+`ArgumentNullException`/`ArgumentException`; обработчик получает уже
+проверенную команду и непустой идентификатор.
+
+**Транзакционная граница и изменяемые данные.** Явная EF-транзакция в
+`UserRegistrationService.CreateAsAdministratorAsync`. До конца транзакции
+удерживаются: `FOR UPDATE` на строке вызывающего в `identity.users`,
+`FOR SHARE OF ur, r` на его назначениях и строках ролей, `FOR SHARE` на
+строке целевой роли (в `UserAccountWriter`). Параллельные команды одного
+администратора выполняются последовательно; разные администраторы не
+блокируют друг друга. `Forbidden` возвращается до записи и не требует
+очистки контекста. При успехе в одной транзакции добавляются
+`identity.users` и `identity.user_roles`; `identity.sessions` не
+затрагивается. При любом выходе без commit — откат; `ChangeTracker.Clear()`
+выполняется в `finally`, если commit не состоялся. Доказательство удержания
+блокировок — интеграционный тест с независимым подключением.
+
+**Исходники и тесты.**
+
+- Исходники: [CreateUserCommand.cs](../Application/Features/CreateUser/CreateUserCommand.cs),
+  [CreateUserCommandHandler.cs](../Application/Features/CreateUser/CreateUserCommandHandler.cs),
+  [CreateUserCommandValidator.cs](../Application/Features/CreateUser/CreateUserCommandValidator.cs),
+  [UserRegistrationService.cs](../Infrastructure/Registration/UserRegistrationService.cs),
+  [UserAccountWriter.cs](../Infrastructure/Registration/UserAccountWriter.cs),
+  [UserRoleExtensions.cs](../Domain/Roles/UserRoleExtensions.cs).
+- Unit-тесты: [CreateUserCommandTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/CreateUser/CreateUserCommandTests.cs),
+  [CreateUserCommandHandlerTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/CreateUser/CreateUserCommandHandlerTests.cs),
+  [RegistrationPipelineTests.cs](../../../../tests/Anonymizer.Identity.Tests/Infrastructure/DependencyInjection/RegistrationPipelineTests.cs).
+- Интеграционные тесты: [IdentityRegistrationTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/IdentityRegistrationTests.cs)
+  (роли `User`/`Admin`, новый администратор, анонимный и обычный
+  пользователь, деактивированный администратор),
+  [IdentityRegistrationEdgeCaseTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/IdentityRegistrationEdgeCaseTests.cs)
+  (гонки, неверный регистр роли, отсутствие роли `Admin`, лишняя роль,
+  удержание блокировок, сбой сохранения),
+  [IdentityAuthenticationTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/IdentityAuthenticationTests.cs)
+  (реальный `CurrentUser` с доверенными claims).
+
+### Login — вход по email и паролю
+
+**Назначение.** Проверить email и пароль, убедиться в активности учётной
+записи и согласованности её ролей и профиля, затем выпустить новую
+непрозрачную серверную сессию. Сырой токен возвращается вызывающему коду в
+`LoginResult.Authenticated`; установка cookie и HTTP-ответ — задача будущего
+слоя Presentation, которого сейчас нет.
+
+**Входные данные.** `LoginCommand` (файл
+[LoginCommand.cs](../Application/Features/Login/LoginCommand.cs)):
+`LoginCommand(string? email, string? password)`. Email обрезается по краям,
+пароль сохраняется без изменений; `null` превращается в пустую строку.
+`ToString()` возвращает только `LoginCommand`.
+
+**Предусловия.**
+
+- В `identity.users` есть запись с нормализованным email, совпадающим с
+  нормализованным вводом. Регистр букв в email не важен.
+- У пользователя есть сохранённый `PasswordHash`, запись активна, профиль
+  проходит `UserProfileMapper`, назначена ровно одна известная роль.
+- Применены миграции схемы `identity`.
+
+**Контракт конвейера.**
+`IPipeline<LoginCommand, Result<LoginResult, ValidationFailed>>` →
+`ValidationDecorator<LoginCommand, LoginResult>` →
+`ValidatedCommandHandlerAdapter<LoginCommand, LoginResult>` →
+`ICommandHandler<LoginCommand, LoginResult>` (`LoginCommandHandler`).
+Валидатор — `LoginCommandValidator` (не наследует `UserCreationValidator`).
+
+**Последовательность действий.**
+
+1. `ValidationDecorator` проверяет `LoginCommandValidator`: email (обязателен,
+   не длиннее 320, корректный формат) и пароль (не пустой, не длиннее 128;
+   минимальная длина 12 на входе не проверяется).
+2. `LoginCommandHandler.HandleAsync` проверяет `command` на `null`, проверяет
+   отмену и вызывает `IUserRepository.FindByEmailAsync(command.Email, ct)`.
+   `UserRepository` нормализует email через `ILookupNormalizer.NormalizeEmail`
+   (после `EmailRules.Normalize`) и читает `AsNoTracking` по
+   `NormalizedEmail`. Возвращается снимок с `PasswordHash` и
+   `SecurityStamp` либо `null`.
+3. Обработчик **всегда** вызывает `IPasswordVerifier.VerifyAsync(user, password, ct)` —
+   и для `null`, и для найденного пользователя. Для `null` или пустого
+   `PasswordHash` выполняется проверка по фиктивному хешу с возвратом
+   `false`. При успехе хеш не переписывается.
+4. Если `user is null`, возвращается
+   `LoginResult.InvalidCredentials("Пользователь с указанным email не найден.")`.
+   Если пароль не совпал — `InvalidCredentials("Неверный пароль.")`. Если
+   `!user.CanSignIn()` (запись неактивна) —
+   `InvalidCredentials("Учётная запись деактивирована.")`. Во всех трёх
+   случаях сессия не выпускается, роли не читаются.
+5. Обработчик вызывает `IUserRepository.GetRoleNamesAsync(user.Id, ct)` и
+   передаёт снимок и имена ролей в `UserProfileMapper.Map(user, roleNames)`.
+   Нарушение (`UserProfileViolation`) превращается в `InvalidCredentials` с
+   внутренним текстом: некорректный набор ролей, отсутствие email или
+   username, отсутствие имени или фамилии, некорректное отчество.
+6. Для валидного `UserDto` вызывается `ISessionIssuer.IssueAsync(user, ct)`.
+   `SessionIssuer` проверяет аргумент и отмену, берёт момент времени из
+   `TimeProvider`, генерирует токен и хеш через `ISessionTokenService`,
+   создаёт `Session` доменной фабрикой с `SessionLifetime.Default` (12 часов).
+   Затем в явной EF-транзакции читает
+   `SELECT security_stamp FROM identity.users WHERE id = @id AND is_active FOR SHARE`.
+   Если строка отсутствует, пуста или `SecurityStamp` не равен снимку
+   `user.SecurityStamp`, возвращается `SessionIssueResult.CredentialsChanged`
+   без вставки. Иначе `ISessionRepository.AddAsync` добавляет сессию в
+   контекст, `IIdentityUnitOfWork.SaveChangesAsync` сохраняет её в
+   транзакции, выполняется `CommitAsync`, и только после commit возвращается
+   `SessionIssueResult.Issued(rawToken, expiresAtUtc)`. При `!committed` блок
+   `finally` вызывает `DetachPreparedSession(session)`: если сессия была
+   добавлена в контекст, отсоединяется только она, без `ChangeTracker.Clear()`.
+7. Обработчик читает `SessionIssueResult`: `Issued` становится
+   `LoginResult.Authenticated(dto, token, expiresAtUtc)`; `CredentialsChanged` —
+   `LoginResult.InvalidCredentials("Учётные данные изменились во время входа.")`.
+8. Внешний адаптер помещает `LoginResult` в успешный вариант
+   `Result<LoginResult, ValidationFailed>`.
+
+```mermaid
+sequenceDiagram
+    actor Caller as Вызывающий код
+    participant Pipeline as IPipeline
+    participant Validator as ValidationDecorator
+    participant Handler as LoginCommandHandler
+    participant Users as IUserRepository
+    participant Pwd as IPasswordVerifier
+    participant Mapper as UserProfileMapper
+    participant Issuer as SessionIssuer
+    participant DB as PostgreSQL
+    Caller->>Pipeline: ExecuteAsync(LoginCommand, ct)
+    Pipeline->>Validator: ExecuteAsync
+    Note over Validator: LoginCommandValidator
+    alt ошибки валидации
+        Validator-->>Caller: ValidationFailed
+    else ввод корректен
+        Validator->>Handler: HandleAsync
+        Handler->>Handler: null, отмена
+        Handler->>Users: FindByEmailAsync(email, ct)
+        Users->>DB: SELECT по normalized_email, AsNoTracking
+        DB-->>Users: снимок User или null
+        Users-->>Handler: User или null
+        Handler->>Pwd: VerifyAsync(user, password, ct)
+        Note over Pwd: для null или пустого хеша<br/>проверка по фиктивному хешу, false
+        Pwd-->>Handler: true или false
+        alt пользователь не найден, пароль неверен или запись неактивна
+            Handler-->>Caller: LoginResult.InvalidCredentials
+        else пароль верен и запись активна
+            Handler->>Users: GetRoleNamesAsync(user.Id, ct)
+            Users-->>Handler: имена ролей
+            Handler->>Mapper: Map(user, roleNames)
+            alt профиль или роли повреждены
+                Mapper-->>Handler: UserProfileViolation
+                Handler-->>Caller: LoginResult.InvalidCredentials
+            else профиль валиден
+                Mapper-->>Handler: UserDto
+                Handler->>Issuer: IssueAsync(user, ct)
+                Issuer->>Issuer: токен, SHA-256 хеш, Session.Create
+                Issuer->>DB: BEGIN
+                Issuer->>DB: SELECT security_stamp FOR SHARE
+                alt владелец удалён, неактивен или stamp изменился
+                    Issuer-->>Handler: SessionIssueResult.CredentialsChanged
+                    Handler-->>Caller: LoginResult.InvalidCredentials
+                else stamp совпал
+                    Issuer->>DB: AddAsync, SaveChangesAsync, COMMIT
+                    Issuer-->>Handler: SessionIssueResult.Issued с токеном и сроком
+                    Handler-->>Caller: LoginResult.Authenticated
+                end
+            end
+        end
+    end
+```
+
+**Зависимости обработчика.** Только три прикладных порта; транзакция,
+время, генерация токена и хеширование скрыты за `ISessionIssuer`.
+
+| Зависимость | Назначение |
+|---|---|
+| `IUserRepository` | поиск снимка пользователя по email и чтение имён ролей; реализация `UserRepository` |
+| `IPasswordVerifier` | проверка пароля по сохранённому хешу и фиктивная проверка; реализация `PasswordVerifier` |
+| `ISessionIssuer` | выпуск и атомарное сохранение сессии с проверкой `SecurityStamp`; реализация `SessionIssuer` |
+
+**Результаты.** `LoginResult` объявлен в `LoginCommand.cs`.
+
+| Вариант | Данные и когда возвращается |
+|---|---|
+| `LoginResult.Authenticated(UserDto User, string SessionToken, DateTimeOffset ExpiresAtUtc)` | пароль верен, запись активна, профиль согласован, сессия зафиксирована. `SessionToken` — сырой токен для будущей cookie; в БД хранится только хеш. `ToString()` не выводит токен, email, username и ФИО |
+| `LoginResult.InvalidCredentials(string Message)` | неизвестный email, неверный пароль, деактивированная запись, нарушение профиля или ролей, `CredentialsChanged`. `Message` — внутренняя причина без email, пароля и ФИО; будущий HTTP-слой показывает всем причинам одинаковый ответ `401 identity.invalid_credentials` без cookie |
+
+**Ошибки валидации.** Валидатор — `LoginCommandValidator`.
+
+| Поле | Правило | Сообщение |
+|---|---|---|
+| `email` | обязательно | «Укажите email.» |
+| `email` | не длиннее 320 символов | «Email не может быть длиннее 320 символов.» |
+| `email` | формат `EmailAddressAttribute`, без пробельных и управляющих символов | «Укажите корректный email.» |
+| `password` | обязательно | «Укажите пароль.» |
+| `password` | не пробельный, не длиннее 128 символов; минимальная длина не проверяется | «Пароль не может быть длиннее 128 символов.» |
+
+**Бизнес-отказы.** Все варианты — `LoginResult.InvalidCredentials` с
+безопасным внутренним текстом: «Пользователь с указанным email не найден.»,
+«Неверный пароль.», «Учётная запись деактивирована.», «Учётная запись
+содержит некорректный набор ролей.», «Учётная запись не содержит email.»,
+«Учётная запись не содержит username.», «Учётная запись не содержит имени.»,
+«Учётная запись не содержит фамилии.», «Учётная запись содержит некорректное
+отчество.», «Учётные данные изменились во время входа.». Отсутствие ролей,
+несколько ролей или неизвестная роль дают первую из причин. Технические
+исключения портов и выпуска не перехватываются.
+
+**Транзакционная граница и изменяемые данные.** Проверка пароля выполняется
+до всякой транзакции и не удерживает блокировок БД. Только выпуск сессии
+открывает явную EF-транзакцию в `SessionIssuer`: `FOR SHARE` на строке
+владельца, сравнение `SecurityStamp`, вставка в `identity.sessions`,
+`SaveChangesAsync`, commit. В БД меняется только `identity.sessions` (одна
+строка); `identity.users`, пароль и `SecurityStamp` не изменяются. Сырой
+токен в БД не попадает. При отказе до commit транзакция откатывается; если
+сессия уже была добавлена в контекст, отсоединяется только она, без
+`ChangeTracker.Clear()`. Конкурентные входы одного пользователя совместимы
+(`FOR SHARE`), разные пользователи не блокируют друг друга. Полный разбор —
+в [AUTHENTICATION.md](AUTHENTICATION.md#конкурентная-выдача-и-смена-учётных-данных).
+
+**Исходники и тесты.**
+
+- Исходники: [LoginCommand.cs](../Application/Features/Login/LoginCommand.cs),
+  [LoginCommandHandler.cs](../Application/Features/Login/LoginCommandHandler.cs),
+  [LoginCommandValidator.cs](../Application/Features/Login/LoginCommandValidator.cs),
+  [UserRepository.cs](../Infrastructure/Persistence/Repositories/UserRepository.cs),
+  [PasswordVerifier.cs](../Infrastructure/Passwords/PasswordVerifier.cs),
+  [SessionIssuer.cs](../Infrastructure/Sessions/SessionIssuer.cs),
+  [SessionTokenService.cs](../Infrastructure/Sessions/SessionTokenService.cs),
+  [Session.cs](../Domain/Sessions/Session.cs),
+  [SessionLifetime.cs](../Application/Sessions/SessionLifetime.cs).
+- Unit-тесты: [LoginCommandTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/Login/LoginCommandTests.cs),
+  [LoginCommandValidatorTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/Login/LoginCommandValidatorTests.cs),
+  [LoginValidationTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/Login/LoginValidationTests.cs),
+  [LoginCommandHandlerTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/Login/LoginCommandHandlerTests.cs),
+  [PasswordVerifierTests.cs](../../../../tests/Anonymizer.Identity.Tests/Infrastructure/Passwords/PasswordVerifierTests.cs),
+  [SessionTokenServiceTests.cs](../../../../tests/Anonymizer.Identity.Tests/Infrastructure/Sessions/SessionTokenServiceTests.cs),
+  [SessionLifetimeTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Sessions/SessionLifetimeTests.cs),
+  [SessionTokenFormatTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Sessions/SessionTokenFormatTests.cs),
+  [SessionIssueResultTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Abstractions/Authentication/SessionIssueResultTests.cs).
+- Интеграционные тесты: [IdentityAuthenticationTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/IdentityAuthenticationTests.cs)
+  (вход с реальными адаптерами, хранение только хеша, TTL 12 часов,
+  отсутствие rehash, отказы без сессий),
+  [SessionIssuerTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/SessionIssuerTests.cs)
+  (выпуск, `CredentialsChanged`, отмена, сбой, откат, конкурентные сценарии),
+  [IdentityPersistenceTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/IdentityPersistenceTests.cs)
+  (репозитории и единица работы).
+
+### GetCurrentUser — профиль текущего пользователя
+
+**Назначение.** Вернуть безопасный снимок `UserDto` текущего
+аутентифицированного пользователя по его идентификатору из доверенных
+claims. Запрос не принимает параметров: идентификатор нельзя подменить
+извне. Профиль читается из БД заново, поэтому деактивация или повреждение
+данных после аутентификации видны сразу. Сессия здесь не проверяется — это
+делает будущий HTTP-обработчик через `ISessionValidator` до формирования
+`ClaimsPrincipal`.
+
+**Входные данные.** `GetCurrentUserQuery` (файл
+[GetCurrentUserQuery.cs](../Application/Features/GetCurrentUser/GetCurrentUserQuery.cs)) —
+пустая запись без свойств.
+
+**Предусловия.**
+
+- В текущем HTTP-контексте есть аутентифицированный `ClaimsPrincipal` с
+  корректными непустыми GUID в claims `ClaimTypes.NameIdentifier` и
+  `session_id` (или тест подменил `ICurrentUser`). Без аутентификации
+  возвращается `Unauthenticated`; `SessionId` обработчиком не проверяется.
+- Пользователь с этим идентификатором существует, активен, имеет ровно одну
+  известную роль и согласованный профиль. Иначе — `ProfileUnavailable` с
+  внутренней причиной.
+
+**Контракт конвейера.** `IPipeline<GetCurrentUserQuery, GetCurrentUserResult>`
+→ `QueryHandlerAdapter<GetCurrentUserQuery, GetCurrentUserResult>` →
+`IQueryHandler<GetCurrentUserQuery, GetCurrentUserResult>`
+(`GetCurrentUserQueryHandler`). Валидатора, `ValidationDecorator` и внешнего
+`Result<..., ValidationFailed>` нет.
+
+**Последовательность действий.**
+
+1. Вызывающий код разрешает `IPipeline<GetCurrentUserQuery, GetCurrentUserResult>`
+   и вызывает `ExecuteAsync(new GetCurrentUserQuery(), ct)`. Отменённый токен
+   проверяется в обработчике до обращения к профилю.
+2. `GetCurrentUserQueryHandler.HandleAsync` проверяет `query` на `null` и
+   отмену, читает `ICurrentUser.UserId`. Если значение отсутствует, сразу
+   возвращается `GetCurrentUserResult.Unauthenticated` без обращения к БД.
+3. Иначе вызывается `IUserProfileReader.GetByIdAsync(userId, ct)`.
+   `UserProfileReader` одной `AsNoTracking`-проекцией читает пользователя и
+   подзапросом имена его ролей в `UserProfile`; `PasswordHash` и служебные
+   поля Identity не загружаются. Если записи нет — `null`.
+4. При `profile is null` возвращается
+   `ProfileUnavailable("Профиль текущего пользователя не найден.")`; при
+   `!profile.IsActive` —
+   `ProfileUnavailable("Учётная запись текущего пользователя деактивирована.")`.
+5. Для активного профиля вызывается `UserProfileMapper.Map(profile)`.
+   Успешный результат — `UserDto`. Нарушение ролей или полей переводится в
+   `ProfileUnavailable` с внутренним текстом: некорректный набор ролей,
+   отсутствие email, отсутствие username, отсутствие имени, отсутствие
+   фамилии, некорректное отчество.
+6. Технические исключения чтения (БД, EF, сеть, отмена) пробрасываются и не
+   маскируются `ProfileUnavailable`.
+
+```mermaid
+sequenceDiagram
+    actor Caller as Вызывающий код
+    participant Pipeline as IPipeline
+    participant Adapter as QueryHandlerAdapter
+    participant Handler as GetCurrentUserQueryHandler
+    participant Current as ICurrentUser
+    participant Reader as IUserProfileReader
+    participant DB as PostgreSQL
+    Caller->>Pipeline: ExecuteAsync(GetCurrentUserQuery, ct)
+    Pipeline->>Adapter: ExecuteAsync
+    Adapter->>Handler: HandleAsync
+    Handler->>Handler: null, отмена
+    Handler->>Current: UserId
+    Current-->>Handler: Guid или null
+    alt идентификатор отсутствует
+        Handler-->>Caller: GetCurrentUserResult.Unauthenticated
+    else идентификатор задан
+        Handler->>Reader: GetByIdAsync(userId, ct)
+        Reader->>DB: SELECT профиля и ролей, AsNoTracking
+        DB-->>Reader: строки или пусто
+        Reader-->>Handler: UserProfile или null
+        alt профиль не найден
+            Handler-->>Caller: ProfileUnavailable с причиной
+        else профиль деактивирован
+            Handler-->>Caller: ProfileUnavailable с причиной
+        else профиль активен
+            Handler->>Handler: UserProfileMapper.Map(profile)
+            alt роли или поля повреждены
+                Handler-->>Caller: ProfileUnavailable с причиной
+            else профиль валиден
+                Handler-->>Caller: GetCurrentUserResult с UserDto
+            end
+        end
+    end
+```
+
+**Зависимости обработчика.**
+
+| Зависимость | Назначение |
+|---|---|
+| `ICurrentUser` | идентификаторы из доверенных claims; реализация `CurrentUser` поверх `IHttpContextAccessor` |
+| `IUserProfileReader` | чтение профиля и ролей без отслеживания; реализация `UserProfileReader` |
+
+**Результаты.** `GetCurrentUserResult` объявлен в `GetCurrentUserQuery.cs` и
+содержит `UserDto`, `Unauthenticated` и `ProfileUnavailable(string Message)`.
+Внешней обёртки `Result` нет.
+
+| Вариант | Когда возвращается |
+|---|---|
+| `UserDto` | пользователь найден, активен, профиль и роль согласованы |
+| `GetCurrentUserResult.Unauthenticated` | `ICurrentUser.UserId` отсутствует |
+| `GetCurrentUserResult.ProfileUnavailable(Message)` | профиль не найден, деактивирован, роли или обязательные поля повреждены; `Message` — внутренняя причина без персональных данных |
+
+**Ошибки валидации.** Отсутствуют: валидатора у запроса нет,
+`ValidationFailed` не формируется.
+
+**Бизнес-отказы.** `Unauthenticated` и `ProfileUnavailable`. Будущий
+HTTP-слой должен логировать `ProfileUnavailable.Message` без персональных
+данных и отдавать клиенту тот же общий ответ `401 identity.unauthenticated`,
+что и для `Unauthenticated`, чтобы не раскрывать существование и состояние
+пользователя. В текущем коде HTTP-слоя и логирования нет.
+
+**Транзакционная граница и изменяемые данные.** Только чтение
+`AsNoTracking`; транзакция не открывается, `ChangeTracker` остаётся пустым,
+данные не изменяются. Деактивация или смена ролей, зафиксированные другим
+контекстом, видны при следующем запросе.
+
+**Исходники и тесты.**
+
+- Исходники: [GetCurrentUserQuery.cs](../Application/Features/GetCurrentUser/GetCurrentUserQuery.cs),
+  [GetCurrentUserQueryHandler.cs](../Application/Features/GetCurrentUser/GetCurrentUserQueryHandler.cs),
+  [IUserProfileReader.cs](../Application/Abstractions/Persistence/IUserProfileReader.cs),
+  [UserProfileReader.cs](../Infrastructure/Persistence/Repositories/UserProfileReader.cs),
+  [UserProfile.cs](../Application/Users/Profiles/UserProfile.cs),
+  [CurrentUser.cs](../Infrastructure/Authentication/CurrentUser.cs),
+  [IdentityClaimTypes.cs](../Infrastructure/Authentication/IdentityClaimTypes.cs).
+- Unit-тесты: [GetCurrentUserQueryHandlerTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/GetCurrentUser/GetCurrentUserQueryHandlerTests.cs),
+  [UserProfileMapperTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Users/Profiles/UserProfileMapperTests.cs),
+  [UserDtoTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Users/Profiles/UserDtoTests.cs),
+  [UserProfileTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Users/Profiles/UserProfileTests.cs),
+  [CurrentUserTests.cs](../../../../tests/Anonymizer.Identity.Tests/Infrastructure/Authentication/CurrentUserTests.cs),
+  [IdentityServiceCollectionExtensionsTests.cs](../../../../tests/Anonymizer.Identity.Tests/Infrastructure/DependencyInjection/IdentityServiceCollectionExtensionsTests.cs).
+- Интеграционные тесты: [IdentityAuthenticationTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/IdentityAuthenticationTests.cs)
+  (`GetCurrentUser_WithTrustedClaims_ReturnsProfileDto`),
+  [IdentityPersistenceTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/IdentityPersistenceTests.cs)
+  (чтение профиля без хеша пароля и отслеживания),
+  [SessionValidatorTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/SessionValidatorTests.cs)
+  (валидатор сессии не заполняет `ICurrentUser`).
+
+## Запланированные сценарии
+
+Ни один из сценариев ниже **не реализован**: в модуле нет соответствующих
+команд, запросов, обработчиков, портов, валидаторов, HTTP-эндпоинтов и
+отдельных тестов этих сценариев. Для конкурентного поведения выпуска сессии
+интеграционные тесты используют прямые вызовы репозитория и SQL как модель
+будущей смены пароля, а не как готовый сценарий. Описание ниже фиксирует
+назначение, границы и обязательный порядок действий, чтобы будущая
+реализация не нарушила уже действующие гарантии.
+
+| Сценарий | Назначение | Границы и опора на существующее |
+|---|---|---|
+| Logout | завершить только текущую сессию и удалить cookie | будущий HTTP-слой читает cookie и знает `SessionId`; доменный `Session.Revoke(now)` и отслеживаемая загрузка через `ISessionRepository.FindByIdAsync` + `IIdentityUnitOfWork.SaveChangesAsync` уже готовы, но обработчика нет |
+| LogoutAll | завершить все активные сессии пользователя | нужен отзыв всех строк `identity.sessions` пользователя; отдельного порта и команды нет; cookie текущей сессии также удаляется на HTTP-границе |
+| ChangePassword | сменить пароль аутентифицированного пользователя с проверкой текущего | нужны проверка текущего пароля через `IPasswordVerifier`, новое хеширование через Identity и одна транзакция с блокировкой строки пользователя, обновлением `security_stamp`/`password_hash` и отзывом всех сессий; не реализовано |
+| RequestEmailConfirmation | запросить подтверждение email | нет SMTP, шаблонов, одноразового токена и команды; поле `email_confirmed` в схеме есть, но сценарий его не использует |
+| ConfirmEmail | подтвердить email по одноразовому токену | нет генерации/проверки токена, команды и HTTP-эндпоинта; таблица `identity.user_tokens` в срезе не используется |
+| RequestPasswordReset | запросить сброс забытого пароля | нет SMTP, одноразового токена, ограничения частоты и команды; ответ не должен раскрывать существование email |
+| ResetPassword | установить новый пароль по одноразовому токену | нужны проверка токена, новая транзакция с блокировкой строки пользователя, обновлением `password_hash`/`security_stamp` и отзывом всех сессий; не реализовано |
+
+### Logout
+
+Назначение — отозвать только текущую серверную сессию
+(`revoked_at_utc = now`) и удалить cookie на HTTP-границе. Сессии того же
+пользователя в других браузерах продолжают действовать до истечения
+абсолютного срока. Доменный метод `Session.Revoke(DateTimeOffset)` уже
+реализован и идемпотентен, но команды `Logout`, обработчика, HTTP-эндпоинта
+и удаления cookie нет. Предполагаемая опора — `ISessionRepository.FindByIdAsync`
+(отслеживаемая сущность), доменный `Revoke` и `IIdentityUnitOfWork.SaveChangesAsync`
+в транзакции инфраструктурного сценария.
+
+### LogoutAll
+
+Назначение — отозвать все активные сессии пользователя, включая текущую, и
+удалить cookie. В отличие от `Logout`, затрагивает все строки
+`identity.sessions` с `user_id` пользователя и `revoked_at_utc IS NULL`.
+Отдельного порта, команды или массового обновления в модуле нет.
+Потребуется атомарное обновление в транзакции; при отзыве всех сессий
+следует учитывать конкурентную выдачу новой сессии (см. порядок ниже).
+
+### ChangePassword
+
+Назначение — аутентифицированный пользователь меняет пароль, зная текущий:
+проверить текущий пароль, захешировать новый средствами
+`IPasswordHasher<User>`/Identity, обновить `password_hash` и
+`security_stamp`, отозвать все сессии пользователя и только затем
+зафиксировать транзакцию. Команда, валидатор нового пароля по политике
+создания, порт и HTTP-эндпоинт не реализованы. Проверка текущего пароля
+должна выполняться до открытия транзакции записи, как и в `Login`, чтобы не
+удерживать блокировку на время хеширования/проверки.
+
+Обязательный транзакционный порядок для будущей реализации (в одной
+транзакции, владелец — инфраструктурный сценарий):
+
+1. Проверить текущий пароль по актуальному хешу (вне транзакции записи).
+2. Открыть транзакцию и взять блокировку строки пользователя на запись:
+   `UPDATE identity.users SET password_hash = ..., security_stamp = ... WHERE id = @id`
+   либо предварительный `SELECT ... FOR UPDATE` той же строки в этой же
+   транзакции. Обычный `UPDATE` строки несовместим с `FOR SHARE`, который
+   удерживает `SessionIssuer`.
+3. Установить новый `password_hash`, новый `security_stamp` (не оставлять
+   прежний) и при необходимости обновить `concurrency_stamp`.
+4. В той же транзакции отозвать **все** сессии пользователя:
+   `UPDATE identity.sessions SET revoked_at_utc = @now WHERE user_id = @id AND revoked_at_utc IS NULL`.
+   Отзыв всех сессий обязателен: `SessionValidator` не сравнивает
+   `SecurityStamp` и до отзыва продолжит принимать уже выданные сессии, пока
+   они не истекут.
+5. Зафиксировать транзакцию. Только после commit сообщать об успехе.
+
+Два возможных порядка при конкуренции со входом:
+
+- **Смена пароля получила блокировку первой.** Вход ждёт на `FOR SHARE` в
+  `SessionIssuer`. После commit смены вход читает новую строку: если
+  `SecurityStamp` изменился, снимок `user.SecurityStamp` из старого чтения
+  не совпадёт и будет возвращён `CredentialsChanged`; если запись
+  деактивирована или удалена — тоже `CredentialsChanged`. Новая сессия по
+  старому паролю не создаётся, в `identity.sessions` не появляется строка.
+- **Вход получил `FOR SHARE` первым.** `SessionIssuer` вставляет и
+  фиксирует сессию; смена пароля ждёт освобождения разделяемой блокировки,
+  затем получает блокировку записи и в своей транзакции отзывает все
+  активные сессии пользователя, включая только что зафиксированную
+  конкурентную. После завершения смены активных сессий по старому паролю не
+  остаётся. Уже выданный токен может быть возвращён вызывающему коду входа,
+  но при первой же проверке `SessionValidator` увидит `revoked_at_utc` и
+  откажет.
+
+### RequestEmailConfirmation
+
+Назначение — запросить подтверждение email: сгенерировать одноразовый токен с
+ограниченным сроком, сохранить его хеш, отправить письмо по SMTP и вернуть
+асимметричный ответ, не раскрывающий существование адреса. Сценарий **не
+реализован**: нет команды, порта, SMTP-адаптера, шаблонов писем, генерации и
+проверки токенов, HTTP-эндпоинта и ограничения частоты запросов. Поле
+`identity.users.email_confirmed` и таблица `identity.user_tokens` существуют
+как часть стандартной схемы Identity, но этим сценарием не используются;
+таблица сейчас пуста.
+
+### ConfirmEmail
+
+Назначение — подтвердить владение адресом по одноразовому токену из письма и
+установить `email_confirmed`. Сценарий **не реализован**: нет команды,
+обработчика, проверки и погашения токена, HTTP-эндпоинта и тестов. Поле
+`email_confirmed` и таблица `user_tokens` зарезервированы стандартной схемой
+Identity и не задействованы кодом модуля.
+
+### RequestPasswordReset
+
+Назначение — запросить сброс забытого пароля по email: создать одноразовый
+токен с ограниченным сроком, сохранить только его хеш, отправить письмо и
+ответить одинаково независимо от существования адреса. Сценарий **не
+реализован**: нет команды, порта, SMTP, защиты от перебора и ограничения
+частоты запросов. Токен сброса в будущем должен быть одноразовым и храниться
+только в виде хеша.
+
+### ResetPassword
+
+Назначение — установить новый пароль по действующему одноразовому токену,
+погасить токен и отозвать все сессии пользователя. Сценарий **не
+реализован**: нет команды, порта, HTTP-эндпоинта и тестов сценария. Для него
+действует тот же обязательный порядок, что и для `ChangePassword`: проверить
+и погасить одноразовый токен и обновить `password_hash`, `security_stamp` и
+отозвать все активные сессии пользователя в одной транзакции с блокировкой
+строки пользователя на запись. Два порядка конкуренции со входом совпадают с
+описанными в разделе [ChangePassword](#changepassword): получившая блокировку
+первой смена делает так, что вход после ожидания видит новый
+`security_stamp` и возвращает `CredentialsChanged`; вход, зафиксировавший
+сессию раньше, получает её отозванной в транзакции сброса. Без отзыва всех
+сессий старые токены оставались бы действительными до истечения 12-часового
+срока.

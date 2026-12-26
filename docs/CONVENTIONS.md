@@ -59,13 +59,18 @@
   `RegisterCommand.cs` — команду и `RegisterResult`; `CreateUserCommand.cs` —
   команду и `CreateUserResult`; `IUserRegistrationService.cs` — порт,
   `SelfRegistrationResult` и `AdministrativeUserCreationResult`;
-  `IUserProfileReader.cs` — порт и `UserProfile`), а также вложенные в
-  конкретный union кейсы. Общие типы результатов лежат отдельными файлами по
-  правилу имени: ``Result`2.cs``, `OperationError.cs`, `Unit.cs`,
-  `ValidationFailed.cs`, `FieldError.cs`, `ValidationFailedExtensions.cs`.
-  Общие кейсы `RegistrationConflict` и `RegistrationRoleUnavailable` для
-  union регистрации — отдельные `sealed record` в `Application/Common`
-  модуля `Identity`.
+  `ISessionIssuer.cs` — порт, `SessionIssueResult`, `SessionIssueResult.Issued`
+  и `SessionIssueResult.CredentialsChanged`; `ISessionValidator.cs` — порт и
+  `ValidatedSession`), а также вложенные в конкретный union кейсы. Общие типы
+  результатов лежат отдельными файлами по правилу имени: ``Result`2.cs``,
+  `OperationError.cs`, `Unit.cs`, `ValidationFailed.cs`, `FieldError.cs`,
+  `ValidationFailedExtensions.cs`. Общие кейсы `RegistrationConflict` и
+  `RegistrationRoleUnavailable` для union регистрации — отдельные
+  `sealed record` в `Application/Users/Creation` модуля `Identity`; `UserDto`,
+  `UserProfile`, `UserProfileMapper` и `UserProfileViolation` лежат в
+  `Application/Users/Profiles`, а `IUserProfileReader` — в
+  `Application/Abstractions/Persistence`. Каталога `Application/Common` в
+  модуле нет: общие компоненты сгруппированы по назначению.
 - Предпочитать `sealed`, если наследование не предусмотрено.
 - Предпочитать неизменяемые типы для состояния домена.
 - Использовать `CancellationToken` для любой операции, которая может занять
@@ -188,7 +193,8 @@ RegistrationRoleUnavailable)` в `RegisterCommand.cs`;
 CreateUserResult.Forbidden, RegistrationConflict,
 RegistrationRoleUnavailable)` в `CreateUserCommand.cs`;
 `LoginResult(LoginResult.Authenticated, LoginResult.InvalidCredentials)`
-в `LoginCommand.cs`.
+в `LoginCommand.cs`; `SessionIssueResult(SessionIssueResult.Issued,
+SessionIssueResult.CredentialsChanged)` в `ISessionIssuer.cs`.
 
 `ValidationFailed` не входит в эти бизнес-union. Для валидируемых Setup,
 Register, CreateUser и Login внешний результат —
@@ -209,6 +215,15 @@ Register, CreateUser и Login внешний результат —
 отдельная согласованная задача. `Outcome` с третьим слотом валидации,
 `Ok<T>`/`Err<E>`, `AppResult<T>`, `IsSuccess`-обёртки и `using static` для
 результатов не вводятся.
+
+`ISessionValidator.ValidateAsync` возвращает штатный
+`Result<ValidatedSession, OperationError>` с кодом
+`IdentityErrorCodes.InvalidSession` (`identity.invalid_session`), а не
+отдельный union: у операции один безопасный отказ. `ValidatedSession`
+содержит только `UserId` и `SessionId`. `ISessionIssuer.IssueAsync` возвращает
+конкретный `SessionIssueResult`: успешный `Issued(Token, ExpiresAtUtc)` или
+`CredentialsChanged`; сырой токен не входит в `ToString()` ни `Issued`, ни
+`LoginResult.Authenticated`.
 
 ### Ожидаемый исход или исключение
 
@@ -361,8 +376,18 @@ return result switch
   `InvalidOperationException`. Обработчики, адаптеры, валидаторы и конвейеры —
   scoped; `TimeProvider` регистрируется singleton через `TryAddSingleton`.
 - `IIdentityUnitOfWork` — локальный модульный порт сохранения Identity, а не
-  общий UnitOfWork. Он остаётся зависимостью бизнес-обработчика Login и
-  вызывается после подготовки сессии репозиторием.
+  общий UnitOfWork. Он содержит только `SaveChangesAsync`: в `Identity` это
+  тонкая обёртка над `IdentityDbContext.SaveChangesAsync`. Методы конкретных
+  бизнес-сценариев («сохранить вход», «выпустить сессию» и подобные) в
+  единицу работы не добавляются. Транзакция, `FOR SHARE` по строке владельца, проверка
+  `SecurityStamp`, добавление сессии через `ISessionRepository.AddAsync`,
+  сохранение через `IIdentityUnitOfWork.SaveChangesAsync` и `CommitAsync`
+  находятся в инфраструктурном `SessionIssuer`.
+- `LoginCommandHandler` зависит ровно от трёх портов: `IUserRepository`,
+  `IPasswordVerifier` и `ISessionIssuer`. Генерация токена, хеширование,
+  создание `Session`, срок жизни, транзакция и проверка конкурентной смены
+  учётных данных остаются в инфраструктуре за `ISessionIssuer`; обработчик не
+  знает `TimeProvider`, срок жизни сессии, `DbContext` и HTTP.
 
 ## Модули и зависимости
 
@@ -393,8 +418,69 @@ return result switch
   Dapper допустим только после бенчмарка для конкретного горячего пути.
 - Новые NuGet-пакеты добавляются осознанно и с одобрения мейнтейнера.
 - У каждого модуля есть короткий `README.md`; при изменении границ,
-  контрактов или схемы он обновляется в том же изменении. README слоёв по
-  умолчанию не ведутся.
+  контрактов или схемы он обновляется в том же изменении. У реализованного
+  модуля `README.md` служит навигацией, а подробная документация по
+  архитектуре и сценариям лежит в `docs/` модуля. README слоёв по умолчанию
+  не ведутся.
+
+### Документация, данные и эволюция модуля
+
+Эти правила обязательны для агентов и проверяются на ревью:
+
+- **Документация модуля.** Каждый реализованный модуль имеет `README.md` с
+  навигацией и подробную документацию в `docs/`: архитектура и слои,
+  сценарии, аутентификация, модель данных, карта классов и тесты. При
+  изменении архитектуры, зависимостей или поведения агент обязан
+  актуализировать соответствующую документацию модуля в том же изменении.
+  Пример Identity — `src/Modules/Identity/Identity/README.md` и
+  `src/Modules/Identity/Identity/docs/*.md`.
+- **Соответствие коду.** Карта классов, диаграммы и README соответствуют
+  фактическому коду. Описание целевой архитектуры явно помечается как план;
+  устаревшие утверждения о текущем состоянии заменяются, а не остаются рядом
+  с новыми.
+- **Единица работы.** `IUnitOfWork` модуля не содержит методов конкретных
+  бизнес-сценариев. В Identity `IIdentityUnitOfWork` умеет только
+  `SaveChangesAsync`; «сохранить вход», «выпустить сессию» и т. п. — не
+  методы единицы работы. Транзакции, блокировки и проверки конкурентности
+  выполняет инфраструктурный сервис сценария.
+- **Изменение сущностей в EF Core.** Отслеживаемую сущность изменяют через
+  доменный метод (например, `Session.Revoke`), после чего вызывают
+  сохранение (`IIdentityUnitOfWork.SaveChangesAsync`). Присваивание полей в
+  обход домена и `Update(entity)` для сценариев изменения не используются:
+  репозиторий `FindByIdAsync` возвращает отслеживаемую сущность именно для
+  этого.
+- **Чтение в EF Core.** Запросы чтения избегают ненужного отслеживания:
+  `AsNoTracking()` и/или проекции только необходимых полей. Отслеживание
+  оправдано, когда сущность будет изменена доменным методом и сохранена;
+  для проверки, отображения и DTO оно не нужно.
+- **Группировка по назначению.** Общие компоненты модуля группируются по
+  назначению (`Users/Creation`, `Users/Profiles`,
+  `Abstractions/Authentication`, `Abstractions/Persistence`,
+  `Abstractions/Services`, `Sessions`), а не складываются в один общий
+  каталог. Бесконтрольно разрастающиеся `Common` и `Helpers` не создаются:
+  если каталог перестал выражать одну тему, компоненты перегруппируются.
+- **Обратная совместимость правил.** При усилении правил создания новых
+  данных отдельно учитывается обратная совместимость с уже созданными
+  записями. Нельзя ужесточать правило чтения/входа так, чтобы существующие
+  данные перестали проверяться. Пример — `PasswordPolicy`: создание требует
+  12–128 символов, а вход допускает любой непустой пароль до 128 символов,
+  чтобы ранее созданные короткие пароли доходили до проверки хеша; устаревший
+  хеш (`SuccessRehashNeeded`) подтверждает вход, но не обновляется неявно.
+- **Оптимизации по измерению.** Оптимизация производительности выполняется
+  только после измерения: BenchmarkDotNet или нагрузочный тест, базовая
+  линия, одинаковый стенд и корпус, сравнение до/после. Без чисел изменение
+  не считается оптимизацией. Пример — выбор реализации `PersonNameRules` по
+  замерам в `src/benchmarks/Anonymizer.Identity.Benchmarks` (внедрён
+  `FastPath`) с описанием в README проекта.
+- **Тонкие прикладные обработчики.** Прикладные обработчики остаются
+  небольшими и делегируют специализированную инфраструктурную работу
+  соответствующим портам: `IPasswordVerifier` — проверку и фиктивную
+  проверку пароля, `ISessionIssuer` — выпуск и атомарное сохранение сессии,
+  `IUserRegistrationService` — атомарную запись учётной записи,
+  `ICurrentUser` — чтение идентификаторов из доверенных claims;
+  `ISessionValidator` — проверка токена для будущего HTTP-обработчика
+  аутентификации. Обработчик не открывает транзакции, не генерирует токены и
+  хеши, не работает с `DbContext`, cookie и `HttpContext`.
 
 ## TypeScript и React
 
@@ -463,7 +549,10 @@ return result switch
 - Баг-репорт получает фикстуру, воспроизводящую его.
 - Оптимизировать только после замера. Для горячих путей нужна базовая
   линия BenchmarkDotNet или нагрузочного теста и сравнение на одинаковом
-  стенде и корпусе.
+  стенде и корпусе. Бенчмарки лежат в `src/benchmarks/<Проект>` и имеют
+  `README.md` с вариантами, командами запуска и измеренными результатами
+  (`MemoryDiagnoser`, конфигурация `Release`); результаты не выдумываются и
+  не переносятся из другого стенда.
 
 ## Git и ревью
 
@@ -483,4 +572,13 @@ return result switch
 - Обновлять `docs/ARCHITECTURE.md`, когда меняются границы модулей или поток
   данных.
 - Не добавлять новый файл документации, если достаточно раздела в
-  существующем. README модуля обязателен и краток.
+  существующем. README модуля обязателен и краток как навигация; подробности
+  по архитектуре и сценариям ведутся в `docs/` модуля.
+- У реализованного модуля есть и README с навигацией, и подробная документация
+  по архитектуре и сценариям. При изменении архитектуры, зависимостей или
+  поведения агент актуализирует соответствующую документацию модуля в том же
+  изменении.
+- Карта классов и диаграммы должны соответствовать фактическому коду. Если
+  тип переехал или изменился контракт, обновляются карта кода, документация
+  модуля и затронутые ADR/статус; целевое и реализованное состояние явно
+  различаются.

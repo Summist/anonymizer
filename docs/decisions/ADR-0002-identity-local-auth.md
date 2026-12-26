@@ -484,3 +484,306 @@ xunit 2.9.3, Test SDK 18.13.0.
   транзакции остаются на EF `DbContext`.
 - Стратегия очистки истёкших сессий и ограничение числа активных сессий.
 - Обновление `THIRD_PARTY_NOTICES.md` под новые runtime-зависимости.
+
+## Актуализация от 2026-12-26 (T-0006): рефакторинг Identity, серверные сессии и проверка паролей
+
+Настоящий раздел — **дополнение к истории решения, а не её переписывание**.
+Разделы выше сохранены как принятые ранее; всё, что в них говорится об
+отсутствии production-адаптеров `ICurrentUser`, портов входа и сессий,
+относится к предыдущему срезу. Ниже зафиксировано фактическое состояние
+ветки T-0006; при расхождении с прежними формулировками приоритет имеет этот
+раздел. Общая структура и правила конвейера — в
+[ADR-0004](ADR-0004-cqrs-validation-pipeline.md), снимок решения — в
+[ADR-0000](ADR-0000-current-solution.md), подробности — в
+[документации модуля](../../src/Modules/Identity/Identity/README.md).
+
+### Что реализовано, а что остаётся целевой архитектурой
+
+- Реализованы production-адаптеры портов `ICurrentUser`, `IPasswordVerifier`,
+  `ISessionTokenService`, `ISessionIssuer`, `ISessionValidator`,
+  `IUserRepository`, `ISessionRepository`, `IUserProfileReader`,
+  `IIdentityUnitOfWork`; `Login`, `GetCurrentUser`, `Setup`, `Register` и
+  `CreateUser` разрешаются из `AddIdentityModule`.
+- **Не реализованы** и остаются планом: `SessionAuthenticationHandler`
+  (ASP.NET Core `AuthenticationHandler`), HTTP-эндпоинты и `Presentation`,
+  cookie-аутентификация, CSRF/Antiforgery, JWT/Bearer, `Logout`/`LogoutAll`,
+  смена и восстановление пароля, подтверждение email и SMTP, аудит, rate
+  limiting/lockout, очистка сессий. `Web.Api` по-прежнему не подключает
+  `AddIdentityModule`. Разделы «Сессии» (п. 5), «CSRF» (п. 8) и «HTTP API»
+  (п. 9) выше описывают целевой контракт этих будущих этапов, а не текущий
+  код.
+
+### Application: группировка по назначению и контракты
+
+- Каталог `Application/Common` удалён. Общие компоненты сгруппированы по
+  назначению: `Application/Users/Creation` (`UserAccountInput`,
+  `UserCreationValidator<TCommand>`, `RegistrationConflict`,
+  `RegistrationRoleUnavailable`), `Application/Users/Profiles` (`UserDto`,
+  `UserProfile` в отдельном файле, `UserProfileMapper`,
+  `UserProfileViolation`), `Application/Abstractions/Authentication`,
+  `Application/Abstractions/Persistence`,
+  `Application/Abstractions/Services` и `Application/Sessions`
+  (`SessionLifetime`, `SessionTokenFormat`). `Application` не зависит от EF
+  Core, `DbContext`, `HttpContext`, `ClaimsPrincipal`,
+  `IHttpContextAccessor` и `Infrastructure`.
+- `ICurrentUser` остался простым: `Guid? UserId`, `Guid? SessionId`.
+  `ISessionAuthenticator` удалён.
+- `ISessionIssuer` (`Application/Abstractions/Authentication`) возвращает
+  `Task<SessionIssueResult>`. `SessionIssueResult` — конкретный
+  `public readonly union` с вариантами `Issued(string Token,
+  DateTimeOffset ExpiresAtUtc)` и `CredentialsChanged`; `Issued.ToString()`
+  не содержит сырой токен. Токен является секретом и возвращается только в
+  `Issued` после фиксации транзакции; в БД хранится лишь его хеш.
+- `ISessionValidator` возвращает
+  `Task<Result<ValidatedSession, OperationError>>`; `ValidatedSession(Guid
+  UserId, Guid SessionId)` содержит только проверенные идентификаторы. Это
+  штатный `Result<TValue, TError>`, а не новый union; единственный отказ
+  несёт код `IdentityErrorCodes.InvalidSession = "identity.invalid_session"`
+  и безопасное сообщение без причины и данных запроса.
+- `ISessionTokenService` (`Issue()` / `Hash(string)`) остаётся портом
+  генерации токена и вычисления хеша; `SessionTokenFormat` задаёт длину 43
+  символа base64url без дополнения и проверку формата; `SessionLifetime.Default`
+  равен 12 часам.
+- `LoginCommandHandler` зависит ровно от трёх портов: `IUserRepository`,
+  `IPasswordVerifier`, `ISessionIssuer`. Последовательность: поиск по email →
+  `VerifyAsync` (всегда, включая фиктивную проверку для неизвестного email) →
+  `InvalidCredentials` при неизвестном пользователе, неверном пароле,
+  неактивной записи или повреждённом профиле → `GetRoleNamesAsync` →
+  `UserProfileMapper.Map` → `ISessionIssuer.IssueAsync` →
+  `LoginResult.Authenticated` либо `InvalidCredentials("Учётные данные
+  изменились во время входа.")` для `CredentialsChanged`. Обработчик не
+  генерирует токен и хеш, не создаёт сессию, не открывает транзакции, не
+  сохраняет данные и не знает `TimeProvider`, срок жизни, валидацию и HTTP.
+  Внешний контракт `IPipeline<LoginCommand, Result<LoginResult,
+  ValidationFailed>>` сохранён.
+
+### Единица работы и репозитории
+
+- `IIdentityUnitOfWork` содержит только
+  `Task SaveChangesAsync(CancellationToken)`. Метод `TrySaveLoginAsync`
+  удалён: единица работы больше не содержит методов конкретных
+  бизнес-сценариев. `IdentityUnitOfWork` — тонкая обёртка над
+  `IdentityDbContext.SaveChangesAsync`; транзакции, блокировки и проверки
+  конкурентности принадлежат инфраструктурным сервисам (`SessionIssuer`,
+  `InitialSetupService`, `UserRegistrationService`), а не единице работы.
+- Конкурентная проверка `SecurityStamp` перенесена в `SessionIssuer`
+  (`Infrastructure/Sessions`): только он открывает локальную транзакцию,
+  берёт `FOR SHARE` по строке владельца, сравнивает отметку безопасности,
+  добавляет сессию и фиксирует изменения.
+- `ISessionRepository` содержит только `AddAsync` и `FindByIdAsync`.
+  `AddAsync` лишь добавляет сущность в контекст; `FindByIdAsync` намеренно
+  возвращает отслеживаемую сессию для будущего сценария отзыва: загрузить,
+  вызвать доменный `Session.Revoke` и сохранить через
+  `IIdentityUnitOfWork.SaveChangesAsync`. `UpdateAsync` и
+  `FindByTokenHashAsync` удалены: проверка сессии использует
+  специализированную проекцию `SessionValidator`, а неиспользуемые методы
+  репозитория не сохраняются.
+- `SessionRepository`, `UserRepository` и `UserProfileReader` находятся в
+  `Infrastructure/Persistence/Repositories`; `IdentityUnitOfWork` и
+  `IdentityDbContext` — в `Infrastructure/Persistence`.
+  `UserRepository.FindByEmailAsync` читает `AsNoTracking`-снимок по
+  нормализованному email, `GetRoleNamesAsync` — проекцию имён ролей без
+  отслеживания; `UserProfileReader.GetByIdAsync` — `AsNoTracking`-проекцию
+  профиля и ролей без `PasswordHash` и служебных полей.
+
+### `SessionIssuer`: выпуск и атомарное сохранение сессии
+
+- `SessionIssuer` (`internal`, scoped) зависит от `IdentityDbContext`,
+  `ISessionTokenService`, `ISessionRepository`, `IIdentityUnitOfWork` и
+  `TimeProvider`. Порядок `IssueAsync`:
+  1. проверка аргумента и отмены. Если `ChangeTracker.HasChanges()`,
+     выбрасывается `InvalidOperationException` до выпуска токена, изменения
+     остаются у вызывающего кода. Затем берётся один момент времени
+     `_clock.GetUtcNow()`; генерация сырого токена и его хеша;
+     `Session.Create(user.Id, tokenHash, createdAtUtc,
+     SessionLifetime.Default)` (абсолютный срок 12 часов); отказ доменной
+     фабрики на данных порта — `InvalidOperationException`;
+  2. проверка отмены; открытие локальной EF-транзакции
+     (`Database.BeginTransactionAsync`);
+  3. запрос
+     `SELECT security_stamp AS "Value" FROM identity.users WHERE id = @id AND is_active FOR SHARE`;
+     если строка не найдена, отметка пуста или не совпадает со снимком
+     `user.SecurityStamp` — возврат `SessionIssueResult.CredentialsChanged`
+     без добавления сессии (транзакция не фиксируется);
+  4. проверка отмены; `ISessionRepository.AddAsync(session, ct)` (сущность
+     только добавляется в контекст); проверка отмены;
+     `IIdentityUnitOfWork.SaveChangesAsync(ct)`; проверка отмены;
+     `transaction.CommitAsync(ct)`;
+  5. только после успешной фиксации возвращается
+     `SessionIssueResult.Issued(rawToken, session.ExpiresAtUtc)`. Сбой до
+     начала фиксации приводит к откату. При потере связи во время фиксации
+     результат в базе может быть неизвестен, токен не выдаётся.
+- При отказе, отмене или техническом сбое после подготовки сущности
+  `finally` отсоединяет **только** подготовленную этим вызовом `Session`
+  (`_context.Entry(session).State = EntityState.Detached`, если состояние не
+  `Detached`). `ChangeTracker.Clear()` не используется: остальные
+  отслеживаемые сущности контекста остаются доступны. После подтверждённого
+  отката выпуск можно повторить в том же контексте.
+- `FOR SHARE` по строке владельца совместим с параллельными входами того же
+  пользователя, не блокирует других пользователей и несовместим с
+  конкурентным `UPDATE` строки при смене пароля. Смена пароля обязана в той
+  же транзакции обновить `security_stamp` и отозвать все сессии
+  пользователя (порядок — ниже).
+
+### `SessionValidator`: проверка токена по актуальному состоянию
+
+- `SessionValidator` (`internal`, scoped) зависит от `IdentityDbContext`,
+  `ISessionTokenService` и `TimeProvider`. Отмена проверяется до любых
+  действий и после чтения. Формат токена проверяется через
+  `SessionTokenFormat.IsValid` (43 символа base64url; `null`, пустая строка,
+  неверная длина или недопустимый символ отклоняются) до хеширования и
+  запроса к БД. Хеш вычисляется тем же `ISessionTokenService.Hash`.
+- Чтение — один запрос `JOIN` с `AsNoTracking`:
+  `Session` + `OwnerIsActive = user.IsActive`; `PasswordHash` и поля профиля
+  не загружаются. Сессия действительна, только если строка найдена, владелец
+  активен и `session.IsActiveAt(_clock.GetUtcNow())` истинно, то есть
+  `RevokedAtUtc is null && now < ExpiresAtUtc`. При любом несоответствии
+  возвращается один и тот же `OperationError(InvalidSession,
+  "Сессия недействительна.")`; неизвестный корректный токен неотличим от
+  отозванного, истёкшего или неактивного владельца.
+- Успех — `ValidatedSession(candidate.Session.UserId,
+  candidate.Session.Id)`. Валидатор не сохраняет личность, не меняет
+  `HttpContext`, не работает с cookie, не обращается к `ICurrentUser`.
+  Благодаря `AsNoTracking` и чтению из БД на каждый вызов изменения сессии
+  или пользователя другим контекстом (отзыв, истечение, деактивация) видны
+  при следующей проверке.
+
+### `CurrentUser` и claims
+
+- `CurrentUser` (`Infrastructure/Authentication`, `internal`, scoped) —
+  адаптер `ICurrentUser` над `IHttpContextAccessor`; в
+  `AddIdentityModule` добавлен `AddHttpContextAccessor()`. Адаптер читает
+  только основную `ClaimsIdentity` из `HttpContext.User.Identity`. Значения
+  из дополнительных личностей не используются. При отсутствии контекста,
+  основной аутентифицированной личности, нужного утверждения или
+  повреждённом значении возвращается `null`. Claim пользователя —
+  `IdentityClaimTypes.UserId = ClaimTypes.NameIdentifier`, claim сессии —
+  `IdentityClaimTypes.SessionId = "session_id"`; значение должно быть
+  корректным непустым `Guid` (`Guid.TryParse` и `!= Guid.Empty`).
+- `CurrentUser` не обращается к БД, не проверяет токены, не работает с
+  cookie, не кеширует значения (каждый доступ читает текущий контекст), не
+  имеет публичных setter-ов и методов инициализации. `Application` и
+  `Domain` не ссылаются на `HttpContext`, `ClaimsPrincipal` и
+  `IHttpContextAccessor`; единственное упоминание — XML-документация
+  `ICurrentUser` о будущем внешнем слое.
+- `SessionAuthenticationHandler` пока не реализован. Целевая схема: будущий
+  обработчик аутентификации в `Infrastructure/Authentication` вызывает
+  `ISessionValidator` для токена из cookie, при успехе формирует
+  аутентифицированный `ClaimsPrincipal` с claims `IdentityClaimTypes` и
+  устанавливает cookie сессии; `CurrentUser` лишь читает этот доверенный
+  субъект. HTTP-эндпоинты, cookie, JWT/Bearer и сам обработчик в эту ветку не
+  входят.
+
+### Проверка паролей: `PasswordVerifier`, `DummyPasswordHash` и `DummyPasswordHashCache`
+
+- `PasswordVerifier` (`Infrastructure/Passwords`, `internal`, scoped) зависит
+  от `IPasswordHasher<User>` (регистрируется `AddIdentityCore<User>` как
+  scoped) и `DummyPasswordHashCache`. Он не использует `UserManager` и не
+  обращается к БД. Отмена проверяется до и после вызова хешера.
+- Логика `VerifyAsync(User? user, string password, CancellationToken)`:
+  при непустом сохранённом хеше `VerifyHashedPassword` проверяет его вместе
+  с пользователем. Успехом считаются `Success` и `SuccessRehashNeeded`.
+  Если нет пользователя или хеша, проверка выполняется для фиктивной пары
+  через тот же хешер и всегда даёт `false`. Запись не изменяется.
+- `SuccessRehashNeeded` признаёт пароль верным, но `Rehash` не выполняется и
+  устаревший хеш не обновляется неявно при входе. Автоматическое обновление
+  хеша после успешного входа (с записью, конкурентностью и аудитом) —
+  отдельное будущее решение, а не побочный эффект проверки.
+- `DummyPasswordHashCache.GetOrCreate` при первой фиктивной проверке
+  под блокировкой создаёт `DummyPasswordHash`. Он хранит заглушку из
+  `User.Create` и хеш случайного 32-байтного секрета для этой же заглушки.
+  В базе заглушка не сохраняется. Кеш не удерживает секрет, хешер или
+  `DbContext`. Проверка пароля выполняется за пределами блокировки
+  хешером текущего запроса.
+
+### Политика паролей и обратная совместимость
+
+- `PasswordPolicy.IsValidCreation`: непустая (не пробельная) строка длиной
+  от 12 до 128 символов. `PasswordPolicy.IsValidLogin`: непустая строка
+  длиной не более 128 символов, без требования минимальной длины. Различие
+  намеренное: усиление правил создания не должно блокировать вход уже
+  созданным учётным записям с более короткими паролями; такие пароли
+  доходят до проверки хеша. Состав символов не ограничивается, пароль не
+  обрезается. В `AddIdentityModule` для `AddIdentityCore<User>` заданы
+  `RequiredLength = 12`, `RequiredUniqueChars = 1` и отключены требования к
+  классам символов; создание пароля по-прежнему хеширует `UserManager`.
+- При дальнейшем усилении правил создания это правило сохраняется: новое
+  ограничение применяется к новым данным, а для ранее созданных записей
+  проверяется совместимость входа/чтения.
+
+### Порядок будущей смены и сброса пароля
+
+- Сценарий смены/сброса пароля в эту ветку не входит и не реализован.
+  Обязательный порядок для его будущей реализации: в **одной** транзакции
+  заблокировать строку пользователя `SELECT ... FOR UPDATE`, обновить хеш
+  пароля и `security_stamp`, отозвать все сессии пользователя (установить
+  `revoked_at_utc`) и зафиксировать транзакцию. Раздельные транзакции для
+  хеша, `security_stamp` и отзыва недопустимы.
+- Анализ двух порядков с `SessionIssuer`, который берёт `FOR SHARE` по
+  строке пользователя:
+  - **Смена пароля получила `FOR UPDATE` первой.** `SessionIssuer` ждёт
+    освобождения строки; после фиксации смены он читает уже новый
+    `security_stamp`, не совпадающий со снимком, переданным после проверки
+    пароля, возвращает `CredentialsChanged` и не вставляет сессию. Даже если
+    проверка пароля прошла до смены, сессия со старыми учётными данными не
+    выпускается.
+  - **`SessionIssuer` получил `FOR SHARE` первой.** Он удерживает
+    разделяемую блокировку до своей фиксации, поэтому `UPDATE` в смене
+    пароля ждёт. После фиксации `SessionIssuer` возвращает `Issued`, но
+    смена пароля затем в той же транзакции отзывает все сессии
+    пользователя, включая только что вставленную. Полученный клиентом токен
+    уже отозван, и `SessionValidator` при первой же проверке отклоняет его.
+- В обоих порядках активная сессия со старыми учётными данными не
+  переживает смену пароля; дорогая проверка пароля не удерживает блокировку
+  БД. Разделяемые блокировки совместимы, поэтому параллельные успешные
+  входы одного пользователя допустимы; смена пароля ожидает их фиксации.
+  Порядок смоделирован интеграционными тестами `SessionIssuerTests` (в них
+  конкурентная ротация выполняется вручную, поскольку production-сценария
+  смены пароля пока нет) и описан в
+  [AUTHENTICATION.md](../../src/Modules/Identity/Identity/docs/AUTHENTICATION.md)
+  и [DATA-MODEL.md](../../src/Modules/Identity/Identity/docs/DATA-MODEL.md).
+
+### `PersonNameRules` и бенчмарки
+
+- Нормализация ФИО (`PersonNameRules.Normalize`) — горячий путь валидаторов
+  и `UserProfileMapper`. По результатам измерений BenchmarkDotNet выбран и
+  внедрён вариант `FastPath`: после `Trim()` строка без повторяющихся обычных
+  пробелов возвращается сразу, без `StringBuilder`; иначе работает прежний
+  путь через `StringBuilder`. Проект замеров —
+  `src/benchmarks/Anonymizer.Identity.Benchmarks`, методика, команда запуска
+  и фактические результаты — в
+  [README бенчмарков](../../src/benchmarks/Anonymizer.Identity.Benchmarks/README.md).
+  Семантика нормализации не изменилась и закреплена `PersonNameRulesTests`.
+- Оптимизации без измерения не допускаются; при последующих изменениях
+  горячего пути нужна новая базовая линия и сравнение на одинаковом стенде
+  и корпусе.
+
+### DI, тесты и границы
+
+- `AddIdentityModule` регистрирует scoped `InitialSetupService`,
+  `UserRegistrationService`, `UserRepository`, `UserProfileReader`,
+  `SessionRepository`, `IdentityUnitOfWork`, `SessionIssuer`,
+  `SessionValidator`, `PasswordVerifier`,
+  `CurrentUser`; singleton — `ISessionTokenService → SessionTokenService`,
+  `TimeProvider` (`TryAddSingleton(TimeProvider.System)`),
+  `IHttpContextAccessor` (`AddHttpContextAccessor`),
+  `DummyPasswordHashCache`. `IPasswordHasher<User>`/`UserManager<User>`
+  приходят из Identity и scoped. Конвейеры scoped, внутренние обработчики
+  скрыты keyed-регистрацией; `ValidateOnBuild=true` и `ValidateScopes=true`
+  проходят без подмен, тестовая подмена портов работает. Подробности —
+  в [ADR-0004](ADR-0004-cqrs-validation-pipeline.md) и
+  [ARCHITECTURE.md](../../src/Modules/Identity/Identity/docs/ARCHITECTURE.md).
+- Тестами покрыты доменные правила и `PersonNameRulesTests`, маппер,
+  валидаторы, обработчики с фейками, `CurrentUser`, `PasswordVerifier` и
+  кеш фиктивного хеша, `SessionTokenService`, форматы и результаты сессий,
+  реальные конвейеры и DI без PostgreSQL. На PostgreSQL проверяются
+  `SessionIssuer` (срок, хеш, отказы `CredentialsChanged`, отмена, сбои,
+  откат и точечный detach, повтор, блокировки и конкурентные входы),
+  `SessionValidator` (граница срока, отзыв, деактивация, единый отказ,
+  отсутствие отслеживания), репозитории и `IIdentityUnitOfWork`, а также
+  сквозные `Login`/`GetCurrentUser`/`CreateUser`. См.
+  [TESTING.md](../../src/Modules/Identity/Identity/docs/TESTING.md).
+- Границы этапа: HTTP-эндпоинты, `SessionAuthenticationHandler`, cookie,
+  CSRF, смена/восстановление пароля, `Logout`/`LogoutAll`, аудит, rate
+  limiting и очистка сессий не реализованы. Планы разделов 5, 8 и 9 выше
+  остаются в силе как целевая архитектура.
