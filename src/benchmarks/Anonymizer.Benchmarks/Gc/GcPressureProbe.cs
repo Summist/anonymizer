@@ -16,9 +16,9 @@ namespace Anonymizer.Benchmarks.Gc;
 /// Замеряет поколения GC, удержанную память и аллокации для разных объёмов диапазонов, находок и текста.
 /// </summary>
 /// <remarks>
-/// Дополняет BenchmarkDotNet: показывает, попадает ли массив в LOH (поколение 2), сколько памяти остаётся живым,<br/>
-/// пока результат удерживается, и освобождается ли она после снятия ссылки. Время здесь грубое;<br/>
-/// для точных замеров времени используются бенчмарки из каталогов <c>Values</c> и <c>Text</c>.<br/>
+/// Показывает поколение массива после заполнения и оценивает объём живой памяти до и после снятия ссылки.<br/>
+/// Во время заполнения возможны сборки мусора, поэтому по одному поколению нельзя определить место выделения.<br/>
+/// Для точных замеров времени используются бенчмарки из каталогов <c>Values</c> и <c>Text</c>.<br/>
 /// Проба запускается командой <c>dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- gc</c>.
 /// </remarks>
 internal static class GcPressureProbe
@@ -62,7 +62,7 @@ internal static class GcPressureProbe
         Console.WriteLine("Массивы диапазонов и находок (на одну операцию создания массива):");
         WriteInvariant($"{"Вариант",-24} {"Кол-во",10} {"Выделено, Б",14} {"Живёт, Б",14} {"После GC, Б",13} {"Gen",4} {"Время, мс",10}");
 
-        // Для каждого размера показываем все варианты рядом, чтобы видеть порог LOH и масштабирование.
+        // Сопоставляем поколения и затраты памяти для разных представлений при одном размере массива.
         foreach (int count in _storageCounts)
         {
             PrintStorageRow("TextRange: классы", count, MeasureArray(count, CreateRangeClasses));
@@ -260,10 +260,10 @@ internal static class GcPressureProbe
         long liveBefore,
         long allocatedBefore)
     {
-        // Измеряем только создание и заполнение массива; чтение и сборки мусора идут после остановки секундомера.
-        var stopwatch = Stopwatch.StartNew();
+        // Читаем метки времени без создания объекта секундомера внутри замера памяти.
+        long startedAt = Stopwatch.GetTimestamp();
         T[] storage = factory(count);
-        stopwatch.Stop();
+        double elapsedMilliseconds = Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
 
         long allocatedAfter = GC.GetAllocatedBytesForCurrentThread();
         int storageGeneration = GC.GetGeneration(storage);
@@ -276,7 +276,7 @@ internal static class GcPressureProbe
             allocatedAfter - allocatedBefore,
             liveWithStorage - liveBefore,
             storageGeneration,
-            stopwatch.Elapsed.TotalMilliseconds);
+            elapsedMilliseconds);
     }
 
     /// <summary>
@@ -337,10 +337,10 @@ internal static class GcPressureProbe
         long RetainedWithSourceTextBytes,
         double ElapsedMilliseconds) CreateTextAndMeasureLive(int length, long liveBefore, long allocatedBefore)
     {
-        // Измеряем только создание большой строки; она сразу становится объектом LOH, если длиннее порога.
-        var stopwatch = Stopwatch.StartNew();
+        // Счётчик выделенной памяти должен учитывать строку без объекта секундомера.
+        long startedAt = Stopwatch.GetTimestamp();
         string text = new('а', length);
-        stopwatch.Stop();
+        double elapsedMilliseconds = Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
 
         long stringAllocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
         int stringGeneration = GC.GetGeneration(text);
@@ -364,7 +364,7 @@ internal static class GcPressureProbe
             sourceTextAllocatedBytes,
             liveWithString - liveBefore,
             liveWithSource - liveWithString,
-            stopwatch.Elapsed.TotalMilliseconds);
+            elapsedMilliseconds);
     }
 
     /// <summary>
