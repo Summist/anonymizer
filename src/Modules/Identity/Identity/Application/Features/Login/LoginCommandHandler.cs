@@ -127,21 +127,24 @@ public sealed class LoginCommandHandler : ICommandHandler<LoginCommand, LoginRes
             // Успешный профиль продолжает вход выпуском и сохранением серверной сессии.
             UserDto dto => await CompleteAuthenticationAsync(dto, user.Id, cancellationToken).ConfigureAwait(false),
 
-            // Каждое нарушение переводим в прежний единый внешний бизнес-отказ входа с внутренней причиной.
-            UserProfileViolation.InvalidRoleSet => new LoginResult.InvalidCredentials(
-                "Учётная запись содержит некорректный набор ролей."),
-            UserProfileViolation.InvalidEmail => new LoginResult.InvalidCredentials(
-                "Учётная запись не содержит email."),
-            UserProfileViolation.InvalidUsername => new LoginResult.InvalidCredentials(
-                "Учётная запись не содержит username."),
-            UserProfileViolation.InvalidFirstName => new LoginResult.InvalidCredentials(
-                "Учётная запись не содержит имени."),
-            UserProfileViolation.InvalidLastName => new LoginResult.InvalidCredentials(
-                "Учётная запись не содержит фамилии."),
-            UserProfileViolation.InvalidPatronymic => new LoginResult.InvalidCredentials(
-                "Учётная запись содержит некорректное отчество."),
-            _ => throw new InvalidOperationException(
-                "UserProfileMapper вернул неизвестную причину отказа профиля.")
+            // Разбираем причину отдельно, чтобы компилятор проверял полноту вариантов результата.
+            UserProfileViolation violation => violation switch
+            {
+                UserProfileViolation.InvalidRoleSet => new LoginResult.InvalidCredentials(
+                    "Учётная запись содержит некорректный набор ролей."),
+                UserProfileViolation.InvalidEmail => new LoginResult.InvalidCredentials(
+                    "Учётная запись не содержит email."),
+                UserProfileViolation.InvalidUsername => new LoginResult.InvalidCredentials(
+                    "Учётная запись не содержит username."),
+                UserProfileViolation.InvalidFirstName => new LoginResult.InvalidCredentials(
+                    "Учётная запись не содержит имени."),
+                UserProfileViolation.InvalidLastName => new LoginResult.InvalidCredentials(
+                    "Учётная запись не содержит фамилии."),
+                UserProfileViolation.InvalidPatronymic => new LoginResult.InvalidCredentials(
+                    "Учётная запись содержит некорректное отчество."),
+                _ => throw new InvalidOperationException(
+                    "UserProfileMapper вернул неизвестную причину отказа профиля.")
+            }
         };
     }
 

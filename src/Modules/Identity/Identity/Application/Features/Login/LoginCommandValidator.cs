@@ -32,7 +32,7 @@ public sealed class LoginCommandValidator : AbstractValidator<LoginCommand>
         RuleFor(command => command.Password)
             .Cascade(CascadeMode.Stop)
             .NotEmpty().WithMessage("Укажите пароль.")
-            .MaximumLength(PasswordPolicy.MaxLength)
+            .Must(PasswordPolicy.IsValidLogin)
             .WithMessage($"Пароль не может быть длиннее {PasswordPolicy.MaxLength} символов.");
     }
 }

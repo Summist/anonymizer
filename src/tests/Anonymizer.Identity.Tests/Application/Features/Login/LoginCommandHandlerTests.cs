@@ -49,13 +49,7 @@ public sealed class LoginCommandHandlerTests
         var tokens = new FakeSessionTokenService { RawToken = RawToken, HashResult = _tokenHash };
         var sessions = new FakeSessionRepository();
         var unitOfWork = new FakeIdentityUnitOfWork();
-        var handler = new LoginCommandHandler(
-            users,
-            passwords,
-            tokens,
-            sessions,
-            unitOfWork,
-            new FakeTimeProvider(_now));
+        LoginCommandHandler handler = CreateHandler(users, passwords, tokens, sessions, unitOfWork);
         using var cancellation = new CancellationTokenSource();
         CancellationToken cancellationToken = cancellation.Token;
 
@@ -127,13 +121,7 @@ public sealed class LoginCommandHandlerTests
         var tokens = new FakeSessionTokenService { RawToken = RawToken, HashResult = _tokenHash };
         var sessions = new FakeSessionRepository();
         var unitOfWork = new FakeIdentityUnitOfWork();
-        var handler = new LoginCommandHandler(
-            users,
-            passwords,
-            tokens,
-            sessions,
-            unitOfWork,
-            new FakeTimeProvider(_now));
+        LoginCommandHandler handler = CreateHandler(users, passwords, tokens, sessions, unitOfWork);
 
         // Выполняем попытку входа для неизвестного email.
         LoginResult result = await handler.HandleAsync(
@@ -168,13 +156,7 @@ public sealed class LoginCommandHandlerTests
         var tokens = new FakeSessionTokenService { RawToken = RawToken, HashResult = _tokenHash };
         var sessions = new FakeSessionRepository();
         var unitOfWork = new FakeIdentityUnitOfWork();
-        var handler = new LoginCommandHandler(
-            users,
-            passwords,
-            tokens,
-            sessions,
-            unitOfWork,
-            new FakeTimeProvider(_now));
+        LoginCommandHandler handler = CreateHandler(users, passwords, tokens, sessions, unitOfWork);
 
         // Выполняем вход с неверным паролем.
         LoginResult result = await handler.HandleAsync(
@@ -207,13 +189,7 @@ public sealed class LoginCommandHandlerTests
         var tokens = new FakeSessionTokenService { RawToken = RawToken, HashResult = _tokenHash };
         var sessions = new FakeSessionRepository();
         var unitOfWork = new FakeIdentityUnitOfWork();
-        var handler = new LoginCommandHandler(
-            users,
-            passwords,
-            tokens,
-            sessions,
-            unitOfWork,
-            new FakeTimeProvider(_now));
+        LoginCommandHandler handler = CreateHandler(users, passwords, tokens, sessions, unitOfWork);
 
         // Выполняем вход деактивированного пользователя.
         LoginResult result = await handler.HandleAsync(
@@ -274,13 +250,7 @@ public sealed class LoginCommandHandlerTests
         var tokens = new FakeSessionTokenService { RawToken = RawToken, HashResult = _tokenHash };
         var sessions = new FakeSessionRepository();
         var unitOfWork = new FakeIdentityUnitOfWork();
-        var handler = new LoginCommandHandler(
-            users,
-            passwords,
-            tokens,
-            sessions,
-            unitOfWork,
-            new FakeTimeProvider(_now));
+        LoginCommandHandler handler = CreateHandler(users, passwords, tokens, sessions, unitOfWork);
 
         // Выполняем вход пользователя с повреждённым профилем.
         LoginResult result = await handler.HandleAsync(
@@ -309,13 +279,7 @@ public sealed class LoginCommandHandlerTests
         var tokens = new FakeSessionTokenService { RawToken = RawToken, HashResult = _tokenHash };
         var sessions = new FakeSessionRepository();
         var unitOfWork = new FakeIdentityUnitOfWork();
-        var handler = new LoginCommandHandler(
-            users,
-            passwords,
-            tokens,
-            sessions,
-            unitOfWork,
-            new FakeTimeProvider(_now));
+        LoginCommandHandler handler = CreateHandler(users, passwords, tokens, sessions, unitOfWork);
 
         // Выполняем вход пользователя с повреждённым username.
         LoginResult result = await handler.HandleAsync(
@@ -343,13 +307,7 @@ public sealed class LoginCommandHandlerTests
         var tokens = new FakeSessionTokenService { RawToken = RawToken, HashResult = "invalid-token-hash" };
         var sessions = new FakeSessionRepository();
         var unitOfWork = new FakeIdentityUnitOfWork();
-        var handler = new LoginCommandHandler(
-            users,
-            passwords,
-            tokens,
-            sessions,
-            unitOfWork,
-            new FakeTimeProvider(_now));
+        LoginCommandHandler handler = CreateHandler(users, passwords, tokens, sessions, unitOfWork);
 
         // Выполняем вход и ожидаем стандартное исключение нарушения контракта.
         InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -376,13 +334,7 @@ public sealed class LoginCommandHandlerTests
         var tokens = new FakeSessionTokenService();
         var sessions = new FakeSessionRepository();
         var unitOfWork = new FakeIdentityUnitOfWork();
-        var handler = new LoginCommandHandler(
-            users,
-            passwords,
-            tokens,
-            sessions,
-            unitOfWork,
-            new FakeTimeProvider(_now));
+        LoginCommandHandler handler = CreateHandler(users, passwords, tokens, sessions, unitOfWork);
 
         // Ожидаем исходное исключение без маскировки бизнес-результатом.
         InvalidOperationException actual = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -408,13 +360,7 @@ public sealed class LoginCommandHandlerTests
         var tokens = new FakeSessionTokenService { RawToken = RawToken, HashResult = _tokenHash };
         var sessions = new FakeSessionRepository();
         var unitOfWork = new FakeIdentityUnitOfWork { ExceptionToThrow = expected };
-        var handler = new LoginCommandHandler(
-            users,
-            passwords,
-            tokens,
-            sessions,
-            unitOfWork,
-            new FakeTimeProvider(_now));
+        LoginCommandHandler handler = CreateHandler(users, passwords, tokens, sessions, unitOfWork);
 
         // Ожидаем исходное техническое исключение сохранения.
         InvalidOperationException actual = await Assert.ThrowsAsync<InvalidOperationException>(
@@ -437,13 +383,7 @@ public sealed class LoginCommandHandlerTests
         var tokens = new FakeSessionTokenService();
         var sessions = new FakeSessionRepository();
         var unitOfWork = new FakeIdentityUnitOfWork();
-        var handler = new LoginCommandHandler(
-            users,
-            passwords,
-            tokens,
-            sessions,
-            unitOfWork,
-            new FakeTimeProvider(_now));
+        LoginCommandHandler handler = CreateHandler(users, passwords, tokens, sessions, unitOfWork);
 
         // null-команда является ошибкой вызова, а не ожидаемым отказом.
         ArgumentNullException exception = await Assert.ThrowsAsync<ArgumentNullException>(
@@ -470,13 +410,7 @@ public sealed class LoginCommandHandlerTests
         var tokens = new FakeSessionTokenService();
         var sessions = new FakeSessionRepository();
         var unitOfWork = new FakeIdentityUnitOfWork();
-        var handler = new LoginCommandHandler(
-            users,
-            passwords,
-            tokens,
-            sessions,
-            unitOfWork,
-            new FakeTimeProvider(_now));
+        LoginCommandHandler handler = CreateHandler(users, passwords, tokens, sessions, unitOfWork);
 
         // Отмена должна иметь приоритет над обращением к портам.
         await Assert.ThrowsAsync<OperationCanceledException>(
@@ -610,13 +544,7 @@ public sealed class LoginCommandHandlerTests
         var tokens = new FakeSessionTokenService { RawToken = RawToken, HashResult = _tokenHash };
         var sessions = new FakeSessionRepository();
         var unitOfWork = new FakeIdentityUnitOfWork();
-        var handler = new LoginCommandHandler(
-            users,
-            passwords,
-            tokens,
-            sessions,
-            unitOfWork,
-            new FakeTimeProvider(_now));
+        LoginCommandHandler handler = CreateHandler(users, passwords, tokens, sessions, unitOfWork);
 
         // Выполняем вход пользователя с повреждённым набором ролей.
         LoginResult result = await handler.HandleAsync(
@@ -630,6 +558,26 @@ public sealed class LoginCommandHandlerTests
         Assert.Equal(0, tokens.IssueCallCount);
         Assert.Equal(0, sessions.AddCallCount);
         Assert.Equal(0, unitOfWork.SaveCallCount);
+    }
+
+    /// <summary>
+    /// Собирает обработчик с зависимостями сценария и фиксированным временем выпуска сессии.
+    /// </summary>
+    /// <param name="users">Источник пользователя и ролей.</param>
+    /// <param name="passwords">Проверка пароля.</param>
+    /// <param name="tokens">Источник токена сессии.</param>
+    /// <param name="sessions">Хранилище сессий.</param>
+    /// <param name="unitOfWork">Сохранение изменений.</param>
+    /// <returns>Обработчик входа с управляемыми зависимостями.</returns>
+    private static LoginCommandHandler CreateHandler(
+        FakeUserRepository users,
+        FakePasswordVerifier passwords,
+        FakeSessionTokenService tokens,
+        FakeSessionRepository sessions,
+        FakeIdentityUnitOfWork unitOfWork)
+    {
+        // Сценарий задаёт поведение зависимостей, а момент входа одинаков во всех проверках.
+        return new LoginCommandHandler(users, passwords, tokens, sessions, unitOfWork, new FakeTimeProvider(_now));
     }
 
     /// <summary>

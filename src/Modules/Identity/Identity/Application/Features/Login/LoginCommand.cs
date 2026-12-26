@@ -1,5 +1,6 @@
 using Anonymizer.BuildingBlocks.CQRS;
 using Anonymizer.Identity.Application.Common;
+using Anonymizer.Identity.Domain.Users;
 
 namespace Anonymizer.Identity.Application.Features.Login;
 
@@ -21,7 +22,7 @@ public sealed record LoginCommand : ICommand<LoginResult>
     public LoginCommand(string? email, string? password)
     {
         // Email нормализуем до проверки формата и поиска пользователя.
-        Email = email?.Trim() ?? string.Empty;
+        Email = EmailRules.Normalize(email);
 
         // Пароль не обрезаем: пробельные символы могут быть частью пароля.
         Password = password ?? string.Empty;

@@ -450,17 +450,22 @@ public sealed class AdaptersAndValidationDecoratorTests
     }
 
     /// <summary>
-    /// Проверяет, что отмена токена внутри успешного последнего валидатора останавливает вызов следующего этапа.
+    /// Проверяет, что отмена в последнем валидаторе имеет приоритет над результатом проверки.
     /// </summary>
-    [Fact]
-    public async Task ValidationDecorator_LastValidatorCancelsTokenWithoutThrowing_StopsBeforeNext()
+    /// <param name="hasError">Возвращает ли валидатор ошибку одновременно с отменой.</param>
+    /// <returns>Задача проверки отмены без вызова следующего этапа.</returns>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ValidationDecorator_LastValidatorCancelsTokenWithoutThrowing_StopsBeforeNext(bool hasError)
     {
-        // Валидатор отменяет токен и возвращает успешный результат без исключения.
+        // Один и тот же сигнал отмены должен наблюдаться при обоих исходах валидации.
         using var cancellation = new CancellationTokenSource();
         var validator = new DelegateValidator<SampleCommand>((_, _) =>
         {
             cancellation.Cancel();
-            return Task.FromResult<IEnumerable<ValidationFailure>>([]);
+            return Task.FromResult<IEnumerable<ValidationFailure>>(
+                hasError ? [TestFailures.Create("Value", "Некорректное значение.")] : []);
         });
         var next = new RecordingPipeline<SampleCommand, Result<SampleResult, ValidationFailed>>(
             (_, _) => throw new Xunit.Sdk.XunitException("Следующий элемент не должен вызываться."));

@@ -98,14 +98,14 @@ public sealed class ValidationDecorator<TRequest, TResult>
             }
         }
 
+        // Отмена во время последней проверки имеет приоритет и при наличии ошибок полей.
+        cancellationToken.ThrowIfCancellationRequested();
+
         // При любой ошибке возвращаем внешний ValidationFailed и не вызываем бизнес-обработчик.
         if (failures.Count > 0)
         {
             return failures.ToValidationFailed();
         }
-
-        // После последней проверки отмена также не должна пропускать запрос в бизнес-обработчик.
-        cancellationToken.ThrowIfCancellationRequested();
 
         // Все проверки успешны: результат следующего этапа возвращается без изменений.
         return await _next

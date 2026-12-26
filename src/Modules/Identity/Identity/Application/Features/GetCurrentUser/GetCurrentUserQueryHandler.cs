@@ -90,21 +90,24 @@ public sealed class GetCurrentUserQueryHandler : IQueryHandler<GetCurrentUserQue
             // Успешный профиль сразу становится безопасным снимком для границы HTTP.
             UserDto dto => dto,
 
-            // Каждое нарушение переводим в прежний общий бизнес-отказ с понятной внутренней причиной без PII.
-            UserProfileViolation.InvalidRoleSet => new GetCurrentUserResult.ProfileUnavailable(
-                "Учётная запись пользователя содержит некорректный набор ролей."),
-            UserProfileViolation.InvalidEmail => new GetCurrentUserResult.ProfileUnavailable(
-                "Учётная запись пользователя не содержит email."),
-            UserProfileViolation.InvalidUsername => new GetCurrentUserResult.ProfileUnavailable(
-                "Учётная запись пользователя не содержит username."),
-            UserProfileViolation.InvalidFirstName => new GetCurrentUserResult.ProfileUnavailable(
-                "Учётная запись пользователя не содержит имени."),
-            UserProfileViolation.InvalidLastName => new GetCurrentUserResult.ProfileUnavailable(
-                "Учётная запись пользователя не содержит фамилии."),
-            UserProfileViolation.InvalidPatronymic => new GetCurrentUserResult.ProfileUnavailable(
-                "Учётная запись пользователя содержит некорректное отчество."),
-            _ => throw new InvalidOperationException(
-                "UserProfileMapper вернул неизвестную причину отказа профиля.")
+            // Разбираем причину отдельно, чтобы компилятор проверял полноту вариантов результата.
+            UserProfileViolation violation => violation switch
+            {
+                UserProfileViolation.InvalidRoleSet => new GetCurrentUserResult.ProfileUnavailable(
+                    "Учётная запись пользователя содержит некорректный набор ролей."),
+                UserProfileViolation.InvalidEmail => new GetCurrentUserResult.ProfileUnavailable(
+                    "Учётная запись пользователя не содержит email."),
+                UserProfileViolation.InvalidUsername => new GetCurrentUserResult.ProfileUnavailable(
+                    "Учётная запись пользователя не содержит username."),
+                UserProfileViolation.InvalidFirstName => new GetCurrentUserResult.ProfileUnavailable(
+                    "Учётная запись пользователя не содержит имени."),
+                UserProfileViolation.InvalidLastName => new GetCurrentUserResult.ProfileUnavailable(
+                    "Учётная запись пользователя не содержит фамилии."),
+                UserProfileViolation.InvalidPatronymic => new GetCurrentUserResult.ProfileUnavailable(
+                    "Учётная запись пользователя содержит некорректное отчество."),
+                _ => throw new InvalidOperationException(
+                    "UserProfileMapper вернул неизвестную причину отказа профиля.")
+            }
         };
     }
 }

@@ -40,7 +40,7 @@ public sealed class SetupCommandValidator : AbstractValidator<SetupCommand>
         RuleFor(command => command.Password)
             .Cascade(CascadeMode.Stop)
             .NotEmpty().WithMessage("Укажите пароль.")
-            .Length(PasswordPolicy.MinLength, PasswordPolicy.MaxLength)
+            .Must(PasswordPolicy.IsValidCreation)
             .WithMessage($"Пароль должен содержать от {PasswordPolicy.MinLength} до {PasswordPolicy.MaxLength} символов.");
 
         // Имя обязательно; допускаем буквы Unicode, пробел, дефис и апостроф.
