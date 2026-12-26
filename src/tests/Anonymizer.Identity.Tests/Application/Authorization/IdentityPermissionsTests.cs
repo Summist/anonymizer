@@ -50,8 +50,14 @@ public sealed class IdentityPermissionsTests
         // Перечисляем только публичные строковые константы обоих вложенных классов.
         string[] users = GetDeclaredStringConstants(typeof(IdentityPermissions.Users));
         string[] sessions = GetDeclaredStringConstants(typeof(IdentityPermissions.Sessions));
+        string[] groupNames = typeof(IdentityPermissions)
+            .GetNestedTypes(BindingFlags.Public)
+            .Select(type => type.Name)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
 
-        // Состав констант фиксирован: шесть разрешений пользователей и одно разрешение сессий.
+        // Добавление третьей группы или новых констант требует явного обновления этой проверки и карты ролей.
+        Assert.Equal(new[] { nameof(IdentityPermissions.Sessions), nameof(IdentityPermissions.Users) }, groupNames);
         Assert.Equal(_expectedUsersConstantNames, users);
         Assert.Equal(_expectedSessionsConstantNames, sessions);
     }

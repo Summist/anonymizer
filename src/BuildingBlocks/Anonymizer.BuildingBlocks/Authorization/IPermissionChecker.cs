@@ -23,7 +23,7 @@ public interface IPermissionChecker
     /// <summary>
     /// Проверяет, назначено ли текущему пользователю указанное системное разрешение.
     /// </summary>
-    /// <param name="permission">Точное имя системного разрешения, например <c>Documents.Read</c>.</param>
+    /// <param name="permission">Точное имя системного разрешения, например <c>identity.users.create</c>.</param>
     /// <returns>
     /// <see langword="true"/>, только если пользователь аутентифицирован и обладает указанным разрешением;<br/>
     /// <see langword="false"/> для отсутствующего или неизвестного разрешения.

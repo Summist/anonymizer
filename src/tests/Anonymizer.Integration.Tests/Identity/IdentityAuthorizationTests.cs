@@ -285,7 +285,7 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
             // Деактивируем владельца в другом контексте после успешного входа.
             await using (AsyncServiceScope mutationScope = Services.CreateAsyncScope())
             {
-               IdentityDbContext context =
+                IdentityDbContext context =
                     mutationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
                 User user =
                     await context.Users.SingleAsync(item => item.Id == owner.Id, TestToken);

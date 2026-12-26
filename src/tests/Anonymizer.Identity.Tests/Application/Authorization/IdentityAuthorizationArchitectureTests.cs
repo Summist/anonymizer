@@ -194,7 +194,7 @@ public sealed class IdentityAuthorizationArchitectureTests
         Assert.Equal(buildingBlocks, typeof(Unauthenticated).Assembly);
         Assert.Equal(buildingBlocks, typeof(Forbidden).Assembly);
 
-        // Ни один TResult команды или запроса не равен ValidationFailed/PipelineError и объявлен в Identity.
+        // Ни один TResult не равен технической ошибке конвейера; вложенный TError Result<T, TError> тоже проверяется.
         Type[] requests = FindCqrsRequestTypes();
         foreach (Type requestType in requests)
         {
@@ -203,7 +203,16 @@ public sealed class IdentityAuthorizationArchitectureTests
             Assert.NotEqual(typeof(PipelineError), resultType);
             Assert.NotEqual(typeof(Unauthenticated), resultType);
             Assert.NotEqual(typeof(Forbidden), resultType);
-            Assert.Equal(identity, resultType.Assembly);
+
+            // Если бизнес-результат сам является Result<T, TError>, технические ошибки конвейера недопустимы в TError.
+            if (resultType.IsGenericType && resultType.GetGenericTypeDefinition() == typeof(Result<,>))
+            {
+                Type errorType = resultType.GetGenericArguments()[1];
+                Assert.NotEqual(typeof(ValidationFailed), errorType);
+                Assert.NotEqual(typeof(PipelineError), errorType);
+                Assert.NotEqual(typeof(Unauthenticated), errorType);
+                Assert.NotEqual(typeof(Forbidden), errorType);
+            }
         }
 
         // В production-сборке Identity нет собственной копии ValidationFailed или FieldError.

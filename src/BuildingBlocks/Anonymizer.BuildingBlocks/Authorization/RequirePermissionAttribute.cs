@@ -17,7 +17,7 @@ public sealed class RequirePermissionAttribute : Attribute
     /// <summary>
     /// Создаёт атрибут с указанным именем системного разрешения.
     /// </summary>
-    /// <param name="permission">Имя системного разрешения, например <c>Documents.Read</c>.</param>
+    /// <param name="permission">Имя системного разрешения, например <c>identity.users.create</c>.</param>
     public RequirePermissionAttribute(string permission)
     {
         // Сохраняем имя без проверки и нормализации: значение проверит resolver при построении политики.

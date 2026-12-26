@@ -276,22 +276,34 @@ public sealed class RolePermissionsTests
     /// <returns>Множество объявленных строковых значений разрешений.</returns>
     private static HashSet<string> GetDeclaredIdentityPermissions()
     {
-        // Обходим оба вложенных класса и читаем только литеральные константы строкового типа.
+        // Рекурсивно обходим вложенные группы разрешений, чтобы новая группа не осталась вне сверки с картой ролей.
         var values = new HashSet<string>(StringComparer.Ordinal);
-        Type[] permissionTypes = [typeof(IdentityPermissions.Users), typeof(IdentityPermissions.Sessions)];
-        foreach (Type permissionType in permissionTypes)
+        CollectDeclaredIdentityPermissions(typeof(IdentityPermissions), values);
+        return values;
+    }
+
+    /// <summary>
+    /// Добавляет в множество все публичные строковые константы контейнера разрешений и его вложенных групп.
+    /// </summary>
+    /// <param name="container">Тип-контейнер, например <see cref="IdentityPermissions"/> или группа разрешений.</param>
+    /// <param name="values">Накапливаемое множество объявленных значений.</param>
+    private static void CollectDeclaredIdentityPermissions(Type container, HashSet<string> values)
+    {
+        // Сначала читаем собственные литеральные константы строкового типа проверяемого контейнера.
+        foreach (FieldInfo field in container.GetFields(
+                     BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
         {
-            foreach (FieldInfo field in permissionType.GetFields(
-                         BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
+            if (field.IsLiteral && field.FieldType == typeof(string))
             {
-                if (field.IsLiteral && field.FieldType == typeof(string))
-                {
-                    // GetRawConstantValue возвращает значение константы без создания экземпляра типа.
-                    values.Add((string)field.GetRawConstantValue()!);
-                }
+                // GetRawConstantValue возвращает значение константы без создания экземпляра типа.
+                values.Add((string)field.GetRawConstantValue()!);
             }
         }
 
-        return values;
+        // Затем повторяем обход для каждой публичной вложенной группы разрешений.
+        foreach (Type nested in container.GetNestedTypes(BindingFlags.Public))
+        {
+            CollectDeclaredIdentityPermissions(nested, values);
+        }
     }
 }
