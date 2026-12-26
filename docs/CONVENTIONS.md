@@ -56,10 +56,16 @@
   типы результата, отказа и read-модели (`IInitialSetupService.cs` содержит
   порт, `InitialSetupResult`, `SetupAlreadyInitialized`, `InitialSetupFailed`
   и `InitialSetupFailureReason`; `SetupCommand.cs` — команду и `SetupResult`;
+  `RegisterCommand.cs` — команду и `RegisterResult`; `CreateUserCommand.cs` —
+  команду и `CreateUserResult`; `IUserRegistrationService.cs` — порт,
+  `SelfRegistrationResult` и `AdministrativeUserCreationResult`;
   `IUserProfileReader.cs` — порт и `UserProfile`), а также вложенные в
   конкретный union кейсы. Общие типы результатов лежат отдельными файлами по
   правилу имени: ``Result`2.cs``, `OperationError.cs`, `Unit.cs`,
   `ValidationFailed.cs`, `FieldError.cs`, `ValidationFailedExtensions.cs`.
+  Общие кейсы `RegistrationConflict` и `RegistrationRoleUnavailable` для
+  union регистрации — отдельные `sealed record` в `Application/Common`
+  модуля `Identity`.
 - Предпочитать `sealed`, если наследование не предусмотрено.
 - Предпочитать неизменяемые типы для состояния домена.
 - Использовать `CancellationToken` для любой операции, которая может занять
@@ -167,16 +173,33 @@ API. `TValue` и `TError` должны быть различимы: не исп�
 он оправдан там, где исходов несколько и они действительно разные:
 `InitialSetupResult(User, SetupAlreadyInitialized, InitialSetupFailed)` и
 `InitialSetupFailureReason` в `IInitialSetupService.cs`;
+`SelfRegistrationResult(User, SelfRegistrationResult.SetupRequired,
+RegistrationConflict, RegistrationRoleUnavailable)` и
+`AdministrativeUserCreationResult(User,
+AdministrativeUserCreationResult.Forbidden, RegistrationConflict,
+RegistrationRoleUnavailable)` в `IUserRegistrationService.cs`;
 `GetCurrentUserResult(UserDto, GetCurrentUserResult.Unauthenticated,
 GetCurrentUserResult.ProfileUnavailable)` в `GetCurrentUserQuery.cs`;
 `SetupResult(UserDto, SetupAlreadyInitialized, InitialSetupFailed)`
-в `SetupCommand.cs`; `LoginResult(LoginResult.Authenticated,
-LoginResult.InvalidCredentials)` в `LoginCommand.cs`.
+в `SetupCommand.cs`;
+`RegisterResult(UserDto, RegisterResult.SetupRequired, RegistrationConflict,
+RegistrationRoleUnavailable)` в `RegisterCommand.cs`;
+`CreateUserResult(UserDto, CreateUserResult.Unauthenticated,
+CreateUserResult.Forbidden, RegistrationConflict,
+RegistrationRoleUnavailable)` в `CreateUserCommand.cs`;
+`LoginResult(LoginResult.Authenticated, LoginResult.InvalidCredentials)`
+в `LoginCommand.cs`.
 
-`ValidationFailed` не входит в эти бизнес-union. Для валидируемого Setup
-внешний результат — `Result<SetupResult, ValidationFailed>`, для Login —
-`Result<LoginResult, ValidationFailed>`. Бизнес-отказ (`SetupAlreadyInitialized`,
-`InitialSetupFailed`, `InvalidCredentials`) остаётся вариантом внутри успешного
+`ValidationFailed` не входит в эти бизнес-union. Для валидируемых Setup,
+Register, CreateUser и Login внешний результат —
+`Result<TResult, ValidationFailed>` (например,
+`Result<SetupResult, ValidationFailed>`,
+`Result<RegisterResult, ValidationFailed>`,
+`Result<CreateUserResult, ValidationFailed>` и
+`Result<LoginResult, ValidationFailed>`). Бизнес-отказ
+(`SetupAlreadyInitialized`, `InitialSetupFailed`, `SetupRequired`,
+`RegistrationConflict`, `RegistrationRoleUnavailable`, `Unauthenticated`,
+`Forbidden`, `InvalidCredentials`) остаётся вариантом внутри успешного
 внешнего `Result`, а ошибка FluentValidation — его `TError`.
 
 Простые операции с успехом и одним отказом не получают собственный

@@ -2,7 +2,8 @@
 
 > Навигация по фактической структуре ветки T-0006. Сейчас существуют
 > `Anonymizer.BuildingBlocks` (CQRS, `IPipeline`, адаптеры, общие декораторы,
-> результаты), модуль `Anonymizer.Identity` (Domain/Application/Infrastructure),
+> результаты), модуль `Anonymizer.Identity` (Domain/Application/Infrastructure:
+> Setup, Register, CreateUser, Login, GetCurrentUser),
 > `Anonymizer.Infrastructure` с PostgreSQL/DI, минимальный хост
 > `Anonymizer.Web.Api` с health-check и три тестовых проекта.
 > Будущие модули (`Projects`, `Anonymization`, `Jobs`, `Audit`) и их каталоги
@@ -35,19 +36,25 @@ src/
 │       └── Identity/                     Anonymizer.Identity.csproj, README.md
 │           ├── Domain/                   Users, Roles, Sessions, Errors
 │           ├── Application/
-│           │   ├── Abstractions/         IInitialSetupService, IIdentityUnitOfWork, порты Login
-│           │   ├── Common/               UserDto, UserProfileMapper, UserProfileViolation
-│           │   └── Features/             Setup, Login, GetCurrentUser
+│           │   ├── Abstractions/         IInitialSetupService, IUserRegistrationService,
+│           │   │                         IIdentityUnitOfWork, порты Login/GetCurrentUser
+│           │   ├── Common/               UserAccountInput, UserCreationValidator,
+│           │   │                         RegistrationConflict, RegistrationRoleUnavailable,
+│           │   │                         UserDto, UserProfileMapper, UserProfileViolation
+│           │   └── Features/             Setup, Register, CreateUser, Login, GetCurrentUser
 │           └── Infrastructure/
 │               ├── Persistence/          IdentityDbContext, конфигурации, миграции
 │               ├── Setup/                InitialSetupService
+│               ├── Registration/         UserRegistrationService, UserAccountWriter,
+│               │                         UserAccountWriteResult
 │               └── DependencyInjection/  AddIdentityModule
 ├── Hosts/
 │   └── Anonymizer.Web.Api/               Program.cs, Endpoints/Health/, README.md
 ├── tests/
 │   ├── README.md
 │   ├── Anonymizer.BuildingBlocks.Tests/  Pipeline/ (адаптеры и ValidationDecorator), DependencyInjection/
-│   ├── Anonymizer.Identity.Tests/        Domain, Application, Infrastructure/DependencyInjection
+│   ├── Anonymizer.Identity.Tests/        Domain, Application (Fakes, Features, Common),
+│   │                                     Infrastructure/DependencyInjection
 │   └── Anonymizer.Integration.Tests/     PostgresDatabaseFixture, Web.Api, Identity/
 └── benchmarks/
 ```
@@ -62,13 +69,18 @@ src/
 2. `src/BuildingBlocks/README.md` — контракты CQRS, `IPipeline`, адаптеры,
    `ValidationDecorator` и правила DI-регистрации.
 3. `src/Modules/Identity/Identity/Domain/Users/` — `User`, `EmailRules`,
-   `UsernameRules`, `PersonNameRules`, `PasswordPolicy`.
-4. `src/Modules/Identity/Identity/Application/Common/` — `UserProfileMapper` и
+   `UsernameRules`, `PersonNameRules`, `PasswordPolicy`; `Domain/Roles/` —
+   `Role`, `UserRole`, `UserRoleExtensions` (`TryGetRoleName`,
+   `TryParseRoleName`).
+4. `src/Modules/Identity/Identity/Application/Common/` — `UserAccountInput`,
+   `UserCreationValidator<TCommand>`, `RegistrationConflict`,
+   `RegistrationRoleUnavailable`, `UserProfileMapper` и
    `UserProfileViolation`.
 5. `src/Modules/Identity/Identity/Application/Features/` — команды, запрос,
    валидаторы FluentValidation и бизнес-обработчики.
 6. `src/Modules/Identity/Identity/Infrastructure/` — `AddIdentityModule`,
-   `IdentityDbContext`, миграции и `InitialSetupService`.
+   `IdentityDbContext`, миграции, `InitialSetupService`,
+   `UserRegistrationService` и `UserAccountWriter`.
 7. `src/BuildingBlocks/Anonymizer.BuildingBlocks/DependencyInjection/PipelineServiceCollectionExtensions.cs`
    — как собирается конвейер и скрывается внутренний handler.
 8. `src/tests/Anonymizer.BuildingBlocks.Tests/` и
@@ -87,13 +99,17 @@ src/
 | Общие результаты и ошибки | `src/BuildingBlocks/Anonymizer.BuildingBlocks/Results/` |
 | Доменные сущности и правила Identity | `src/Modules/Identity/Identity/Domain/` |
 | Пользователи, правила email/username/ФИО, парольная политика | `src/Modules/Identity/Identity/Domain/Users/` |
-| Профиль и единый mapper | `src/Modules/Identity/Identity/Application/Common/` |
+| Роли и точное сопоставление имён `Admin`/`User` | `src/Modules/Identity/Identity/Domain/Roles/` |
+| Общие компоненты создания учётной записи: нормализация, валидатор, маркеры, профиль и единый mapper | `src/Modules/Identity/Identity/Application/Common/` |
 | Setup: команда, `SetupResult`, валидатор, handler | `src/Modules/Identity/Identity/Application/Features/Setup/` |
+| Register: команда, `RegisterResult`, валидатор, handler | `src/Modules/Identity/Identity/Application/Features/Register/` |
+| CreateUser: команда, `CreateUserResult`, валидатор, handler | `src/Modules/Identity/Identity/Application/Features/CreateUser/` |
 | Login: команда, `LoginResult`, валидатор, handler | `src/Modules/Identity/Identity/Application/Features/Login/` |
 | GetCurrentUser: запрос, результат, handler | `src/Modules/Identity/Identity/Application/Features/GetCurrentUser/` |
-| Порты Identity | `src/Modules/Identity/Identity/Application/Abstractions/` |
+| Порты Identity, включая `IUserRegistrationService` и его union | `src/Modules/Identity/Identity/Application/Abstractions/` |
 | EF Core, миграции и seed ролей | `src/Modules/Identity/Identity/Infrastructure/Persistence/` |
 | Атомарный первичный setup | `src/Modules/Identity/Identity/Infrastructure/Setup/InitialSetupService.cs` |
+| Атомарная регистрация и назначение роли | `src/Modules/Identity/Identity/Infrastructure/Registration/` |
 | Регистрация модуля Identity | `src/Modules/Identity/Identity/Infrastructure/DependencyInjection/IdentityServiceCollectionExtensions.cs` |
 | Инфраструктура PostgreSQL | `src/Infrastructure/Anonymizer.Infrastructure/Postgres/` |
 | Health-check и композиция Web.Api | `src/Hosts/Anonymizer.Web.Api/` |
@@ -116,6 +132,31 @@ Endpoint (в будущем)
           → LoginResult внутри успешного внешнего Result
 ```
 
+Валидируемая самостоятельная регистрация:
+
+```text
+Endpoint (в будущем)
+  → IPipeline<RegisterCommand, Result<RegisterResult, ValidationFailed>>
+    → ValidationDecorator (RegisterCommandValidator : UserCreationValidator<RegisterCommand>)
+      → ValidatedCommandHandlerAdapter
+        → RegisterCommandHandler
+          → IUserRegistrationService (UserRegistrationService) + TimeProvider
+          → RegisterResult внутри успешного внешнего Result
+```
+
+Валидируемое административное создание:
+
+```text
+Endpoint (в будущем)
+  → IPipeline<CreateUserCommand, Result<CreateUserResult, ValidationFailed>>
+    → ValidationDecorator (CreateUserCommandValidator + правило роли)
+      → ValidatedCommandHandlerAdapter
+        → CreateUserCommandHandler
+          → ICurrentUser (UserId) + TimeProvider + IUserRegistrationService
+          → UserRegistrationService: активный Admin по БД и запись в одной транзакции
+          → CreateUserResult внутри успешного внешнего Result
+```
+
 Невалидируемый запрос `GetCurrentUserQuery`:
 
 ```text
@@ -127,19 +168,25 @@ IPipeline<GetCurrentUserQuery, GetCurrentUserResult>
 ```
 
 `Web.Api` пока не подключает модуль Identity и не содержит HTTP-эндпоинтов
-аутентификации. Публичные реализации портов Login/GetCurrentUser в Infrastructure
-ещё не созданы; подробности — в README модуля.
+аутентификации или регистрации. `IUserRegistrationService` уже реализован
+`UserRegistrationService` и зарегистрирован scoped, поэтому `Register`
+разрешается из модуля. Production-реализаций `ICurrentUser` и портов
+Login/GetCurrentUser в Infrastructure ещё нет: `CreateUser` разрешается только
+с тестовой заменой `ICurrentUser`, а Login/GetCurrentUser — с заменами своих
+портов. Подробности — в README модуля.
 
 ## Где искать ответы
 
 | Вопрос | Куда смотреть |
 |---|---|
 | Как создать новую валидируемую команду или запрос? | `src/BuildingBlocks/README.md`, `docs/CONVENTIONS.md` (раздел «IPipeline, адаптеры и декораторы») |
-| Почему `ValidationFailed` не входит в `LoginResult`/`SetupResult`? | `docs/decisions/ADR-0004-cqrs-validation-pipeline.md` |
+| Почему `ValidationFailed` не входит в `LoginResult`/`SetupResult`/`RegisterResult`/`CreateUserResult`? | `docs/decisions/ADR-0004-cqrs-validation-pipeline.md` |
 | Как устроены правила email, username, ФИО и пароля? | `src/Modules/Identity/Identity/Domain/Users/` |
-| Почему сохранённый профиль проверяется в одном месте? | `Application/Common/UserProfileMapper.cs` |
+| Почему сохранённый профиль проверяется в одном месте? | `Application/Common/UserProfileMapper.cs` (`Map`, `MapCreated`, `MapRegistered`) |
 | Где `IIdentityUnitOfWork` и как сохраняется сессия? | `Application/Abstractions/IIdentityUnitOfWork.cs`, `Application/Features/Login/LoginCommandHandler.cs` |
-| Как работает первичная настройка и откат? | `Infrastructure/Setup/InitialSetupService.cs`, `src/tests/Anonymizer.Integration.Tests/Identity/` |
+| Как работают регистрация, административное создание и проверка ролей? | `Application/Features/Register/`, `Application/Features/CreateUser/`, `Application/Abstractions/IUserRegistrationService.cs`, `Infrastructure/Registration/`, `Domain/Roles/UserRoleExtensions.cs` |
+| Где выполняются первичная настройка, запись и откат? | `Infrastructure/Setup/InitialSetupService.cs`, `Infrastructure/Registration/UserAccountWriter.cs`, `src/tests/Anonymizer.Integration.Tests/Identity/` |
+| Где проверяют полномочия во время записи и повторные попытки после отката? | `Infrastructure/Registration/UserRegistrationService.cs`, `src/tests/Anonymizer.Integration.Tests/Identity/IdentityRegistrationEdgeCaseTests.cs` |
 | Что пока не реализовано в Identity? | `src/Modules/Identity/Identity/README.md` (раздел «Что реализовано не полностью») |
 | Как запустить проверки? | `docs/TESTING.md`, `src/tests/README.md` |
 | Почему принято то или иное решение? | `docs/decisions/` |

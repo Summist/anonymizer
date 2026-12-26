@@ -4,9 +4,10 @@
 состояние ветки T-0006. Сейчас в решении есть `Anonymizer.BuildingBlocks` с
 контрактами CQRS, единым `IPipeline`, адаптерами и декораторами,
 `Anonymizer.Infrastructure` с общей инфраструктурой PostgreSQL, модуль
-`Anonymizer.Identity` (Setup, Login, GetCurrentUser, EF Core и первичная
-настройка), минимальный хост `Anonymizer.Web.Api` с health-check и три тестовых
-проекта: `Anonymizer.BuildingBlocks.Tests`, `Anonymizer.Identity.Tests`,
+`Anonymizer.Identity` (Setup, Register, CreateUser, Login, GetCurrentUser,
+общие компоненты создания пользователя, EF Core, первичная настройка и
+регистрация), минимальный хост `Anonymizer.Web.Api` с health-check и три
+тестовых проекта: `Anonymizer.BuildingBlocks.Tests`, `Anonymizer.Identity.Tests`,
 `Anonymizer.Integration.Tests`. Остальные модули и хосты появятся при реализации.
 Действующие решения зафиксированы в ADR-0000, ADR-0002, ADR-0004 и этом документе;
 ADR-0001 является историческим.
@@ -86,7 +87,7 @@ flowchart LR
 
 | Модуль | Ответственность | Владеет |
 |---|---|---|
-| `Identity` | Пользователи, вход, сессии, роли; локальный режим, позже Negotiate/AD, OIDC, LDAP | Схема `identity` |
+| `Identity` | Пользователи (настройка, регистрация, административное создание), вход, сессии, роли; локальный режим, позже Negotiate/AD, OIDC, LDAP | Схема `identity` |
 | `Projects` | Проекты, документы, ревизии, контрольные точки, MinIO, ключи KMS/Vault, AV и карантин | Схема `projects`, бакеты MinIO, ссылки на ключи |
 | `Anonymization` | Форматы, поиск ПДн, NER, находки, ревью, маркеры, экспорт, остатки, прямое восстановление | Схема `anonymization` |
 | `Jobs` | Очередь заданий в PostgreSQL, аренда, повторы, прогресс, отмена | Схема `jobs` |
@@ -146,8 +147,11 @@ abstract`, `dynamic` и фабрик преобразования ошибок �
 FluentValidation. `ValidationFailed` — только `TError` внешнего
 `Result<TResult, ValidationFailed>` валидируемой операции, не вариант
 бизнес-union. Обычный результат операции — `Result<TValue, OperationError>`;
-конкретные бизнес-union (`SetupResult`, `LoginResult`, `GetCurrentUserResult`)
-остаются для нескольких семантически разных исходов и объявляются по правилам
+конкретные бизнес-union (`InitialSetupResult`, `SetupResult`, `RegisterResult`,
+`CreateUserResult`, `LoginResult`, `GetCurrentUserResult`, а рядом с портом
+`IUserRegistrationService` — `SelfRegistrationResult` и
+`AdministrativeUserCreationResult`) остаются для нескольких семантически разных
+исходов и объявляются по правилам
 [CONVENTIONS.md](CONVENTIONS.md#результаты-операций-и-union).
 Библиотека не содержит доменных типов, кодов и правил, `DbContext`, SQL,
 адаптеров, HTTP, логирования и настроек мониторинга. README `BuildingBlocks`
@@ -175,6 +179,97 @@ FluentValidation. `ValidationFailed` — только `TError` внешнего
 `Redis/`, `Outbox/`) добавляются каталогами внутри `Anonymizer.Infrastructure`
 по мере реальной потребности. Состав и правила слоя описаны в
 `src/Infrastructure/README.md` и README проекта.
+
+## Identity
+
+Модуль `Identity` отвечает за пользователей, локальный вход, сессии, роли и
+чтение текущего профиля. В ветке T-0006 реализованы первичная настройка,
+самостоятельная регистрация после setup и административное создание
+пользователя; вход и чтение текущего пользователя описаны контрактами и
+обработчиками, но их production-адаптеры ещё не написаны. Подробности и
+остаточные риски — в [README модуля](../src/Modules/Identity/Identity/README.md)
+и [ADR-0002](decisions/ADR-0002-identity-local-auth.md).
+
+- `Domain`: `User` и правила `EmailRules`, `UsernameRules`, `PersonNameRules`,
+  `PasswordPolicy`; `Role`, `UserRole` и `UserRoleExtensions`
+  (`TryGetRoleName` даёт каноническое имя `Admin`/`User`, `TryParseRoleName`
+  разбирает исходное имя из БД, оба без `Enum.ToString()`/`Enum.Parse()`);
+  `Session`; `IdentityErrorCodes`.
+- `Application/Abstractions`: `IInitialSetupService`, `IIdentityUnitOfWork`,
+  порты Login/GetCurrentUser (`IUserRepository`, `IPasswordVerifier`,
+  `ISessionTokenService`, `ISessionRepository`, `ICurrentUser`,
+  `IUserProfileReader`) и `IUserRegistrationService` с union
+  `SelfRegistrationResult`/`AdministrativeUserCreationResult` рядом с портом.
+- `Application/Common`: `UserAccountInput` — общая нормализация профиля и
+  пароля для `SetupCommand`, `RegisterCommand` и `CreateUserCommand`;
+  `UserCreationValidator<TCommand>` — общие правила и сообщения
+  FluentValidation (Setup и Register наследуют, CreateUser добавляет роль);
+  общие маркеры `RegistrationConflict`, `RegistrationRoleUnavailable`;
+  `UserDto`, `UserProfileMapper` (включая `MapCreated`) и
+  `UserProfileViolation`.
+- `Application/Features`: `Setup`, `Register`, `CreateUser`, `Login` и
+  `GetCurrentUser`.
+- `Infrastructure`: `Persistence` (`IdentityDbContext`, конфигурации,
+  миграции), `Setup/InitialSetupService`, `Registration`
+  (`UserRegistrationService`, `UserAccountWriter` и их внутренние результаты)
+  и `DependencyInjection/AddIdentityModule`.
+  Слоя `Presentation` в ветке нет.
+
+Сценарии проходят через общий конвейер:
+
+| Сценарий | Бизнес-обработчик | Внешний контракт |
+|---|---|---|
+| Setup | `SetupCommandHandler` | `IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>>` |
+| Register | `RegisterCommandHandler` | `IPipeline<RegisterCommand, Result<RegisterResult, ValidationFailed>>` |
+| CreateUser | `CreateUserCommandHandler` | `IPipeline<CreateUserCommand, Result<CreateUserResult, ValidationFailed>>` |
+| Login | `LoginCommandHandler` | `IPipeline<LoginCommand, Result<LoginResult, ValidationFailed>>` |
+| GetCurrentUser | `GetCurrentUserQueryHandler` | `IPipeline<GetCurrentUserQuery, GetCurrentUserResult>` без валидационной обёртки |
+
+- `Register` не принимает роль и не обращается к `ICurrentUser`: сервис
+  `UserRegistrationService.RegisterAsync` в явной EF-транзакции проверяет
+  наличие пользователей (иначе откат и `SetupRequired`) и создаёт пользователя
+  с ролью `User`. Результат — `RegisterResult(UserDto,
+  RegisterResult.SetupRequired, RegistrationConflict,
+  RegistrationRoleUnavailable)`.
+- `CreateUser` принимает роль `User`/`Admin` (валидатор проверяет её через
+  `TryGetRoleName`). При отсутствующем или пустом `ICurrentUser.UserId`
+  обработчик возвращает `Unauthenticated` без обращения к БД; `SessionId` не
+  проверяется. Иначе `CreateAsAdministratorAsync` в той же транзакции читает
+  вызывающего и его роли из БД и требует активность, ровно одну роль и точное
+  имя `Admin`, иначе — `Forbidden`. Результат — `CreateUserResult(UserDto,
+  CreateUserResult.Unauthenticated, CreateUserResult.Forbidden,
+  RegistrationConflict, RegistrationRoleUnavailable)`.
+- `UserAccountWriter` — единственное место записи нового пользователя и
+  назначения роли для Setup и регистрации: `UserManager.CreateAsync`, поиск
+  роли по `NormalizedName`, точная проверка исходного `Name`, `AddToRoleAsync`
+  по каноническому имени и `SaveChangesAsync`. Writer не владеет транзакцией,
+  не откатывает и не очищает контекст и не перехватывает технические
+  исключения. `InitialSetupService` сохраняет явную транзакцию,
+  `LOCK TABLE identity.users IN EXCLUSIVE MODE`, проверку пустоты и прежние
+  причины отказа.
+- `UserRegistrationService` проверяет предусловия каждой команды в её
+  транзакции, а запись и фиксацию выполняет общий метод `CreateAndCommitAsync`.
+  При административном создании до конца транзакции защищены статус и
+  роли вызывающего. Обе команды блокируют целевую роль при назначении.
+  Уникальные индексы разрешают гонки за адрес и имя пользователя.
+  При отказе, отмене или сбое записи без фиксации сервис очищает отслеживание
+  EF. Границы транзакций и разбор ошибок описаны в
+  [ADR-0002](decisions/ADR-0002-identity-local-auth.md).
+- `AddIdentityModule` регистрирует `IdentityDbContext`, Identity Core с
+  ролями и EF stores, `IInitialSetupService`, scoped
+  `IUserRegistrationService → UserRegistrationService`, `TimeProvider` через
+  `TryAddSingleton` и конвейеры Setup/Register/CreateUser/Login/GetCurrentUser
+  через общие расширения `BuildingBlocks.DependencyInjection`; внутренние
+  обработчики скрыты keyed-регистрацией. `Register` разрешается из реального
+  модуля. Production-реализации `ICurrentUser` нет, поэтому `CreateUser`
+  разрешается только с тестовой заменой этого порта; для Login и
+  GetCurrentUser также отсутствуют production-адаптеры. `Web.Api` модуль не
+  подключает.
+- Регистрация не создаёт сессий, cookie и автовхода; пароль обрабатывает
+  только `UserManager`. Схема БД, миграции, пакеты и `BuildingBlocks` не
+  менялись. До подключения к HTTP остаются реализация `ICurrentUser`,
+  ограничение частоты запросов, подтверждение почты и аудит. Защита
+  последнего администратора пока отсутствует.
 
 ## Web.Api
 
@@ -380,18 +475,24 @@ sequenceDiagram
 
 ## Тестирование и бенчмарки
 
-- `Anonymizer.BuildingBlocks.Tests` — быстрые тесты `IPipeline`, адаптеров,
+- `Anonymizer.BuildingBlocks.Tests` — 35 быстрых тестов `IPipeline`, адаптеров,
   `ValidationDecorator` и DI-расширений без PostgreSQL.
-- `Anonymizer.Identity.Tests` — домен и правила профиля, mapper, валидаторы,
-  бизнес-обработчики, реальные цепочки валидации и DI модуля без PostgreSQL.
+- `Anonymizer.Identity.Tests` — 332 быстрых теста: домен и правила профиля
+  (включая `TryGetRoleName`), mapper, общие валидаторы и их паритет,
+  валидаторы и бизнес-обработчики Setup/Register/CreateUser/Login/
+  GetCurrentUser с фейками, реальные цепочки валидации и DI модуля без
+  PostgreSQL.
 - Contract и golden — для форматов, маркеров и каталожных контрактов.
-- `Anonymizer.Integration.Tests` — API, PostgreSQL, MinIO, ClamAV,
-  WebSocket и сквозные сценарии с реальными зависимостями. Сейчас в нём
+- `Anonymizer.Integration.Tests` — 56 тестов с PostgreSQL 18 в Docker:
   проверки `Web.Api` (health-check, DI, OpenAPI, ошибка старта без строки
   подключения), миграций/seed Identity, атомарного setup, его откатов и гонки,
-  а также публичный `IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>>`.
-  Тестовая база поднимается в Docker через
-  `Testcontainers.PostgreSql`, локальный PostgreSQL не требуется.
+  публичный `IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>>`,
+  а также самостоятельная регистрация и административное создание
+  пользователя: роли, отказы авторизации, дубли и гонки, отсутствие и неверный
+  регистр роли, конкурентные сценарии CreateUser+CreateUser и
+  Register+CreateUser. Тестовая база поднимается в Docker через
+  `Testcontainers.PostgreSql`, локальный PostgreSQL не требуется; быстрые
+  проекты Docker не требуют.
 - `Anonymizer.Architecture.Tests` — границы модулей, слоёв и владение
   схемами.
 - `Anonymizer.Security.Tests` — остатки, PII в логах, fail-closed,
@@ -409,6 +510,10 @@ sequenceDiagram
   общий UnitOfWork и примитивы удалены, актуальная инфраструктура описана
   выше. Полезная часть ADR-0001 — выбор Testcontainers для интеграционных
   тестов.
+- [ADR-0002](decisions/ADR-0002-identity-local-auth.md) — локальный вход
+  Identity Core, серверные сессии, первый администратор; дополнение от
+  2026-12-26 отменяет прежнее исключение регистрации и фиксирует
+  самостоятельное и административное создание пользователя.
 - [ADR-0004](decisions/ADR-0004-cqrs-validation-pipeline.md) — единый
   `IPipeline<in TRequest, TResponse>`, типизированные адаптеры, общий
   `ValidationDecorator`, внешний `Result<TResult, ValidationFailed>` и

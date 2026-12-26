@@ -3,6 +3,12 @@
 **Статус:** принято
 **Дата:** 2026-12-26
 
+> **Дополнение от 2026-12-26.** После первых сценариев Setup/Login в Identity
+> добавлены самостоятельная регистрация `Register` и административное создание
+> `CreateUser`; они используют тот же `IPipeline`, `ValidationDecorator` и
+> общий валидатор. История ниже сохранена, актуальные дополнения — в разделах
+> 5–7 и «Последствиях».
+
 ## Контекст
 
 Первые сценарии Identity (`Setup`, `Login`) вручную вызывали `IValidator<T>` внутри
@@ -137,6 +143,22 @@ generic-методы `AddCommandPipeline`, `AddQueryPipeline`,
 - `SetupResult(UserDto, SetupAlreadyInitialized, InitialSetupFailed)` и
   `LoginResult(LoginResult.Authenticated, LoginResult.InvalidCredentials)` больше
   не содержат `ValidationFailed`.
+- `Register` и `CreateUser` устроены так же: внешние контракты —
+  `IPipeline<RegisterCommand, Result<RegisterResult, ValidationFailed>>` и
+  `IPipeline<CreateUserCommand, Result<CreateUserResult, ValidationFailed>>`.
+  `RegisterResult(UserDto, RegisterResult.SetupRequired, RegistrationConflict,
+  RegistrationRoleUnavailable)` и `CreateUserResult(UserDto,
+  CreateUserResult.Unauthenticated, CreateUserResult.Forbidden,
+  RegistrationConflict, RegistrationRoleUnavailable)` не содержат
+  `ValidationFailed`. Общие маркеры `RegistrationConflict` и
+  `RegistrationRoleUnavailable` лежат в `Application/Common` отдельными
+  файлами и переиспользуются обоими union и портом.
+- Вспомогательные union порта `IUserRegistrationService` —
+  `SelfRegistrationResult(User, SetupRequired, RegistrationConflict,
+  RegistrationRoleUnavailable)` и `AdministrativeUserCreationResult(User,
+  Forbidden, RegistrationConflict, RegistrationRoleUnavailable)` — объявлены
+  рядом с портом в `Application/Abstractions`. Бизнес-обработчики
+  исчерпывающе переводят их в union команд; `ValidationFailed` в них нет.
 - `GetCurrentUserQuery` не валидируется: его контракт —
   `IPipeline<GetCurrentUserQuery, GetCurrentUserResult>` без внешней обёртки и
   без `ValidationDecorator`; используется обычный адаптер.
@@ -152,6 +174,11 @@ generic-методы `AddCommandPipeline`, `AddQueryPipeline`,
   `IIdentityUnitOfWork` и `TimeProvider`, возвращает `LoginResult`.
   `IIdentityUnitOfWork` сохранён без изменений и вызывается после подготовки
   сессии.
+- `RegisterCommandHandler` зависит от `IUserRegistrationService` и
+  `TimeProvider`, `CreateUserCommandHandler` — от `IUserRegistrationService`,
+  `ICurrentUser` и `TimeProvider`; конкретные адаптеры и транзакции скрыты за
+  портом `IUserRegistrationService`. Оба обработчика возвращают бизнес-union и
+  не содержат FluentValidation.
 - Валидаторы команд остаются в Application и используют общие доменные правила
   `EmailRules`, `UsernameRules`, `PersonNameRules`, `PasswordPolicy`. Правила не
   зависят от FluentValidation и применяются также доменом, EF-конфигурацией и
@@ -171,6 +198,56 @@ generic-методы `AddCommandPipeline`, `AddQueryPipeline`,
   чтении профиля. Ожидается именно `Admin`. При расхождении настройка
   возвращает `RoleAssignmentFailed` и откатывает создание пользователя,
   чтобы после исправления роли можно было повторить настройку.
+
+### 7. Самостоятельная регистрация и административное создание (дополнение от 2026-12-26)
+
+- **Общая нормализация и валидация.** `UserAccountInput` — абстрактный базовый
+  тип `SetupCommand`, `RegisterCommand` и `CreateUserCommand`; он нормализует
+  email, username, ФИО и необязательное отчество и не обрезает пароль.
+  `UserCreationValidator<TCommand>` содержит общие правила и сообщения
+  FluentValidation; `SetupCommandValidator` и `RegisterCommandValidator` только
+  наследуют их, `CreateUserCommandValidator` добавляет правило известной роли
+  через `UserRoleExtensions.TryGetRoleName`. Нормативные правила и сообщения
+  не менялись; `RegisterCommand` роли не содержит, `CreateUserCommand`
+  принимает роль перед необязательным отчеством.
+- **Порт и инфраструктура.** `IUserRegistrationService` объявляет
+  `RegisterAsync(UserAccountInput, DateTimeOffset, CancellationToken)` и
+  `CreateAsAdministratorAsync(Guid, UserAccountInput, UserRole, DateTimeOffset,
+  CancellationToken)`; результаты — `SelfRegistrationResult` и
+  `AdministrativeUserCreationResult`. `UserRegistrationService` —
+  production-реализация порта, регистрируется scoped в `AddIdentityModule`.
+  `AddIdentityModule` также регистрирует оба новых валидируемых конвейера
+  (`Register` и `CreateUser`) через `AddValidatedCommandPipeline`; их
+  обработчики скрыты keyed-регистрацией.
+  Оба сценария используют общий `internal UserAccountWriter`: он создаёт
+  пользователя через `UserManager.CreateAsync`, ищет роль по `NormalizedName`,
+  требует точного исходного имени роли (`TryParseRoleName` против
+  канонического имени), назначает роль по каноническому имени и сохраняет
+  изменения. Writer не владеет транзакцией, не откатывает и не очищает
+  контекст и не перехватывает технические исключения. `InitialSetupService`
+  переведён на этот writer с сохранением своей транзакции, табличной
+  блокировки, приоритета доменной ошибки и прежних вариантов отказа.
+- **Авторизация.** `CreateUserCommandHandler` до обращения к порту возвращает
+  `Unauthenticated`, если `ICurrentUser.UserId` отсутствует или пуст;
+  `SessionId` не проверяется. `CreateAsAdministratorAsync` в транзакции
+  блокирует строку вызывающего и читает его роли. Требуются активность и
+  единственная роль `Admin`, иначе возвращается `Forbidden`.
+  `RegisterAsync` вызывающего не проверяет: роль всегда `User`, а до
+  завершения setup возвращается `SetupRequired`.
+- **Атомарность и уникальность.** Сервис фиксирует пользователя вместе с
+  назначением роли. Нарушение уникальности адреса или имени даёт
+  `RegistrationConflict`, отказ назначения роли — `RegistrationRoleUnavailable`.
+  Отмена и технические исключения передаются вызывающему. Правила блокировок,
+  отката и очистки контекста определены в
+  [ADR-0002](ADR-0002-identity-local-auth.md).
+- **Профиль и границы.** `UserProfileMapper.MapCreated(User, UserRole)` —
+  перегрузка для только что созданной записи: она проверяет каноническое имя
+  роли через `TryGetRoleName` и вызывает общее ядро `MapCore`. Сессии, cookie и
+  автоматический вход не создаются; пароль хеширует только `UserManager`.
+  Логирования и аудита нет. `ICurrentUser` не имеет production-реализации,
+  поэтому `CreateUser` разрешается только с тестовой заменой этого порта;
+  `Register` разрешается без дополнительных адаптеров. `IUserRepository`,
+  порты Login/GetCurrentUser и подключение `Web.Api` остаются вне этого этапа.
 
 ## Отклонённые альтернативы
 
@@ -205,6 +282,11 @@ generic-методы `AddCommandPipeline`, `AddQueryPipeline`,
   остаются отдельным этапом. Модуль уже регистрирует соответствующие конвейеры,
   но для разрешения Login/GetCurrentUser нужны эти адаптеры (в тестах —
   управляемые замены портов).
+- `IUserRegistrationService` уже имеет production-реализацию
+  `UserRegistrationService` (scoped). Поэтому `Register` разрешается из
+  реального модуля, а `CreateUser` — только при наличии production- или
+  тестовой реализации `ICurrentUser`; без неё административное создание через
+  DI не разрешается.
 - Для регистрации конвейеров в `BuildingBlocks` не потребовались новые пакеты
   или ссылка на `Microsoft.AspNetCore.App`. Выбор Scrutor и замеры сканирования
   остаются за рамками этого решения.

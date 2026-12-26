@@ -9,15 +9,18 @@
 
 | Проект | Назначение | Особенности запуска |
 |---|---|---|
-| `Anonymizer.BuildingBlocks.Tests` | `IPipeline`, адаптеры, `ValidationDecorator`, DI-расширения и порядок декораторов | Быстрый, без БД и Docker |
-| `Anonymizer.Identity.Tests` | Домен/правила Identity, валидаторы, mapper, бизнес-обработчики, цепочки валидации и DI модуля без PostgreSQL | Быстрый, без БД и Docker; отсутствующие порты заменяются фейками |
-| `Anonymizer.Integration.Tests` | PostgreSQL и `Web.Api`: health-check, DI, запуск хоста, миграции и первичная настройка Identity, включая публичный `IPipeline` Setup | Нужен Docker Desktop; PostgreSQL 18 поднимается через Testcontainers |
+| `Anonymizer.BuildingBlocks.Tests` | 35 тестов: `IPipeline`, адаптеры, `ValidationDecorator`, DI-расширения и порядок декораторов | Быстрый, без БД и Docker |
+| `Anonymizer.Identity.Tests` | 332 теста: домен и правила Identity, `TryGetRoleName`, общие компоненты и валидаторы создания учётной записи, mapper, бизнес-обработчики Setup/Register/CreateUser/Login/GetCurrentUser, цепочки валидации и DI модуля без PostgreSQL | Быстрый, без БД и Docker; отсутствующие порты заменяются фейками |
+| `Anonymizer.Integration.Tests` | 56 тестов: PostgreSQL и `Web.Api` — health-check, DI, запуск хоста, миграции и первичная настройка Identity, публичный `IPipeline` Setup, самостоятельная регистрация и административное создание пользователя | Нужен Docker Desktop; PostgreSQL 18 поднимается через Testcontainers |
 
 По мере развития модулей появятся их тестовые проекты (`Anonymizer.Projects.Tests`,
 `Anonymizer.Anonymization.Tests`, `Anonymizer.Jobs.Tests`,
 `Anonymizer.Audit.Tests`), а также `Anonymizer.Architecture.Tests` и
 `Anonymizer.Security.Tests`. Каждый новый проект добавляется в `src/Anonymizer.slnx`
 в папку `/tests/`.
+
+Фактический прогон ветки T-0006 на 2026-12-26: **423 теста, 0 падений и
+0 пропусков** (35 + 332 + 56).
 
 ## Запуск
 
@@ -72,6 +75,40 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Full
   seed ролей Identity;
 - `Anonymizer.Integration.Tests/Identity/IdentityInitialSetupTests.cs` —
   атомарный setup через PostgreSQL, откаты, гонка и публичный Pipeline Setup.
+- `Anonymizer.Integration.Tests/Identity/IdentityRegistrationTestBase.cs` —
+  общая подготовка базы, областей зависимостей и проверок состояния.
+- `Anonymizer.Integration.Tests/Identity/IdentityRegistrationTests.cs` —
+  самостоятельная регистрация и административное создание пользователя на
+  PostgreSQL, назначение ролей, отказы авторизации, дубли и гонки.
+- `Anonymizer.Integration.Tests/Identity/IdentityRegistrationEdgeCaseTests.cs` —
+  конкурентные сценарии `CreateUser+CreateUser` и `Register+CreateUser`,
+  неверный регистр исходного имени роли, отсутствие роли `Admin` и
+  администратор с дополнительной ролью `User`, защита строк до фиксации,
+  отмена и повторная попытка после технического сбоя.
+
+## Что покрыто и что нет
+
+- Быстрые тесты Identity покрывают `UserRoleExtensions.TryGetRoleName`,
+  `Role.Create` и `UserProfileMapper.MapCreated`, общую нормализацию
+  `UserAccountInput`, общие правила `UserCreationValidator<TCommand>` и
+  сообщения валидаторов Setup/Register/CreateUser, бизнес-обработчики
+  Register и CreateUser со всеми вариантами результатов, а также реальные
+  конвейеры Register и CreateUser через `ValidationDecorator` без PostgreSQL.
+  Тесты обработчиков подставляют `FakeUserRegistrationService`; для CreateUser
+  дополнительно используется `FakeCurrentUser`.
+- Интеграционные тесты Identity проверяют атомарность и откаты на реальном
+  PostgreSQL; `Register` разрешается из реального модуля, а `CreateUser`
+  получает тестовую реализацию `ICurrentUser`. Production-адаптеров
+  `IUserRepository`, `IPasswordVerifier`, `ISessionTokenService`,
+  `ISessionRepository`, `IIdentityUnitOfWork`, `IUserProfileReader` и
+  `ICurrentUser` пока нет, поэтому HTTP-сценарии входа, выхода, `/me` и
+  административного создания через реальный `Web.Api` не проверяются.
+- HTTP-эндпоинтов, cookie-слоя, CSRF, rate limiting, подтверждения email и
+  аудита ещё нет. Защита последнего администратора и журналирование новых
+  действий также остаются вне текущего набора проверок.
+- `Anonymizer.Integration.Tests` требует запущенного Docker Desktop и образа
+  `postgres:18`; `Anonymizer.BuildingBlocks.Tests` и
+  `Anonymizer.Identity.Tests` работают без Docker и PostgreSQL.
 
 ## Правила
 

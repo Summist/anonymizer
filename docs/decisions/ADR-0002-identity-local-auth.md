@@ -2,6 +2,7 @@
 
 **Статус:** принято
 **Дата:** 2026-12-21
+**Дополнено:** 2026-12-26
 
 > **Уточнение от 2026-12-26:** части о форме результатов, валидации и
 > сохранении ниже дополнены [ADR-0004](ADR-0004-cqrs-validation-pipeline.md) и
@@ -10,6 +11,152 @@
 > `ValidationDecorator` конвейера `IPipeline`, а сохранение Identity идёт через
 > локальный `IIdentityUnitOfWork`. Планы по Carter/HTTP ниже относятся к
 > будущему Presentation-этапу и в текущей ветке не реализованы.
+
+## Дополнение от 2026-12-26: регистрация и административное создание пользователя
+
+Настоящее дополнение **отменяет прежнее исключение регистрации пользователей**
+из раздела «Контекст» и связанные с ним оговорки ниже: самостоятельная
+регистрация и административное создание пользователя включены в срез T-0006 и
+реализованы в `Domain`, `Application` и `Infrastructure` модуля `Identity`.
+Остальная история решения сохранена: вход, сессии, роли, первый администратор,
+а также планы по Carter/HTTP, cookie, CSRF, rate limiting и аудиту остаются в
+силе. HTTP-эндпоинты, cookie-слой, CSRF, rate limiting, подтверждение email и
+аудит в этой ветке по-прежнему не реализованы; регистрация не является готовым
+HTTP-сценарием. Формы результатов и валидация дополнены
+[ADR-0004](ADR-0004-cqrs-validation-pipeline.md), актуальный перечень решений —
+в [ADR-0000](ADR-0000-current-solution.md). Уточнение выше о сохранении через
+локальный `IIdentityUnitOfWork` относится к подготовке сессии Login; первичная
+настройка и регистрация используют собственные явные EF-транзакции в
+инфраструктуре модуля.
+
+### Самостоятельная регистрация (`Register`)
+
+- Сценарий `Features/Register` — валидируемая команда
+  `IPipeline<RegisterCommand, Result<RegisterResult, ValidationFailed>>`.
+  `RegisterCommand` не содержит роли: сценарий всегда создаёт пользователя с
+  ролью `User`.
+- `RegisterCommandHandler` зависит от `IUserRegistrationService` и
+  `TimeProvider`. Обращение к `ICurrentUser` не требуется: регистрация не
+  проверяет аутентификацию, но доступна только после завершения первичной
+  настройки.
+- `UserRegistrationService.RegisterAsync` в явной EF-транзакции проверяет
+  наличие хотя бы одного пользователя. Если пользователей нет, транзакция
+  откатывается и возвращается `RegisterResult.SetupRequired`: обойти
+  bootstrap-настройку первого администратора нельзя.
+- Бизнес-результат:
+  `RegisterResult(UserDto, RegisterResult.SetupRequired, RegistrationConflict,
+  RegistrationRoleUnavailable)`. Дубли нормализованных email или username дают
+  `RegistrationConflict`; отсутствие роли `User`, неверный исходный регистр её
+  имени или неуспешное назначение роли — `RegistrationRoleUnavailable`.
+  Успех возвращает безопасный `UserDto` с ролью `User`.
+
+### Административное создание (`CreateUser`)
+
+- Сценарий `Features/CreateUser` — валидируемая команда
+  `IPipeline<CreateUserCommand, Result<CreateUserResult, ValidationFailed>>`.
+  `CreateUserCommand` содержит профиль, пароль, роль `User` или `Admin` и
+  необязательное отчество; известность роли проверяет валидатор через
+  доменный `UserRoleExtensions.TryGetRoleName`.
+- `CreateUserCommandHandler` зависит от `IUserRegistrationService`,
+  `ICurrentUser` и `TimeProvider`. Если `ICurrentUser.UserId` отсутствует
+  (`null`) или равен `Guid.Empty`, возвращается
+  `CreateUserResult.Unauthenticated` без обращения к БД; `SessionId` в этой
+  проверке не участвует.
+- `UserRegistrationService.CreateAsAdministratorAsync` проверяет полномочия
+  в транзакции создания. Сначала `SELECT ... FOR UPDATE` блокирует строку
+  вызывающего и читает `is_active`. После получения этой блокировки отдельный
+  запрос читает назначения и имена ролей с `FOR SHARE OF ur, r`. Проверка
+  требует активную запись и единственную роль с точным именем `Admin`.
+  В остальных случаях возвращается `Forbidden` без создания пользователя.
+- Эти блокировки удерживаются до конца транзакции. Смена статуса, удаление
+  назначения или переименование роли не могут завершиться между успешной
+  проверкой полномочий и фиксацией. Добавление назначения требует проверки
+  внешнего ключа на заблокированную запись пользователя. Две команды
+  одного администратора выполняются последовательно. У разных администраторов
+  нет общей исключительной блокировки.
+- Бизнес-результат:
+  `CreateUserResult(UserDto, CreateUserResult.Unauthenticated,
+  CreateUserResult.Forbidden, RegistrationConflict,
+  RegistrationRoleUnavailable)`. Авторизация выполняется раньше проверки
+  целевой роли. Поэтому при удалённой роли `Admin` каскад снимает назначение и
+  с самого вызывающего, и `CreateUser(Admin)` даёт `Forbidden`. Если полномочия
+  подтверждены, но целевая роль недоступна или назначить её не удалось,
+  результатом будет `RegistrationRoleUnavailable`. При успехе возвращается
+  `UserDto` с запрошенной ролью.
+- Новый администратор не получает сессию и может выполнять эту же команду
+  сразу: полномочия каждый раз читаются из БД.
+
+### Общие правила, роли и сохранение
+
+- `UserAccountInput` (`Application/Common`) — общий базовый тип команд
+  `SetupCommand`, `RegisterCommand` и `CreateUserCommand`: единая нормализация
+  email, username, ФИО и необязательного отчества, пароль не обрезается.
+  `UserCreationValidator<TCommand>` — общий набор правил и сообщений
+  FluentValidation для этих трёх команд; `SetupCommandValidator` и
+  `RegisterCommandValidator` его только наследуют, `CreateUserCommandValidator`
+  добавляет проверку роли. `User.Create` и правила профиля не изменились.
+- `UserRoleExtensions.TryGetRoleName(UserRole, out string)` возвращает точные
+  имена `Admin`/`User` через `nameof` и явный `switch`, без `Enum.ToString()` и
+  культуры; неизвестное или составное значение даёт `false` и пустую строку.
+  На него переведены `Role.Create`, проверка роли в `CreateUser`, общий writer
+  и `UserRegistrationService`. Сравнение имени роли в БД с каноническим именем
+  остаётся точным, с учётом регистра.
+- `UserProfileMapper.MapCreated(User, UserRole)` — перегрузка для только что
+  созданной записи, когда роль уже подтверждена сценарием; она проверяет имя
+  роли через `TryGetRoleName` и вызывает общее ядро `MapCore`. Для чтения
+  сохранённого профиля по-прежнему используется
+  `Map(User, IReadOnlyList<string>)`.
+- `UserAccountWriter` (`Infrastructure/Registration`, `internal`) — общий
+  writer создания учётной записи: `UserManager.CreateAsync` (хеширование
+  пароля), поиск роли по `NormalizedName`, точная проверка исходного `Name`
+  через `TryParseRoleName` против канонического имени,
+  `AddToRoleAsync(canonical)` и `SaveChangesAsync`. Writer не владеет
+  транзакцией: не открывает, не фиксирует и не откатывает её, не очищает
+  `ChangeTracker`, не перехватывает исключения и возвращает внутренний
+  `UserAccountWriteResult(User, CreationRejected, RoleUnavailable)`.
+- `InitialSetupService` переведён на `UserAccountWriter`, но сохранил прежнюю
+  границу: явная EF-транзакция, `LOCK TABLE identity.users IN EXCLUSIVE MODE`,
+  проверку пустоты таблицы, приоритет доменной ошибки профиля, откат с
+  очисткой контекста и прежние варианты `InitialSetupFailureReason`.
+- `IUserRegistrationService` (`Application/Abstractions`) — общий порт
+  `RegisterAsync(UserAccountInput, DateTimeOffset, CancellationToken)` →
+  `SelfRegistrationResult(User, SetupRequired, RegistrationConflict,
+  RegistrationRoleUnavailable)` и
+  `CreateAsAdministratorAsync(Guid, UserAccountInput, UserRole, DateTimeOffset,
+  CancellationToken)` → `AdministrativeUserCreationResult(User, Forbidden,
+  RegistrationConflict, RegistrationRoleUnavailable)`. Вспомогательные union
+  объявлены рядом с портом. Production-реализация —
+  `public sealed UserRegistrationService` в `Infrastructure/Registration`;
+  `AddIdentityModule` регистрирует её scoped. `IUserRepository`,
+  `IUserProfileReader`, `ICurrentUser`, `IIdentityUnitOfWork` и порты Login не
+  менялись; их production-реализаций по-прежнему нет.
+
+### Атомарность, уникальность и отказы
+
+- Каждый новый сценарий открывает собственную явную EF-транзакцию и, в
+  отличие от setup, не берёт табличную блокировку. Гонки за нормализованные
+  email и username разрешает уникальный индекс PostgreSQL, а проигравшая
+  транзакция откатывается и возвращает `RegistrationConflict`.
+- `RegistrationConflict` возвращается только в двух случаях: непустой набор
+  кодов неуспешного `IdentityResult` целиком состоит из `DuplicateEmail` и/или
+  `DuplicateUserName`; либо `DbUpdateException` в цепочке содержит
+  `PostgresException` с SQLSTATE `23505` и именем индекса
+  `ux_users_normalized_email` или `ux_users_normalized_user_name`. Прочие
+  отказы `IdentityResult` дают откат и `InvalidOperationException`, в тексте
+  которой только коды Identity. Прочие `DbUpdateException`, технические
+  исключения, отмена и сбои commit не маскируются бизнес-исходом.
+- `UserAccountWriter` читает целевую роль с `FOR SHARE`, чтобы проверенное имя
+  не изменилось до назначения. Этим же способом пользуется первичная настройка.
+- Только успешная запись пользователя вместе с ролью допускает фиксацию.
+  Выход из области незавершённой транзакции приводит к откату. При отказе,
+  отмене или сбое во время записи сервис очищает `ChangeTracker`, чтобы
+  повторная попытка в том же контексте не сохраняла отменённые изменения.
+  `SetupRequired` и `Forbidden` возвращаются до начала записи.
+- Сессии, cookie и автоматический вход не создаются. Пароль хеширует
+  `UserManager`. Схема БД и зависимости не меняются.
+- До публикации по HTTP остаются реализация `ICurrentUser`, подключение к
+  `Web.Api`, ограничение частоты запросов, подтверждение почты и аудит.
+  Отдельного решения требует защита последнего администратора.
 
 ## Контекст
 

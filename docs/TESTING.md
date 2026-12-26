@@ -15,7 +15,7 @@
 | Уровень | Что покрывает | Где | Когда |
 |---|---|---|---|
 | Unit | Контракты `IPipeline`, адаптеры, декораторы, DI-расширения | `src/tests/Anonymizer.BuildingBlocks.Tests` | Каждое изменение |
-| Unit | Домен Identity, правила профиля, валидаторы, mapper, бизнес-обработчики, DI модуля без PostgreSQL | `src/tests/Anonymizer.Identity.Tests` | Каждое изменение |
+| Unit | Домен Identity, правила профиля, общие компоненты создания учётной записи, валидаторы, mapper, бизнес-обработчики, DI модуля без PostgreSQL | `src/tests/Anonymizer.Identity.Tests` | Каждое изменение |
 | Property-based | Инварианты диапазонов, маркеров, CSV, OOXML | Тестовые проекты соответствующих модулей | Каждое изменение |
 | Contract | Адаптеры документов, провайдеры входа, порты хранилища | Тестовые проекты модулей | Каждое изменение |
 | Golden | Round-trip DOCX/XLSX, HTML-проекция, отчёты об остатках | `Anonymizer.Anonymization.Tests` и `fixtures/corpus/` | Каждое изменение |
@@ -32,6 +32,11 @@ Identity) и `Anonymizer.Integration.Tests` (PostgreSQL и Web.Api). Проек�
 будущих модулей из таблицы появятся вместе с соответствующими модулями.
 `BenchmarkDotNet` используется для микробенчмарков; нагрузочные тесты API и
 очереди идут отдельно и не смешиваются с unit-тестами.
+
+Фактический прогон ветки T-0006 на 2026-12-26: **423 теста, 0 падений и
+0 пропусков** — `Anonymizer.BuildingBlocks.Tests` 35,
+`Anonymizer.Identity.Tests` 332, `Anonymizer.Integration.Tests` 56. Сборка
+`Debug` проходит без предупреждений и ошибок.
 
 ## Команды
 
@@ -64,8 +69,8 @@ pwsh ./scripts/check.ps1 -Full
 
 ## Тесты Pipeline, декораторов и Identity
 
-`Anonymizer.BuildingBlocks.Tests` не ссылается на Identity и не требует
-PostgreSQL. Он покрывает:
+`Anonymizer.BuildingBlocks.Tests` (35 тестов) не ссылается на Identity и не
+требует PostgreSQL. Он покрывает:
 
 - `IPipeline<in TRequest, TResponse>` и четыре адаптера: прямая передача
   запроса/токена и бизнес-результата без обёртки, а для валидируемых — неявное
@@ -84,23 +89,47 @@ PostgreSQL. Он покрывает:
   валидаторов и явный порядок `decorate` (`Logging → Metrics → Validation →
   Handler` на тестовых двойниках).
 
-`Anonymizer.Identity.Tests` покрывает `EmailRules`, `UsernameRules`,
-`PersonNameRules`, `PasswordPolicy`, паритет валидаторов FluentValidation и
-домена, `UserProfileMapper`/`UserProfileViolation`, бизнес-обработчики Setup,
-Login и GetCurrentUser с фейками, реальные цепочки `ValidationDecorator →
-адаптер → handler`, а также `AddIdentityModule` без PostgreSQL: настоящая
-регистрация Setup/Login/GetCurrentUser, реальные валидаторы, сокрытие inner,
-scoped lifetime. Тесты модуля подставляют фейки отсутствующих production-портов
-Login/GetCurrentUser и не выдают их за полную реализацию; один тест проверяет
+`Anonymizer.Identity.Tests` (332 теста) покрывает `EmailRules`, `UsernameRules`,
+`PersonNameRules`, `PasswordPolicy`, `UserRoleExtensions.TryGetRoleName`
+(известные роли и неизвестные/составные значения), `Role.Create`, паритет
+валидаторов FluentValidation и домена, `UserProfileMapper`/`UserProfileViolation`
+(включая `MapCreated`), бизнес-обработчики Setup, Register, CreateUser, Login
+и GetCurrentUser с фейками, реальные цепочки `ValidationDecorator → адаптер →
+handler`, а также `AddIdentityModule` без PostgreSQL: настоящая регистрация
+Setup/Register/CreateUser/Login/GetCurrentUser, реальные валидаторы, сокрытие
+inner, scoped lifetime.
+
+Новые быстрые тесты регистрации:
+
+- `RegisterCommandTests` (10) и `CreateUserCommandTests` (6) — нормализация
+  `UserAccountInput`, безопасный `ToString`, общие правила профиля и пароля,
+  проверка роли через `TryGetRoleName` и сообщения валидаторов;
+- `RegistrationPipelineTests` (3) — реальные конвейеры Register и CreateUser
+  через `ValidationDecorator`: невалидный ввод даёт ошибки полей до обращения
+  к персистентности, предотменённый токен пробрасывается для обеих команд;
+- `UserRoleNameTests` (8) — канонические имена `Admin`/`User` и отказ для
+  неизвестных и составных значений enum;
+- `RegisterCommandHandlerTests` (9) и `CreateUserCommandHandlerTests` (13) —
+  успех, все бизнес-варианты, проверка аргументов, отмена и проброс
+  технических исключений. Для CreateUser отдельно проверено, что при
+  отсутствующем или пустом `UserId` (даже при заданном `SessionId`) возвращается
+  `Unauthenticated` без вызова сервиса.
+
+Тесты модуля подставляют фейки отсутствующих production-портов (в том числе
+`FakeUserRegistrationService` для обработчиков и `FakeCurrentUser` для
+CreateUser) и не выдают их за полную реализацию; один тест проверяет
 `ValidateOnBuild=true` и `ValidateScopes=true` после подстановки всех таких
-фейков. Без них полный граф модуля пока не собирается — это известный пробел
-до реализации адаптеров.
+фейков. `Register` и Setup разрешаются из реального модуля без подстановок;
+`CreateUser` требует production-реализацию `ICurrentUser`, которой пока нет.
+Без фейков полный граф модуля не собирается — это известный пробел до
+реализации адаптеров Login/GetCurrentUser и `ICurrentUser`.
 
 ## Интеграционные тесты PostgreSQL и Web.Api
 
-Сейчас в `src/tests/Anonymizer.Integration.Tests` находятся тесты минимального
-хоста `Anonymizer.Web.Api` и модуля Identity на реальном PostgreSQL. Они
-используют `Testcontainers.PostgreSql 4.17.0` и образ `postgres:18`:
+Сейчас в `src/tests/Anonymizer.Integration.Tests` находятся 56 тестов
+минимального хоста `Anonymizer.Web.Api` и модуля Identity на реальном
+PostgreSQL. Они используют `Testcontainers.PostgreSql 4.17.0` и образ
+`postgres:18`:
 
 - фикстура `PostgresDatabaseFixture` сама поднимает контейнер, ждёт готовности
   PostgreSQL, создаёт `NpgsqlDataSource`, а после тестов останавливает
@@ -130,6 +159,55 @@ Result<SetupResult, ValidationFailed>>`: невалидный ввод не со
 валидный создаёт ровно одного администратора с ролью `Admin`. Чистые DI-тесты
 scoped lifetime, не использующие БД, перенесены в `Anonymizer.Identity.Tests`
 и не требуют Docker.
+
+Интеграционные тесты регистрации (`IdentityRegistrationTests` — 15,
+`IdentityRegistrationEdgeCaseTests` — 13) на реальном PostgreSQL проверяют:
+
+- самостоятельную регистрацию до setup: возвращается `SetupRequired`, строки
+  не создаются, база остаётся доступной для первого администратора; после
+  setup создаётся активный пользователь с ролью `User`, пригодным хешем пароля
+  и без сессии;
+- административное создание: активный администратор создаёт пользователя с
+  запрошенной ролью `User` или `Admin` без автовхода; новый администратор
+  сразу может создавать пользователей; анонимный вызывающий получает
+  `Unauthenticated`, обычный пользователь, деактивированный администратор,
+  неизвестный идентификатор и администратор с дополнительной ролью `User` —
+  `Forbidden` без изменений в БД;
+- дубли и гонки: дубль нормализованных email или username между командами,
+  конкурентные `Register+Register`, `CreateUser+CreateUser` и
+  `Register+CreateUser` дают ровно одного пользователя и один
+  `RegistrationConflict`; исходная запись сохраняется;
+- роли и откаты: отсутствие роли `User` при существующей роли `Admin`,
+  неверный регистр исходного имени `User` для обеих команд дают
+  `RegistrationRoleUnavailable` с откатом; отсутствие роли `Admin` даёт
+  `Forbidden` для `CreateUser`.
+- Второе подключение проверяет блокировки пользователя, назначения, роли
+  администратора и целевой роли перед сохранением назначения. После завершения
+  транзакции все четыре строки снова доступны.
+- Отмена после вставки в `Setup` и `Register`, а также сбой сохранения в
+  `CreateUser` оставляют базу без изменений. Повтор той же команды в том же
+  контексте проходит успешно.
+
+Оба класса используют `IdentityRegistrationTestBase` для подготовки отдельной
+базы, запуска команд и проверки сохранённого профиля. При гонке оба ключа
+победителя должны соответствовать одной исходной заявке.
+
+### Что не покрыто
+
+- Production-реализаций `ICurrentUser`, `IUserProfileReader` и портов Login
+  (`IUserRepository`, `IPasswordVerifier`, `ISessionTokenService`,
+  `ISessionRepository`, `IIdentityUnitOfWork`) нет, поэтому HTTP-сценарии
+  входа, выхода, `/me` и административного создания через реальный
+  `Web.Api`/`ICurrentUser` не тестируются; обработчики и конвейеры проверены с
+  фейками, а `CreateUser` и Login/GetCurrentUser не разрешаются из реального DI
+  без подстановок.
+- Саморегистрация доступна через конвейер после первичной настройки.
+  HTTP-эндпоинты, cookie, CSRF, ограничение частоты запросов, подтверждение
+  почты, защита последнего администратора, журналирование и аудит пока
+  не реализованы.
+- Нет автоматического теста, искусственно вызывающего техническое
+  `InvalidOperationException` внутри `UserManager.AddToRoleAsync`: широкий
+  `catch` удалён, а технические сбои EF/БД не превращаются в бизнес-результат.
 
 ### Интеграционные тесты Web.Api
 

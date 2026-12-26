@@ -2,6 +2,14 @@
 
 **Статус:** принято
 **Дата:** 2026-12-20
+**Актуализировано:** 2026-12-26
+
+> **Актуализация от 2026-12-26.** Снимок дополнен по фактическому состоянию
+> ветки T-0006: в `Identity` добавлены самостоятельная регистрация и
+> административное создание пользователя, общие компоненты профиля и
+> production-реализация `IUserRegistrationService`; ниже уточнены перечень
+> union, валидируемых конвейеров и границы сохранения. Исторический контекст
+> этапа 0 и ранее записанные решения сохранены.
 
 ## Контекст
 
@@ -83,7 +91,7 @@ ADR-0001 и фиксируют только значимые изменения 
 
 | Модуль | Ответственность | Владеет данными |
 |---|---|---|
-| `Identity` | Пользователи, локальный вход, сессии, роли и разрешения; позже AD/Negotiate, OIDC, LDAP | Схема `identity` |
+| `Identity` | Пользователи (первичная настройка, самостоятельная регистрация и административное создание), локальный вход, сессии, роли и разрешения; позже AD/Negotiate, OIDC, LDAP | Схема `identity` |
 | `Projects` | Проекты, документы, ревизии, контрольные точки, MinIO, ключи KMS/Vault, антивирус и карантин | Схема `projects`, бакеты MinIO, ссылки на ключи |
 | `Anonymization` | Форматы, поиск ПДн, NER, находки, ревью, маркеры, каталог, экспорт, проверка остатков, прямое восстановление | Схема `anonymization` |
 | `Jobs` | Очередь заданий в PostgreSQL: постановка, аренда, heartbeat, повторы, прогресс, отмена, dead-letter | Схема `jobs` |
@@ -126,7 +134,7 @@ ADR-0001 и фиксируют только значимые изменения 
 `Anonymizer.Infrastructure`, `Anonymizer.Identity`, `Anonymizer.Web.Api`,
 `Anonymizer.BuildingBlocks.Tests`, `Anonymizer.Identity.Tests` и
 `Anonymizer.Integration.Tests`. Остальные целевые проекты появятся вместе с
-модулями. Фронтенд — отдельный npm-проект и в эти 24 не входит.
+модулями. Фронтенд — отдельный npm-проект и в эти 25 проектов не входит.
 
 Внутри модуля `Domain`, `Application`, `Infrastructure`, `Presentation` —
 папки одного проекта реализации, а не отдельные `.csproj`. Простые модули
@@ -137,7 +145,7 @@ ADR-0001 и фиксируют только значимые изменения 
 `fixtures/corpus/`, `docs/`. Историческая запись этапа 0 сохранена в ADR-0002;
 в ветке T-0006 уже существуют `BuildingBlocks`, `Infrastructure`, `Web.Api`,
 модуль `Identity` и три тестовых проекта. Целевой состав остальных модулей
-описан в [ARCHITECTURE.md](../../ARCHITECTURE.md).
+описан в [ARCHITECTURE.md](../ARCHITECTURE.md).
 
 ### `BuildingBlocks`
 
@@ -174,8 +182,9 @@ extension-методов преобразования ошибок. `IJobQueue` 
 - Синхронный вызов внутри процесса допустим через контракт, когда ответ
   нужен сразу. Длительная работа выполняется через `Jobs`.
 - Сохранение изменений выполняет инфраструктура затронутого модуля в его
-  собственной транзакции PostgreSQL (в Identity — локальный
-  `IIdentityUnitOfWork`). Общего `IUnitOfWork` в `BuildingBlocks` нет.
+  собственной транзакции PostgreSQL. В Identity это явные EF-транзакции
+  сервисов первичной настройки и регистрации, а для подготовки сессии Login —
+  локальный `IIdentityUnitOfWork`. Общего `IUnitOfWork` в `BuildingBlocks` нет.
   Межмодульная согласованность достигается контрактами и идемпотентностью,
   а для распределённых шагов в будущем — транзакционным Outbox; прямой доступ
   к чужим таблицам запрещён.
@@ -211,7 +220,16 @@ extension-методов преобразования ошибок. `IJobQueue` 
 - Конкретный `public readonly union` — точечный инструмент для нескольких
   семантически разных исходов с разными данными, реакциями или статусами
   (`InitialSetupResult`, `GetCurrentUserResult`, `SetupResult`, `LoginResult`).
-  Бизнес-union не содержит `ValidationFailed`. Он объявляется
+  Сейчас в Identity это `InitialSetupResult` и `SetupResult` (первичная
+  настройка), `RegisterResult` (самостоятельная регистрация),
+  `CreateUserResult` (административное создание), `LoginResult` (вход) и
+  `GetCurrentUserResult` (текущий профиль); рядом с портом
+  `IUserRegistrationService` объявлены `SelfRegistrationResult` и
+  `AdministrativeUserCreationResult`. Общие кейсы `SetupAlreadyInitialized`,
+  `InitialSetupFailed`, `RegistrationConflict`, `RegistrationRoleUnavailable`
+  переиспользуются, а кейсы по умолчанию (`SetupRequired`, `Unauthenticated`,
+  `Forbidden`, `InvalidCredentials`, `ProfileUnavailable`) вложены в свои
+  union. Бизнес-union не содержит `ValidationFailed`. Он объявляется
   верхнеуровневым типом в файле владельца, кейсы по умолчанию вкладываются в
   него, общие кейсы объявляются рядом и переиспользуются; успешные сущности и
   DTO переиспользуются. Простые операции с одним успехом и одним отказом
@@ -222,7 +240,13 @@ extension-методов преобразования ошибок. `IJobQueue` 
   `TError` внешнего `Result` валидируемой операции; `ValidationFailed` не входит
   в бизнес-union. Общий `ValidationDecorator` в `BuildingBlocks` выполняет все
   валидаторы FluentValidation и агрегирует ошибки; бизнес-обработчики не
-  вызывают FluentValidation вручную. Операции без валидации не оборачиваются в
+  вызывают FluentValidation вручную. Общие правила и сообщения для команд
+  создания учётной записи вынесены в `UserCreationValidator<TCommand>`, их
+  наследуют `SetupCommandValidator`, `RegisterCommandValidator` и
+  `CreateUserCommandValidator` (последний добавляет проверку роли), а единую
+  нормализацию профиля и пароля задаёт `UserAccountInput`. Валидируемые
+  сценарии Identity — Setup, Register, CreateUser и Login; GetCurrentUser
+  остаётся невалидируемым запросом. Операции без валидации не оборачиваются в
   `Result<..., ValidationFailed>`. Типизированные адаптеры и регистрация
   закреплены в [ADR-0004](ADR-0004-cqrs-validation-pipeline.md).
 - Результаты читаются только исчерпывающим `switch` expression напрямую по
