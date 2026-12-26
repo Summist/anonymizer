@@ -41,11 +41,14 @@ internal sealed class UserRepository : IUserRepository
     {
         // Проекция читает только имена ролей: хеш пароля и профиль для решения о входе не нужны.
         // Сохраняем число назначений даже при повреждении имени, чтобы проверка профиля отклонила запись.
-        return await (
-                from assignment in _context.UserRoles.AsNoTracking()
-                join role in _context.Roles.AsNoTracking() on assignment.RoleId equals role.Id
-                where assignment.UserId == userId
-                select role.Name ?? string.Empty)
+        return await _context.UserRoles
+            .AsNoTracking()
+            .Where(assignment => assignment.UserId == userId)
+            .Join(
+                _context.Roles.AsNoTracking(),
+                assignment => assignment.RoleId,
+                role => role.Id,
+                (assignment, role) => role.Name ?? string.Empty)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
     }

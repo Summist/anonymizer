@@ -31,10 +31,15 @@ internal sealed class UserProfileReader : IUserProfileReader
             .Where(user => user.Id == userId)
             .Select(user => new UserProfile(
                 user.Id, user.Email, user.UserName, user.FirstName, user.LastName, user.Patronymic, user.IsActive,
-                (from assignment in _context.UserRoles.AsNoTracking()
-                 join role in _context.Roles.AsNoTracking() on assignment.RoleId equals role.Id
-                 where assignment.UserId == user.Id
-                 select role.Name ?? string.Empty).ToList()))
+                _context.UserRoles
+                    .AsNoTracking()
+                    .Where(assignment => assignment.UserId == user.Id)
+                    .Join(
+                        _context.Roles.AsNoTracking(),
+                        assignment => assignment.RoleId,
+                        role => role.Id,
+                        (assignment, role) => role.Name ?? string.Empty)
+                    .ToList()))
             .SingleOrDefaultAsync(cancellationToken);
     }
 }

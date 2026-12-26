@@ -59,11 +59,14 @@ internal sealed class SessionValidator : ISessionValidator
         string tokenHash = _tokens.Hash(token!);
 
         // Одним запросом читаем сессию и только признак активности владельца, без отслеживания и без пароля.
-        var candidate = await (
-                from session in _context.Sessions.AsNoTracking()
-                join user in _context.Users.AsNoTracking() on session.UserId equals user.Id
-                where session.TokenHash == tokenHash
-                select new { Session = session, OwnerIsActive = user.IsActive })
+        var candidate = await _context.Sessions
+            .AsNoTracking()
+            .Where(session => session.TokenHash == tokenHash)
+            .Join(
+                _context.Users.AsNoTracking(),
+                session => session.UserId,
+                user => user.Id,
+                (session, user) => new { Session = session, OwnerIsActive = user.IsActive })
             .SingleOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
 

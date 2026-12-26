@@ -106,11 +106,13 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         // Проверяем, что создан ровно один пользователь и ему назначена ровно одна роль Admin.
         int userCount = await verificationContext.Users.CountAsync();
         Assert.Equal(1, userCount);
-        List<string> roles = await (
-                from userRole in verificationContext.UserRoles
-                join role in verificationContext.Roles on userRole.RoleId equals role.Id
-                where userRole.UserId == persistedUser.Id
-                select role.Name!)
+        List<string> roles = await verificationContext.UserRoles
+            .Where(userRole => userRole.UserId == persistedUser.Id)
+            .Join(
+                verificationContext.Roles,
+                userRole => userRole.RoleId,
+                role => role.Id,
+                (userRole, role) => role.Name!)
             .ToListAsync();
         string assignedRole = Assert.Single(roles);
         Assert.Equal(nameof(UserRole.Admin), assignedRole);
@@ -191,11 +193,13 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         Assert.Equal(administrator.Id, persistedAdmin.Id);
         Assert.Equal(AdminEmail, persistedAdmin.Email);
         Assert.Equal(AdminUsername, persistedAdmin.UserName);
-        List<string> roles = await (
-                from userRole in verificationContext.UserRoles
-                join role in verificationContext.Roles on userRole.RoleId equals role.Id
-                where userRole.UserId == persistedAdmin.Id
-                select role.Name!)
+        List<string> roles = await verificationContext.UserRoles
+            .Where(userRole => userRole.UserId == persistedAdmin.Id)
+            .Join(
+                verificationContext.Roles,
+                userRole => userRole.RoleId,
+                role => role.Id,
+                (userRole, role) => role.Name!)
             .ToListAsync();
         string assignedRole = Assert.Single(roles);
         Assert.Equal(nameof(UserRole.Admin), assignedRole);
@@ -472,11 +476,13 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         Assert.Equal(createdAdministrator.Id, persistedAdmin.Id);
         Assert.Equal(createdAdministrator.Email, persistedAdmin.Email);
         Assert.Equal(createdAdministrator.UserName, persistedAdmin.UserName);
-        List<string> roles = await (
-                from userRole in verificationContext.UserRoles
-                join role in verificationContext.Roles on userRole.RoleId equals role.Id
-                where userRole.UserId == persistedAdmin.Id
-                select role.Name!)
+        List<string> roles = await verificationContext.UserRoles
+            .Where(userRole => userRole.UserId == persistedAdmin.Id)
+            .Join(
+                verificationContext.Roles,
+                userRole => userRole.RoleId,
+                role => role.Id,
+                (userRole, role) => role.Name!)
             .ToListAsync();
         string assignedRole = Assert.Single(roles);
         Assert.Equal(nameof(UserRole.Admin), assignedRole);
@@ -552,11 +558,13 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
                 verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
             User persistedAdmin = await verificationContext.Users.AsNoTracking().SingleAsync();
             Assert.Equal(AdminEmail, persistedAdmin.Email);
-            List<string> roles = await (
-                    from userRole in verificationContext.UserRoles
-                    join role in verificationContext.Roles on userRole.RoleId equals role.Id
-                    where userRole.UserId == persistedAdmin.Id
-                    select role.Name!)
+            List<string> roles = await verificationContext.UserRoles
+                .Where(userRole => userRole.UserId == persistedAdmin.Id)
+                .Join(
+                    verificationContext.Roles,
+                    userRole => userRole.RoleId,
+                    role => role.Id,
+                    (userRole, role) => role.Name!)
                 .ToListAsync();
             Assert.Equal(nameof(UserRole.Admin), Assert.Single(roles));
         }
