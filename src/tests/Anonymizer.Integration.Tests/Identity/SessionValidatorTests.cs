@@ -2,9 +2,11 @@ using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Abstractions.Authentication;
 using Anonymizer.Identity.Application.Abstractions.Persistence;
 using Anonymizer.Identity.Application.Features.Login;
+using Anonymizer.Identity.Application.Features.Register;
 using Anonymizer.Identity.Application.Sessions;
 using Anonymizer.Identity.Application.Users.Profiles;
 using Anonymizer.Identity.Domain.Errors;
+using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Sessions;
 using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Infrastructure.Persistence;
@@ -79,6 +81,7 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         Assert.Equal(login.User.Id, validated.UserId);
         Assert.Equal(stored.Id, validated.SessionId);
         Assert.Equal(stored.UserId, validated.UserId);
+        Assert.Equal(UserRole.Admin, validated.Role);
     }
 
     /// <summary>
@@ -186,6 +189,7 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         ValidatedSession validated = Assert.IsType<ValidatedSession>(beforeExpiry.Value);
         Assert.Equal(stored.UserId, validated.UserId);
         Assert.Equal(stored.Id, validated.SessionId);
+        Assert.Equal(UserRole.Admin, validated.Role);
 
         // В момент равенства now == ExpiresAtUtc сессия уже недействительна.
         _clock.SetUtcNow(expiresAtUtc);
@@ -267,6 +271,190 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         Session stored = await ReadSingleSessionAsync();
         Assert.Null(stored.RevokedAtUtc);
         Assert.True(stored.IsActiveAt(_clock.GetUtcNow()));
+    }
+
+    /// <summary>
+    /// Проверяет, что действующая сессия обычного пользователя возвращает его системную роль <see cref="UserRole.User"/>.
+    /// </summary>
+    /// <returns>Задача проверки роли пользователя в результате валидации.</returns>
+    [Fact]
+    public async Task ValidateAsync_ActiveUserSession_ReturnsUserRole()
+    {
+        // После первичной настройки создаём обычного пользователя самостоятельной регистрацией.
+        await SetupAsync();
+        await using (AsyncServiceScope registrationScope = Services.CreateAsyncScope())
+        {
+            var command = new RegisterCommand(
+                "member@example.test",
+                "member",
+                "member-test-password",
+                "Анна",
+                "Тестова");
+            RegisterResult registration = await SendAsync<RegisterCommand, RegisterResult>(
+                registrationScope.ServiceProvider,
+                command);
+            Assert.IsType<UserDto>(registration.Value);
+        }
+
+        // Входим под новым пользователем и проверяем, что валидатор вернул именно роль User.
+        LoginResult.Authenticated login = await LoginAsync("member@example.test", "member-test-password");
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
+        Result<ValidatedSession, OperationError> result =
+            await validator.ValidateAsync(login.SessionToken, TestToken);
+
+        ValidatedSession validated = Assert.IsType<ValidatedSession>(result.Value);
+        Assert.Equal(login.User.Id, validated.UserId);
+        Assert.Equal(UserRole.User, validated.Role);
+    }
+
+    /// <summary>
+    /// Проверяет, что пользователь без назначенной системной роли не получает действующую сессию.
+    /// </summary>
+    /// <returns>Задача проверки отказа для пустого набора ролей.</returns>
+    [Fact]
+    public async Task ValidateAsync_UserWithoutRoles_ReturnsInvalidSession()
+    {
+        // Создаём действующую сессию, затем удаляем все назначения ролей владельца.
+        UserDto owner = await SetupAsync();
+        LoginResult.Authenticated login = await LoginAsync();
+        await using (AsyncServiceScope mutationScope = Services.CreateAsyncScope())
+        {
+            IdentityDbContext context = mutationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            await context.Database.ExecuteSqlAsync(
+                $"DELETE FROM identity.user_roles WHERE user_id = {owner.Id}",
+                TestToken);
+        }
+
+        // Без единственной известной роли сессия недействительна и не раскрывает причину.
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
+        Result<ValidatedSession, OperationError> result =
+            await validator.ValidateAsync(login.SessionToken, TestToken);
+        AssertInvalidSession(result, login.SessionToken);
+    }
+
+    /// <summary>
+    /// Проверяет, что несколько назначенных ролей не сворачиваются в произвольную одну.
+    /// </summary>
+    /// <returns>Задача проверки отказа для нарушенного инварианта единственной роли.</returns>
+    [Fact]
+    public async Task ValidateAsync_UserWithMultipleRoles_ReturnsInvalidSession()
+    {
+        // Добавляем активному администратору вторую роль User при сохранённой роли Admin.
+        UserDto owner = await SetupAsync();
+        LoginResult.Authenticated login = await LoginAsync();
+        await using (AsyncServiceScope mutationScope = Services.CreateAsyncScope())
+        {
+            IdentityDbContext context = mutationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            await context.Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO identity.user_roles (user_id, role_id)
+                SELECT {owner.Id}, id FROM identity.roles WHERE name = {"User"}
+                """,
+                TestToken);
+        }
+
+        // Проверка требует ровно одну роль, поэтому несколько строк назначений дают общий отказ.
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
+        Result<ValidatedSession, OperationError> result =
+            await validator.ValidateAsync(login.SessionToken, TestToken);
+        AssertInvalidSession(result, login.SessionToken);
+    }
+
+    /// <summary>
+    /// Проверяет, что неизвестное исходное имя роли отклоняется даже при корректной сессии и владельце.
+    /// </summary>
+    /// <returns>Задача проверки отказа для неизвестной роли.</returns>
+    [Fact]
+    public async Task ValidateAsync_UserWithUnknownRole_ReturnsInvalidSession()
+    {
+        // Переименовываем роль Admin в неизвестное домену имя, не меняя назначение пользователя.
+        await SetupAsync();
+        LoginResult.Authenticated login = await LoginAsync();
+        await using (AsyncServiceScope mutationScope = Services.CreateAsyncScope())
+        {
+            IdentityDbContext context = mutationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            await context.Database.ExecuteSqlAsync(
+                $"UPDATE identity.roles SET name = {"SuperAdmin"} WHERE name = {"Admin"}",
+                TestToken);
+        }
+
+        // Точное сопоставление домена не принимает неизвестное имя роли.
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
+        Result<ValidatedSession, OperationError> result =
+            await validator.ValidateAsync(login.SessionToken, TestToken);
+        AssertInvalidSession(result, login.SessionToken);
+    }
+
+    /// <summary>
+    /// Проверяет, что имя роли с неверным регистром отклоняется, даже если нормализованное имя совпадает.
+    /// </summary>
+    /// <returns>Задача проверки точного регистра имени роли.</returns>
+    [Fact]
+    public async Task ValidateAsync_UserRoleNameWithWrongCase_ReturnsInvalidSession()
+    {
+        // Меняем только исходное имя роли на нижний регистр; NormalizedName остаётся ADMIN.
+        await SetupAsync();
+        LoginResult.Authenticated login = await LoginAsync();
+        await using (AsyncServiceScope mutationScope = Services.CreateAsyncScope())
+        {
+            IdentityDbContext context = mutationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            await context.Database.ExecuteSqlAsync(
+                $"UPDATE identity.roles SET name = {"admin"} WHERE name = {"Admin"}",
+                TestToken);
+        }
+
+        // Валидатор использует точное ordinal-сопоставление исходного имени.
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
+        Result<ValidatedSession, OperationError> result =
+            await validator.ValidateAsync(login.SessionToken, TestToken);
+        AssertInvalidSession(result, login.SessionToken);
+    }
+
+    /// <summary>
+    /// Проверяет, что повторная проверка тем же валидатором видит смену системной роли в БД.
+    /// </summary>
+    /// <returns>Задача проверки актуальной роли при действующей сессии.</returns>
+    [Fact]
+    public async Task ValidateAsync_RoleChangedInDatabase_SameValidatorReturnsUpdatedRole()
+    {
+        // Готовим администратора, его сессию и один экземпляр валидатора для повторных проверок.
+        UserDto owner = await SetupAsync();
+        LoginResult.Authenticated login = await LoginAsync();
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
+
+        Result<ValidatedSession, OperationError> before =
+            await validator.ValidateAsync(login.SessionToken, TestToken);
+        Assert.Equal(UserRole.Admin, Assert.IsType<ValidatedSession>(before.Value).Role);
+
+        // В другом контексте заменяем назначение Admin на User, оставляя сессию действующей.
+        await using (AsyncServiceScope mutationScope = Services.CreateAsyncScope())
+        {
+            IdentityDbContext mutationContext =
+                mutationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            await mutationContext.Database.ExecuteSqlAsync(
+                $"""
+                DELETE FROM identity.user_roles WHERE user_id = {owner.Id};
+                INSERT INTO identity.user_roles (user_id, role_id)
+                SELECT {owner.Id}, id FROM identity.roles WHERE name = {"User"};
+                """,
+                TestToken);
+        }
+
+        // Тот же scoped-валидатор не хранит сущности и при следующей проверке возвращает новую роль.
+        Result<ValidatedSession, OperationError> after =
+            await validator.ValidateAsync(login.SessionToken, TestToken);
+        ValidatedSession validated = Assert.IsType<ValidatedSession>(after.Value);
+        Assert.Equal(owner.Id, validated.UserId);
+        Assert.Equal(login.User.Id, validated.UserId);
+        Assert.Equal(UserRole.User, validated.Role);
+        Assert.Empty(context.ChangeTracker.Entries());
     }
 
     /// <summary>
@@ -384,7 +572,14 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
             .Select(property => property.Name)
             .OrderBy(name => name, StringComparer.Ordinal)
             .ToArray();
-        Assert.Equal(new[] { nameof(ValidatedSession.SessionId), nameof(ValidatedSession.UserId) }, propertyNames);
+        Assert.Equal(
+            new[]
+            {
+                nameof(ValidatedSession.Role),
+                nameof(ValidatedSession.SessionId),
+                nameof(ValidatedSession.UserId)
+            },
+            propertyNames);
     }
 
     /// <summary>
