@@ -1,9 +1,9 @@
 using Anonymizer.BuildingBlocks.Pipeline.Adapters;
 using Anonymizer.BuildingBlocks.Pipeline.Decorators;
 using Anonymizer.BuildingBlocks.Results;
+using Anonymizer.Identity.Application.Abstractions.Authentication;
 using Anonymizer.Identity.Application.Features.Login;
 using Anonymizer.Identity.Domain.Roles;
-using Anonymizer.Identity.Domain.Sessions;
 using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Tests.Application.Fakes;
 
@@ -17,8 +17,6 @@ namespace Anonymizer.Identity.Tests.Application.Features.Login;
 public sealed class LoginValidationTests
 {
     private static readonly DateTimeOffset _now = new(2026, 12, 26, 12, 0, 0, TimeSpan.Zero);
-    private static readonly string _tokenHash = new('a', Session.TokenHashLength);
-
     private const string Email = "admin@example.test";
     private const string Password = "correct-horse-battery";
     private const string RawToken = "raw-session-token";
@@ -26,22 +24,15 @@ public sealed class LoginValidationTests
     /// <summary>
     /// Проверяет, что невалидный ввод возвращает внешний ValidationFailed без обращений к портам входа.
     /// </summary>
+    /// <returns>Задача проверки валидации конвейера.</returns>
     [Fact]
     public async Task ExecuteAsync_InvalidInput_ReturnsValidationFailedWithoutCallingPorts()
     {
         // Создаём реальный обработчик с фейками и оборачиваем его в валидируемый конвейер.
         var users = new FakeUserRepository();
         var passwords = new FakePasswordVerifier();
-        var tokens = new FakeSessionTokenService();
-        var sessions = new FakeSessionRepository();
-        var unitOfWork = new FakeIdentityUnitOfWork();
-        var handler = new LoginCommandHandler(
-            users,
-            passwords,
-            tokens,
-            sessions,
-            unitOfWork,
-            new FakeTimeProvider(_now));
+        var sessions = new FakeSessionIssuer();
+        var handler = new LoginCommandHandler(users, passwords, sessions);
         ValidationDecorator<LoginCommand, LoginResult> pipeline = CreatePipeline(handler);
 
         // Некорректный email должен быть остановлен декоратором до вызова бизнес-обработчика.
@@ -55,14 +46,13 @@ public sealed class LoginValidationTests
         Assert.Equal("Укажите корректный email.", error.Message);
         Assert.Equal(0, users.FindByEmailCallCount);
         Assert.Equal(0, passwords.CallCount);
-        Assert.Equal(0, tokens.IssueCallCount);
-        Assert.Equal(0, sessions.AddCallCount);
-        Assert.Equal(0, unitOfWork.SaveCallCount);
+        Assert.Equal(0, sessions.CallCount);
     }
 
     /// <summary>
     /// Проверяет, что валидный вход проходит через адаптер и возвращает Authenticated внутри внешнего успеха.
     /// </summary>
+    /// <returns>Задача проверки успешного конвейера.</returns>
     [Fact]
     public async Task ExecuteAsync_ValidCredentials_ReturnsAuthenticatedInsideOuterSuccess()
     {
@@ -77,16 +67,11 @@ public sealed class LoginValidationTests
         User user = Assert.IsType<User>(userResult.Value);
         var users = new FakeUserRepository { FoundUser = user, RoleNames = [nameof(UserRole.Admin)] };
         var passwords = new FakePasswordVerifier { VerifyResult = true };
-        var tokens = new FakeSessionTokenService { RawToken = RawToken, HashResult = _tokenHash };
-        var sessions = new FakeSessionRepository();
-        var unitOfWork = new FakeIdentityUnitOfWork();
-        var handler = new LoginCommandHandler(
-            users,
-            passwords,
-            tokens,
-            sessions,
-            unitOfWork,
-            new FakeTimeProvider(_now));
+        var sessions = new FakeSessionIssuer
+        {
+            Result = new SessionIssueResult.Issued(RawToken, _now.AddHours(12))
+        };
+        var handler = new LoginCommandHandler(users, passwords, sessions);
         ValidationDecorator<LoginCommand, LoginResult> pipeline = CreatePipeline(handler);
 
         // Выполняем валидный вход через полный конвейер.
@@ -99,8 +84,7 @@ public sealed class LoginValidationTests
         Assert.Equal(Email, authenticated.User.Email);
         Assert.Equal(RawToken, authenticated.SessionToken);
         Assert.Equal(_now.AddHours(12), authenticated.ExpiresAtUtc);
-        Assert.Equal(1, sessions.AddCallCount);
-        Assert.Equal(1, unitOfWork.SaveCallCount);
+        Assert.Equal(1, sessions.CallCount);
     }
 
     /// <summary>

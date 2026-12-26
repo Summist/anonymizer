@@ -1,4 +1,5 @@
-using Anonymizer.Identity.Application.Features.GetCurrentUser;
+using Anonymizer.Identity.Application.Abstractions.Persistence;
+using Anonymizer.Identity.Application.Users.Profiles;
 
 namespace Anonymizer.Identity.Tests.Application.Fakes;
 

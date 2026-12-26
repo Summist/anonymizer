@@ -1,5 +1,6 @@
 using Anonymizer.BuildingBlocks.CQRS;
-using Anonymizer.Identity.Application.Common;
+using Anonymizer.Identity.Application.Users.Creation;
+using Anonymizer.Identity.Application.Users.Profiles;
 using Anonymizer.Identity.Domain.Roles;
 
 namespace Anonymizer.Identity.Application.Features.CreateUser;

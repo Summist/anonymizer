@@ -1,4 +1,4 @@
-using Anonymizer.Identity.Application.Common;
+using Anonymizer.Identity.Application.Users.Creation;
 using Anonymizer.Identity.Domain.Roles;
 
 using FluentValidation;

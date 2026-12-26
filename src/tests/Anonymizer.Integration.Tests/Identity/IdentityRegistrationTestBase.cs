@@ -1,21 +1,17 @@
 using Anonymizer.BuildingBlocks.CQRS;
-using Anonymizer.BuildingBlocks.Pipeline;
 using Anonymizer.BuildingBlocks.Results;
-using Anonymizer.Identity.Application.Abstractions;
-using Anonymizer.Identity.Application.Common;
+using Anonymizer.Identity.Application.Abstractions.Authentication;
 using Anonymizer.Identity.Application.Features.CreateUser;
 using Anonymizer.Identity.Application.Features.Register;
-using Anonymizer.Identity.Application.Features.Setup;
+using Anonymizer.Identity.Application.Users.Creation;
+using Anonymizer.Identity.Application.Users.Profiles;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
-using Anonymizer.Identity.Infrastructure.DependencyInjection;
 using Anonymizer.Identity.Infrastructure.Persistence;
 
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-
-using Npgsql;
 
 using Xunit;
 
@@ -24,7 +20,7 @@ namespace Anonymizer.Integration.Tests.Identity;
 /// <summary>
 /// Изолирует базу каждого сценария регистрации и запускает команды через конвейеры модуля.
 /// </summary>
-public abstract class IdentityRegistrationTestBase : IClassFixture<PostgresDatabaseFixture>, IAsyncLifetime
+public abstract class IdentityRegistrationTestBase : IdentityDatabaseTestBase
 {
     /// <summary>Тестовый адрес со смешанным регистром для проверки нормализации.</summary>
     protected const string Email = "Member@Example.Test";
@@ -38,63 +34,19 @@ public abstract class IdentityRegistrationTestBase : IClassFixture<PostgresDatab
     /// <summary>Фамилия в синтетическом профиле.</summary>
     protected const string LastName = "Тестова";
 
-    /// <summary>Максимальная длительность операции с базой.</summary>
-    protected static readonly TimeSpan OperationTimeout = TimeSpan.FromSeconds(45);
-
-    private readonly PostgresDatabaseFixture _fixture;
-    private readonly string _databaseName = $"identity_registration_{Guid.NewGuid():N}";
-    private readonly ServiceProvider _provider;
-
     /// <summary>
-    /// Создаёт отдельный контейнер зависимостей со строкой подключения к базе текущего теста.
+    /// Подменяет только источник идентификаторов для проверки регистрации.
     /// </summary>
     /// <param name="fixture">Общий для класса экземпляр PostgreSQL.</param>
     protected IdentityRegistrationTestBase(PostgresDatabaseFixture fixture)
+        : base(fixture, services =>
+        {
+            services.AddScoped<Caller>();
+            services.AddScoped<ICurrentUser>(provider => provider.GetRequiredService<Caller>());
+        })
     {
-        // Изолируем записи тестов и подменяем только источник личности вызывающего пользователя.
-        ArgumentNullException.ThrowIfNull(fixture);
-        _fixture = fixture;
-        var connection = new NpgsqlConnectionStringBuilder(fixture.ConnectionString) { Database = _databaseName };
-        var services = new ServiceCollection();
-        ConnectionString = connection.ConnectionString;
-        services.AddIdentityModule(ConnectionString);
-        services.AddScoped<Caller>();
-        services.AddScoped<ICurrentUser>(provider => provider.GetRequiredService<Caller>());
-        _provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        // Роли и активность вызывающего по-прежнему проверяются через реальную базу.
     }
-
-    /// <summary>
-    /// Создаёт пустую базу и применяет миграции модуля с начальными ролями.
-    /// </summary>
-    /// <returns>Задача подготовки схемы.</returns>
-    public async Task InitializeAsync()
-    {
-        // Имя базы получено только из случайного идентификатора теста.
-        using var limit = new CancellationTokenSource(OperationTimeout);
-        await using NpgsqlConnection connection = await _fixture.DataSource.OpenConnectionAsync(limit.Token);
-        await using var create = new NpgsqlCommand($"CREATE DATABASE \"{_databaseName}\"", connection);
-        await create.ExecuteNonQueryAsync(limit.Token);
-
-        // Применяем миграции так же, как при первичной настройке.
-        await using AsyncServiceScope scope = _provider.CreateAsyncScope();
-        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await context.Database.MigrateAsync(limit.Token);
-    }
-
-    /// <summary>
-    /// Освобождает зависимости теста. Все базы удаляются вместе с контейнером класса.
-    /// </summary>
-    /// <returns>Задача освобождения ресурсов.</returns>
-    public async Task DisposeAsync()
-    {
-        // Освобождаем созданные модулем асинхронные зависимости до остановки PostgreSQL.
-        await _provider.DisposeAsync();
-    }
-
-    /// <summary>
-    /// Возвращает строку подключения к изолированной базе для наблюдения за параллельной транзакцией.
-    /// </summary>
-    protected string ConnectionString { get; }
 
     /// <summary>
     /// Создаёт отдельную область зависимостей с заданным вызывающим пользователем.
@@ -104,7 +56,7 @@ public abstract class IdentityRegistrationTestBase : IClassFixture<PostgresDatab
     protected AsyncServiceScope CreateScope(Guid? callerId = null)
     {
         // Меняем только источник идентификаторов. Активность и права проверяет сам модуль.
-        AsyncServiceScope scope = _provider.CreateAsyncScope();
+        AsyncServiceScope scope = Services.CreateAsyncScope();
         Caller caller = scope.ServiceProvider.GetRequiredService<Caller>();
         caller.UserId = callerId;
         caller.SessionId = callerId.HasValue ? Guid.NewGuid() : null;
@@ -112,26 +64,14 @@ public abstract class IdentityRegistrationTestBase : IClassFixture<PostgresDatab
     }
 
     /// <summary>
-    /// Создаёт первого администратора штатным конвейером первичной настройки.
-    /// </summary>
-    /// <returns>Профиль первого администратора.</returns>
-    protected async Task<UserDto> SetupAsync()
-    {
-        // Начальное состояние создаём через действующий сценарий, включая назначение роли Admin.
-        var command = new SetupCommand("owner@example.test", "owner", "owner-test-password", "Иван", "Тестов");
-        SetupResult result = await ExecuteAsync<SetupCommand, SetupResult>(command);
-        return Assert.IsType<UserDto>(result.Value);
-    }
-
-    /// <summary>
-    /// Создаёт отдельную область зависимостей и выполняет команду с корректными входными данными.
+    /// Выполняет команду в независимой области с заданным вызывающим.
     /// </summary>
     /// <typeparam name="TCommand">Тип команды.</typeparam>
-    /// <typeparam name="TResult">Тип бизнес-результата обработчика.</typeparam>
+    /// <typeparam name="TResult">Тип результата.</typeparam>
     /// <param name="command">Проверяемая команда.</param>
-    /// <param name="callerId">Идентификатор вызывающего пользователя или отсутствие аутентификации.</param>
-    /// <param name="start">Необязательный общий сигнал для параллельных попыток.</param>
-    /// <returns>Внутренний результат успешно проверенной команды.</returns>
+    /// <param name="callerId">Идентификатор вызывающего.</param>
+    /// <param name="start">Общий сигнал старта параллельных операций.</param>
+    /// <returns>Результат обработчика.</returns>
     protected async Task<TResult> ExecuteAsync<TCommand, TResult>(
         TCommand command,
         Guid? callerId = null,
@@ -139,19 +79,13 @@ public abstract class IdentityRegistrationTestBase : IClassFixture<PostgresDatab
         where TCommand : ICommand<TResult>
     {
         // Изоляция областей исключает совместное использование контекста базы в гонке.
-        using var limit = new CancellationTokenSource(OperationTimeout);
         await using AsyncServiceScope scope = CreateScope(callerId);
-        IPipeline<TCommand, Result<TResult, ValidationFailed>> pipeline =
-            scope.ServiceProvider.GetRequiredService<IPipeline<TCommand, Result<TResult, ValidationFailed>>>();
-
-        // Ограничиваем и ожидание старта, и выполнение операции одним сроком.
         if (start is not null)
         {
-            await start.WaitAsync(limit.Token);
+            await start.WaitAsync(TestToken);
         }
 
-        Result<TResult, ValidationFailed> result = await pipeline.ExecuteAsync(command, limit.Token);
-        return Assert.IsType<TResult>(result.Value);
+        return await SendAsync<TCommand, TResult>(scope.ServiceProvider, command);
     }
 
     /// <summary>

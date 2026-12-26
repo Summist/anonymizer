@@ -35,6 +35,11 @@ public static class IdentityErrorCodes
     public const string InvalidRevocationTime = "identity.invalid_revocation_time";
 
     /// <summary>
+    /// Предъявленный токен не соответствует действующей сессии активного пользователя.
+    /// </summary>
+    public const string InvalidSession = "identity.invalid_session";
+
+    /// <summary>
     /// Роль отсутствует в фиксированном наборе системных ролей.
     /// </summary>
     public const string InvalidRole = "identity.invalid_role";

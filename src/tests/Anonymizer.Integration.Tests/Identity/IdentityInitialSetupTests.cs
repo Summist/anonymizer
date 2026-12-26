@@ -1,8 +1,8 @@
 using Anonymizer.BuildingBlocks.Pipeline;
 using Anonymizer.BuildingBlocks.Results;
-using Anonymizer.Identity.Application.Abstractions;
-using Anonymizer.Identity.Application.Common;
+using Anonymizer.Identity.Application.Abstractions.Services;
 using Anonymizer.Identity.Application.Features.Setup;
+using Anonymizer.Identity.Application.Users.Profiles;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Infrastructure.DependencyInjection;

@@ -1,4 +1,4 @@
-using Anonymizer.Identity.Application.Abstractions;
+using Anonymizer.Identity.Application.Abstractions.Persistence;
 using Anonymizer.Identity.Domain.Users;
 
 namespace Anonymizer.Identity.Tests.Application.Fakes;

@@ -1,6 +1,7 @@
 using Anonymizer.BuildingBlocks.CQRS;
-using Anonymizer.Identity.Application.Abstractions;
-using Anonymizer.Identity.Application.Common;
+using Anonymizer.Identity.Application.Abstractions.Authentication;
+using Anonymizer.Identity.Application.Abstractions.Persistence;
+using Anonymizer.Identity.Application.Users.Profiles;
 
 namespace Anonymizer.Identity.Application.Features.GetCurrentUser;
 
@@ -63,6 +64,7 @@ public sealed class GetCurrentUserQueryHandler : IQueryHandler<GetCurrentUserQue
     {
         // Проверяем контракт вызова: обработчик не должен молча игнорировать отсутствие запроса.
         ArgumentNullException.ThrowIfNull(query);
+        cancellationToken.ThrowIfCancellationRequested();
 
         // Без аутентифицированного пользователя не обращаемся к БД и возвращаем ожидаемый исход.
         if (_currentUser.UserId is not Guid userId)

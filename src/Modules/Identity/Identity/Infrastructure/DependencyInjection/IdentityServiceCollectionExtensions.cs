@@ -1,5 +1,7 @@
 using Anonymizer.BuildingBlocks.DependencyInjection;
-using Anonymizer.Identity.Application.Abstractions;
+using Anonymizer.Identity.Application.Abstractions.Authentication;
+using Anonymizer.Identity.Application.Abstractions.Persistence;
+using Anonymizer.Identity.Application.Abstractions.Services;
 using Anonymizer.Identity.Application.Features.CreateUser;
 using Anonymizer.Identity.Application.Features.GetCurrentUser;
 using Anonymizer.Identity.Application.Features.Login;
@@ -7,8 +9,12 @@ using Anonymizer.Identity.Application.Features.Register;
 using Anonymizer.Identity.Application.Features.Setup;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
+using Anonymizer.Identity.Infrastructure.Authentication;
+using Anonymizer.Identity.Infrastructure.Passwords;
 using Anonymizer.Identity.Infrastructure.Persistence;
+using Anonymizer.Identity.Infrastructure.Persistence.Repositories;
 using Anonymizer.Identity.Infrastructure.Registration;
+using Anonymizer.Identity.Infrastructure.Sessions;
 using Anonymizer.Identity.Infrastructure.Setup;
 
 using Microsoft.EntityFrameworkCore;
@@ -44,10 +50,10 @@ public static class IdentityServiceCollectionExtensions
                 connectionString,
                 npgsql => npgsql.MigrationsHistoryTable("__EFMigrationsHistory", "identity")));
 
-        // Подключаем Identity Core без cookie-аутентификации; сессии и cookies будут отдельным слоем.
+        // Подключаем Identity Core без cookie-аутентификации; HTTP-слой и cookie будут отдельным этапом.
         services.AddIdentityCore<User>(options =>
             {
-                // Политика паролей использует единые границы PasswordPolicy и не требует special-символов.
+                // Политика создания паролей использует единые границы PasswordPolicy и не требует special-символов.
                 options.Password.RequiredLength = PasswordPolicy.MinLength;
                 options.Password.RequiredUniqueChars = 1;
                 options.Password.RequireDigit = false;
@@ -64,11 +70,35 @@ public static class IdentityServiceCollectionExtensions
         // Источник времени — singleton, если хост или тест уже не зарегистрировал собственный.
         services.TryAddSingleton(TimeProvider.System);
 
-        // Регистрируем реализации Application-портов: первичную настройку и атомарную регистрацию пользователей.
+        // Стандартный доступ к HttpContext нужен только адаптеру CurrentUser во внешнем слое.
+        services.AddHttpContextAccessor();
+
+        // Регистрируем реализации портов Application: первичную настройку и атомарную регистрацию пользователей.
         services.AddScoped<IInitialSetupService, InitialSetupService>();
         services.AddScoped<IUserRegistrationService, UserRegistrationService>();
 
-        // Setup, Register и CreateUser проходят через единый валидируемый Pipeline; CreateUser получает ICurrentUser от хоста.
+        // Чтение учётной записи и профиля выполняют репозитории без отслеживания.
+        services.AddScoped<IUserRepository, UserRepository>();
+        services.AddScoped<IUserProfileReader, UserProfileReader>();
+
+        // Команды изменения сессий используют один контекст и явную единицу работы.
+        services.AddScoped<ISessionRepository, SessionRepository>();
+        services.AddScoped<IIdentityUnitOfWork, IdentityUnitOfWork>();
+
+        // Сервис токенов не зависит от области запроса и регистрируется singleton; выпуск и проверка сессий scoped.
+        services.AddSingleton<ISessionTokenService, SessionTokenService>();
+        services.AddScoped<ISessionIssuer, SessionIssuer>();
+        services.AddScoped<ISessionValidator, SessionValidator>();
+
+        // Проверка пароля scoped, потому что IPasswordHasher<User> регистрируется Identity как scoped.
+        // Общий кеш хранит только фиктивного пользователя и его хеш, без зависимостей запроса.
+        services.AddSingleton<DummyPasswordHashCache>();
+        services.AddScoped<IPasswordVerifier, PasswordVerifier>();
+
+        // CurrentUser читает только доверенные claims HttpContext и не обращается к базе.
+        services.AddScoped<ICurrentUser, CurrentUser>();
+
+        // Первичная настройка и создание пользователей проходят через общую валидацию.
         services.AddValidatedCommandPipeline<
             SetupCommand, SetupResult, SetupCommandHandler, SetupCommandValidator>();
         services.AddValidatedCommandPipeline<
@@ -76,7 +106,7 @@ public static class IdentityServiceCollectionExtensions
         services.AddValidatedCommandPipeline<
             CreateUserCommand, CreateUserResult, CreateUserCommandHandler, CreateUserCommandValidator>();
 
-        // Login и GetCurrentUser также проходят через единый Pipeline; их инфраструктурные порты появятся отдельным этапом.
+        // Запрос профиля не имеет входных полей, а вход требует валидации.
         services.AddValidatedCommandPipeline<
             LoginCommand, LoginResult, LoginCommandHandler, LoginCommandValidator>();
         services.AddQueryPipeline<

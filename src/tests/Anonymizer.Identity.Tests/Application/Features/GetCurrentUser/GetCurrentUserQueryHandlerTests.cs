@@ -1,5 +1,5 @@
-using Anonymizer.Identity.Application.Common;
 using Anonymizer.Identity.Application.Features.GetCurrentUser;
+using Anonymizer.Identity.Application.Users.Profiles;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Tests.Application.Fakes;
 

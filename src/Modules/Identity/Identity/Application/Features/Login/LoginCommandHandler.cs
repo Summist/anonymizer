@@ -1,87 +1,67 @@
 using Anonymizer.BuildingBlocks.CQRS;
-using Anonymizer.BuildingBlocks.Results;
-using Anonymizer.Identity.Application.Abstractions;
-using Anonymizer.Identity.Application.Common;
-using Anonymizer.Identity.Domain.Sessions;
+using Anonymizer.Identity.Application.Abstractions.Authentication;
+using Anonymizer.Identity.Application.Abstractions.Persistence;
+using Anonymizer.Identity.Application.Users.Profiles;
 using Anonymizer.Identity.Domain.Users;
 
 namespace Anonymizer.Identity.Application.Features.Login;
 
 /// <summary>
-/// Обрабатывает вход пользователя по email и паролю, создаёт серверную сессию и сохраняет её.
+/// Обрабатывает вход пользователя по email и паролю и делегирует выпуск серверной сессии порту.
 /// </summary>
 /// <remarks>
 /// Бизнес-обработчик не выполняет FluentValidation: входной формат проверяет декоратор конвейера.<br/>
-/// Сценарий находит пользователя, проверяет пароль через<br/>
-/// <see cref="IPasswordVerifier"/> (включая фиктивную проверку для неизвестного email),<br/>
-/// активность учётной записи, набор ролей и сохранённый профиль через общий <see cref="UserProfileMapper"/>, затем выпускает<br/>
-/// непрозрачный токен и создаёт сессию с абсолютным сроком 12 часов.<br/>
+/// Сценарий находит пользователя, проверяет пароль через <see cref="IPasswordVerifier"/> (включая<br/>
+/// фиктивную проверку для неизвестного email), активность учётной записи, набор ролей и сохранённый<br/>
+/// профиль через общий <see cref="UserProfileMapper"/>, затем передаёт проверенный снимок владельца<br/>
+/// в <see cref="ISessionIssuer"/>. Генерация токена, хеширование, создание сессии, транзакция<br/>
+/// и срок её жизни находятся в инфраструктуре за портом.<br/>
 /// Все ожидаемые отказы учётных данных возвращаются вариантом <see cref="LoginResult.InvalidCredentials"/><br/>
 /// с внутренним текстом причины; Presentation показывает клиенту один безопасный ответ.<br/>
-/// Технические сбои портов и сохранения пробрасываются стандартными исключениями.
+/// Технические сбои портов и выпуска сессии пробрасываются стандартными исключениями.
 /// </remarks>
 public sealed class LoginCommandHandler : ICommandHandler<LoginCommand, LoginResult>
 {
-    private static readonly TimeSpan _sessionLifetime = TimeSpan.FromHours(12);
-
     private readonly IUserRepository _users;
     private readonly IPasswordVerifier _passwords;
-    private readonly ISessionTokenService _tokens;
-    private readonly ISessionRepository _sessions;
-    private readonly IIdentityUnitOfWork _unitOfWork;
-    private readonly TimeProvider _timeProvider;
+    private readonly ISessionIssuer _sessions;
 
     /// <summary>
     /// Создаёт обработчик команды входа.
     /// </summary>
     /// <param name="users">Порт чтения пользователя по email и его ролей.</param>
     /// <param name="passwords">Порт проверки пароля по сохранённому хешу.</param>
-    /// <param name="tokens">Порт выпуска сырых токенов и вычисления их хеша.</param>
-    /// <param name="sessions">Репозиторий серверных сессий.</param>
-    /// <param name="unitOfWork">Порт сохранения изменений контекста Identity.</param>
-    /// <param name="timeProvider">Источник текущего момента времени для создания сессии.</param>
+    /// <param name="sessions">Порт выпуска и атомарного сохранения серверной сессии.</param>
     /// <exception cref="ArgumentNullException">Хотя бы одна зависимость равна <see langword="null"/>.</exception>
     public LoginCommandHandler(
         IUserRepository users,
         IPasswordVerifier passwords,
-        ISessionTokenService tokens,
-        ISessionRepository sessions,
-        IIdentityUnitOfWork unitOfWork,
-        TimeProvider timeProvider)
+        ISessionIssuer sessions)
     {
         // Проверяем зависимости до сохранения, чтобы ошибка конфигурации была явной.
         ArgumentNullException.ThrowIfNull(users);
         ArgumentNullException.ThrowIfNull(passwords);
-        ArgumentNullException.ThrowIfNull(tokens);
         ArgumentNullException.ThrowIfNull(sessions);
-        ArgumentNullException.ThrowIfNull(unitOfWork);
-        ArgumentNullException.ThrowIfNull(timeProvider);
 
-        // Сохраняем порты и источник времени: конкретные реализации подставляет DI-контейнер.
+        // Сохраняем только прикладные порты: конкретные реализации подставляет DI-контейнер.
         _users = users;
         _passwords = passwords;
-        _tokens = tokens;
         _sessions = sessions;
-        _unitOfWork = unitOfWork;
-        _timeProvider = timeProvider;
     }
 
     /// <summary>
-    /// Асинхронно проверяет учётные данные, создаёт и сохраняет серверную сессию.
+    /// Асинхронно проверяет учётные данные и запрашивает выпуск серверной сессии.
     /// </summary>
     /// <param name="command">Команда с email и паролем.</param>
     /// <param name="cancellationToken">Токен отмены операции.</param>
     /// <returns>
     /// <see cref="LoginResult.Authenticated"/> с DTO пользователя, сырым токеном сессии и временем её истечения<br/>
     /// или <see cref="LoginResult.InvalidCredentials"/> с внутренней причиной при неизвестном email,<br/>
-    /// неверном пароле, деактивации или повреждённых данных.
+    /// неверном пароле, деактивации, повреждённых данных или изменении учётных данных во время входа.
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="command"/> равен <see langword="null"/>.</exception>
     /// <exception cref="OperationCanceledException">
     /// Операция отменена через <paramref name="cancellationToken"/>.
-    /// </exception>
-    /// <exception cref="InvalidOperationException">
-    /// Доменная фабрика сессии отклонила хеш токена или идентификатор пользователя, что нарушает контракт портов.
     /// </exception>
     public async Task<LoginResult> HandleAsync(LoginCommand command, CancellationToken cancellationToken)
     {
@@ -124,8 +104,8 @@ public sealed class LoginCommandHandler : ICommandHandler<LoginCommand, LoginRes
         // Общий маппер проверяет роли и сохранённый профиль; каждый исход читаем исчерпывающим switch expression.
         return UserProfileMapper.Map(user, roleNames) switch
         {
-            // Успешный профиль продолжает вход выпуском и сохранением серверной сессии.
-            UserDto dto => await CompleteAuthenticationAsync(dto, user.Id, cancellationToken).ConfigureAwait(false),
+            // Успешный профиль продолжает вход выпуском и сохранением серверной сессии через порт.
+            UserDto dto => await CompleteAuthenticationAsync(dto, user, cancellationToken).ConfigureAwait(false),
 
             // Разбираем причину отдельно, чтобы компилятор проверял полноту вариантов результата.
             UserProfileViolation violation => violation switch
@@ -149,49 +129,34 @@ public sealed class LoginCommandHandler : ICommandHandler<LoginCommand, LoginRes
     }
 
     /// <summary>
-    /// Выпускает серверную сессию для проверенного профиля и сохраняет её через <see cref="IIdentityUnitOfWork"/>.
+    /// Делегирует выпуск серверной сессии порту и переводит его результат в бизнес-результат входа.
     /// </summary>
     /// <param name="dto">Проверенный и нормализованный снимок пользователя.</param>
-    /// <param name="userId">Идентификатор владельца создаваемой сессии.</param>
+    /// <param name="user">Снимок владельца на момент проверки пароля.</param>
     /// <param name="cancellationToken">Токен отмены операции.</param>
-    /// <returns>Успешный бизнес-результат с безопасным DTO, сырым токеном и временем истечения сессии.</returns>
-    /// <exception cref="InvalidOperationException">
-    /// Доменная фабрика сессии отклонила хеш токена или идентификатор пользователя, что нарушает контракт портов.
-    /// </exception>
+    /// <returns>Успешный вход с токеном выпущенной сессии либо общий отказ при смене учётных данных.</returns>
     /// <exception cref="OperationCanceledException">
     /// Операция отменена через <paramref name="cancellationToken"/>.
     /// </exception>
     private async Task<LoginResult> CompleteAuthenticationAsync(
         UserDto dto,
-        Guid userId,
+        User user,
         CancellationToken cancellationToken)
     {
-        // Выпускаем сырой токен и сохраняем в БД только его хеш.
-        string sessionToken = _tokens.Issue();
-        string tokenHash = _tokens.Hash(sessionToken);
-        DateTimeOffset createdAtUtc = _timeProvider.GetUtcNow();
-        Result<Session, OperationError> sessionResult = Session.Create(
-            userId,
-            tokenHash,
-            createdAtUtc,
-            _sessionLifetime);
+        // Инфраструктура сама создаёт сессию, проверяет SecurityStamp и фиксирует запись в транзакции.
+        SessionIssueResult issueResult = await _sessions
+            .IssueAsync(user, cancellationToken)
+            .ConfigureAwait(false);
 
-        // Исчерпывающе читаем результат доменной фабрики: отказ здесь означает нарушение контракта портов.
-        Session session = sessionResult switch
+        // Исчерпывающе читаем безопасный результат порта: наружу не попадают EF-сущности и токен до фиксации.
+        return issueResult switch
         {
-            Session created => created,
-            OperationError error => throw new InvalidOperationException(
-                $"Не удалось выпустить серверную сессию входа: {error.Code}.")
+            SessionIssueResult.Issued issued => new LoginResult.Authenticated(
+                dto,
+                issued.Token,
+                issued.ExpiresAtUtc),
+            SessionIssueResult.CredentialsChanged => new LoginResult.InvalidCredentials(
+                "Учётные данные изменились во время входа.")
         };
-
-        // Добавляем сессию в контекст и сохраняем её; технические сбои пробрасываются на границу.
-        await _sessions.AddAsync(session, cancellationToken).ConfigureAwait(false);
-        await _unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-        // Возвращаем безопасный снимок; Presentation возьмёт из него DTO для JSON и сырой токен для cookie.
-        return new LoginResult.Authenticated(
-            dto,
-            sessionToken,
-            session.ExpiresAtUtc);
     }
 }

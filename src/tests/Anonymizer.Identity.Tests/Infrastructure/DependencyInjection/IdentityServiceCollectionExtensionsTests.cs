@@ -1,11 +1,17 @@
 using Anonymizer.BuildingBlocks.CQRS;
 using Anonymizer.BuildingBlocks.Pipeline;
+using Anonymizer.BuildingBlocks.Pipeline.Adapters;
 using Anonymizer.BuildingBlocks.Pipeline.Decorators;
 using Anonymizer.BuildingBlocks.Results;
-using Anonymizer.Identity.Application.Abstractions;
+using Anonymizer.Identity.Application.Abstractions.Authentication;
+using Anonymizer.Identity.Application.Abstractions.Persistence;
+using Anonymizer.Identity.Application.Abstractions.Services;
+using Anonymizer.Identity.Application.Features.CreateUser;
 using Anonymizer.Identity.Application.Features.GetCurrentUser;
 using Anonymizer.Identity.Application.Features.Login;
+using Anonymizer.Identity.Application.Features.Register;
 using Anonymizer.Identity.Application.Features.Setup;
+using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Infrastructure.DependencyInjection;
 using Anonymizer.Identity.Infrastructure.Persistence;
@@ -21,7 +27,8 @@ using Xunit;
 namespace Anonymizer.Identity.Tests.Infrastructure.DependencyInjection;
 
 /// <summary>
-/// Проверяет централизованную регистрацию модуля Identity и прохождение сценариев через единый IPipeline без PostgreSQL.
+/// Проверяет централизованную регистрацию модуля Identity, lifetimes, строгую валидацию DI
+/// и прохождение сценариев через единый IPipeline без PostgreSQL.
 /// </summary>
 public sealed class IdentityServiceCollectionExtensionsTests
 {
@@ -31,6 +38,7 @@ public sealed class IdentityServiceCollectionExtensionsTests
     /// <summary>
     /// Проверяет, что реальная регистрация модуля подключает Setup к валидируемому конвейеру и скрывает внутренние компоненты.
     /// </summary>
+    /// <returns>Задача проверки конвейера первичной настройки.</returns>
     [Fact]
     public async Task AddIdentityModule_SetupPipeline_ValidatesRealCommandAndHidesInnerComponents()
     {
@@ -73,24 +81,15 @@ public sealed class IdentityServiceCollectionExtensionsTests
     }
 
     /// <summary>
-    /// Проверяет, что реальная регистрация Login использует валидатор и не вызывает порты при невалидном вводе.
+    /// Проверяет, что Login с реальными адаптерами валидирует ввод до обращения к портам и скрывает внутренние компоненты.
     /// </summary>
+    /// <returns>Задача проверки конвейера входа.</returns>
     [Fact]
-    public async Task AddIdentityModule_LoginPipeline_WithFakePorts_ValidatesBeforeCallingPorts()
+    public async Task AddIdentityModule_LoginPipeline_ValidatesBeforeCallingRealPorts()
     {
-        // Модуль не содержит реализаций портов Login, поэтому тест подставляет их управляемые фейки.
+        // Все порты входа зарегистрированы production-реализациями; невалидный ввод не должен трогать БД.
         var services = new ServiceCollection();
         services.AddIdentityModule(UnusedConnectionString);
-        var users = new FakeUserRepository();
-        var passwords = new FakePasswordVerifier();
-        var tokens = new FakeSessionTokenService();
-        var sessions = new FakeSessionRepository();
-        var unitOfWork = new FakeIdentityUnitOfWork();
-        services.AddSingleton<IUserRepository>(users);
-        services.AddSingleton<IPasswordVerifier>(passwords);
-        services.AddSingleton<ISessionTokenService>(tokens);
-        services.AddSingleton<ISessionRepository>(sessions);
-        services.AddSingleton<IIdentityUnitOfWork>(unitOfWork);
         await using ServiceProvider provider = services.BuildServiceProvider(CreateProviderOptions());
         using IServiceScope scope = provider.CreateScope();
 
@@ -102,7 +101,7 @@ public sealed class IdentityServiceCollectionExtensionsTests
             scope.ServiceProvider.GetServices<IValidator<LoginCommand>>());
         Assert.IsType<LoginCommandValidator>(validator);
 
-        // Некорректный email и пустой пароль дают внешние ошибки полей без обращений к портам и БД.
+        // Некорректный email и пустой пароль дают внешние ошибки полей без обращений к БД.
         Result<LoginResult, ValidationFailed> outer = await pipeline.ExecuteAsync(
             new LoginCommand("not-an-email", ""),
             CancellationToken.None);
@@ -119,28 +118,22 @@ public sealed class IdentityServiceCollectionExtensionsTests
                 Assert.Equal("password", error.Field);
                 Assert.Equal("Укажите пароль.", error.Message);
             });
-        Assert.Equal(0, users.FindByEmailCallCount);
-        Assert.Equal(0, passwords.CallCount);
-        Assert.Equal(0, tokens.IssueCallCount);
-        Assert.Equal(0, sessions.AddCallCount);
-        Assert.Equal(0, unitOfWork.SaveCallCount);
         Assert.Null(scope.ServiceProvider.GetService<ICommandHandler<LoginCommand, LoginResult>>());
         Assert.Null(scope.ServiceProvider.GetService<LoginCommandHandler>());
+        Assert.Null(scope.ServiceProvider.GetService<ValidatedCommandHandlerAdapter<LoginCommand, LoginResult>>());
+        Assert.Null(scope.ServiceProvider.GetService<ValidationDecorator<LoginCommand, LoginResult>>());
     }
 
     /// <summary>
-    /// Проверяет, что GetCurrentUser зарегистрирован без валидационной обёртки и возвращает бизнес-результат напрямую.
+    /// Проверяет, что GetCurrentUser зарегистрирован без валидационной обёртки и без HTTP-контекста возвращает Unauthenticated.
     /// </summary>
+    /// <returns>Задача проверки запроса профиля.</returns>
     [Fact]
-    public async Task AddIdentityModule_GetCurrentUserPipeline_WithFakePorts_ReturnsBusinessResultDirectly()
+    public async Task AddIdentityModule_GetCurrentUserPipeline_WithoutHttpContext_ReturnsUnauthenticatedWithoutDatabase()
     {
-        // Подставляем отсутствующие в инфраструктуре порты GetCurrentUser, не создавая фиктивных production-регистраций.
+        // Реальный CurrentUser не обращается к БД, если HttpContext отсутствует.
         var services = new ServiceCollection();
         services.AddIdentityModule(UnusedConnectionString);
-        var currentUser = new FakeCurrentUser();
-        var reader = new FakeUserProfileReader();
-        services.AddSingleton<ICurrentUser>(currentUser);
-        services.AddSingleton<IUserProfileReader>(reader);
         await using ServiceProvider provider = services.BuildServiceProvider(CreateProviderOptions());
         using IServiceScope scope = provider.CreateScope();
 
@@ -153,18 +146,19 @@ public sealed class IdentityServiceCollectionExtensionsTests
 
         // Без аутентификации бизнес-обработчик сразу возвращает Unauthenticated без чтения профиля.
         Assert.IsType<GetCurrentUserResult.Unauthenticated>(result.Value);
-        Assert.Equal(0, reader.CallCount);
         Assert.Null(scope.ServiceProvider.GetService<
             IPipeline<GetCurrentUserQuery, Result<GetCurrentUserResult, ValidationFailed>>>());
         Assert.Null(scope.ServiceProvider.GetService<IQueryHandler<GetCurrentUserQuery, GetCurrentUserResult>>());
         Assert.Null(scope.ServiceProvider.GetService<GetCurrentUserQueryHandler>());
+        Assert.Null(scope.ServiceProvider.GetService<QueryHandlerAdapter<GetCurrentUserQuery, GetCurrentUserResult>>());
     }
 
     /// <summary>
-    /// Проверяет scoped lifetime конвейера Setup, валидатора, контекста, менеджера и сервиса настройки.
+    /// Проверяет scoped, singleton и корректное разделение lifetime всех зарегистрированных сервисов.
     /// </summary>
+    /// <returns>Задача проверки времени жизни зависимостей.</returns>
     [Fact]
-    public async Task AddIdentityModule_RegistersPipelineValidatorsAndIdentityServicesAsScoped()
+    public async Task AddIdentityModule_RegistersPipelinesAndServicesWithCorrectLifetimes()
     {
         // Создаём два независимых scope, имитирующих два запроса.
         var services = new ServiceCollection();
@@ -172,86 +166,167 @@ public sealed class IdentityServiceCollectionExtensionsTests
         await using ServiceProvider provider = services.BuildServiceProvider(CreateProviderOptions());
         await using AsyncServiceScope firstScope = provider.CreateAsyncScope();
         await using AsyncServiceScope secondScope = provider.CreateAsyncScope();
+        IServiceProvider first = firstScope.ServiceProvider;
+        IServiceProvider second = secondScope.ServiceProvider;
 
         // В одном scope конвейер и валидатор — те же экземпляры, а в другом — новые.
         IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>> firstPipeline =
-            firstScope.ServiceProvider.GetRequiredService<
-                IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>>>();
+            first.GetRequiredService<IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>>>();
         IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>> repeatedFirstPipeline =
-            firstScope.ServiceProvider.GetRequiredService<
-                IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>>>();
+            first.GetRequiredService<IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>>>();
         IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>> secondPipeline =
-            secondScope.ServiceProvider.GetRequiredService<
-                IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>>>();
+            second.GetRequiredService<IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>>>();
         IValidator<SetupCommand> firstValidator = Assert.Single(
-            firstScope.ServiceProvider.GetServices<IValidator<SetupCommand>>());
+            first.GetServices<IValidator<SetupCommand>>());
         IValidator<SetupCommand> repeatedFirstValidator = Assert.Single(
-            firstScope.ServiceProvider.GetServices<IValidator<SetupCommand>>());
+            first.GetServices<IValidator<SetupCommand>>());
         IValidator<SetupCommand> secondValidator = Assert.Single(
-            secondScope.ServiceProvider.GetServices<IValidator<SetupCommand>>());
+            second.GetServices<IValidator<SetupCommand>>());
         Assert.Same(firstPipeline, repeatedFirstPipeline);
         Assert.NotSame(firstPipeline, secondPipeline);
         Assert.Same(firstValidator, repeatedFirstValidator);
         Assert.NotSame(firstValidator, secondValidator);
 
-        // Сервисы Identity сохраняют scoped lifetime внутри запроса и различаются между запросами.
-        IInitialSetupService firstSetup = firstScope.ServiceProvider.GetRequiredService<IInitialSetupService>();
-        IInitialSetupService repeatedFirstSetup = firstScope.ServiceProvider.GetRequiredService<IInitialSetupService>();
-        IInitialSetupService secondSetup = secondScope.ServiceProvider.GetRequiredService<IInitialSetupService>();
-        Assert.Same(firstSetup, repeatedFirstSetup);
-        Assert.NotSame(firstSetup, secondSetup);
+        // Все scoped-порты и адаптеры различаются между запросами и совпадают при повторном разрешении.
+        AssertScoped<IInitialSetupService>(first, second);
+        AssertScoped<IUserRegistrationService>(first, second);
+        AssertScoped<IUserRepository>(first, second);
+        AssertScoped<IUserProfileReader>(first, second);
+        AssertScoped<ISessionRepository>(first, second);
+        AssertScoped<IIdentityUnitOfWork>(first, second);
+        AssertScoped<ISessionIssuer>(first, second);
+        AssertScoped<ISessionValidator>(first, second);
+        AssertScoped<IPasswordVerifier>(first, second);
+        AssertScoped<ICurrentUser>(first, second);
+        AssertScoped<IPasswordHasher<User>>(first, second);
+        AssertScoped<IdentityDbContext>(first, second);
+        AssertScoped<UserManager<User>>(first, second);
 
-        // DbContext и UserManager не разделяются между запросами.
-        IdentityDbContext firstContext = firstScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        IdentityDbContext repeatedFirstContext = firstScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        IdentityDbContext secondContext = secondScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        UserManager<User> firstUserManager = firstScope.ServiceProvider.GetRequiredService<UserManager<User>>();
-        UserManager<User> repeatedFirstUserManager =
-            firstScope.ServiceProvider.GetRequiredService<UserManager<User>>();
-        UserManager<User> secondUserManager = secondScope.ServiceProvider.GetRequiredService<UserManager<User>>();
-        Assert.Same(firstContext, repeatedFirstContext);
-        Assert.NotSame(firstContext, secondContext);
-        Assert.Same(firstUserManager, repeatedFirstUserManager);
-        Assert.NotSame(firstUserManager, secondUserManager);
-
-        // Источник времени — singleton, поэтому доступен из обоих scope как один экземпляр.
-        TimeProvider firstTime = firstScope.ServiceProvider.GetRequiredService<TimeProvider>();
-        TimeProvider secondTime = secondScope.ServiceProvider.GetRequiredService<TimeProvider>();
-        Assert.Same(TimeProvider.System, firstTime);
-        Assert.Same(firstTime, secondTime);
+        // Singleton-сервисы общие для обоих scope; IHttpContextAccessor стандартно singleton.
+        AssertSameSingleton<ISessionTokenService>(first, second);
+        AssertSameSingleton<TimeProvider>(first, second);
+        AssertSameSingleton<Microsoft.AspNetCore.Http.IHttpContextAccessor>(first, second);
+        Assert.Same(TimeProvider.System, first.GetRequiredService<TimeProvider>());
     }
 
     /// <summary>
-    /// Проверяет, что при подстановке всех отсутствующих production-портов граф зависимостей модуля валиден целиком.
+    /// Проверяет, что реальная регистрация модуля без подмен проходит ValidateOnBuild и ValidateScopes и разрешает все конвейеры.
     /// </summary>
+    /// <returns>Задача строгой проверки контейнера.</returns>
     [Fact]
-    public void AddIdentityModule_WithAllFakePortsReplaced_PassesValidateOnBuild()
+    public async Task AddIdentityModule_WithoutSubstitutions_PassesValidateOnBuildAndValidateScopes()
     {
-        // Подставляем управляемые замены только для портов, которых ещё нет в Infrastructure.
+        // Строгий контейнер проверяет отсутствие captive dependencies и разрешимость всех keyed-обработчиков.
         var services = new ServiceCollection();
         services.AddIdentityModule(UnusedConnectionString);
-        services.AddSingleton<IUserRepository>(new FakeUserRepository());
-        services.AddSingleton<IPasswordVerifier>(new FakePasswordVerifier());
-        services.AddSingleton<ISessionTokenService>(new FakeSessionTokenService());
-        services.AddSingleton<ISessionRepository>(new FakeSessionRepository());
-        services.AddSingleton<IIdentityUnitOfWork>(new FakeIdentityUnitOfWork());
-        services.AddSingleton<ICurrentUser>(new FakeCurrentUser());
-        services.AddSingleton<IUserProfileReader>(new FakeUserProfileReader());
-
-        // ValidateOnBuild проверяет все регистрации, включая keyed-обработчики, до первого разрешения.
         var strictOptions = new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true };
-        using ServiceProvider provider = services.BuildServiceProvider(strictOptions);
-        using IServiceScope scope = provider.CreateScope();
+        await using ServiceProvider provider = services.BuildServiceProvider(strictOptions);
+        await using AsyncServiceScope scope = provider.CreateAsyncScope();
 
-        // Все три публичных конвейера разрешаются из строгого контейнера, внутренние обработчики остаются скрыты.
+        // Все пять публичных конвейеров разрешаются из строгого контейнера.
         Assert.NotNull(scope.ServiceProvider.GetService<
             IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>>>());
+        Assert.NotNull(scope.ServiceProvider.GetService<
+            IPipeline<RegisterCommand, Result<RegisterResult, ValidationFailed>>>());
+        Assert.NotNull(scope.ServiceProvider.GetService<
+            IPipeline<CreateUserCommand, Result<CreateUserResult, ValidationFailed>>>());
         Assert.NotNull(scope.ServiceProvider.GetService<
             IPipeline<LoginCommand, Result<LoginResult, ValidationFailed>>>());
         Assert.NotNull(scope.ServiceProvider.GetService<
             IPipeline<GetCurrentUserQuery, GetCurrentUserResult>>());
+
+        // Внутренние обработчики и адаптеры остаются скрытыми от обычного разрешения.
+        Assert.Null(scope.ServiceProvider.GetService<ICommandHandler<SetupCommand, SetupResult>>());
+        Assert.Null(scope.ServiceProvider.GetService<ICommandHandler<RegisterCommand, RegisterResult>>());
+        Assert.Null(scope.ServiceProvider.GetService<ICommandHandler<CreateUserCommand, CreateUserResult>>());
         Assert.Null(scope.ServiceProvider.GetService<ICommandHandler<LoginCommand, LoginResult>>());
         Assert.Null(scope.ServiceProvider.GetService<IQueryHandler<GetCurrentUserQuery, GetCurrentUserResult>>());
+        Assert.Null(scope.ServiceProvider.GetService<LoginCommandHandler>());
+        Assert.Null(scope.ServiceProvider.GetService<CreateUserCommandHandler>());
+    }
+
+    /// <summary>
+    /// Проверяет, что тест может заменить прикладные порты управляемыми реализациями и провести вход через реальный конвейер.
+    /// </summary>
+    /// <returns>Задача проверки тестовой подмены портов.</returns>
+    [Fact]
+    public async Task AddIdentityModule_WithSubstitutedPorts_UsesTestDoublesInRealLoginPipeline()
+    {
+        // Заменяем только нужные порты после регистрации модуля: последняя регистрация побеждает.
+        var services = new ServiceCollection();
+        services.AddIdentityModule(UnusedConnectionString);
+        var currentUser = new FakeCurrentUser();
+        var fixedExpiresAtUtc = new DateTimeOffset(2026, 12, 27, 0, 0, 0, TimeSpan.Zero);
+        User user = Assert.IsType<User>(User.Create(
+            "member@example.test",
+            "member",
+            "Анна",
+            "Тестова",
+            patronymic: null,
+            new DateTimeOffset(2026, 12, 26, 12, 0, 0, TimeSpan.Zero)).Value);
+        var users = new FakeUserRepository { FoundUser = user, RoleNames = [nameof(UserRole.User)] };
+        var passwords = new FakePasswordVerifier { VerifyResult = true };
+        var sessions = new FakeSessionIssuer
+        {
+            Result = new SessionIssueResult.Issued("substituted-token", fixedExpiresAtUtc)
+        };
+        services.AddSingleton<ICurrentUser>(currentUser);
+        services.AddSingleton<IUserRepository>(users);
+        services.AddSingleton<IPasswordVerifier>(passwords);
+        services.AddSingleton<ISessionIssuer>(sessions);
+        await using ServiceProvider provider = services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        await using AsyncServiceScope scope = provider.CreateAsyncScope();
+
+        // Без HTTP-контекста используется подменённый ICurrentUser.
+        Assert.Same(currentUser, scope.ServiceProvider.GetRequiredService<ICurrentUser>());
+        Assert.Null(scope.ServiceProvider.GetRequiredService<ICurrentUser>().UserId);
+
+        // Реальный конвейер входа вызывает подменённые порты и возвращает выданный ими токен.
+        IPipeline<LoginCommand, Result<LoginResult, ValidationFailed>> pipeline =
+            scope.ServiceProvider.GetRequiredService<
+                IPipeline<LoginCommand, Result<LoginResult, ValidationFailed>>>();
+        Result<LoginResult, ValidationFailed> outer = await pipeline.ExecuteAsync(
+            new LoginCommand("member@example.test", "correct-horse-battery"),
+            CancellationToken.None);
+        LoginResult business = Assert.IsType<LoginResult>(outer.Value);
+        LoginResult.Authenticated authenticated = Assert.IsType<LoginResult.Authenticated>(business.Value);
+        Assert.Equal("substituted-token", authenticated.SessionToken);
+        Assert.Equal(fixedExpiresAtUtc, authenticated.ExpiresAtUtc);
+        Assert.Equal(1, users.FindByEmailCallCount);
+        Assert.Equal(1, passwords.CallCount);
+        Assert.Equal(1, sessions.CallCount);
+        Assert.Same(user, sessions.RequestedUser);
+    }
+
+    /// <summary>
+    /// Проверяет, что scoped-сервис создаётся заново в другом scope и переиспользуется в одном.
+    /// </summary>
+    /// <typeparam name="TService">Проверяемый сервис контейнера.</typeparam>
+    /// <param name="first">Первый scope.</param>
+    /// <param name="second">Второй scope.</param>
+    private static void AssertScoped<TService>(IServiceProvider first, IServiceProvider second)
+        where TService : class
+    {
+        // Повторное разрешение в одном scope возвращает тот же экземпляр, в другом — новый.
+        TService firstInstance = first.GetRequiredService<TService>();
+        Assert.Same(firstInstance, first.GetRequiredService<TService>());
+        Assert.NotSame(firstInstance, second.GetRequiredService<TService>());
+    }
+
+    /// <summary>
+    /// Проверяет, что singleton-сервис один и тот же в обоих scope.
+    /// </summary>
+    /// <typeparam name="TService">Проверяемый сервис контейнера.</typeparam>
+    /// <param name="first">Первый scope.</param>
+    /// <param name="second">Второй scope.</param>
+    private static void AssertSameSingleton<TService>(IServiceProvider first, IServiceProvider second)
+        where TService : class
+    {
+        // Singleton не должен зависеть от области запроса и создаётся один раз на провайдер.
+        TService firstInstance = first.GetRequiredService<TService>();
+        Assert.Same(firstInstance, first.GetRequiredService<TService>());
+        Assert.Same(firstInstance, second.GetRequiredService<TService>());
     }
 
     /// <summary>
@@ -260,7 +335,7 @@ public sealed class IdentityServiceCollectionExtensionsTests
     /// <returns>Параметры с включённой проверкой scopes.</returns>
     private static ServiceProviderOptions CreateProviderOptions()
     {
-        // ValidateOnBuild не включаем: отсутствующие инфраструктурные порты Login известны и проверяются отдельно.
+        // ValidateOnBuild проверяется отдельным тестом; здесь достаточно контролировать scopes.
         return new ServiceProviderOptions { ValidateScopes = true };
     }
 }

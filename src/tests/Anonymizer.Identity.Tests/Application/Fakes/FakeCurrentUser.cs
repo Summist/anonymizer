@@ -1,4 +1,5 @@
-using Anonymizer.Identity.Application.Abstractions;
+using Anonymizer.Identity.Application.Abstractions.Authentication;
+
 
 namespace Anonymizer.Identity.Tests.Application.Fakes;
 

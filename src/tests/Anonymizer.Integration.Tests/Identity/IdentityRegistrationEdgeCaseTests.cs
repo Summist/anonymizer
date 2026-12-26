@@ -1,10 +1,11 @@
 using Anonymizer.BuildingBlocks.CQRS;
 using Anonymizer.BuildingBlocks.Pipeline;
 using Anonymizer.BuildingBlocks.Results;
-using Anonymizer.Identity.Application.Common;
 using Anonymizer.Identity.Application.Features.CreateUser;
 using Anonymizer.Identity.Application.Features.Register;
 using Anonymizer.Identity.Application.Features.Setup;
+using Anonymizer.Identity.Application.Users.Creation;
+using Anonymizer.Identity.Application.Users.Profiles;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Infrastructure.Persistence;
 

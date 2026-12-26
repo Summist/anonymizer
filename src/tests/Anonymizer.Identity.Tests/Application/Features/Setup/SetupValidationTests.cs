@@ -1,7 +1,7 @@
 using Anonymizer.BuildingBlocks.Pipeline.Adapters;
 using Anonymizer.BuildingBlocks.Pipeline.Decorators;
 using Anonymizer.BuildingBlocks.Results;
-using Anonymizer.Identity.Application.Abstractions;
+using Anonymizer.Identity.Application.Abstractions.Services;
 using Anonymizer.Identity.Application.Features.Setup;
 using Anonymizer.Identity.Tests.Application.Fakes;
 

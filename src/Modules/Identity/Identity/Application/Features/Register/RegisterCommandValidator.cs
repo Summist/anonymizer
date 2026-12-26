@@ -1,4 +1,5 @@
-using Anonymizer.Identity.Application.Common;
+using Anonymizer.Identity.Application.Users.Creation;
+
 
 namespace Anonymizer.Identity.Application.Features.Register;
 
