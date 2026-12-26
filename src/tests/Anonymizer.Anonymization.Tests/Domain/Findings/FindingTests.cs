@@ -50,7 +50,7 @@ public sealed class FindingTests
 
         OperationError failure = Assert.IsType<OperationError>(result.Value);
         Assert.Equal("anonymization.invalid_category", failure.Code);
-        Assert.False(string.IsNullOrWhiteSpace(failure.Message));
+        Assert.Equal("Категория находки не входит в поддерживаемый набор категорий.", failure.Message);
     }
 
     /// <summary>
@@ -64,7 +64,7 @@ public sealed class FindingTests
 
         OperationError failure = Assert.IsType<OperationError>(result.Value);
         Assert.Equal("anonymization.invalid_range", failure.Code);
-        Assert.False(string.IsNullOrWhiteSpace(failure.Message));
+        Assert.Equal("Диапазон находки не инициализирован или имеет недопустимые координаты.", failure.Message);
     }
 
     /// <summary>
@@ -78,7 +78,29 @@ public sealed class FindingTests
 
         OperationError failure = Assert.IsType<OperationError>(result.Value);
         Assert.Equal("anonymization.invalid_range", failure.Code);
-        Assert.False(string.IsNullOrWhiteSpace(failure.Message));
+        Assert.Equal("Диапазон находки не инициализирован или имеет недопустимые координаты.", failure.Message);
+    }
+
+    /// <summary>
+    /// Проверяет, что крайние значения <see cref="int"/> для категории отклоняются точным безопасным сообщением.
+    /// </summary>
+    /// <param name="categoryValue">Числовое значение категории на границе <see cref="int"/>.</param>
+    [Theory]
+    [InlineData(int.MinValue)]
+    [InlineData(int.MaxValue)]
+    public void Create_CategoryAtIntExtremes_ReturnsInvalidCategoryWithExactSafeMessage(int categoryValue)
+    {
+        // Приведение произвольного int к enum не должно обходить проверку объявленного набора категорий.
+        TextRange range = CreateRange(6L, 16L);
+
+        Result<Finding, OperationError> result = Finding.Create(range, (EntityCategory)categoryValue);
+
+        // Сверяем точный код и литеральное сообщение, а также отсутствие эха переданного числа в отказе.
+        OperationError failure = Assert.IsType<OperationError>(result.Value);
+        Assert.Equal("anonymization.invalid_category", failure.Code);
+        Assert.Equal("Категория находки не входит в поддерживаемый набор категорий.", failure.Message);
+        Assert.DoesNotContain("-2147483648", failure.Message);
+        Assert.DoesNotContain("2147483647", failure.Message);
     }
 
     /// <summary>

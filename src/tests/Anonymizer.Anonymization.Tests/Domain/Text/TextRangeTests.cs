@@ -186,6 +186,92 @@ public sealed class TextRangeTests
     }
 
     /// <summary>
+    /// Проверяет, что отрицательное начало возвращает точное безопасное сообщение раньше проверок длины и переполнения.
+    /// </summary>
+    /// <param name="start">Отрицательное начало диапазона.</param>
+    /// <param name="length">Длина, которая также нарушает инвариант или приводит к переполнению.</param>
+    [Theory]
+    [InlineData(-1L, 0L)]
+    [InlineData(-1L, long.MinValue)]
+    [InlineData(long.MinValue, long.MaxValue)]
+    [InlineData(-7L, long.MaxValue)]
+    public void Create_NegativeStartWithOtherViolations_ReturnsExactNegativeStartMessage(long start, long length)
+    {
+        // Нарушаем сразу несколько правил: отрицательное начало должно проверяться первым.
+        Result<TextRange, OperationError> result = TextRange.Create(start, length);
+
+        // Сверяем код и полный текст сообщения с литералами, не зависящими от реализации.
+        OperationError failure = Assert.IsType<OperationError>(result.Value);
+        Assert.Equal("anonymization.invalid_range", failure.Code);
+        Assert.Equal("Начало диапазона текста не может быть отрицательным.", failure.Message);
+    }
+
+    /// <summary>
+    /// Проверяет, что неположительная длина возвращает точное безопасное сообщение раньше проверки переполнения.
+    /// </summary>
+    /// <param name="start">Неотрицательное начало, при котором положительная длина могла бы переполнить конец.</param>
+    /// <param name="length">Нулевая или отрицательная длина.</param>
+    [Theory]
+    [InlineData(long.MaxValue, 0L)]
+    [InlineData(long.MaxValue - 1, -5L)]
+    [InlineData(0L, long.MinValue)]
+    public void Create_NonPositiveLengthWithLargeStart_ReturnsExactPositiveLengthMessage(long start, long length)
+    {
+        // Длина проверяется после начала, но до сложения, поэтому её сообщение не зависит от величины начала.
+        Result<TextRange, OperationError> result = TextRange.Create(start, length);
+
+        OperationError failure = Assert.IsType<OperationError>(result.Value);
+        Assert.Equal("anonymization.invalid_range", failure.Code);
+        Assert.Equal("Длина диапазона текста должна быть положительной.", failure.Message);
+    }
+
+    /// <summary>
+    /// Проверяет, что переполнение конца возвращает точное безопасное сообщение.
+    /// </summary>
+    /// <param name="start">Неотрицательное начало диапазона.</param>
+    /// <param name="length">Положительная длина, при которой конец выходит за пределы <see cref="long"/>.</param>
+    [Theory]
+    [InlineData(long.MaxValue - 1, 2L)]
+    [InlineData(1L, long.MaxValue)]
+    [InlineData(long.MaxValue - 10, 11L)]
+    [InlineData(long.MaxValue - 100, 101L)]
+    public void Create_EndOverflow_ReturnsExactOverflowMessage(long start, long length)
+    {
+        // Переполнение вычисляется до сложения, поэтому отказ остаётся ожидаемым значением, а не исключением.
+        Result<TextRange, OperationError> result = TextRange.Create(start, length);
+
+        OperationError failure = Assert.IsType<OperationError>(result.Value);
+        Assert.Equal("anonymization.invalid_range", failure.Code);
+        Assert.Equal("Конец диапазона текста выходит за допустимый предел координат.", failure.Message);
+    }
+
+    /// <summary>
+    /// Проверяет, что координаты больше <see cref="int.MaxValue"/> и ровно <see cref="long.MaxValue"/> сохраняются без сужения.
+    /// </summary>
+    /// <param name="start">Начало диапазона в long-координатах.</param>
+    /// <param name="length">Положительная длина диапазона.</param>
+    /// <param name="expectedEnd">Ожидаемый конец диапазона.</param>
+    [Theory]
+    [InlineData(2_147_483_648L, 1L, 2_147_483_649L)]
+    [InlineData(3_000_000_000L, 2_147_483_647L, 5_147_483_647L)]
+    [InlineData(long.MaxValue - 2, 2L, long.MaxValue)]
+    [InlineData(long.MaxValue - 1, 1L, long.MaxValue)]
+    [InlineData(0L, long.MaxValue, long.MaxValue)]
+    public void Create_CoordinatesBeyondIntRange_PreserveLongStartLengthAndEnd(
+        long start,
+        long length,
+        long expectedEnd)
+    {
+        // Граница int не должна обрезать глобальные координаты: фабрика работает с long на всём диапазоне.
+        Result<TextRange, OperationError> result = TextRange.Create(start, length);
+        TextRange range = Assert.IsType<TextRange>(result.Value);
+
+        Assert.Equal(start, range.Start);
+        Assert.Equal(length, range.Length);
+        Assert.Equal(expectedEnd, range.End);
+    }
+
+    /// <summary>
     /// Создаёт валидный диапазон через union-фабрику для тестов операций.
     /// </summary>
     /// <param name="start">Начало диапазона.</param>
