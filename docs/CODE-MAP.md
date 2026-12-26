@@ -80,7 +80,7 @@ src/
 | Область | Где искать |
 |---|---|
 | Контракты CQRS | `src/BuildingBlocks/Anonymizer.BuildingBlocks/CQRS/` |
-| Единый `IPipeline` | `src/BuildingBlocks/Anonymizer.BuildingBlocks/Pipeline/IPipeline`2.cs` |
+| Единый `IPipeline` | ``src/BuildingBlocks/Anonymizer.BuildingBlocks/Pipeline/IPipeline`2.cs`` |
 | Типизированные адаптеры handler-ов | `src/BuildingBlocks/Anonymizer.BuildingBlocks/Pipeline/Adapters/` |
 | Общий декоратор валидации | `src/BuildingBlocks/Anonymizer.BuildingBlocks/Pipeline/Decorators/` |
 | Централизованная регистрация конвейеров | `src/BuildingBlocks/Anonymizer.BuildingBlocks/DependencyInjection/PipelineServiceCollectionExtensions.cs` |

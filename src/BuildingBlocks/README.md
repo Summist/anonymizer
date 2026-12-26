@@ -37,7 +37,7 @@
 
 ## IPipeline, адаптеры и декораторы
 
-Контракт выполнения лежит в `Pipeline/IPipeline`2.cs`:
+Контракт выполнения лежит в ``Pipeline/IPipeline`2.cs``:
 
 ```csharp
 public interface IPipeline<in TRequest, TResponse>
@@ -169,8 +169,8 @@ services.AddCommandValidator<LoginCommand, LoginCommandPolicyValidator>();
 репозитории, базовые сущности, HTTP, middleware, адаптеры хранилищ и сканеров,
 настройки наблюдаемости. `FluentValidation` уже подключён для валидаторов,
 декоратора и преобразования ошибок; новых NuGet-пакетов в этой задаче нет.
-`BuildingBlocks` использует framework reference ASP.NET Core для стандартного
-`IServiceCollection`.
+Контракты регистрации сервисов доступны в `Microsoft.NETCore.App` на .NET 11.
+Библиотеке не нужна ссылка на `Microsoft.AspNetCore.App`.
 
 Общего UnitOfWork здесь нет: транзакциями и сохранением управляют средства
 доступа к данным модуля. `IIdentityUnitOfWork` — локальный порт модуля Identity,

@@ -43,20 +43,9 @@ public static class PipelineServiceCollectionExtensions
         where TCommand : ICommand<TResult>
         where THandler : class, ICommandHandler<TCommand, TResult>
     {
-        // Проверяем коллекцию до любых изменений, чтобы ошибка вызова была явной.
-        ArgumentNullException.ThrowIfNull(services);
-
-        // Запрещаем повторную и смешанную регистрацию одного сценария или обработчика.
-        EnsurePipelineNotRegistered<TCommand, TResult>(services);
-        EnsureHandlerContractNotRegistered(
-            services,
-            typeof(ICommandHandler<TCommand, TResult>),
-            typeof(TCommand));
-        EnsureHandlerNotRegistered<THandler>(services);
-
-        // Скрываем бизнес-обработчик под приватным ключом, доступным только фабрике конвейера.
-        object handlerKey = HandlerKey<TCommand, TResult>.Value;
-        services.AddKeyedScoped<THandler>(handlerKey);
+        // Регистрируем внутренний обработчик только после проверки всех конфликтов.
+        object handlerKey = RegisterHandler<TCommand, TResult, THandler>(
+            services, typeof(ICommandHandler<TCommand, TResult>));
 
         // Регистрируем единственный публичный контракт — адаптер с необязательными внешними декораторами.
         services.AddScoped<IPipeline<TCommand, TResult>>(provider =>
@@ -94,20 +83,9 @@ public static class PipelineServiceCollectionExtensions
         where TQuery : IQuery<TResult>
         where THandler : class, IQueryHandler<TQuery, TResult>
     {
-        // Проверяем коллекцию до любых изменений, чтобы ошибка вызова была явной.
-        ArgumentNullException.ThrowIfNull(services);
-
-        // Запрещаем повторную и смешанную регистрацию одного сценария или обработчика.
-        EnsurePipelineNotRegistered<TQuery, TResult>(services);
-        EnsureHandlerContractNotRegistered(
-            services,
-            typeof(IQueryHandler<TQuery, TResult>),
-            typeof(TQuery));
-        EnsureHandlerNotRegistered<THandler>(services);
-
-        // Скрываем бизнес-обработчик под приватным ключом, доступным только фабрике конвейера.
-        object handlerKey = HandlerKey<TQuery, TResult>.Value;
-        services.AddKeyedScoped<THandler>(handlerKey);
+        // Регистрируем внутренний обработчик только после проверки всех конфликтов.
+        object handlerKey = RegisterHandler<TQuery, TResult, THandler>(
+            services, typeof(IQueryHandler<TQuery, TResult>));
 
         // Регистрируем единственный публичный контракт — адаптер без валидационной обёртки.
         services.AddScoped<IPipeline<TQuery, TResult>>(provider =>
@@ -149,23 +127,12 @@ public static class PipelineServiceCollectionExtensions
         where THandler : class, ICommandHandler<TCommand, TResult>
         where TValidator : class, IValidator<TCommand>
     {
-        // Проверяем коллекцию до любых изменений, чтобы ошибка вызова была явной.
-        ArgumentNullException.ThrowIfNull(services);
+        // Регистрируем внутренний обработчик только после проверки всех конфликтов.
+        object handlerKey = RegisterHandler<TCommand, TResult, THandler>(
+            services, typeof(ICommandHandler<TCommand, TResult>));
 
-        // Запрещаем повторную и смешанную регистрацию одного сценария или обработчика.
-        EnsurePipelineNotRegistered<TCommand, TResult>(services);
-        EnsureHandlerContractNotRegistered(
-            services,
-            typeof(ICommandHandler<TCommand, TResult>),
-            typeof(TCommand));
-        EnsureHandlerNotRegistered<THandler>(services);
-
-        // Основной валидатор регистрируется как scoped; повтор того же типа не создаёт дубликат.
+        // Сохраняем порядок валидаторов без повторной регистрации одного типа.
         AddCommandValidator<TCommand, TValidator>(services);
-
-        // Скрываем бизнес-обработчик под приватным ключом, доступным только фабрике конвейера.
-        object handlerKey = HandlerKey<TCommand, TResult>.Value;
-        services.AddKeyedScoped<THandler>(handlerKey);
 
         // Собираем цепочку: внешние декораторы → ValidationDecorator → типизированный адаптер → handler.
         services.AddScoped<IPipeline<TCommand, Result<TResult, ValidationFailed>>>(provider =>
@@ -212,23 +179,12 @@ public static class PipelineServiceCollectionExtensions
         where THandler : class, IQueryHandler<TQuery, TResult>
         where TValidator : class, IValidator<TQuery>
     {
-        // Проверяем коллекцию до любых изменений, чтобы ошибка вызова была явной.
-        ArgumentNullException.ThrowIfNull(services);
+        // Регистрируем внутренний обработчик только после проверки всех конфликтов.
+        object handlerKey = RegisterHandler<TQuery, TResult, THandler>(
+            services, typeof(IQueryHandler<TQuery, TResult>));
 
-        // Запрещаем повторную и смешанную регистрацию одного сценария или обработчика.
-        EnsurePipelineNotRegistered<TQuery, TResult>(services);
-        EnsureHandlerContractNotRegistered(
-            services,
-            typeof(IQueryHandler<TQuery, TResult>),
-            typeof(TQuery));
-        EnsureHandlerNotRegistered<THandler>(services);
-
-        // Основной валидатор регистрируется как scoped; повтор того же типа не создаёт дубликат.
+        // Сохраняем порядок валидаторов без повторной регистрации одного типа.
         AddQueryValidator<TQuery, TValidator>(services);
-
-        // Скрываем бизнес-обработчик под приватным ключом, доступным только фабрике конвейера.
-        object handlerKey = HandlerKey<TQuery, TResult>.Value;
-        services.AddKeyedScoped<THandler>(handlerKey);
 
         // Собираем цепочку: внешние декораторы → ValidationDecorator → типизированный адаптер → handler.
         services.AddScoped<IPipeline<TQuery, Result<TResult, ValidationFailed>>>(provider =>
@@ -309,6 +265,32 @@ public static class PipelineServiceCollectionExtensions
 
         // Возвращаем коллекцию для продолжения регистрации.
         return services;
+    }
+
+    /// <summary>
+    /// Проверяет уникальность сценария и регистрирует его обработчик с закрытым ключом.
+    /// </summary>
+    /// <typeparam name="TRequest">Тип команды или запроса.</typeparam>
+    /// <typeparam name="TResult">Тип результата обработчика.</typeparam>
+    /// <typeparam name="THandler">Реализация обработчика.</typeparam>
+    /// <param name="services">Коллекция сервисов модуля.</param>
+    /// <param name="contractType">Контракт обработчика команды или запроса.</param>
+    /// <returns>Ключ для получения обработчика внутри фабрики конвейера.</returns>
+    /// <exception cref="ArgumentNullException">Коллекция сервисов не задана.</exception>
+    /// <exception cref="InvalidOperationException">Сценарий или обработчик уже зарегистрирован.</exception>
+    private static object RegisterHandler<TRequest, TResult, THandler>(IServiceCollection services, Type contractType)
+        where THandler : class
+    {
+        // При конфликте коллекция должна остаться в исходном состоянии.
+        ArgumentNullException.ThrowIfNull(services);
+        EnsurePipelineNotRegistered<TRequest, TResult>(services);
+        EnsureHandlerContractNotRegistered(services, contractType, typeof(TRequest));
+        EnsureHandlerNotRegistered<THandler>(services);
+
+        // Обычное разрешение зависимостей должно предоставлять только собранный конвейер.
+        object handlerKey = HandlerKey<TRequest, TResult>.Value;
+        services.AddKeyedScoped<THandler>(handlerKey);
+        return handlerKey;
     }
 
     /// <summary>
