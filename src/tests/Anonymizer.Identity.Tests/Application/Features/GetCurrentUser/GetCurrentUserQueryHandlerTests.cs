@@ -19,11 +19,11 @@ public sealed class GetCurrentUserQueryHandlerTests
     private static readonly Guid _userId = Guid.Parse("33333333-3333-4333-8333-333333333333");
     private static readonly Guid _sessionId = Guid.Parse("44444444-4444-4444-8444-444444444444");
 
-    private const string _email = "admin@example.test";
-    private const string _username = "admin";
-    private const string _firstName = "Иван";
-    private const string _lastName = "Иванов";
-    private const string _patronymic = "Иванович";
+    private const string Email = "admin@example.test";
+    private const string Username = "admin";
+    private const string FirstName = "Иван";
+    private const string LastName = "Иванов";
+    private const string Patronymic = "Иванович";
 
     /// <summary>
     /// Проверяет, что активный пользователь с известной ролью возвращается как DTO со всеми полями профиля.
@@ -51,12 +51,12 @@ public sealed class GetCurrentUserQueryHandlerTests
         // Проверяем успешный исход, все поля DTO и единственное обращение к read-порту.
         UserDto dto = Assert.IsType<UserDto>(result.Value);
         Assert.Equal(_userId, dto.Id);
-        Assert.Equal(_email, dto.Email);
-        Assert.Equal(_username, dto.Username);
+        Assert.Equal(Email, dto.Email);
+        Assert.Equal(Username, dto.Username);
         Assert.Equal(expectedRole, dto.Role);
-        Assert.Equal(_firstName, dto.FirstName);
-        Assert.Equal(_lastName, dto.LastName);
-        Assert.Equal(_patronymic, dto.Patronymic);
+        Assert.Equal(FirstName, dto.FirstName);
+        Assert.Equal(LastName, dto.LastName);
+        Assert.Equal(Patronymic, dto.Patronymic);
         Assert.Equal(1, reader.CallCount);
         Assert.Equal(_userId, reader.RequestedUserId);
     }
@@ -295,11 +295,11 @@ public sealed class GetCurrentUserQueryHandlerTests
     private static void AssertNoPersonalData(string message)
     {
         // Сообщение не должно содержать значения персональных данных даже в тестовом сценарии.
-        Assert.DoesNotContain(_email, message);
-        Assert.DoesNotContain(_username, message);
-        Assert.DoesNotContain(_firstName, message);
-        Assert.DoesNotContain(_lastName, message);
-        Assert.DoesNotContain(_patronymic, message);
+        Assert.DoesNotContain(Email, message);
+        Assert.DoesNotContain(Username, message);
+        Assert.DoesNotContain(FirstName, message);
+        Assert.DoesNotContain(LastName, message);
+        Assert.DoesNotContain(Patronymic, message);
     }
 
     /// <summary>
@@ -314,11 +314,11 @@ public sealed class GetCurrentUserQueryHandlerTests
     /// <param name="roleNames">Имена ролей; по умолчанию одна роль Admin.</param>
     /// <returns>Профиль для подачи в фейковый read-порт.</returns>
     private static UserProfile CreateProfile(
-        string? email = _email,
-        string? username = _username,
-        string? firstName = _firstName,
-        string? lastName = _lastName,
-        string? patronymic = _patronymic,
+        string? email = Email,
+        string? username = Username,
+        string? firstName = FirstName,
+        string? lastName = LastName,
+        string? patronymic = Patronymic,
         bool isActive = true,
         IReadOnlyList<string>? roleNames = null)
     {

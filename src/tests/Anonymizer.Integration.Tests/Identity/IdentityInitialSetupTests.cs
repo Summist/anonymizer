@@ -1,4 +1,8 @@
+using Anonymizer.BuildingBlocks.Pipeline;
+using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Abstractions;
+using Anonymizer.Identity.Application.Common;
+using Anonymizer.Identity.Application.Features.Setup;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Infrastructure.DependencyInjection;
@@ -19,20 +23,20 @@ namespace Anonymizer.Integration.Tests.Identity;
 /// </summary>
 /// <remarks>
 /// Класс покрывает успешный setup с профилем, необязательное отчество, повторный вызов,<br/>
-/// откат при сбое роли, email с апострофом, гонку параллельных вызовов и scoped-время жизни сервисов.
+/// откат при сбое роли, email с апострофом, гонку параллельных вызовов и публичный валидируемый конвейер.
 /// </remarks>
 [Trait("Category", "Integration")]
 public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFixture>
 {
     private static readonly DateTimeOffset _createdAtUtc = new(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
 
-    private const string _adminEmail = "admin@example.test";
-    private const string _adminUsername = "admin";
-    private const string _adminPassword = "correct-horse-battery";
-    private const string _adminFirstName = "Иван";
-    private const string _adminLastName = "Иванов";
-    private const string _adminPatronymic = "Иванович";
-    private const int _parallelCallers = 4;
+    private const string AdminEmail = "admin@example.test";
+    private const string AdminUsername = "admin";
+    private const string AdminPassword = "correct-horse-battery";
+    private const string AdminFirstName = "Иван";
+    private const string AdminLastName = "Иванов";
+    private const string AdminPatronymic = "Иванович";
+    private const int ParallelCallers = 4;
 
     private readonly PostgresDatabaseFixture _fixture;
 
@@ -62,18 +66,18 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         // Вызываем публичный порт из отдельного scoped-скоупа, как это делает обработчик SetupCommand.
         InitialSetupResult setupResult = await RunSetupAsync(
             provider,
-            _adminEmail,
-            _adminUsername,
-            _adminPassword);
+            AdminEmail,
+            AdminUsername,
+            AdminPassword);
 
         // Проверяем возвращённый снимок созданного администратора без nullable-ветки.
         User createdUser = Assert.IsType<User>(setupResult.Value);
         Assert.NotEqual(Guid.Empty, createdUser.Id);
-        Assert.Equal(_adminEmail, createdUser.Email);
-        Assert.Equal(_adminUsername, createdUser.UserName);
-        Assert.Equal(_adminFirstName, createdUser.FirstName);
-        Assert.Equal(_adminLastName, createdUser.LastName);
-        Assert.Equal(_adminPatronymic, createdUser.Patronymic);
+        Assert.Equal(AdminEmail, createdUser.Email);
+        Assert.Equal(AdminUsername, createdUser.UserName);
+        Assert.Equal(AdminFirstName, createdUser.FirstName);
+        Assert.Equal(AdminLastName, createdUser.LastName);
+        Assert.Equal(AdminPatronymic, createdUser.Patronymic);
         Assert.True(createdUser.IsActive);
         Assert.Equal(_createdAtUtc, createdUser.CreatedAtUtc);
 
@@ -83,21 +87,21 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         User persistedUser = Assert.IsType<User>(
             await verificationContext.Users.AsNoTracking().SingleOrDefaultAsync(user => user.Id == createdUser.Id));
 
-        Assert.Equal(_adminEmail, persistedUser.Email);
-        Assert.Equal(_adminEmail.ToUpperInvariant(), persistedUser.NormalizedEmail);
-        Assert.Equal(_adminUsername, persistedUser.UserName);
-        Assert.Equal(_adminUsername.ToUpperInvariant(), persistedUser.NormalizedUserName);
-        Assert.Equal(_adminFirstName, persistedUser.FirstName);
-        Assert.Equal(_adminLastName, persistedUser.LastName);
-        Assert.Equal(_adminPatronymic, persistedUser.Patronymic);
+        Assert.Equal(AdminEmail, persistedUser.Email);
+        Assert.Equal(AdminEmail.ToUpperInvariant(), persistedUser.NormalizedEmail);
+        Assert.Equal(AdminUsername, persistedUser.UserName);
+        Assert.Equal(AdminUsername.ToUpperInvariant(), persistedUser.NormalizedUserName);
+        Assert.Equal(AdminFirstName, persistedUser.FirstName);
+        Assert.Equal(AdminLastName, persistedUser.LastName);
+        Assert.Equal(AdminPatronymic, persistedUser.Patronymic);
         Assert.True(persistedUser.IsActive);
         Assert.Equal(_createdAtUtc, persistedUser.CreatedAtUtc);
         Assert.False(string.IsNullOrWhiteSpace(persistedUser.PasswordHash));
-        Assert.NotEqual(_adminPassword, persistedUser.PasswordHash);
+        Assert.NotEqual(AdminPassword, persistedUser.PasswordHash);
 
         // Убеждаемся, что хеш пароля действительно принимается UserManager.
         UserManager<User> userManager = verificationScope.ServiceProvider.GetRequiredService<UserManager<User>>();
-        Assert.True(await userManager.CheckPasswordAsync(persistedUser, _adminPassword));
+        Assert.True(await userManager.CheckPasswordAsync(persistedUser, AdminPassword));
 
         // Проверяем, что создан ровно один пользователь и ему назначена ровно одна роль Admin.
         int userCount = await verificationContext.Users.CountAsync();
@@ -125,11 +129,11 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         await MigrateAsync(provider);
         InitialSetupResult result = await RunSetupAsync(
             provider,
-            _adminEmail,
-            _adminUsername,
-            _adminPassword,
-            _adminFirstName,
-            _adminLastName,
+            AdminEmail,
+            AdminUsername,
+            AdminPassword,
+            AdminFirstName,
+            AdminLastName,
             patronymic: null);
 
         // Возвращённый снимок и строка БД не содержат отчества.
@@ -139,8 +143,8 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         IdentityDbContext verificationContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         User persistedAdmin = await verificationContext.Users.AsNoTracking().SingleAsync();
         Assert.Null(persistedAdmin.Patronymic);
-        Assert.Equal(_adminFirstName, persistedAdmin.FirstName);
-        Assert.Equal(_adminLastName, persistedAdmin.LastName);
+        Assert.Equal(AdminFirstName, persistedAdmin.FirstName);
+        Assert.Equal(AdminLastName, persistedAdmin.LastName);
     }
 
     /// <summary>
@@ -156,9 +160,9 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         await MigrateAsync(provider);
         InitialSetupResult firstResult = await RunSetupAsync(
             provider,
-            _adminEmail,
-            _adminUsername,
-            _adminPassword);
+            AdminEmail,
+            AdminUsername,
+            AdminPassword);
         User administrator = Assert.IsType<User>(firstResult.Value);
 
         // Повторяем setup с другими данными: существование пользователя должно остановить создание.
@@ -166,7 +170,7 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
             provider,
             "other-admin@example.test",
             "other.admin",
-            _adminPassword,
+            AdminPassword,
             "Пётр",
             "Петров",
             "Петрович");
@@ -179,8 +183,8 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         Assert.Equal(1, userCount);
         User persistedAdmin = await verificationContext.Users.AsNoTracking().SingleAsync();
         Assert.Equal(administrator.Id, persistedAdmin.Id);
-        Assert.Equal(_adminEmail, persistedAdmin.Email);
-        Assert.Equal(_adminUsername, persistedAdmin.UserName);
+        Assert.Equal(AdminEmail, persistedAdmin.Email);
+        Assert.Equal(AdminUsername, persistedAdmin.UserName);
         List<string> roles = await (
                 from userRole in verificationContext.UserRoles
                 join role in verificationContext.Roles on userRole.RoleId equals role.Id
@@ -213,9 +217,9 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         // Сервис создаёт пользователя внутри транзакции, но не может назначить роль и откатывает всё.
         InitialSetupResult result = await RunSetupAsync(
             provider,
-            _adminEmail,
-            _adminUsername,
-            _adminPassword);
+            AdminEmail,
+            AdminUsername,
+            AdminPassword);
         InitialSetupFailed failed = Assert.IsType<InitialSetupFailed>(result.Value);
         Assert.Equal(InitialSetupFailureReason.RoleAssignmentFailed, failed.Reason);
 
@@ -226,6 +230,83 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         int userRoleCount = await verificationContext.UserRoles.AsNoTracking().CountAsync();
         Assert.Equal(0, userCount);
         Assert.Equal(0, userRoleCount);
+    }
+
+    /// <summary>
+    /// Проверяет, что при отсутствии роли и невалидном профиле сохраняется прежний приоритет доменной ошибки профиля.
+    /// </summary>
+    /// <returns>Задача асинхронной проверки приоритета ошибок setup.</returns>
+    [Fact]
+    public async Task TryCreateAdministratorAsync_AdminRoleMissingAndInvalidProfile_ReturnsProfileFailure()
+    {
+        // Удаляем роль Admin из отдельной базы, оставляя при этом невалидный email в запросе.
+        string connectionString = await CreateDatabaseAsync();
+        await using ServiceProvider provider = CreateProvider(connectionString);
+        await MigrateAsync(provider);
+        await using (AsyncServiceScope setupScope = provider.CreateAsyncScope())
+        {
+            IdentityDbContext setupContext = setupScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            Role adminRole = await setupContext.Roles.SingleAsync(role => role.Name == nameof(UserRole.Admin));
+            setupContext.Roles.Remove(adminRole);
+            await setupContext.SaveChangesAsync();
+        }
+
+        // Доменная фабрика проверяется раньше назначения роли, поэтому возвращается именно InvalidEmail.
+        InitialSetupResult result = await RunSetupAsync(
+            provider,
+            "not-an-email",
+            AdminUsername,
+            AdminPassword);
+        InitialSetupFailed failed = Assert.IsType<InitialSetupFailed>(result.Value);
+        Assert.Equal(InitialSetupFailureReason.InvalidEmail, failed.Reason);
+
+        // Отказ доменной фабрики не создаёт строк и не оставляет следов неуспешной попытки.
+        await using AsyncServiceScope verificationScope = provider.CreateAsyncScope();
+        IdentityDbContext verificationContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.Equal(0, await verificationContext.Users.AsNoTracking().CountAsync());
+        Assert.Equal(0, await verificationContext.UserRoles.AsNoTracking().CountAsync());
+    }
+
+    /// <summary>
+    /// Проверяет, что предпроверка роли ищет её по нормализованному имени так же, как UserManager при назначении.
+    /// </summary>
+    /// <returns>Задача асинхронной проверки роли с другим регистром отображаемого имени.</returns>
+    [Fact]
+    public async Task TryCreateAdministratorAsync_AdminRoleNameDifferentCase_SucceedsByNormalizedName()
+    {
+        // Меняем только отображаемое имя роли, оставляя NormalizedName равным ADMIN, как у Identity.
+        string connectionString = await CreateDatabaseAsync();
+        await using ServiceProvider provider = CreateProvider(connectionString);
+        await MigrateAsync(provider);
+        Guid adminRoleId;
+        await using (AsyncServiceScope setupScope = provider.CreateAsyncScope())
+        {
+            IdentityDbContext setupContext = setupScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            Role adminRole = await setupContext.Roles.SingleAsync(role => role.Name == nameof(UserRole.Admin));
+            adminRoleId = adminRole.Id;
+            adminRole.Name = "admin";
+            await setupContext.SaveChangesAsync();
+        }
+
+        // Предпроверка по NormalizedName не должна отвергать роль, которую UserManager найдёт и назначит.
+        InitialSetupResult result = await RunSetupAsync(
+            provider,
+            AdminEmail,
+            AdminUsername,
+            AdminPassword);
+        Assert.IsType<User>(result.Value);
+
+        // Связь пользователь-роль сохранена и указывает на эту же роль с исходным NormalizedName.
+        await using AsyncServiceScope verificationScope = provider.CreateAsyncScope();
+        IdentityDbContext verificationContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        var assignedRole = await (
+                from userRole in verificationContext.UserRoles
+                join role in verificationContext.Roles on userRole.RoleId equals role.Id
+                select new { role.Id, role.Name, role.NormalizedName })
+            .SingleAsync();
+        Assert.Equal(adminRoleId, assignedRole.Id);
+        Assert.Equal("admin", assignedRole.Name);
+        Assert.Equal(nameof(UserRole.Admin).ToUpperInvariant(), assignedRole.NormalizedName);
     }
 
     /// <summary>
@@ -241,37 +322,37 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
     [Theory]
     [InlineData(
         "",
-        _adminUsername,
-        _adminFirstName,
-        _adminLastName,
-        _adminPatronymic,
+        AdminUsername,
+        AdminFirstName,
+        AdminLastName,
+        AdminPatronymic,
         InitialSetupFailureReason.InvalidEmail)]
     [InlineData(
-        _adminEmail,
+        AdminEmail,
         "ab",
-        _adminFirstName,
-        _adminLastName,
-        _adminPatronymic,
+        AdminFirstName,
+        AdminLastName,
+        AdminPatronymic,
         InitialSetupFailureReason.InvalidUsername)]
     [InlineData(
-        _adminEmail,
-        _adminUsername,
+        AdminEmail,
+        AdminUsername,
         "Иван2",
-        _adminLastName,
-        _adminPatronymic,
+        AdminLastName,
+        AdminPatronymic,
         InitialSetupFailureReason.InvalidFirstName)]
     [InlineData(
-        _adminEmail,
-        _adminUsername,
-        _adminFirstName,
+        AdminEmail,
+        AdminUsername,
+        AdminFirstName,
         "Иванов2",
-        _adminPatronymic,
+        AdminPatronymic,
         InitialSetupFailureReason.InvalidLastName)]
     [InlineData(
-        _adminEmail,
-        _adminUsername,
-        _adminFirstName,
-        _adminLastName,
+        AdminEmail,
+        AdminUsername,
+        AdminFirstName,
+        AdminLastName,
         "Петрович2",
         InitialSetupFailureReason.InvalidPatronymic)]
     public async Task TryCreateAdministratorAsync_InvalidProfile_ReturnsMappedFailureAndRollsBack(
@@ -292,7 +373,7 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
             provider,
             email,
             username,
-            _adminPassword,
+            AdminPassword,
             firstName,
             lastName,
             patronymic);
@@ -316,7 +397,7 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
     public async Task TryCreateAdministratorAsync_EmailWithApostrophe_CreatesAdministrator()
     {
         // Валидатор SetupCommand считает такой email корректным; email остаётся логином, а username — отдельным.
-        const string emailWithApostrophe = "o'brien@example.test";
+        const string EmailWithApostrophe = "o'brien@example.test";
         string connectionString = await CreateDatabaseAsync();
         await using ServiceProvider provider = CreateProvider(connectionString);
         await MigrateAsync(provider);
@@ -324,18 +405,18 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         // Вызываем setup с тем же email, который проходит Application-валидацию, и валидным username.
         InitialSetupResult result = await RunSetupAsync(
             provider,
-            emailWithApostrophe,
+            EmailWithApostrophe,
             "obrien",
-            _adminPassword);
+            AdminPassword);
 
         // Ожидаем успешное создание администратора и сохранение исходного email в БД.
         User administrator = Assert.IsType<User>(result.Value);
-        Assert.Equal(emailWithApostrophe, administrator.Email);
+        Assert.Equal(EmailWithApostrophe, administrator.Email);
         Assert.Equal("obrien", administrator.UserName);
         await using AsyncServiceScope verificationScope = provider.CreateAsyncScope();
         IdentityDbContext verificationContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         User persistedAdmin = await verificationContext.Users.AsNoTracking().SingleAsync();
-        Assert.Equal(emailWithApostrophe, persistedAdmin.Email);
+        Assert.Equal(EmailWithApostrophe, persistedAdmin.Email);
         Assert.Equal("obrien", persistedAdmin.UserName);
     }
 
@@ -353,7 +434,7 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
 
         // Все задачи одновременно получают сигнал старта и вызывают setup в собственных DI-скоупах.
         var startSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task<InitialSetupResult>[] attempts = Enumerable.Range(0, _parallelCallers)
+        Task<InitialSetupResult>[] attempts = Enumerable.Range(0, ParallelCallers)
             .Select(index => RunSetupAttemptAsync(provider, startSignal.Task, index))
             .ToArray();
         startSignal.SetResult();
@@ -363,13 +444,11 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         InitialSetupResult[] results = await Task.WhenAll(attempts).WaitAsync(timeout.Token);
 
         // Ровно один вызов создаёт администратора; остальные получают ожидаемый исход «уже инициализировано».
-        User[] administrators = results.Select(result => result.Value).OfType<User>().ToArray();
-        int alreadyInitializedCount = results.Count(result => result.Value is SetupAlreadyInitialized);
-        int failedCount = results.Count(result => result.Value is InitialSetupFailed);
+        (User[] administrators, int alreadyInitializedCount, int failedCount) = ClassifyInitialSetupResults(results);
         User createdAdministrator = Assert.Single(administrators);
-        Assert.Equal(_parallelCallers - 1, alreadyInitializedCount);
+        Assert.Equal(ParallelCallers - 1, alreadyInitializedCount);
         Assert.Equal(0, failedCount);
-        Assert.Equal(_parallelCallers, administrators.Length + alreadyInitializedCount + failedCount);
+        Assert.Equal(ParallelCallers, administrators.Length + alreadyInitializedCount + failedCount);
 
         // В БД должен остаться ровно один пользователь и одна назначенная ему роль Admin.
         await using AsyncServiceScope verificationScope = provider.CreateAsyncScope();
@@ -391,37 +470,83 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
     }
 
     /// <summary>
-    /// Проверяет, что контекст, менеджер и сервис setup имеют scoped-время жизни и не разделяются между запросами.
+    /// Проверяет публичный IPipeline Setup через реальную регистрацию модуля и PostgreSQL: валидный ввод создаёт администратора,
+    /// а невалидный возвращает внешний ValidationFailed и не оставляет строк в БД.
     /// </summary>
-    /// <returns>Задача асинхронной проверки времени жизни DI-регистраций.</returns>
+    /// <returns>Задача асинхронной проверки полного конвейера setup.</returns>
     [Fact]
-    public async Task AddIdentityModule_RegistersSetupServiceAndIdentityServicesAsScoped()
+    public async Task SetupPipeline_InvalidThenValidCommand_ValidatesAndPersistsAdministrator()
     {
-        // Два одновременно открытых скоупа имитируют два параллельных запроса к приложению.
-        await using ServiceProvider provider = CreateProvider(_fixture.ConnectionString);
-        await using AsyncServiceScope firstScope = provider.CreateAsyncScope();
-        await using AsyncServiceScope secondScope = provider.CreateAsyncScope();
+        // Готовим отдельную пустую базу и провайдер с реальной регистрацией модуля.
+        string connectionString = await CreateDatabaseAsync();
+        await using ServiceProvider provider = CreateProvider(connectionString);
+        await MigrateAsync(provider);
 
-        // Внутри одного запроса сервис setup один и тот же, а между запросами — разные экземпляры.
-        IInitialSetupService firstSetup = firstScope.ServiceProvider.GetRequiredService<IInitialSetupService>();
-        IInitialSetupService repeatedFirstSetup = firstScope.ServiceProvider.GetRequiredService<IInitialSetupService>();
-        IInitialSetupService secondSetup = secondScope.ServiceProvider.GetRequiredService<IInitialSetupService>();
-        Assert.Same(firstSetup, repeatedFirstSetup);
-        Assert.NotSame(firstSetup, secondSetup);
+        // Невалидный ввод должен быть остановлен декоратором до сервиса и транзакции БД.
+        await using (AsyncServiceScope invalidScope = provider.CreateAsyncScope())
+        {
+            IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>> pipeline =
+                invalidScope.ServiceProvider.GetRequiredService<
+                    IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>>>();
+            Result<SetupResult, ValidationFailed> invalidOuter = await pipeline.ExecuteAsync(
+                new SetupCommand("not-an-email", AdminUsername, "short", AdminFirstName, AdminLastName),
+                CancellationToken.None);
+            ValidationFailed failed = Assert.IsType<ValidationFailed>(invalidOuter.Value);
+            Assert.Collection(
+                failed.Errors,
+                error => Assert.Equal("email", error.Field),
+                error => Assert.Equal("password", error.Field));
+        }
 
-        // DbContext не потокобезопасен, поэтому каждый запрос обязан получить собственный экземпляр.
-        IdentityDbContext firstContext = firstScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        IdentityDbContext repeatedFirstContext = firstScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        IdentityDbContext secondContext = secondScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        Assert.Same(firstContext, repeatedFirstContext);
-        Assert.NotSame(firstContext, secondContext);
+        // После невалидного вызова в БД не должно быть ни пользователя, ни связи с ролью.
+        await using (AsyncServiceScope verificationScope = provider.CreateAsyncScope())
+        {
+            IdentityDbContext verificationContext =
+                verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            Assert.Equal(0, await verificationContext.Users.AsNoTracking().CountAsync());
+            Assert.Equal(0, await verificationContext.UserRoles.AsNoTracking().CountAsync());
+        }
 
-        // UserManager также scoped и использует контекст своего запроса, а не общий экземпляр.
-        UserManager<User> firstUserManager = firstScope.ServiceProvider.GetRequiredService<UserManager<User>>();
-        UserManager<User> repeatedFirstUserManager = firstScope.ServiceProvider.GetRequiredService<UserManager<User>>();
-        UserManager<User> secondUserManager = secondScope.ServiceProvider.GetRequiredService<UserManager<User>>();
-        Assert.Same(firstUserManager, repeatedFirstUserManager);
-        Assert.NotSame(firstUserManager, secondUserManager);
+        // Валидная команда проходит через декоратор, адаптер и бизнес-обработчик до реальной транзакции.
+        await using (AsyncServiceScope validScope = provider.CreateAsyncScope())
+        {
+            IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>> pipeline =
+                validScope.ServiceProvider.GetRequiredService<
+                    IPipeline<SetupCommand, Result<SetupResult, ValidationFailed>>>();
+            Result<SetupResult, ValidationFailed> validOuter = await pipeline.ExecuteAsync(
+                new SetupCommand(
+                    AdminEmail,
+                    AdminUsername,
+                    AdminPassword,
+                    AdminFirstName,
+                    AdminLastName,
+                    AdminPatronymic),
+                CancellationToken.None);
+            SetupResult business = Assert.IsType<SetupResult>(validOuter.Value);
+            UserDto dto = Assert.IsType<UserDto>(business.Value);
+            Assert.Equal(AdminEmail, dto.Email);
+            Assert.Equal(AdminUsername, dto.Username);
+            Assert.Equal(UserRole.Admin, dto.Role);
+            Assert.Equal(AdminFirstName, dto.FirstName);
+            Assert.Equal(AdminLastName, dto.LastName);
+            Assert.Equal(AdminPatronymic, dto.Patronymic);
+        }
+
+        // Публичный успешный сценарий сохраняет ровно одного администратора с ролью Admin.
+        await using (AsyncServiceScope verificationScope = provider.CreateAsyncScope())
+        {
+            IdentityDbContext verificationContext =
+                verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            User persistedAdmin = await verificationContext.Users.AsNoTracking().SingleAsync();
+            Assert.Equal(AdminEmail, persistedAdmin.Email);
+            List<string> roles = await (
+                    from userRole in verificationContext.UserRoles
+                    join role in verificationContext.Roles on userRole.RoleId equals role.Id
+                    where userRole.UserId == persistedAdmin.Id
+                    select role.Name!)
+                .ToListAsync();
+            Assert.Equal(nameof(UserRole.Admin), Assert.Single(roles));
+        }
     }
 
     /// <summary>
@@ -441,9 +566,9 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         string email,
         string username,
         string password,
-        string firstName = _adminFirstName,
-        string lastName = _adminLastName,
-        string? patronymic = _adminPatronymic,
+        string firstName = AdminFirstName,
+        string lastName = AdminLastName,
+        string? patronymic = AdminPatronymic,
         CancellationToken cancellationToken = default)
     {
         // Создаём отдельный scoped-набор сервисов на каждую имитируемую попытку.
@@ -487,10 +612,10 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
             .TryCreateAdministratorAsync(
                 $"admin{index}@example.test",
                 $"admin{index}",
-                _adminPassword,
-                _adminFirstName,
-                _adminLastName,
-                _adminPatronymic,
+                AdminPassword,
+                AdminFirstName,
+                AdminLastName,
+                AdminPatronymic,
                 _createdAtUtc,
                 attemptTimeout.Token)
             .ConfigureAwait(false);
@@ -514,6 +639,31 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
             Database = databaseName
         };
         return builder.ConnectionString;
+    }
+
+    /// <summary>
+    /// Разбирает результаты параллельных попыток setup по бизнес-вариантам без обхода правил чтения union.
+    /// </summary>
+    /// <param name="results">Результаты вызовов сервиса первичной настройки.</param>
+    /// <returns>Списки созданных администраторов и количества ожидаемых бизнес-исходов.</returns>
+    private static (User[] Administrators, int AlreadyInitialized, int Failed) ClassifyInitialSetupResults(
+        IEnumerable<InitialSetupResult> results)
+    {
+        // Каждый результат классифицируем исчерпывающим switch expression напрямую по union-варианту.
+        (User[] Administrators, int AlreadyInitialized, int Failed)[] classified = results
+            .Select(result => result switch
+            {
+                User administrator => (new[] { administrator }, 0, 0),
+                SetupAlreadyInitialized => (Array.Empty<User>(), 1, 0),
+                InitialSetupFailed => (Array.Empty<User>(), 0, 1)
+            })
+            .ToArray();
+
+        // Объединяем администраторов и суммируем счётчики ожидаемых исходов.
+        return (
+            classified.SelectMany(item => item.Administrators).ToArray(),
+            classified.Sum(item => item.AlreadyInitialized),
+            classified.Sum(item => item.Failed));
     }
 
     /// <summary>

@@ -14,7 +14,7 @@ public sealed class SessionTests
 {
     private static readonly DateTimeOffset _createdAtUtc = new(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
 
-    private const string _validTokenHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    private const string ValidTokenHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
     /// <summary>
     /// Проверяет, что создание сессии с корректными аргументами возвращает сессию с идентификатором, хешем и сроком жизни.
@@ -26,7 +26,7 @@ public sealed class SessionTests
         var userId = Guid.CreateVersion7();
         Result<Session, OperationError> result = Session.Create(
             userId,
-            _validTokenHash,
+            ValidTokenHash,
             _createdAtUtc,
             TimeSpan.FromHours(12));
 
@@ -36,7 +36,7 @@ public sealed class SessionTests
         // Проверяем, что сессия новая, активна и срок отсчитывается от момента создания.
         Assert.NotEqual(Guid.Empty, session.Id);
         Assert.Equal(userId, session.UserId);
-        Assert.Equal(_validTokenHash, session.TokenHash);
+        Assert.Equal(ValidTokenHash, session.TokenHash);
         Assert.Equal(_createdAtUtc, session.CreatedAtUtc);
         Assert.Equal(_createdAtUtc.AddHours(12), session.ExpiresAtUtc);
         Assert.Null(session.RevokedAtUtc);
@@ -131,7 +131,7 @@ public sealed class SessionTests
         // Передаём нулевой или отрицательный срок и проверяем код отказа до создания сессии.
         Result<Session, OperationError> result = Session.Create(
             Guid.CreateVersion7(),
-            _validTokenHash,
+            ValidTokenHash,
             _createdAtUtc,
             TimeSpan.FromTicks(lifetimeTicks));
 
@@ -174,7 +174,7 @@ public sealed class SessionTests
         // Передаём Guid.Empty и проверяем код отказа доменной фабрики.
         Result<Session, OperationError> result = Session.Create(
             Guid.Empty,
-            _validTokenHash,
+            ValidTokenHash,
             _createdAtUtc,
             TimeSpan.FromHours(12));
 
@@ -214,7 +214,7 @@ public sealed class SessionTests
         // Используем общие для тестов значения, чтобы проверки границ были детерминированными.
         Result<Session, OperationError> result = Session.Create(
             Guid.CreateVersion7(),
-            _validTokenHash,
+            ValidTokenHash,
             _createdAtUtc,
             TimeSpan.FromHours(12));
 

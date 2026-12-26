@@ -1,9 +1,7 @@
-using System.Text;
-
 using Anonymizer.BuildingBlocks.CQRS;
-using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Abstractions;
 using Anonymizer.Identity.Application.Common;
+using Anonymizer.Identity.Domain.Users;
 
 namespace Anonymizer.Identity.Application.Features.Setup;
 
@@ -38,18 +36,18 @@ public sealed record SetupCommand : ICommand<SetupResult>
         string? patronymic = null)
     {
         // Email нормализуем сразу: валидатор и UserManager должны получить одинаковое значение.
-        Email = email?.Trim() ?? string.Empty;
+        Email = EmailRules.Normalize(email);
 
         // Username обрезаем; допустимость символов и длины проверит валидатор и домен.
-        Username = username?.Trim() ?? string.Empty;
+        Username = UsernameRules.Normalize(username);
 
         // Пароль не обрезаем: значимыми являются все введённые символы.
         Password = password ?? string.Empty;
 
         // Имя, фамилию и необязательное отчество приводим к каноническому виду до валидации.
-        FirstName = NormalizeName(firstName);
-        LastName = NormalizeName(lastName);
-        Patronymic = NormalizeOptionalName(patronymic);
+        FirstName = PersonNameRules.Normalize(firstName);
+        LastName = PersonNameRules.Normalize(lastName);
+        Patronymic = PersonNameRules.NormalizeOptional(patronymic);
     }
 
     /// <summary>
@@ -95,55 +93,6 @@ public sealed record SetupCommand : ICommand<SetupResult>
         return nameof(SetupCommand);
     }
 
-    /// <summary>
-    /// Нормализует обязательное строковое поле ФИО: обрезает края и схлопывает повторные пробелы.
-    /// </summary>
-    /// <param name="value">Исходное значение или <see langword="null"/>.</param>
-    /// <returns>Нормализованная строка; для отсутствующего значения — пустая строка.</returns>
-    private static string NormalizeName(string? value)
-    {
-        // Отсутствующее значение приводим к пустой строке, чтобы валидатор выдал обязательность поля.
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return string.Empty;
-        }
-
-        // Сначала убираем пробелы по краям; внутренние управляющие символы не маскируем.
-        string trimmed = value.Trim();
-        var builder = new StringBuilder(trimmed.Length);
-        bool previousWasSpace = false;
-
-        // Схлопываем последовательности обычных пробелов до одного, не трогая остальные символы.
-        foreach (char character in trimmed)
-        {
-            if (character == ' ')
-            {
-                if (!previousWasSpace)
-                {
-                    builder.Append(character);
-                }
-
-                previousWasSpace = true;
-                continue;
-            }
-
-            builder.Append(character);
-            previousWasSpace = false;
-        }
-
-        return builder.ToString();
-    }
-
-    /// <summary>
-    /// Нормализует необязательное отчество, сохраняя <see langword="null"/> для пробельных значений.
-    /// </summary>
-    /// <param name="value">Исходное отчество или <see langword="null"/>.</param>
-    /// <returns>Нормализованное отчество или <see langword="null"/>, если оно не задано.</returns>
-    private static string? NormalizeOptionalName(string? value)
-    {
-        // Пустое или пробельное отчество считается отсутствующим.
-        return string.IsNullOrWhiteSpace(value) ? null : NormalizeName(value);
-    }
 }
 
 /// <summary>
@@ -152,8 +101,8 @@ public sealed record SetupCommand : ICommand<SetupResult>
 /// <remarks>
 /// Успешный исход содержит снимок созданного администратора <see cref="UserDto"/>;<br/>
 /// если пользователи уже существуют, возвращается <see cref="SetupAlreadyInitialized"/>;<br/>
-/// некорректный ввод даёт <see cref="ValidationFailed"/>;<br/>
 /// ожидаемый отказ сервиса даёт <see cref="InitialSetupFailed"/>.<br/>
+/// Ошибки входных данных возвращаются снаружи конвейера значением <c>ValidationFailed</c> и не входят в бизнес-union.<br/>
 /// Тип объявлен <see langword="readonly"/>: синтезируемая компилятором структура не изменяется после создания.
 /// </remarks>
-public readonly union SetupResult(UserDto, SetupAlreadyInitialized, ValidationFailed, InitialSetupFailed);
+public readonly union SetupResult(UserDto, SetupAlreadyInitialized, InitialSetupFailed);

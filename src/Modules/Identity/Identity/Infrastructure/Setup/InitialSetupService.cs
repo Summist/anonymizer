@@ -139,24 +139,25 @@ public sealed class InitialSetupService : IInitialSetupService
                 .ConfigureAwait(false);
         }
 
-        // Назначаем системную роль Admin; при ошибке транзакция откатит уже созданного пользователя.
-        IdentityResult roleResult;
-        try
+        // Проверяем роль в той же транзакции по NormalizedName — тем же ключу, по которому её ищет UserManager.
+        string normalizedRoleName = nameof(UserRole.Admin).ToUpperInvariant();
+        bool adminRoleExists = await _dbContext.Roles
+            .AnyAsync(role => role.NormalizedName == normalizedRoleName, cancellationToken)
+            .ConfigureAwait(false);
+        if (!adminRoleExists)
         {
-            roleResult = await _userManager
-                .AddToRoleAsync(administrator, nameof(UserRole.Admin))
-                .ConfigureAwait(false);
-        }
-        catch (InvalidOperationException)
-        {
-            // EF-хранилище Identity бросает InvalidOperationException, если роль отсутствует.
-            // Это ожидаемый отказ назначения роли: откатываем создание пользователя.
+            // Отсутствие роли — ожидаемый отказ назначения: откат удаляет уже созданного в транзакции пользователя.
             return await RollbackAndReturnFailureAsync(
                     transaction,
                     InitialSetupFailureReason.RoleAssignmentFailed,
                     cancellationToken)
                 .ConfigureAwait(false);
         }
+
+        // Технические исключения назначения роли не маскируем бизнес-отказом; ожидаемый случай уже обработан.
+        IdentityResult roleResult = await _userManager
+            .AddToRoleAsync(administrator, nameof(UserRole.Admin))
+            .ConfigureAwait(false);
 
         if (!roleResult.Succeeded)
         {

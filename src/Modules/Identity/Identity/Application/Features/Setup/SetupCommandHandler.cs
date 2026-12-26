@@ -5,45 +5,38 @@ using Anonymizer.Identity.Application.Common;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
 
-using FluentValidation;
-using FluentValidation.Results;
-
 namespace Anonymizer.Identity.Application.Features.Setup;
 
 /// <summary>
 /// Обрабатывает команду первичной настройки: создаёт первого администратора, пока пользователей нет.
 /// </summary>
 /// <remarks>
-/// Обработчик валидирует входные данные и вызывает <see cref="IInitialSetupService"/>.<br/>
+/// Бизнес-обработчик не выполняет FluentValidation: вход проверяет <c>ValidationDecorator</c> конвейера.<br/>
+/// Обработчик вызывает <see cref="IInitialSetupService"/> и возвращает только бизнес-результат.<br/>
 /// Транзакцией, блокировкой таблицы пользователей и сохранением управляет сервис внутри<br/>
 /// инфраструктуры Identity; Application не открывает транзакцию и не зависит от EF Core.<br/>
 /// Сессия не создаётся: после setup клиент отдельно вызывает login.
 /// </remarks>
 public sealed class SetupCommandHandler : ICommandHandler<SetupCommand, SetupResult>
 {
-    private readonly IValidator<SetupCommand> _validator;
     private readonly IInitialSetupService _setup;
     private readonly TimeProvider _timeProvider;
 
     /// <summary>
     /// Создаёт обработчик команды первичной настройки.
     /// </summary>
-    /// <param name="validator">Валидатор входных данных команды.</param>
     /// <param name="setup">Порт атомарного создания первого администратора.</param>
     /// <param name="timeProvider">Источник текущего момента времени для создания учётной записи.</param>
     /// <exception cref="ArgumentNullException">Хотя бы одна зависимость равна <see langword="null"/>.</exception>
     public SetupCommandHandler(
-        IValidator<SetupCommand> validator,
         IInitialSetupService setup,
         TimeProvider timeProvider)
     {
         // Проверяем зависимости до сохранения, чтобы ошибка конфигурации была явной.
-        ArgumentNullException.ThrowIfNull(validator);
         ArgumentNullException.ThrowIfNull(setup);
         ArgumentNullException.ThrowIfNull(timeProvider);
 
         // Сохраняем порты и источник времени: конкретные реализации подставляет DI-контейнер.
-        _validator = validator;
         _setup = setup;
         _timeProvider = timeProvider;
     }
@@ -55,7 +48,7 @@ public sealed class SetupCommandHandler : ICommandHandler<SetupCommand, SetupRes
     /// <param name="cancellationToken">Токен отмены операции.</param>
     /// <returns>
     /// <see cref="UserDto"/> созданного администратора, <see cref="SetupAlreadyInitialized"/> при уже существующих пользователях<br/>
-    /// <see cref="ValidationFailed"/> при некорректном вводе или <see cref="InitialSetupFailed"/> при ожидаемом отказе сервиса.<br/>
+    /// или <see cref="InitialSetupFailed"/> при ожидаемом отказе сервиса.<br/>
     /// Отказ содержит причину: недопустимые email, username или ФИО либо ошибку <c>UserManager</c>.
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="command"/> равен <see langword="null"/>.</exception>
@@ -64,18 +57,11 @@ public sealed class SetupCommandHandler : ICommandHandler<SetupCommand, SetupRes
     /// </exception>
     public async Task<SetupResult> HandleAsync(SetupCommand command, CancellationToken cancellationToken)
     {
-        // Проверяем контракт вызова до валидации и любых обращений к БД.
+        // Проверяем контракт вызова до любых обращений к БД.
         ArgumentNullException.ThrowIfNull(command);
 
-        // Заранее отменённый вызов не должен доходить до валидации и создания администратора.
+        // Заранее отменённый вызов не должен доходить до создания администратора.
         cancellationToken.ThrowIfCancellationRequested();
-
-        // Валидируем формат и длину полей; при ошибках не вызываем сервис и не создаём пользователя.
-        ValidationResult validation = await _validator.ValidateAsync(command, cancellationToken).ConfigureAwait(false);
-        if (!validation.IsValid)
-        {
-            return validation.Errors.ToValidationFailed();
-        }
 
         // Фиксируем момент создания до вызова сервиса; транзакцию и блокировку открывает сам сервис.
         DateTimeOffset createdAtUtc = _timeProvider.GetUtcNow();
@@ -109,37 +95,24 @@ public sealed class SetupCommandHandler : ICommandHandler<SetupCommand, SetupRes
     /// <returns>Снимок созданного администратора или ожидаемый отказ при нарушении инварианта профиля.</returns>
     private static SetupResult BuildSetupResult(User administrator)
     {
-        // Не отдаём DTO с пустыми обязательными полями: такой результат возможен только при нарушении инварианта.
-        string? email = administrator.Email;
-        if (string.IsNullOrWhiteSpace(email))
+        // Единый маппер проверяет сохранённый профиль и возвращает DTO либо типизированное нарушение.
+        Result<UserDto, UserProfileViolation> profileResult =
+            UserProfileMapper.Map(administrator, [nameof(UserRole.Admin)]);
+
+        // Переводим нарушение профиля в прежний бизнес-отказ setup без исключений для ожидаемых случаев.
+        return profileResult switch
         {
-            return new InitialSetupFailed(InitialSetupFailureReason.InvalidEmail);
-        }
-
-        string? username = administrator.UserName;
-        if (string.IsNullOrWhiteSpace(username))
-        {
-            return new InitialSetupFailed(InitialSetupFailureReason.InvalidUsername);
-        }
-
-        string? firstName = administrator.FirstName;
-        if (string.IsNullOrWhiteSpace(firstName))
-        {
-            return new InitialSetupFailed(InitialSetupFailureReason.InvalidFirstName);
-        }
-
-        string? lastName = administrator.LastName;
-        if (string.IsNullOrWhiteSpace(lastName))
-        {
-            return new InitialSetupFailed(InitialSetupFailureReason.InvalidLastName);
-        }
-
-        // Отчество необязательно; пробельное значение нормализуем в null для единого снимка.
-        string? patronymic = string.IsNullOrWhiteSpace(administrator.Patronymic)
-            ? null
-            : administrator.Patronymic;
-
-        // Возвращаем снимок созданного администратора; неявное преобразование в union выполнит компилятор.
-        return new UserDto(administrator.Id, email, username, UserRole.Admin, firstName, lastName, patronymic);
+            UserDto dto => dto,
+            UserProfileViolation violation => violation switch
+            {
+                UserProfileViolation.InvalidEmail => new InitialSetupFailed(InitialSetupFailureReason.InvalidEmail),
+                UserProfileViolation.InvalidUsername => new InitialSetupFailed(InitialSetupFailureReason.InvalidUsername),
+                UserProfileViolation.InvalidFirstName => new InitialSetupFailed(InitialSetupFailureReason.InvalidFirstName),
+                UserProfileViolation.InvalidLastName => new InitialSetupFailed(InitialSetupFailureReason.InvalidLastName),
+                UserProfileViolation.InvalidPatronymic => new InitialSetupFailed(InitialSetupFailureReason.InvalidPatronymic),
+                _ => throw new InvalidOperationException(
+                    "UserProfileMapper вернул неизвестную причину отказа профиля.")
+            }
+        };
     }
 }

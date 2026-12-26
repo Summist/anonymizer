@@ -1,5 +1,3 @@
-using System.Text;
-
 using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Domain.Errors;
 
@@ -22,28 +20,27 @@ public sealed class User : IdentityUser<Guid>
     /// <summary>
     /// Максимально допустимая длина email учётной записи.
     /// </summary>
-    public const int MaxEmailLength = 320;
+    public const int MaxEmailLength = EmailRules.MaxLength;
 
     /// <summary>
     /// Минимально допустимая длина username.
     /// </summary>
-    public const int MinUsernameLength = 3;
+    public const int MinUsernameLength = UsernameRules.MinLength;
 
     /// <summary>
     /// Максимально допустимая длина username.
     /// </summary>
-    public const int MaxUsernameLength = 50;
+    public const int MaxUsernameLength = UsernameRules.MaxLength;
 
     /// <summary>
     /// Максимально допустимая длина имени, фамилии и отчества.
     /// </summary>
-    public const int MaxNameLength = 100;
+    public const int MaxNameLength = PersonNameRules.MaxLength;
 
     /// <summary>
     /// Латинские буквы, цифры, точка, дефис и подчёркивание, допустимые в username.
     /// </summary>
-    public const string AllowedUsernameCharacters =
-        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-";
+    public const string AllowedUsernameCharacters = UsernameRules.AllowedCharacters;
 
     /// <summary>
     /// Возвращает признак активности учётной записи.
@@ -106,36 +103,43 @@ public sealed class User : IdentityUser<Guid>
         string? patronymic,
         DateTimeOffset createdAtUtc)
     {
-        // Проверяем базовый доменный инвариант email до создания Identity-сущности.
-        if (string.IsNullOrWhiteSpace(email))
+        // Нормализуем email по общему правилу и проверяем обязательность до создания Identity-сущности.
+        string trimmedEmail = EmailRules.Normalize(email);
+        if (trimmedEmail.Length == 0)
         {
             return new OperationError(
                 IdentityErrorCodes.InvalidEmail,
                 "Email пользователя не может быть пустым.");
         }
 
-        // Email обрезаем по краям и ограничиваем длиной, согласованной со схемой БД.
-        string trimmedEmail = email.Trim();
-        if (trimmedEmail.Length > MaxEmailLength)
+        // Ограничиваем длину email согласованно со схемой БД и общим правилом.
+        if (trimmedEmail.Length > EmailRules.MaxLength)
         {
             return new OperationError(
                 IdentityErrorCodes.InvalidEmail,
-                $"Email пользователя не может быть длиннее {MaxEmailLength} символов.");
+                $"Email пользователя не может быть длиннее {EmailRules.MaxLength} символов.");
         }
 
-        // Username обрезаем и проверяем длину вместе с разрешённым латинским набором символов.
-        string trimmedUsername = username is null ? string.Empty : username.Trim();
-        if (trimmedUsername.Length is < MinUsernameLength or > MaxUsernameLength
-            || !trimmedUsername.All(AllowedUsernameCharacters.Contains))
+        // Формат email проверяется тем же правилом, что FluentValidation и остальные сценарии.
+        if (!EmailRules.IsValidFormat(trimmedEmail))
+        {
+            return new OperationError(
+                IdentityErrorCodes.InvalidEmail,
+                "Укажите корректный email.");
+        }
+
+        // Username нормализуем и проверяем длину вместе с разрешённым латинским набором символов.
+        string trimmedUsername = UsernameRules.Normalize(username);
+        if (!UsernameRules.IsValid(trimmedUsername))
         {
             return new OperationError(
                 IdentityErrorCodes.InvalidUsername,
-                $"Username должен содержать от {MinUsernameLength} до {MaxUsernameLength} символов "
+                $"Username должен содержать от {UsernameRules.MinLength} до {UsernameRules.MaxLength} символов "
                 + "и состоять только из латинских букв, цифр, точки, дефиса и подчёркивания.");
         }
 
         // Имя обязательно: нормализуем пробелы и проверяем длину с допустимыми символами.
-        string normalizedFirstName = NormalizeName(firstName);
+        string normalizedFirstName = PersonNameRules.Normalize(firstName);
         string? firstNameError = ValidateName(normalizedFirstName, required: true, "Имя");
         if (firstNameError is not null)
         {
@@ -143,7 +147,7 @@ public sealed class User : IdentityUser<Guid>
         }
 
         // Фамилия обязательна и проверяется по тем же правилам, что имя.
-        string normalizedLastName = NormalizeName(lastName);
+        string normalizedLastName = PersonNameRules.Normalize(lastName);
         string? lastNameError = ValidateName(normalizedLastName, required: true, "Фамилия");
         if (lastNameError is not null)
         {
@@ -151,7 +155,7 @@ public sealed class User : IdentityUser<Guid>
         }
 
         // Отчество необязательно: пустое значение допустимо, заданное проверяется как имя и фамилия.
-        string normalizedPatronymic = NormalizeName(patronymic);
+        string normalizedPatronymic = PersonNameRules.Normalize(patronymic);
         string? patronymicError = ValidateName(normalizedPatronymic, required: false, "Отчество");
         if (patronymicError is not null)
         {
@@ -196,48 +200,9 @@ public sealed class User : IdentityUser<Guid>
     }
 
     /// <summary>
-    /// Нормализует значение ФИО: обрезает пробелы по краям и схлопывает повторные пробелы внутри.
-    /// </summary>
-    /// <param name="value">Исходное значение поля ФИО или <see langword="null"/>.</param>
-    /// <returns>Нормализованная строка; пустая строка, если значение отсутствует или состоит из пробелов.</returns>
-    private static string NormalizeName(string? value)
-    {
-        // Отсутствующее или пробельное значение приводим к пустой строке для единой проверки длины.
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return string.Empty;
-        }
-
-        // Сначала убираем пробелы по краям; внутренние управляющие символы не маскируем.
-        string trimmed = value.Trim();
-        var builder = new StringBuilder(trimmed.Length);
-        bool previousWasSpace = false;
-
-        // Проходим по символам и оставляем только один пробел на каждую последовательность.
-        foreach (char character in trimmed)
-        {
-            if (character == ' ')
-            {
-                if (!previousWasSpace)
-                {
-                    builder.Append(character);
-                }
-
-                previousWasSpace = true;
-                continue;
-            }
-
-            builder.Append(character);
-            previousWasSpace = false;
-        }
-
-        return builder.ToString();
-    }
-
-    /// <summary>
     /// Проверяет нормализованное значение ФИО и возвращает текст причины отказа или <see langword="null"/>.
     /// </summary>
-    /// <param name="normalized">Нормализованное значение, полученное из <see cref="NormalizeName"/>.</param>
+    /// <param name="normalized">Нормализованное значение, полученное из <see cref="PersonNameRules.Normalize"/>.</param>
     /// <param name="required">Обязательно ли непустое значение.</param>
     /// <param name="fieldName">Название поля для понятного текста причины.</param>
     /// <returns>Текст причины отказа или <see langword="null"/>, если значение допустимо.</returns>
@@ -250,13 +215,16 @@ public sealed class User : IdentityUser<Guid>
         }
 
         // Проверяем верхнюю границу длины, чтобы текст причины точно объяснял ограничение.
-        if (normalized.Length > MaxNameLength)
+        if (normalized.Length > PersonNameRules.MaxLength)
         {
-            return $"{fieldName} не может быть длиннее {MaxNameLength} символов.";
+            return $"{fieldName} не может быть длиннее {PersonNameRules.MaxLength} символов.";
         }
 
-        // Запрещаем цифры, знаки препинания и управляющие символы, оставляя буквы, пробел, дефис и апостроф.
-        if (!normalized.All(IsAllowedNameCharacter))
+        // Проверяем допустимые символы общим правилом ФИО, сохраняя прежний текст причины для поля.
+        bool charactersValid = required
+            ? PersonNameRules.IsValidRequired(normalized)
+            : PersonNameRules.IsValidOptional(normalized);
+        if (!charactersValid)
         {
             return $"{fieldName} может содержать только буквы, пробелы, дефис и апостроф.";
         }
@@ -265,14 +233,4 @@ public sealed class User : IdentityUser<Guid>
         return null;
     }
 
-    /// <summary>
-    /// Проверяет, допустим ли символ в имени, фамилии или отчестве.
-    /// </summary>
-    /// <param name="character">Проверяемый символ.</param>
-    /// <returns><see langword="true"/>, если символ — буква Unicode, пробел, дефис или апостроф.</returns>
-    private static bool IsAllowedNameCharacter(char character)
-    {
-        // Разрешаем буквы Unicode и три разделителя, достаточные для естественных имён.
-        return char.IsLetter(character) || character is ' ' or '-' or '\'';
-    }
 }

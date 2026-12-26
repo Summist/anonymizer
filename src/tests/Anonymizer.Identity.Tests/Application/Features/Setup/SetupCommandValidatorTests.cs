@@ -12,13 +12,13 @@ namespace Anonymizer.Identity.Tests.Application.Features.Setup;
 /// </summary>
 public sealed class SetupCommandValidatorTests
 {
-    private const string _validEmail = "admin@example.test";
-    private const string _validUsername = "admin";
-    private const string _validPassword = "correct-horse-battery";
-    private const string _validFirstName = "Иван";
-    private const string _validLastName = "Иванов";
-    private const string _validPatronymic = "Иванович";
-    private const string _passwordLengthMessage = "Пароль должен содержать от 12 до 128 символов.";
+    private const string ValidEmail = "admin@example.test";
+    private const string ValidUsername = "admin";
+    private const string ValidPassword = "correct-horse-battery";
+    private const string ValidFirstName = "Иван";
+    private const string ValidLastName = "Иванов";
+    private const string ValidPatronymic = "Иванович";
+    private const string PasswordLengthMessage = "Пароль должен содержать от 12 до 128 символов.";
 
     /// <summary>
     /// Проверяет, что корректный набор email, username, пароля и ФИО проходит валидацию.
@@ -297,7 +297,7 @@ public sealed class SetupCommandValidatorTests
         // Ожидаем одно сообщение о длине пароля.
         ValidationFailure error = Assert.Single(result.Errors);
         Assert.Equal("Password", error.PropertyName);
-        Assert.Equal(_passwordLengthMessage, error.ErrorMessage);
+        Assert.Equal(PasswordLengthMessage, error.ErrorMessage);
     }
 
     /// <summary>
@@ -312,7 +312,7 @@ public sealed class SetupCommandValidatorTests
         // Ожидаем одно сообщение о длине пароля.
         ValidationFailure error = Assert.Single(result.Errors);
         Assert.Equal("Password", error.PropertyName);
-        Assert.Equal(_passwordLengthMessage, error.ErrorMessage);
+        Assert.Equal(PasswordLengthMessage, error.ErrorMessage);
     }
 
     /// <summary>
@@ -329,7 +329,7 @@ public sealed class SetupCommandValidatorTests
         ValidationFailure emailError = Assert.Single(result.Errors, error => error.PropertyName == "Email");
         Assert.Equal("Укажите корректный email.", emailError.ErrorMessage);
         ValidationFailure passwordError = Assert.Single(result.Errors, error => error.PropertyName == "Password");
-        Assert.Equal(_passwordLengthMessage, passwordError.ErrorMessage);
+        Assert.Equal(PasswordLengthMessage, passwordError.ErrorMessage);
     }
 
     /// <summary>
@@ -511,12 +511,12 @@ public sealed class SetupCommandValidatorTests
     /// <param name="patronymic">Отчество команды или <see langword="null"/>.</param>
     /// <returns>Команда для проверки валидатором.</returns>
     private static SetupCommand CreateCommand(
-        string? email = _validEmail,
-        string? username = _validUsername,
-        string? password = _validPassword,
-        string? firstName = _validFirstName,
-        string? lastName = _validLastName,
-        string? patronymic = _validPatronymic)
+        string? email = ValidEmail,
+        string? username = ValidUsername,
+        string? password = ValidPassword,
+        string? firstName = ValidFirstName,
+        string? lastName = ValidLastName,
+        string? patronymic = ValidPatronymic)
     {
         // Передаём все поля явно, чтобы тест менял только проверяемое значение.
         return new SetupCommand(email, username, password, firstName, lastName, patronymic);

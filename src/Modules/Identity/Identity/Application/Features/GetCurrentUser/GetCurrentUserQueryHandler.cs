@@ -1,7 +1,6 @@
 using Anonymizer.BuildingBlocks.CQRS;
 using Anonymizer.Identity.Application.Abstractions;
 using Anonymizer.Identity.Application.Common;
-using Anonymizer.Identity.Domain.Roles;
 
 namespace Anonymizer.Identity.Application.Features.GetCurrentUser;
 
@@ -85,46 +84,27 @@ public sealed class GetCurrentUserQueryHandler : IQueryHandler<GetCurrentUserQue
             return new GetCurrentUserResult.ProfileUnavailable("Учётная запись текущего пользователя деактивирована.");
         }
 
-        // В срезе у пользователя ровно одна известная роль; иначе профиль повреждён и непригоден для ответа.
-        string? roleName = profile.RoleNames.Count == 1 ? profile.RoleNames[0] : null;
-        if (!UserRoleExtensions.TryParseRoleName(roleName, out UserRole role))
+        // Общий маппер проверяет роли и поля, нормализует профиль; каждый исход читаем исчерпывающим switch expression.
+        return UserProfileMapper.Map(profile) switch
         {
-            // Возвращаем описание проблемы в union; граница залогирует его и не покажет клиенту.
-            return new GetCurrentUserResult.ProfileUnavailable("Учётная запись пользователя содержит некорректный набор ролей.");
-        }
+            // Успешный профиль сразу становится безопасным снимком для границы HTTP.
+            UserDto dto => dto,
 
-        // Email обязателен для снимка пользователя; его отсутствие означает повреждённый профиль.
-        string? email = profile.Email;
-        if (string.IsNullOrWhiteSpace(email))
-        {
-            // Текст сообщает команде, чего не хватает, и не содержит персональных данных.
-            return new GetCurrentUserResult.ProfileUnavailable("Учётная запись пользователя не содержит email.");
-        }
-
-        // Username обязателен для снимка пользователя и проверяется до обращения к HTTP-границе.
-        string? username = profile.Username;
-        if (string.IsNullOrWhiteSpace(username))
-        {
-            // Причина остаётся внутренней: клиент получит тот же общий отказ, что и при отсутствии пользователя.
-            return new GetCurrentUserResult.ProfileUnavailable("Учётная запись пользователя не содержит username.");
-        }
-
-        // Имя и фамилия обязательны в доменном профиле; их отсутствие означает повреждённые данные.
-        string? firstName = profile.FirstName;
-        if (string.IsNullOrWhiteSpace(firstName))
-        {
-            // Сообщаем внутренней диагностике об отсутствующем имени без раскрытия деталей клиенту.
-            return new GetCurrentUserResult.ProfileUnavailable("Учётная запись пользователя не содержит имени.");
-        }
-
-        string? lastName = profile.LastName;
-        if (string.IsNullOrWhiteSpace(lastName))
-        {
-            // Сообщаем внутренней диагностике об отсутствующей фамилии без раскрытия деталей клиенту.
-            return new GetCurrentUserResult.ProfileUnavailable("Учётная запись пользователя не содержит фамилии.");
-        }
-
-        // Возвращаем безопасный снимок; преобразование в HTTP-ответ выполнит Presentation.
-        return new UserDto(profile.Id, email, username, role, firstName, lastName, profile.Patronymic);
+            // Каждое нарушение переводим в прежний общий бизнес-отказ с понятной внутренней причиной без PII.
+            UserProfileViolation.InvalidRoleSet => new GetCurrentUserResult.ProfileUnavailable(
+                "Учётная запись пользователя содержит некорректный набор ролей."),
+            UserProfileViolation.InvalidEmail => new GetCurrentUserResult.ProfileUnavailable(
+                "Учётная запись пользователя не содержит email."),
+            UserProfileViolation.InvalidUsername => new GetCurrentUserResult.ProfileUnavailable(
+                "Учётная запись пользователя не содержит username."),
+            UserProfileViolation.InvalidFirstName => new GetCurrentUserResult.ProfileUnavailable(
+                "Учётная запись пользователя не содержит имени."),
+            UserProfileViolation.InvalidLastName => new GetCurrentUserResult.ProfileUnavailable(
+                "Учётная запись пользователя не содержит фамилии."),
+            UserProfileViolation.InvalidPatronymic => new GetCurrentUserResult.ProfileUnavailable(
+                "Учётная запись пользователя содержит некорректное отчество."),
+            _ => throw new InvalidOperationException(
+                "UserProfileMapper вернул неизвестную причину отказа профиля.")
+        };
     }
 }

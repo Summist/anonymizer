@@ -13,11 +13,11 @@ public sealed class UserTests
 {
     private static readonly DateTimeOffset _createdAtUtc = new(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
 
-    private const string _validEmail = "admin@example.test";
-    private const string _validUsername = "admin";
-    private const string _validFirstName = "Иван";
-    private const string _validLastName = "Иванов";
-    private const string _validPatronymic = "Иванович";
+    private const string ValidEmail = "admin@example.test";
+    private const string ValidUsername = "admin";
+    private const string ValidFirstName = "Иван";
+    private const string ValidLastName = "Иванов";
+    private const string ValidPatronymic = "Иванович";
 
     /// <summary>
     /// Проверяет, что корректное создание возвращает пользователя, нормализует поля и активирует учётную запись.
@@ -61,18 +61,18 @@ public sealed class UserTests
     {
         // Создаём пользователя без отчества: поле необязательно.
         Result<User, OperationError> result = User.Create(
-            _validEmail,
-            _validUsername,
-            _validFirstName,
-            _validLastName,
+            ValidEmail,
+            ValidUsername,
+            ValidFirstName,
+            ValidLastName,
             patronymic,
             _createdAtUtc);
 
         // Отсутствующее отчество сохраняется как null, остальные поля остаются заполненными.
         User user = Assert.IsType<User>(result.Value);
         Assert.Null(user.Patronymic);
-        Assert.Equal(_validFirstName, user.FirstName);
-        Assert.Equal(_validLastName, user.LastName);
+        Assert.Equal(ValidFirstName, user.FirstName);
+        Assert.Equal(ValidLastName, user.LastName);
     }
 
     /// <summary>
@@ -87,9 +87,9 @@ public sealed class UserTests
         // Пытаемся создать пользователя с пустым email и проверяем вариант отказа и код причины.
         Result<User, OperationError> result = User.Create(
             email,
-            _validUsername,
-            _validFirstName,
-            _validLastName,
+            ValidUsername,
+            ValidFirstName,
+            ValidLastName,
             null,
             _createdAtUtc);
 
@@ -111,9 +111,9 @@ public sealed class UserTests
         // На границе ограничения домен обязан вернуть созданного пользователя.
         Result<User, OperationError> result = User.Create(
             email,
-            _validUsername,
-            _validFirstName,
-            _validLastName,
+            ValidUsername,
+            ValidFirstName,
+            ValidLastName,
             null,
             _createdAtUtc);
 
@@ -134,9 +134,9 @@ public sealed class UserTests
         // Ожидаем вариант отказа с кодом InvalidEmail до обращения к каким-либо внешним сервисам.
         Result<User, OperationError> result = User.Create(
             email,
-            _validUsername,
-            _validFirstName,
-            _validLastName,
+            ValidUsername,
+            ValidFirstName,
+            ValidLastName,
             null,
             _createdAtUtc);
 
@@ -163,10 +163,10 @@ public sealed class UserTests
     {
         // Username должен быть от 3 до 50 латинских символов из разрешённого набора.
         Result<User, OperationError> result = User.Create(
-            _validEmail,
+            ValidEmail,
             username!,
-            _validFirstName,
-            _validLastName,
+            ValidFirstName,
+            ValidLastName,
             null,
             _createdAtUtc);
 
@@ -187,10 +187,10 @@ public sealed class UserTests
         string username = new('a', User.MaxUsernameLength + 1);
 
         Result<User, OperationError> result = User.Create(
-            _validEmail,
+            ValidEmail,
             username,
-            _validFirstName,
-            _validLastName,
+            ValidFirstName,
+            ValidLastName,
             null,
             _createdAtUtc);
 
@@ -219,10 +219,10 @@ public sealed class UserTests
     {
         // Имя обязательно и может содержать только буквы, пробел, дефис и апостроф.
         Result<User, OperationError> result = User.Create(
-            _validEmail,
-            _validUsername,
+            ValidEmail,
+            ValidUsername,
             firstName!,
-            _validLastName,
+            ValidLastName,
             null,
             _createdAtUtc);
 
@@ -246,9 +246,9 @@ public sealed class UserTests
     {
         // Фамилия обязательна и проверяется по тем же правилам символов, что имя.
         Result<User, OperationError> result = User.Create(
-            _validEmail,
-            _validUsername,
-            _validFirstName,
+            ValidEmail,
+            ValidUsername,
+            ValidFirstName,
             lastName!,
             null,
             _createdAtUtc);
@@ -266,16 +266,16 @@ public sealed class UserTests
         string tooLongName = new('а', User.MaxNameLength + 1);
 
         Result<User, OperationError> firstNameResult = User.Create(
-            _validEmail,
-            _validUsername,
+            ValidEmail,
+            ValidUsername,
             tooLongName,
-            _validLastName,
+            ValidLastName,
             null,
             _createdAtUtc);
         Result<User, OperationError> lastNameResult = User.Create(
-            _validEmail,
-            _validUsername,
-            _validFirstName,
+            ValidEmail,
+            ValidUsername,
+            ValidFirstName,
             tooLongName,
             null,
             _createdAtUtc);
@@ -301,10 +301,10 @@ public sealed class UserTests
     {
         // Непустое отчество проверяется по тем же правилам, что имя и фамилия.
         Result<User, OperationError> result = User.Create(
-            _validEmail,
-            _validUsername,
-            _validFirstName,
-            _validLastName,
+            ValidEmail,
+            ValidUsername,
+            ValidFirstName,
+            ValidLastName,
             patronymic,
             _createdAtUtc);
 
@@ -324,10 +324,10 @@ public sealed class UserTests
         string tooLongPatronymic = new('а', User.MaxNameLength + 1);
 
         Result<User, OperationError> result = User.Create(
-            _validEmail,
-            _validUsername,
-            _validFirstName,
-            _validLastName,
+            ValidEmail,
+            ValidUsername,
+            ValidFirstName,
+            ValidLastName,
             tooLongPatronymic,
             _createdAtUtc);
 
@@ -396,11 +396,11 @@ public sealed class UserTests
     {
         // Все поля валидны; момент создания фиксирован для воспроизводимости.
         Result<User, OperationError> result = User.Create(
-            _validEmail,
-            _validUsername,
-            _validFirstName,
-            _validLastName,
-            _validPatronymic,
+            ValidEmail,
+            ValidUsername,
+            ValidFirstName,
+            ValidLastName,
+            ValidPatronymic,
             _createdAtUtc);
 
         // Для проверок поведения нужен успешный вариант с созданной сущностью.

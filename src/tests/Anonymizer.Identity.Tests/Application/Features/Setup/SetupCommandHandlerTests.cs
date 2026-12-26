@@ -6,14 +6,12 @@ using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Tests.Application.Fakes;
 
-using FluentValidation;
-
 using Xunit;
 
 namespace Anonymizer.Identity.Tests.Application.Features.Setup;
 
 /// <summary>
-/// Проверяет сценарий первичной настройки на уровне Application: валидацию, вызов порта и сборку результата.
+/// Проверяет бизнес-сценарий первичной настройки на уровне Application: вызов порта и сборку результата.
 /// </summary>
 /// <remarks>
 /// Транзакция, блокировка и сохранение принадлежат инфраструктуре и проверяются интеграционными тестами.<br/>
@@ -23,12 +21,12 @@ public sealed class SetupCommandHandlerTests
 {
     private static readonly DateTimeOffset _createdAtUtc = new(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
 
-    private const string _validEmail = "admin@example.test";
-    private const string _validUsername = "admin";
-    private const string _validPassword = "correct-horse-battery";
-    private const string _validFirstName = "Иван";
-    private const string _validLastName = "Иванов";
-    private const string _validPatronymic = "Иванович";
+    private const string ValidEmail = "admin@example.test";
+    private const string ValidUsername = "admin";
+    private const string ValidPassword = "correct-horse-battery";
+    private const string ValidFirstName = "Иван";
+    private const string ValidLastName = "Иванов";
+    private const string ValidPatronymic = "Иванович";
 
     /// <summary>
     /// Проверяет успешный setup: сервис получает нормализованные данные, а результат содержит DTO с ролью Admin.
@@ -56,21 +54,21 @@ public sealed class SetupCommandHandlerTests
         // Проверяем успешный исход и поля снимка созданного администратора.
         UserDto dto = Assert.IsType<UserDto>(result.Value);
         Assert.Equal(administrator.Id, dto.Id);
-        Assert.Equal(_validEmail, dto.Email);
-        Assert.Equal(_validUsername, dto.Username);
+        Assert.Equal(ValidEmail, dto.Email);
+        Assert.Equal(ValidUsername, dto.Username);
         Assert.Equal(UserRole.Admin, dto.Role);
-        Assert.Equal(_validFirstName, dto.FirstName);
-        Assert.Equal(_validLastName, dto.LastName);
-        Assert.Equal(_validPatronymic, dto.Patronymic);
+        Assert.Equal(ValidFirstName, dto.FirstName);
+        Assert.Equal(ValidLastName, dto.LastName);
+        Assert.Equal(ValidPatronymic, dto.Patronymic);
 
         // Проверяем нормализацию и передачу всех аргументов, включая сохранность пароля и токен отмены.
         Assert.Equal(1, setup.CallCount);
-        Assert.Equal(_validEmail, setup.RequestedEmail);
-        Assert.Equal(_validUsername, setup.RequestedUsername);
+        Assert.Equal(ValidEmail, setup.RequestedEmail);
+        Assert.Equal(ValidUsername, setup.RequestedUsername);
         Assert.Equal("  correct-horse-battery  ", setup.RequestedPassword);
-        Assert.Equal(_validFirstName, setup.RequestedFirstName);
-        Assert.Equal(_validLastName, setup.RequestedLastName);
-        Assert.Equal(_validPatronymic, setup.RequestedPatronymic);
+        Assert.Equal(ValidFirstName, setup.RequestedFirstName);
+        Assert.Equal(ValidLastName, setup.RequestedLastName);
+        Assert.Equal(ValidPatronymic, setup.RequestedPatronymic);
         Assert.Equal(_createdAtUtc, setup.RequestedCreatedAtUtc);
         Assert.Equal(cancellation.Token, setup.RequestedCancellationToken);
     }
@@ -116,49 +114,10 @@ public sealed class SetupCommandHandlerTests
     }
 
     /// <summary>
-    /// Проверяет, что невалидный ввод возвращает ValidationFailed с полями в camelCase и не вызывает сервис.
+    /// Проверяет, что заранее отменённый вызов не доходит до сервиса создания администратора.
     /// </summary>
     [Fact]
-    public async Task HandleAsync_InvalidInput_ReturnsValidationFailedWithoutCallingSetup()
-    {
-        // Email не соответствует формату, пароль короче минимума; остальные поля валидны.
-        var setup = new FakeInitialSetupService();
-        SetupCommandHandler handler = CreateHandler(setup);
-        var command = new SetupCommand(
-            "not-an-email",
-            _validUsername,
-            "short",
-            _validFirstName,
-            _validLastName,
-            _validPatronymic);
-
-        // Выполняем команду; сервис создания администратора не должен вызываться.
-        SetupResult result = await handler.HandleAsync(command, CancellationToken.None);
-
-        // Проверяем преобразование ошибок FluentValidation в ошибки Application.
-        ValidationFailed failed = Assert.IsType<ValidationFailed>(result.Value);
-        Assert.Collection(
-            failed.Errors,
-            error =>
-            {
-                Assert.Equal("email", error.Field);
-                Assert.Equal("Укажите корректный email.", error.Message);
-            },
-            error =>
-            {
-                Assert.Equal("password", error.Field);
-                Assert.Equal("Пароль должен содержать от 12 до 128 символов.", error.Message);
-            });
-
-        // Сервис не должен быть тронут при ошибках валидации.
-        Assert.Equal(0, setup.CallCount);
-    }
-
-    /// <summary>
-    /// Проверяет, что заранее отменённый вызов не доходит до валидации и сервиса создания администратора.
-    /// </summary>
-    [Fact]
-    public async Task HandleAsync_PreCanceledToken_ThrowsOperationCanceledBeforeValidationAndSetup()
+    public async Task HandleAsync_PreCanceledToken_ThrowsOperationCanceledBeforeCallingSetup()
     {
         // Отменяем токен до вызова обработчика.
         using var cancellation = new CancellationTokenSource();
@@ -269,22 +228,6 @@ public sealed class SetupCommandHandlerTests
     }
 
     /// <summary>
-    /// Проверяет, что конструктор отклоняет отсутствующий валидатор.
-    /// </summary>
-    [Fact]
-    public void Constructor_NullValidator_ThrowsArgumentNullException()
-    {
-        // Передаём null вместо валидатора при остальных корректных зависимостях.
-        ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() => new SetupCommandHandler(
-            null!,
-            new FakeInitialSetupService(),
-            new FakeTimeProvider(_createdAtUtc)));
-
-        // Проверяем, что исключение указывает на конкретный параметр.
-        Assert.Equal("validator", exception.ParamName);
-    }
-
-    /// <summary>
     /// Проверяет, что конструктор отклоняет отсутствующий сервис первичной настройки.
     /// </summary>
     [Fact]
@@ -292,7 +235,6 @@ public sealed class SetupCommandHandlerTests
     {
         // Передаём null вместо IInitialSetupService.
         ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() => new SetupCommandHandler(
-            new SetupCommandValidator(),
             null!,
             new FakeTimeProvider(_createdAtUtc)));
 
@@ -308,7 +250,6 @@ public sealed class SetupCommandHandlerTests
     {
         // Передаём null вместо TimeProvider.
         ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() => new SetupCommandHandler(
-            new SetupCommandValidator(),
             new FakeInitialSetupService(),
             null!));
 
@@ -343,11 +284,11 @@ public sealed class SetupCommandHandlerTests
     {
         // Домен создаёт администратора с тем же профилем, что и команда по умолчанию.
         Result<User, OperationError> result = User.Create(
-            _validEmail,
-            _validUsername,
-            _validFirstName,
-            _validLastName,
-            _validPatronymic,
+            ValidEmail,
+            ValidUsername,
+            ValidFirstName,
+            ValidLastName,
+            ValidPatronymic,
             _createdAtUtc);
 
         // Фейку нужен созданный администратор; успешный вариант фабрики должен содержать сущность User.
@@ -362,27 +303,24 @@ public sealed class SetupCommandHandlerTests
     {
         // Передаём валидные значения всех полей без лишних пробелов.
         return new SetupCommand(
-            _validEmail,
-            _validUsername,
-            _validPassword,
-            _validFirstName,
-            _validLastName,
-            _validPatronymic);
+            ValidEmail,
+            ValidUsername,
+            ValidPassword,
+            ValidFirstName,
+            ValidLastName,
+            ValidPatronymic);
     }
 
     /// <summary>
-    /// Создаёт обработчик с реальным валидатором, фейковым сервисом и фиксированным временем.
+    /// Создаёт бизнес-обработчик с фейковым сервисом и фиксированным временем.
     /// </summary>
     /// <param name="setup">Фейковый сервис первичной настройки.</param>
-    /// <returns>Обработчик, готовый к вызову HandleAsync.</returns>
+    /// <returns>Обработчик, готовый к вызову HandleAsync без валидации входа.</returns>
     private static SetupCommandHandler CreateHandler(FakeInitialSetupService setup)
     {
-        // Валидатор используем настоящий: так проверяется связка валидатор → ValidationFailed → обработчик.
-        IValidator<SetupCommand> validator = new SetupCommandValidator();
-
         // Время фиксируем, чтобы проверять передачу createdAtUtc без зависимости от системных часов.
         var timeProvider = new FakeTimeProvider(_createdAtUtc);
 
-        return new SetupCommandHandler(validator, setup, timeProvider);
+        return new SetupCommandHandler(setup, timeProvider);
     }
 }

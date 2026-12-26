@@ -66,6 +66,14 @@ dotnet_naming_rule.private_fields.symbols = private_fields
 dotnet_naming_rule.private_fields.style = private_fields_style
 dotnet_naming_rule.private_fields.severity = error
 
+# Константы: PascalCase без ведущего подчёркивания, включая приватные.
+dotnet_naming_symbols.constants.applicable_kinds = field
+dotnet_naming_symbols.constants.required_modifiers = const
+dotnet_naming_style.constants_style.capitalization = pascal_case
+dotnet_naming_rule.constants.symbols = constants
+dotnet_naming_rule.constants.style = constants_style
+dotnet_naming_rule.constants.severity = error
+
 # Интерфейсы: I + PascalCase.
 dotnet_naming_symbols.interfaces.applicable_kinds = interface
 dotnet_naming_style.interfaces_style.capitalization = pascal_case
