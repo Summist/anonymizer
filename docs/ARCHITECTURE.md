@@ -2,10 +2,12 @@
 
 **Статус:** живой контракт. Документ — каноническое описание целевой
 архитектуры. Сейчас в решении есть `Anonymizer.BuildingBlocks` с контрактами
-CQRS и двумя общими типами результатов, `Anonymizer.Infrastructure` с общей инфраструктурой PostgreSQL,
+CQRS и двумя общими типами результатов, `Anonymizer.Infrastructure` с общей
+инфраструктурой PostgreSQL,
 минимальный хост `Anonymizer.Web.Api` с health-check,
 `Anonymizer.Integration.Tests`, а в ветке T-0009 — `Anonymizer.Anonymization`
-с доменным ядром на общих `Result<TValue, TError>` и `OperationError`,
+с доменным ядром на общих `Result<TValue, TError>` и `OperationError` и
+первым срезом `Application/ScanText`,
 `Anonymizer.Anonymization.Tests` и стенд `Anonymizer.Benchmarks`; остальные
 проекты появятся при реализации.
 Действующие решения зафиксированы в ADR-0000, ADR-0002, ADR-0003 и этом
@@ -78,8 +80,9 @@ flowchart LR
 `Anonymizer.Infrastructure` с общей инфраструктурой PostgreSQL и регистрацией
 в DI, минимальный хост `Anonymizer.Web.Api` с health-check,
 `Anonymizer.Integration.Tests`, а в ветке T-0009 — `Anonymizer.Anonymization`
-с доменным ядром `Domain`, `Anonymizer.Anonymization.Tests` и
-`Anonymizer.Benchmarks`; остальные проекты появятся при реализации. README
+с доменным ядром `Domain` и `Application/Features/ScanText`,
+`Anonymizer.Anonymization.Tests` и `Anonymizer.Benchmarks`; остальные проекты
+появятся при реализации. README
 есть у `BuildingBlocks`, слоя `src/Infrastructure/`, проекта `Web.Api` и
 модуля `Anonymization`.
 
@@ -356,10 +359,12 @@ sequenceDiagram
 ## Тестирование и бенчмарки
 
 - Unit и property-based тесты — в тестовом проекте каждого модуля.
-- Сейчас `Anonymizer.Anonymization.Tests` содержит 105 доменных тестов
-  (`TextRange`, `SourceText`, `Finding` с общими `Result`/`OperationError`).
-  Слоёв `Application`, `Infrastructure` и `Presentation` пока нет. Решения по
-  домену, общим результатам, причинам отказа и стенду закреплены в
+- Сейчас `Anonymizer.Anonymization.Tests` в ветке T-0009 содержит 145 тестов,
+  из них 105 доменных (`TextRange`, `SourceText`, `Finding` с общими
+  `Result`/`OperationError`) и 40 прикладных (`ScanText`, валидатор
+  FluentValidation, `ValidationFailed.From`). Слоёв `Infrastructure` и
+  `Presentation` пока нет. Решения по домену, общим результатам, причинам
+  отказа и стенду закреплены в
   [ADR-0003](decisions/ADR-0003-anonymization-domain.md).
 - Contract и golden — для форматов, маркеров и каталожных контрактов.
 - `Anonymizer.Integration.Tests` — API, PostgreSQL, MinIO, ClamAV,

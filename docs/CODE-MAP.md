@@ -6,7 +6,7 @@
 > PostgreSQL и DI-регистрацией, минимальный хост `Anonymizer.Web.Api` с
 > health-check, `Anonymizer.Integration.Tests` с интеграционными тестами на
 > Testcontainers, `Anonymizer.Anonymization` с доменным ядром на общих
-> результатах,
+> результатах и Application-срезом `ScanText`,
 > `Anonymizer.Anonymization.Tests` и стенд `Anonymizer.Benchmarks`.
 > Остальные проекты и каталоги из дерева ниже — целевые.
 > Каноническое описание архитектуры — [ARCHITECTURE.md](ARCHITECTURE.md),
@@ -37,7 +37,7 @@ src/
 │   ├── Anonymization/
 │   │   ├── README.md
 │   │   ├── Anonymization.Contracts/
-│   │   └── Anonymization/              Domain/ (Text/, Categories/, Findings/, Errors/); Application/, Infrastructure/, Presentation/ — целевые
+│   │   └── Anonymization/              Domain/ (Text/, Categories/, Findings/, Errors/), Application/ (Abstractions/, Common/, Features/ScanText/); Infrastructure/, Presentation/ — целевые
 │   ├── Jobs/
 │   │   ├── README.md
 │   │   ├── Jobs.Contracts/
@@ -80,7 +80,9 @@ docs/                                   документация и ADR
 2. `src/Modules/Projects/` — проекты, файлы, ревизии, ключи и антивирус.
 3. `src/Modules/Anonymization/` — доменное ядро `TextRange`, `SourceText`,
    `Finding`, `EntityCategory`, `AnonymizationErrorCodes` и результаты
-   `Result<TValue, OperationError>`. README модуля описывает
+   `Result<TValue, OperationError>`; в `Application/Features/ScanText/` —
+   первый сценарий `ScanText` с
+   FluentValidation и портом `IEntityDetector`. README модуля описывает
    контракты, ограничения и результаты замеров. Форматы, детекторы, ревью,
    маркеры, экспорт, остатки и восстановление — целевые.
 4. `src/Modules/Jobs/` — очередь и Worker.

@@ -29,13 +29,12 @@
 используется для микробенчмарков; нагрузочные тесты API и очереди идут
 отдельно и не смешиваются с unit-тестами.
 
-Сейчас в ветке T-0009 работают 105 доменных тестов
-`Anonymizer.Anonymization.Tests` и 12 интеграционных тестов
-`Anonymizer.Integration.Tests`. Слоя `Application` в этих коммитах нет. Стенд
-`Anonymizer.Benchmarks` содержит 16 методов BenchmarkDotNet (75 случаев с
-учётом `Params`) и ручную `gc`-пробу; утверждённый фильтр текущего цикла
-запускает 13 методов и 66 случаев без `Serialization`. Замеры не входят в
-unit-тесты и не требуют Docker.
+Сейчас в ветке T-0009 работают 145 тестов `Anonymizer.Anonymization.Tests`
+(105 доменных и 40 прикладных) и 12 интеграционных тестов
+`Anonymizer.Integration.Tests`. Стенд `Anonymizer.Benchmarks` содержит 16
+методов BenchmarkDotNet (75 случаев с учётом `Params`) и ручную `gc`-пробу;
+утверждённый фильтр текущего цикла запускает 13 методов и 66 случаев без
+`Serialization`. Замеры не входят в unit-тесты и не требуют Docker.
 
 ## Команды
 
@@ -88,18 +87,28 @@ dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- gc
   точные коды, приоритет `InvalidRange` при двух дефектах и безопасный
   `ToString`.
 
-Слоёв `Application`, `Infrastructure` и `Presentation` у `Anonymization` в этих
-коммитах нет; продуктовые `ArrayPool`-буферы, арена и JSON-writer не
-добавлялись.
+`src/tests/Anonymizer.Anonymization.Tests/Application` содержит 40 тестов
+первого среза `Application`: `ScanTextQueryValidator` (FluentValidation),
+`ValidationFailed.From` и `ScanTextQueryHandler`. Обработчик разбирает
+`Result` исчерпывающим `switch`, сохраняет `ValidationFailed` для ошибок
+входа и технические `InvalidOperationException` с точными новыми кодами
+`anonymization.invalid_range`/`anonymization.range_out_of_bounds` при
+нарушении контракта детектора. Тесты отмены проверяют последнее правило
+валидатора с ошибкой и без неё, а также остановку при чтении первой находки.
+Слоёв `Infrastructure` и `Presentation` у
+`Anonymization` пока нет; продуктовые `ArrayPool`-буферы, арена и JSON-writer
+не добавлялись.
 Замеры и обоснования решений — в `src/benchmarks/Anonymizer.Benchmarks/README.md`
 и [ADR-0003](decisions/ADR-0003-anonymization-domain.md).
 
 Повторные замеры 2026-12-26 (13 методов, 66 случаев, `ShortRun`) и
 `gc`-проба показывают упаковку успешных структур при возврате через общий
 `Result`: около 32 Б на `TextRange` и 72 Б на `Finding` относительно истории
-до union. `ArrayPool`/арена убирают массив и LOH/Gen2, но не эти временные
-аллокации; `GetText` сохраняет 56 Б на сниппет. Время шумное, выводы об
-ускорении не делаются. Подробности и ограничения — в README стенда.
+до union. `ArrayPool`/арена убирают большой массив и Gen2, но не эти временные
+аллокации; `GetText` сохраняет 56 Б на сниппет. Ручная `gc`-проба после
+исправления таймера подтверждает удержание и освобождение памяти. Время
+шумное, выводы об ускорении не делаются. Подробности и ограничения — в README
+стенда.
 
 ## Интеграционные тесты PostgreSQL и Web.Api
 

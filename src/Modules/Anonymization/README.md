@@ -5,14 +5,18 @@
 остатков и прямое восстановление. Модуль владеет схемой PostgreSQL
 `anonymization`.
 
-Сейчас в ветке T-0009 реализовано **доменное ядро текста и кандидатов-находок**
-на общих `Result<TValue, OperationError>`. Слоя `Application`, правил поиска,
-NER, адаптеров форматов, ревью, сущностей, маркеров, каталога, базы данных,
-HTTP и `Anonymization.Contracts` ещё нет.
+Сейчас в ветке T-0009 реализованы **доменное ядро текста и кандидатов-находок**
+и срез `Application` — сценарий `ScanText` с портом `IEntityDetector`. Правил
+поиска, NER, адаптеров форматов, ревью, сущностей, маркеров, каталога, базы
+данных, HTTP и `Anonymization.Contracts` ещё нет.
 
 ## Границы
 
 - Домен не знает про ASP.NET Core, PostgreSQL, MinIO, файловую систему и сеть.
+- `Application` зависит от `Domain`, CQRS-контрактов `BuildingBlocks` и
+  `FluentValidation` для проверки входа, но не от EF Core, Npgsql, HTTP,
+  файлов или других модулей. Порты объявляет Application, а реализует
+  инфраструктура модуля.
 - Проект, документ, ревизия, файл, антивирус и ключи принадлежат `Projects`.
 - Очередь и задания принадлежат `Jobs`, журнал действий — `Audit`.
 - Другие модули в будущем смогут обращаться к `Anonymization` только через
@@ -26,6 +30,11 @@ HTTP и `Anonymization.Contracts` ещё нет.
 ```text
 Anonymization/
   Anonymizer.Anonymization.csproj
+  Application/                       срез ScanText
+    Abstractions/IEntityDetector.cs
+    Common/FieldError.cs
+    Common/ValidationFailed.cs
+    Features/ScanText/...
   Domain/
     Categories/EntityCategory.cs
     Errors/AnonymizationErrorCodes.cs
@@ -36,8 +45,9 @@ Anonymization/
 
 Модуль — библиотека классов, которая ссылается на
 `Anonymizer.BuildingBlocks` ради CQRS-контрактов и типов результатов
-`Result<TValue, TError>` и `OperationError`. Слои `Application`, `Infrastructure`
-и `Presentation` появятся вместе со сценариями, адаптерами и HTTP-эндпоинтами.
+`Result<TValue, TError>` и `OperationError`. Для проверки входа `ScanText`
+подключён `FluentValidation 12.2.0`. Слои `Infrastructure` и `Presentation`
+появятся вместе с адаптерами и HTTP-эндпоинтами.
 
 ## Карта доменных типов
 
@@ -126,6 +136,55 @@ flowchart TD
 таблицы — в [README стенда](../../benchmarks/Anonymizer.Benchmarks/README.md)
 и [ADR-0003](../../../docs/decisions/ADR-0003-anonymization-domain.md).
 
+## Сценарий `ScanText`
+
+`Application/Features/ScanText` — первый срез слоя `Application`: запрос
+`ScanTextQuery : IQuery<ScanTextResult>` и
+`ScanTextQueryHandler`. HTTP-эндпоинта и `Presentation` пока нет. Сценарий
+ничего не сохраняет и работает только с переданным текстом в памяти.
+
+- Вход не обрезается и не нормализуется: координаты находок относятся к
+  исходной строке. `ScanTextQuery.ToString()` не печатает текст.
+- Вход проверяет `ScanTextQueryValidator : AbstractValidator<ScanTextQuery>`:
+  правила `NotEmpty` и `MaximumLength(1_000_000)` из FluentValidation.
+  Обработчик получает `IValidator<ScanTextQuery>` и при ошибках возвращает
+  `ValidationFailed.From(errors)`; ошибки преобразуются в `FieldError` с
+  именем поля в camelCase. Инварианты находок в валидатор не входят.
+- `null`, пустой или пробельный текст возвращает `ValidationFailed` с полем
+  `text`; текст длиннее 1 000 000 UTF-16-единиц отклоняется до вызова
+  детекторов. Детекторы при ошибке валидации не вызываются.
+- `IEntityDetector` — порт в `Application/Abstractions`. Обработчик получает
+  непустой набор детекторов; пустой набор и `null`-элемент — ошибка
+  конфигурации.
+- Детекторы вызываются последовательно для одного окна `SourceText` с
+  `Offset = 0`. Исключение детектора и отмена прерывают сценарий: частичный
+  результат не возвращается. Отмена в последнем правиле валидации имеет
+  приоритет над ошибкой поля. Обработчик проверяет токен при чтении находок,
+  до и после сортировки и при создании результата. Начавшаяся сортировка
+  выполняется до конца.
+- `SourceText.Create` и каждая находка через `SourceText.ValidateRange`
+  разбираются исчерпывающим `switch` по `Result`: успешный `SourceText` или
+  `TextRange` используется дальше, а `OperationError` после успешной
+  валидации означает нарушение контракта и даёт
+  `InvalidOperationException`. В диагностике остаётся только безопасный код
+  причины: `anonymization.invalid_range` или
+  `anonymization.range_out_of_bounds`; исходный текст не попадает в
+  исключение. Причина отказа сохраняет различимость.
+- Точные дубликаты (`Start`, `Length`, `Category`) удаляются; пересекающиеся
+  находки и разные категории на одном диапазоне сохраняются. Результат
+  сортируется по `Start`, затем `Length`, затем `Category`.
+- Успех — `ScannedTextDto` со списком `FindingDto(Start, Length, Category)`:
+  без исходного текста и сниппетов. `ScanTextResult` — `readonly union` из
+  `ScannedTextDto` и `ValidationFailed`; сбои детекторов и нарушения контракта
+  остаются техническими исключениями, а не бизнес-вариантами.
+
+Оконная обработка больших текстов и батчинг в этот срез не входят: порт уже
+принимает `SourceText`-окно и возвращает глобальные координаты, но сценарий
+сканирует весь переданный текст как одно окно. Реальные детекторы, NER,
+`ArrayPool` и JSON-writer не добавлялись. Публичный контракт `ScanText`, его
+DTO, `IEntityDetector` и валидатор не менялись при переводе домена на общий
+`Result`; адаптированы только разбор результатов и диагностика.
+
 ## Пример
 
 Синтетическая строка, все совпадения вымышлены:
@@ -167,8 +226,10 @@ string value = source.GetText(finding.Range) switch
 
 ## Тесты
 
-Тесты лежат в `src/tests/Anonymizer.Anonymization.Tests`; в ветке 105 доменных
-тестов:
+Тесты лежат в `src/tests/Anonymizer.Anonymization.Tests`; в ветке 145 тестов,
+из них 105 доменных и 40 прикладных.
+
+Доменные тесты:
 
 - `Domain/Text/TextRangeTests.cs` — `Result` фабрики, точный строковый код,
   инварианты, границы `long`, вложенность, касание и пересечение, `false` для
@@ -180,6 +241,17 @@ string value = source.GetText(finding.Range) switch
 - `Domain/Findings/FindingTests.cs` — `Finding` только с диапазоном и
   категорией, значения enum, `Result` фабрики, приоритет `InvalidRange` при
   двух дефектах и безопасный `ToString`.
+
+Тесты `Application` лежат в `Application`:
+
+- `ScanTextQueryValidatorTests.cs` — правила `NotEmpty` и `MaximumLength`,
+  границы длины в UTF-16-единицах и отсутствие эха текста в ошибках;
+- `ValidationFailedTests.cs` — преобразование ошибок FluentValidation в
+  `FieldError` с camelCase-именем поля;
+- `ScanTextQueryHandlerTests.cs` — успешный путь, дедупликация и сортировка,
+  технические ошибки при сбоях и некорректных находках с точными новыми
+  кодами, отмена и безопасное строковое представление запроса;
+- `FakeEntityDetector.cs` — управляемый фейк порта `IEntityDetector`.
 
 ```powershell
 dotnet test src/tests/Anonymizer.Anonymization.Tests --no-build -v:q

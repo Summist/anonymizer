@@ -41,7 +41,7 @@
 Единственный пользовательский интерфейс — **WebUI в браузере**. Загрузка, ревью находок, экспорт и восстановление оригиналов выполняются в одном веб-интерфейсе; отдельный десктоп-клиент не планируется.
 
 > [!IMPORTANT]
-> Сейчас ранний этап разработки. В репозитории уже есть доменное ядро `Anonymization` (`TextRange`, `SourceText`, `Finding`, `EntityCategory`, строковые коды отказов и общие `Result`/`OperationError`), контракты CQRS и два общих типа результатов в `BuildingBlocks`, общая инфраструктура PostgreSQL, минимальный `Web.Api` с health-check, тесты и стенд замеров. Слоя `Application`, адаптеров форматов, NER, ревью, маркеров, экспорта, восстановления, `Worker`, `Migrator`, WebUI и деплоя ещё нет. Подробности — в разделе [«Статус проекта»](#статус-проекта).
+> Сейчас ранний этап разработки. В репозитории уже есть доменное ядро `Anonymization` (`TextRange`, `SourceText`, `Finding`, `EntityCategory`, строковые коды отказов и общие `Result`/`OperationError`), контракты CQRS и два общих типа результатов в `BuildingBlocks`, общая инфраструктура PostgreSQL, минимальный `Web.Api` с health-check, тесты и стенд замеров. В ветке T-0009 добавлен первый срез `Application` — сценарий `ScanText` с портом `IEntityDetector`. Адаптеров форматов, NER, ревью, маркеров, экспорта, восстановления, `Worker`, `Migrator`, WebUI и деплоя ещё нет. Подробности — в разделе [«Статус проекта»](#статус-проекта).
 
 ## Возможности
 
@@ -95,7 +95,8 @@ flowchart LR
 `Migrator`. Сейчас в решении есть `BuildingBlocks` (контракты CQRS,
 `Result<TValue, TError>` и `OperationError`), `Infrastructure` (регистрация
 `NpgsqlDataSource`), минимальный `Web.Api` и `Anonymization` с доменным ядром
-на общих результатах; остальные модули и хосты ещё не созданы.
+на общих результатах; в ветке T-0009 добавлен первый срез `Application` —
+`ScanText`. Остальные модули и хосты ещё не созданы.
 Каждый модуль публикует только контракты, владеет своей схемой PostgreSQL и
 имеет собственный README. CQRS-lite использует собственные абстракции, а
 фоновые задания и прогресс будут храниться в PostgreSQL. Подробности — в
@@ -103,8 +104,9 @@ flowchart LR
 
 **Модули:** `Identity` · `Projects` · `Anonymization` · `Jobs` · `Audit`.
 Сейчас код есть у `Anonymization`: доменное ядро на общих
-`Result`/`OperationError`; `BuildingBlocks` и `Infrastructure` — общие
-библиотеки, а не бизнес-модули. README есть у `Anonymization`,
+`Result`/`OperationError` и первый срез `Application` — `ScanText`;
+`BuildingBlocks` и `Infrastructure` — общие библиотеки, а не бизнес-модули.
+README есть у `Anonymization`,
 `BuildingBlocks`, `Infrastructure`, `Web.Api`, тестов и стенда замеров.
 
 <!--
@@ -125,9 +127,11 @@ flowchart LR
   два типа результатов, конвейера и общего UnitOfWork пока нет;
 - `Anonymizer.Anonymization` — доменное ядро текста и находок (`TextRange`,
   `SourceText`, `Finding`, `EntityCategory`, `AnonymizationErrorCodes` и
-  `Result<TValue, OperationError>` вместо доменных исключений) и 105 доменных
-  тестов; слоёв `Application`, `Infrastructure`, `Presentation`, адаптеров
-  форматов, NER, ревью, маркеров, экспорта и восстановления пока нет;
+  `Result<TValue, OperationError>` вместо доменных исключений) и срез
+  `Application`: `ScanTextQuery` с портом `IEntityDetector`, `ScanTextResult`
+  и валидацией входа через FluentValidation. В ветке 145 тестов: 105 доменных
+  и 40 прикладных. Слоёв `Infrastructure` и `Presentation`, адаптеров форматов,
+  NER, ревью, маркеров, экспорта и восстановления пока нет;
 - `Anonymizer.Infrastructure` — общая инфраструктура с регистрацией
   `NpgsqlDataSource` для PostgreSQL; модульных `DbContext`, миграций и
   транзакций ещё нет;
