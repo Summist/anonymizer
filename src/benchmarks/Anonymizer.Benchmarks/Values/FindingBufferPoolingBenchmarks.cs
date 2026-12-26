@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using Anonymizer.Anonymization.Domain.Categories;
 using Anonymizer.Anonymization.Domain.Findings;
 using Anonymizer.Anonymization.Domain.Text;
+using Anonymizer.BuildingBlocks.Results;
 
 using BenchmarkDotNet.Attributes;
 
@@ -41,8 +42,18 @@ public class FindingBufferPoolingBenchmarks
         long checksum = 0;
         for (int i = 0; i < Count; i++)
         {
-            var range = TextRange.Create(i * 8L, 16L);
-            var finding = Finding.Create(range, EntityCategory.Phone);
+            TextRange range = TextRange.Create(i * 8L, 16L) switch
+            {
+                TextRange value => value,
+                OperationError error => throw new InvalidOperationException(
+                    $"Невозможный отказ TextRange.Create на синтетических данных: {error.Code}.")
+            };
+            Finding finding = Finding.Create(range, EntityCategory.Phone) switch
+            {
+                Finding value => value,
+                OperationError error => throw new InvalidOperationException(
+                    $"Невозможный отказ Finding.Create на синтетических данных: {error.Code}.")
+            };
             findings[i] = finding;
             checksum += finding.Range.Start + finding.Range.Length + (int)finding.Category;
         }
@@ -65,8 +76,18 @@ public class FindingBufferPoolingBenchmarks
             long checksum = 0;
             for (int i = 0; i < Count; i++)
             {
-                var range = TextRange.Create(i * 8L, 16L);
-                var finding = Finding.Create(range, EntityCategory.Phone);
+                TextRange range = TextRange.Create(i * 8L, 16L) switch
+                {
+                    TextRange value => value,
+                    OperationError error => throw new InvalidOperationException(
+                        $"Невозможный отказ TextRange.Create на синтетических данных: {error.Code}.")
+                };
+                Finding finding = Finding.Create(range, EntityCategory.Phone) switch
+                {
+                    Finding value => value,
+                    OperationError error => throw new InvalidOperationException(
+                        $"Невозможный отказ Finding.Create на синтетических данных: {error.Code}.")
+                };
                 findings[i] = finding;
                 checksum += finding.Range.Start + finding.Range.Length + (int)finding.Category;
             }
@@ -96,8 +117,18 @@ public class FindingBufferPoolingBenchmarks
             long checksum = 0;
             for (int i = 0; i < findings.Length; i++)
             {
-                var range = TextRange.Create(i * 8L, 16L);
-                var finding = Finding.Create(range, EntityCategory.Phone);
+                TextRange range = TextRange.Create(i * 8L, 16L) switch
+                {
+                    TextRange value => value,
+                    OperationError error => throw new InvalidOperationException(
+                        $"Невозможный отказ TextRange.Create на синтетических данных: {error.Code}.")
+                };
+                Finding finding = Finding.Create(range, EntityCategory.Phone) switch
+                {
+                    Finding value => value,
+                    OperationError error => throw new InvalidOperationException(
+                        $"Невозможный отказ Finding.Create на синтетических данных: {error.Code}.")
+                };
                 findings[i] = finding;
                 checksum += finding.Range.Start + finding.Range.Length + (int)finding.Category;
             }

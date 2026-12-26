@@ -8,6 +8,7 @@ using Anonymizer.Anonymization.Domain.Findings;
 using Anonymizer.Anonymization.Domain.Text;
 using Anonymizer.Benchmarks.Shared;
 using Anonymizer.Benchmarks.Values;
+using Anonymizer.BuildingBlocks.Results;
 
 namespace Anonymizer.Benchmarks.Gc;
 
@@ -125,7 +126,13 @@ internal static class GcPressureProbe
         var ranges = new TextRange[count];
         for (int i = 0; i < count; i++)
         {
-            ranges[i] = TextRange.Create(i * 8L, 16L);
+            TextRange range = TextRange.Create(i * 8L, 16L) switch
+            {
+                TextRange value => value,
+                OperationError error => throw new InvalidOperationException(
+                    $"Невозможный отказ TextRange.Create на синтетических данных: {error.Code}.")
+            };
+            ranges[i] = range;
         }
 
         return ranges;
@@ -160,7 +167,12 @@ internal static class GcPressureProbe
         var findings = new FindingClassWithStructRange[count];
         for (int i = 0; i < count; i++)
         {
-            var range = TextRange.Create(i * 8L, 16L);
+            TextRange range = TextRange.Create(i * 8L, 16L) switch
+            {
+                TextRange value => value,
+                OperationError error => throw new InvalidOperationException(
+                    $"Невозможный отказ TextRange.Create на синтетических данных: {error.Code}.")
+            };
             findings[i] = FindingClassWithStructRange.Create(range, EntityCategory.Phone);
         }
 
@@ -178,8 +190,19 @@ internal static class GcPressureProbe
         var findings = new Finding[count];
         for (int i = 0; i < count; i++)
         {
-            var range = TextRange.Create(i * 8L, 16L);
-            findings[i] = Finding.Create(range, EntityCategory.Phone);
+            TextRange range = TextRange.Create(i * 8L, 16L) switch
+            {
+                TextRange value => value,
+                OperationError error => throw new InvalidOperationException(
+                    $"Невозможный отказ TextRange.Create на синтетических данных: {error.Code}.")
+            };
+            Finding finding = Finding.Create(range, EntityCategory.Phone) switch
+            {
+                Finding value => value,
+                OperationError error => throw new InvalidOperationException(
+                    $"Невозможный отказ Finding.Create на синтетических данных: {error.Code}.")
+            };
+            findings[i] = finding;
         }
 
         return findings;
@@ -325,7 +348,12 @@ internal static class GcPressureProbe
 
         // Создаём SourceText поверх уже готовой строки: ожидаем маленькую обёртку без копирования текста.
         long allocatedBeforeSource = GC.GetAllocatedBytesForCurrentThread();
-        var source = SourceText.Create(text);
+        SourceText source = SourceText.Create(text) switch
+        {
+            SourceText value => value,
+            OperationError error => throw new InvalidOperationException(
+                $"Невозможный отказ SourceText.Create на синтетических данных: {error.Code}.")
+        };
         long sourceTextAllocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBeforeSource;
         long liveWithSource = GC.GetTotalMemory(forceFullCollection: true);
         GC.KeepAlive(source);

@@ -1,6 +1,7 @@
 using System.Text;
 
 using Anonymizer.Anonymization.Domain.Text;
+using Anonymizer.BuildingBlocks.Results;
 
 namespace Anonymizer.Benchmarks.Shared;
 
@@ -71,7 +72,13 @@ internal static class SyntheticData
         for (int i = 0; i < lineCount; i++)
         {
             long lineStart = i * (long)LineLengthWithBreak;
-            ranges[i] = TextRange.Create(lineStart + PhoneOffset, PhoneLength);
+            TextRange range = TextRange.Create(lineStart + PhoneOffset, PhoneLength) switch
+            {
+                TextRange value => value,
+                OperationError error => throw new InvalidOperationException(
+                    $"Невозможный отказ TextRange.Create на синтетических данных: {error.Code}.")
+            };
+            ranges[i] = range;
         }
 
         return ranges;
