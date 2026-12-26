@@ -2,18 +2,15 @@
 
 <h1>Анонимизатор</h1>
 
-<p><strong>Находит персональные данные в документах.<br/>Заменяет их обратимыми маркерами. Восстанавливает оригиналы.</strong></p>
+<p><strong>Обратимое обезличивание документов для работы с ИИ-ассистентами</strong></p>
 
-<p>Российский self-hosted WebUI для безопасной работы с документами во внешних ИИ-ассистентах.</p>
+<p>Проект в ранней разработке · Развёртывание на сервере компании · Интерфейс на русском языке</p>
 
 <p>
   <a href="https://github.com/Summist/anonymizer"><img alt="GitHub: Summist/anonymizer" src="https://img.shields.io/badge/GitHub-Summist%2Fanonymizer-181717?style=for-the-badge&logo=github&logoColor=white" /></a>
   <img alt=".NET 11" src="https://img.shields.io/badge/.NET-11-512BD4?style=for-the-badge&logo=dotnet&logoColor=white" />
-  <img alt="React 19" src="https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black" />
-  <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript-strict-3178C6?style=for-the-badge&logo=typescript&logoColor=white" />
+  <img alt="C# 15" src="https://img.shields.io/badge/C%23-15-512BD4?style=for-the-badge" />
   <img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-БД-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" />
-  <img alt="MinIO S3" src="https://img.shields.io/badge/MinIO-S3-C72C48?style=for-the-badge" />
-  <img alt="ClamAV" src="https://img.shields.io/badge/ClamAV-антивирус-00AEEF?style=for-the-badge" />
 </p>
 
 <p>
@@ -25,9 +22,10 @@
 </p>
 
 <p>
+  <a href="#статус-проекта">Статус</a> ·
   <a href="#возможности">Возможности</a> ·
-  <a href="#как-это-работает">Как это работает</a> ·
-  <a href="#стек">Стек</a> ·
+  <a href="#архитектура">Архитектура</a> ·
+  <a href="#производительность">Замеры</a> ·
   <a href="#быстрый-старт">Быстрый старт</a> ·
   <a href="#документация">Документация</a>
 </p>
@@ -36,17 +34,46 @@
 
 ---
 
-**Анонимизатор** — русскоязычный self-hosted инструмент для команд, которым нужно отправлять договоры, резюме, выписки, счета и внутренние документы внешним ИИ-ассистентам, не раскрывая персональные данные. Исходные файлы обрабатываются на сервере компании и не покидают контролируемый контур в открытом виде.
-
-Единственный пользовательский интерфейс — **WebUI в браузере**. Загрузка, ревью находок, экспорт и восстановление оригиналов выполняются в одном веб-интерфейсе; отдельный десктоп-клиент не планируется.
+**Анонимизатор** разрабатывается для команд, которым нужно передать договор,
+резюме или выписку внешнему ИИ-ассистенту без раскрытия персональных данных.
+По замыслу пользователь проверит найденные фрагменты в браузере, заменит их
+маркерами и после получения ответа восстановит исходные значения на сервере компании.
 
 > [!IMPORTANT]
-> Сейчас ранний этап разработки. В репозитории уже есть доменное ядро `Anonymization` (`TextRange`, `SourceText`, `Finding`, `EntityCategory`, строковые коды отказов и общие `Result`/`OperationError`), контракты CQRS и два общих типа результатов в `BuildingBlocks`, общая инфраструктура PostgreSQL, минимальный `Web.Api` с health-check, тесты и стенд замеров. В ветке T-0009 добавлен первый срез `Application` — сценарий `ScanText` с портом `IEntityDetector`. Адаптеров форматов, NER, ревью, маркеров, экспорта, восстановления, `Worker`, `Migrator`, WebUI и деплоя ещё нет. Подробности — в разделе [«Статус проекта»](#статус-проекта).
+> Пока можно запустить тесты обработки текста и проверить доступность API и PostgreSQL.
+> Реальных детекторов, загрузки документов, замены данных и веб-интерфейса ещё нет.
+> Используйте для экспериментов только синтетические данные.
+
+## Статус проекта
+
+В `main` реализован первый прикладной сценарий [`ScanText`](src/Modules/Anonymization/README.md#сценарий-scantext).
+Он принимает одну строку длиной до 1 000 000 единиц UTF-16, вызывает переданные
+детекторы и проверяет координаты находок. Точные дубликаты удаляются, пересечения
+сохраняются. Результат отсортирован по началу, длине и категории.
+В [тестах](src/tests/README.md) находки задаёт тестовый детектор.
+
+| Модуль | Что доступно в `main` | Что предстоит |
+|---|---|---|
+| Anonymization | Диапазоны, окна текста, находки и `ScanText` | Детекторы, обработка по окнам, маркеры и восстановление |
+| Identity | В `main` пока отсутствует | Вход, пользователи и сессии |
+| Projects | Запланирован | Проекты, документы, файлы и ревизии |
+| Jobs | Запланирован | Очередь и выполнение заданий |
+| Audit | Запланирован | Журнал действий |
+
+**157 тестов** охватывают домен (105), прикладной сценарий (40) и интеграцию
+HTTP-хоста с PostgreSQL (12). [Состояние разработки и ограничения](docs/STATUS.md).
+
+### Ближайшие шаги
+
+1. Измерить стоимость создания и проверки находок, сравнить варианты с меньшими выделениями памяти.
+2. Проверить обработку текста по окнам на пропуски и дубликаты на границах.
+3. Реализовать поиск телефонов, адресов электронной почты и ИНН на синтетическом корпусе.
+
+Первая продуктовая цель — [обезличивание и восстановление TXT и Markdown](docs/ROADMAP.md#этап-1--сквозной-цикл-на-txtmd).
 
 ## Возможности
 
-Ниже — целевые возможности продукта; реализованное состояние описано в разделе
-[«Статус проекта»](#статус-проекта).
+После реализации полного цикла пользователю будут доступны следующие возможности.
 
 | Возможность | Что даёт |
 |---|---|
@@ -60,7 +87,7 @@
 
 ## Как это работает
 
-Целевой сквозной поток; в текущем `main` он ещё не реализован целиком:
+Планируемый путь документа от загрузки до восстановления
 
 ```mermaid
 flowchart LR
@@ -75,11 +102,13 @@ flowchart LR
     U4 --> A4["Восстановление оригиналов"]
 ```
 
-Оригиналы не отправляются во внешний ИИ: пользователь получает обезличенный файл с маркерами, сам передаёт его ассистенту и импортирует ответ обратно в WebUI. После восстановления сохраняются новая ревизия проекта и аудит.
+Пользователь сам передаст обезличенный файл ассистенту и загрузит ответ
+в веб-интерфейс. Исходный документ и соответствия маркеров останутся
+на инфраструктуре компании.
 
 ## Стек
 
-Целевой стек:
+В таблице приведён целевой стек. Состав текущего решения показан ниже.
 
 | Слой | Технологии |
 |---|---|
@@ -89,74 +118,49 @@ flowchart LR
 | **Безопасность** | ClamAV, корпоративные AV-адаптеры и KMS/Vault — по плану |
 | **Документы** | TXT/MD, DOCX, XLSX, CSV; PDF и OCR — позже |
 
-Архитектура — модульный монолит по бизнес-модулям. В целевом составе:
-модули `Identity`, `Projects`, `Anonymization`, `Jobs`, `Audit`; общие
-проекты `BuildingBlocks` и `Infrastructure`; хосты `Web.Api`, `Worker` и
-`Migrator`. Сейчас в решении есть `BuildingBlocks` (контракты CQRS,
-`Result<TValue, TError>` и `OperationError`), `Infrastructure` (регистрация
-`NpgsqlDataSource`), минимальный `Web.Api` и `Anonymization` с доменным ядром
-на общих результатах; в ветке T-0009 добавлен первый срез `Application` —
-`ScanText`. Остальные модули и хосты ещё не созданы.
-Каждый модуль публикует только контракты, владеет своей схемой PostgreSQL и
-имеет собственный README. CQRS-lite использует собственные абстракции, а
-фоновые задания и прогресс будут храниться в PostgreSQL. Подробности — в
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+## Архитектура
 
-**Модули:** `Identity` · `Projects` · `Anonymization` · `Jobs` · `Audit`.
-Сейчас код есть у `Anonymization`: доменное ядро на общих
-`Result`/`OperationError` и первый срез `Application` — `ScanText`;
-`BuildingBlocks` и `Infrastructure` — общие библиотеки, а не бизнес-модули.
-README есть у `Anonymization`,
-`BuildingBlocks`, `Infrastructure`, `Web.Api`, тестов и стенда замеров.
+Проект строится как модульный монолит. В [решении](src/Anonymizer.slnx)
+сейчас семь проектов. Стрелки показывают ссылки между проектами.
 
-<!--
-  Демонстрация: после первого сквозного сценария добавить сюда GIF интерфейса,
-  видео-демонстрацию и скриншоты ревью, экспорта и восстановления.
--->
+```mermaid
+flowchart LR
+    ModuleTests["Anonymization.Tests"] --> Anon["Anonymization"]
+    Bench["Benchmarks"] --> Anon
+    Anon --> Blocks["BuildingBlocks"]
+    Integration["Integration.Tests"] --> Api["Web.Api"]
+    Integration --> Infra["Infrastructure"]
+    Api --> Infra
+```
 
-## Статус проекта
+[Web.Api](src/Hosts/Anonymizer.Web.Api/README.md) использует
+[общую инфраструктуру](src/Infrastructure/README.md) для подключения к PostgreSQL.
+Сценарий `ScanText` работает внутри библиотеки и пока не доступен через HTTP.
+[BuildingBlocks](src/BuildingBlocks/README.md) предоставляет контракты команд
+и запросов, `Result<TValue, TError>` и `OperationError`.
 
-Проект в ранней разработке. В ветке T-0009:
+Подробнее о [границах модулей](docs/ARCHITECTURE.md) и [расположении кода](docs/CODE-MAP.md).
 
-- решение `.NET 11` / C# 15 из семи проектов: `BuildingBlocks`,
-  `Infrastructure`, `Web.Api`, `Anonymization`, два тестовых проекта и
-  `Benchmarks`;
-- `Anonymizer.BuildingBlocks` — контракты CQRS (`ICommand`,
-  `ICommandHandler`, `IQuery`, `IQueryHandler`), общий
-  `Result<TValue, TError>` и `OperationError`; из T-0006 перенесены только эти
-  два типа результатов, конвейера и общего UnitOfWork пока нет;
-- `Anonymizer.Anonymization` — доменное ядро текста и находок (`TextRange`,
-  `SourceText`, `Finding`, `EntityCategory`, `AnonymizationErrorCodes` и
-  `Result<TValue, OperationError>` вместо доменных исключений) и срез
-  `Application`: `ScanTextQuery` с портом `IEntityDetector`, `ScanTextResult`
-  и валидацией входа через FluentValidation. В ветке 145 тестов: 105 доменных
-  и 40 прикладных. Слоёв `Infrastructure` и `Presentation`, адаптеров форматов,
-  NER, ревью, маркеров, экспорта и восстановления пока нет;
-- `Anonymizer.Infrastructure` — общая инфраструктура с регистрацией
-  `NpgsqlDataSource` для PostgreSQL; модульных `DbContext`, миграций и
-  транзакций ещё нет;
-- `Anonymizer.Web.Api` — минимальный HTTP-хост с `/health/live`,
-  `/health/ready`, OpenAPI в Development и 12 интеграционными тестами на
-  PostgreSQL 18 через Testcontainers;
-- `Anonymizer.Benchmarks` — отдельный стенд замеров доменных значений,
-  памяти, `ArrayPool`/арены и JSON; в продукт не входит. Замеры 2026-12-26
-  показали упаковку структур при возврате через `Result` (около 32 Б на
-  `TextRange` и 72 Б на `Finding`), поэтому старые выводы до union сохранены
-  только как история.
+## Производительность
 
-Ещё не созданы `Identity`, `Projects`, `Jobs`, `Audit`, `Worker`, `Migrator`,
-WebUI (`frontend/`), `deploy/`, адаптеры форматов, NER, `Anonymization.Contracts`,
-остальные сценарии Application и сквозной пользовательский сценарий. План
-развития — в
-[docs/ROADMAP.md](docs/ROADMAP.md).
+Перед оптимизацией сравниваем варианты на одинаковых синтетических данных.
+Измеряем время, объём выделений и память, которую удерживает результат.
+В стенде есть замеры создания находок, работы с коллекциями, чтения текста
+и сериализации. Стенд запускается отдельно от тестов.
+
+```bash
+dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- --list flat
+```
+
+[Команды, результаты и ограничения замеров](src/benchmarks/Anonymizer.Benchmarks/README.md).
 
 ## Быстрый старт
 
-> [!NOTE]
-> Команды ниже соответствуют текущему составу репозитория. Для `dotnet`
-> нужен .NET 11 SDK `11.0.101`; `check.ps1 -Quick` не требует Docker, а
-> интеграционные тесты и `-Full` требуют запущенный Docker Desktop. WebUI и
-> `deploy/` ещё не созданы.
+Выполняйте команды из корня репозитория. Базовая версия .NET SDK в
+[global.json](global.json) — `11.0.101`. Для сборки и тестов модуля Docker
+не требуется. Для скриптов нужен PowerShell, для интеграционных тестов —
+доступный Docker. Testcontainers сам поднимает PostgreSQL 18.
+
 
 ```bash
 # Сборка решения
@@ -173,16 +177,23 @@ pwsh ./scripts/check.ps1 -Quick
 pwsh ./scripts/check.ps1 -Full
 ```
 
-Минимальный `Web.Api` можно запустить командой:
+### Запуск Web.Api
+
+**До запуска** задайте `ConnectionStrings:Postgres` через пользовательские секреты
+.NET или переменную окружения `ConnectionStrings__Postgres`. Без этой настройки
+хост не запустится. [Примеры настройки](src/Hosts/Anonymizer.Web.Api/README.md#запуск).
 
 ```bash
 dotnet run --project src/Hosts/Anonymizer.Web.Api
 ```
 
-Для `/health/ready` нужен доступный PostgreSQL и строка подключения
-`ConnectionStrings:Postgres`; настройка user-secrets или переменной окружения
-описана в [README хоста](src/Hosts/Anonymizer.Web.Api/README.md). Бизнес-эндпоинтов,
-WebUI и `deploy/docker-compose.yml` пока нет.
+Профиль разработки по умолчанию слушает `http://localhost:5080`.
+
+| Запрос | Что проверяет |
+|---|---|
+| `GET /health/live` | Процесс запущен. Обращения к базе нет. |
+| `GET /health/ready` | PostgreSQL отвечает на `SELECT 1`. При недоступной базе хост возвращает 503. |
+| `GET /openapi/v1.json` | Спецификация API в окружении `Development`. |
 
 ## Документация
 

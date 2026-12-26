@@ -84,7 +84,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Full
 - `Application/Fakes/FakeEntityDetector.cs` — управляемый фейк порта
   `IEntityDetector`.
 
-В ветке T-0009 — 145 тестов, из них 105 доменных и 40 прикладных. Слоёв
+В модуле 145 тестов, из них 105 доменных и 40 прикладных. Слоёв
 `Infrastructure` и `Presentation` у модуля пока нет. Новые сценарии
 `Application` получат тесты в этом же проекте.
 

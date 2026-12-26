@@ -7,9 +7,10 @@
 - ``Results/Result`2.cs`` — `Result<TValue, TError>`;
 - `Results/OperationError.cs` — `OperationError`.
 
-Конвейера `IPipeline`, декораторов валидации, общих `ValidationFailed`/`FieldError`
-и `Unit` в этой ветке ещё нет: из решений T-0006 в T-0009 перенесены только два
-типа результатов. Доменных типов, кодов и бизнес-правил здесь нет.
+Типы ошибок входных данных `ValidationFailed` и `FieldError` пока находятся
+в прикладном слое [Anonymization](../Modules/Anonymization/README.md).
+Общего конвейера `IPipeline`, декораторов валидации и `Unit` в библиотеке нет.
+Доменные типы, коды и правила принадлежат модулям.
 
 ## Назначение
 

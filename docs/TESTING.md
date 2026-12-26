@@ -12,6 +12,9 @@
 
 ## Проекты и уровни
 
+В таблице приведён целевой набор проверок. Сейчас в решении два тестовых
+проекта и отдельный стенд замеров.
+
 | Уровень | Что покрывает | Где | Когда |
 |---|---|---|---|
 | Unit | Домен, диапазоны, находки, маркеры, правила, сценарии | `src/tests/Anonymizer.Identity.Tests`, `Anonymizer.Projects.Tests`, `Anonymizer.Anonymization.Tests`, `Anonymizer.Jobs.Tests`, `Anonymizer.Audit.Tests` | Каждое изменение |
@@ -25,13 +28,9 @@
 | Performance | Горячие пути, API, очередь, память NER | `src/benchmarks/Anonymizer.Benchmarks` | По расписанию и перед оптимизацией |
 | Mutation | Качество набора тестов на критических модулях | CI | По расписанию, опционально |
 
-Тестовых проектов восемь: пять модульных и три сквозных. `BenchmarkDotNet`
-используется для микробенчмарков; нагрузочные тесты API и очереди идут
-отдельно и не смешиваются с unit-тестами.
-
-Сейчас в ветке T-0009 работают 145 тестов `Anonymizer.Anonymization.Tests`
-(105 доменных и 40 прикладных) и 12 интеграционных тестов
-`Anonymizer.Integration.Tests`. Стенд `Anonymizer.Benchmarks` содержит 16
+В решении 157 тестов. Проект `Anonymizer.Anonymization.Tests` содержит
+105 доменных и 40 прикладных тестов. Ещё 12 интеграционных тестов входят
+в `Anonymizer.Integration.Tests`. Стенд `Anonymizer.Benchmarks` содержит 16
 методов BenchmarkDotNet (75 случаев с учётом `Params`) и ручную `gc`-пробу;
 утверждённый фильтр текущего цикла запускает 13 методов и 66 случаев без
 `Serialization`. Замеры не входят в unit-тесты и не требуют Docker.
@@ -39,7 +38,11 @@
 ## Команды
 
 ```bash
-# Бэкенд
+# Сборка перед запуском тестов из корня репозитория
+dotnet restore src/Anonymizer.slnx
+dotnet build src/Anonymizer.slnx -c Debug --no-restore --nologo -v:m
+
+# Все тесты, включая интеграционные (нужен Docker)
 dotnet test src/Anonymizer.slnx --no-build -v:q
 
 # Интеграционные тесты PostgreSQL (нужен Docker Desktop)
@@ -47,10 +50,6 @@ dotnet test src/Anonymizer.slnx --no-build -v:q --filter "Category=Integration"
 
 # Один модуль
 dotnet test src/tests/Anonymizer.Anonymization.Tests --no-build --filter "FullyQualifiedName~SourceText"
-
-# Фронтенд
-npm --prefix frontend test
-npm --prefix frontend run e2e
 
 # Локальная проверка
 pwsh ./scripts/check.ps1 -Quick
@@ -98,17 +97,12 @@ dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- gc
 Слоёв `Infrastructure` и `Presentation` у
 `Anonymization` пока нет; продуктовые `ArrayPool`-буферы, арена и JSON-writer
 не добавлялись.
-Замеры и обоснования решений — в `src/benchmarks/Anonymizer.Benchmarks/README.md`
-и [ADR-0003](decisions/ADR-0003-anonymization-domain.md).
-
-Повторные замеры 2026-12-26 (13 методов, 66 случаев, `ShortRun`) и
-`gc`-проба показывают упаковку успешных структур при возврате через общий
-`Result`: около 32 Б на `TextRange` и 72 Б на `Finding` относительно истории
-до union. `ArrayPool`/арена убирают большой массив и Gen2, но не эти временные
-аллокации; `GetText` сохраняет 56 Б на сниппет. Ручная `gc`-проба после
-исправления таймера подтверждает удержание и освобождение памяти. Время
-шумное, выводы об ускорении не делаются. Подробности и ограничения — в README
-стенда.
+Результаты и методика измерений приведены в
+[README стенда](../src/benchmarks/Anonymizer.Benchmarks/README.md).
+В замерах от 26 декабря 2026 года около 32 Б временных выделений приходилось
+на создание диапазона, около 72 Б — на создание диапазона и находки вместе.
+Эти числа относятся к микробенчмаркам отдельных операций. Подробнее в
+[ADR-0003](decisions/ADR-0003-anonymization-domain.md).
 
 ## Интеграционные тесты PostgreSQL и Web.Api
 

@@ -1,17 +1,12 @@
 # Архитектура
 
-**Статус:** живой контракт. Документ — каноническое описание целевой
-архитектуры. Сейчас в решении есть `Anonymizer.BuildingBlocks` с контрактами
-CQRS и двумя общими типами результатов, `Anonymizer.Infrastructure` с общей
-инфраструктурой PostgreSQL,
-минимальный хост `Anonymizer.Web.Api` с health-check,
-`Anonymizer.Integration.Tests`, а в ветке T-0009 — `Anonymizer.Anonymization`
-с доменным ядром на общих `Result<TValue, TError>` и `OperationError` и
-первым срезом `Application/ScanText`,
-`Anonymizer.Anonymization.Tests` и стенд `Anonymizer.Benchmarks`; остальные
-проекты появятся при реализации.
-Действующие решения зафиксированы в ADR-0000, ADR-0002, ADR-0003 и этом
-документе; ADR-0001 является историческим.
+Документ описывает целевую архитектуру. Реализованные компоненты перечислены
+в [статусе проекта](STATUS.md). В `main` работают два независимых участка —
+библиотека обработки текста и HTTP-хост с проверкой PostgreSQL.
+Сценарий `ScanText` пока не подключён к хосту.
+
+Основные решения зафиксированы в [ADR-0000](decisions/ADR-0000-current-solution.md)
+и [ADR-0003](decisions/ADR-0003-anonymization-domain.md). ADR-0001 сохранён для истории.
 
 ## Контекст
 
@@ -60,8 +55,9 @@ flowchart LR
 
 ## Состав решения
 
-Одно решение `src/Anonymizer.slnx` объединяет **24 проекта** с учётом
-инфраструктурного проекта по ADR-0001:
+В [текущем решении](../src/Anonymizer.slnx) **семь проектов**.
+[Схема зависимостей](../README.md#архитектура) показывает их фактические связи.
+Целевой состав с учётом общей инфраструктуры — **24 проекта**.
 
 | Группа | Проекты | Количество |
 |---|---|---:|
@@ -74,17 +70,8 @@ flowchart LR
 | Сквозные тесты | `Anonymizer.Architecture.Tests`, `Anonymizer.Integration.Tests`, `Anonymizer.Security.Tests` | 3 |
 | Бенчмарки | `Anonymizer.Benchmarks` | 1 |
 
-15 production-проектов (12 библиотек и 3 хоста), 8 тестовых проектов и 1 проект
-бенчмарков. Внутренние слои модуля — папки, а не отдельные `.csproj`. Сейчас в
-решении есть `Anonymizer.BuildingBlocks` с контрактами CQRS и результатами,
-`Anonymizer.Infrastructure` с общей инфраструктурой PostgreSQL и регистрацией
-в DI, минимальный хост `Anonymizer.Web.Api` с health-check,
-`Anonymizer.Integration.Tests`, а в ветке T-0009 — `Anonymizer.Anonymization`
-с доменным ядром `Domain` и `Application/Features/ScanText`,
-`Anonymizer.Anonymization.Tests` и `Anonymizer.Benchmarks`; остальные проекты
-появятся при реализации. README
-есть у `BuildingBlocks`, слоя `src/Infrastructure/`, проекта `Web.Api` и
-модуля `Anonymization`.
+В целевой состав входят 12 библиотек, 3 хоста, 8 тестовых проектов и стенд
+замеров. Внутренние слои каждого модуля размещаются в каталогах одного проекта.
 
 ## Модули
 
@@ -113,7 +100,7 @@ flowchart LR
 - `IQuery<TResult>` и `IQueryHandler<in TQuery, TResult>` — запрос и его
   обработчик.
 
-В каталоге `Results/` из решений T-0006 перенесены только два общих типа:
+В каталоге `Results/` определены два общих типа.
 `Result<TValue, TError>` (пространство имён `Anonymizer.BuildingBlocks.Results`,
 `public readonly union` C# 15) и `OperationError(string Code, string Message)`.
 Успешное значение или ожидаемый отказ возвращаются неявным преобразованием;
@@ -140,9 +127,9 @@ flowchart LR
 не добавляются. Отдельного `Result<T>` с одним параметром нет; общий
 `Result<TValue, TError>` выражает один успешный результат и один ожидаемый
 отказ. Конкретные `readonly union` остаются точечным инструментом для
-нескольких семантически разных исходов. Конвейер `IPipeline`, `Unit`,
-`ValidationFailed`, `FieldError` и декораторы из T-0006 в эту ветку пока не
-перенесены. В `BuildingBlocks` запрещены доменные типы, `DbContext`, SQL,
+нескольких семантически разных исходов. Общего конвейера `IPipeline` пока нет.
+Типы `ValidationFailed` и `FieldError` принадлежат прикладному слою
+`Anonymization`. В `BuildingBlocks` запрещены доменные типы, `DbContext`, SQL,
 адаптеры, HTTP, логирование и настройки мониторинга. README `BuildingBlocks`
 описывает назначение, состав CQRS и результатов, границы проекта; следующие
 типы добавляются отдельными задачами по мере реальной потребности.
@@ -172,7 +159,7 @@ flowchart LR
 ## Web.Api
 
 `Anonymizer.Web.Api` — минимальный запускаемый HTTP-хост и композиционный
-корень. В T-0005 он умеет только health-check, регистрацию
+корень. Он поддерживает проверки состояния, регистрацию
 PostgreSQL-инфраструктуры и отдачу OpenAPI-документа в Development. Identity,
 rate limiting, бизнес-эндпоинты, MVC-контроллеры, Carter/FastEndpoints и
 Scalar/Swagger UI не подключены.
@@ -218,7 +205,7 @@ Scalar/Swagger UI не подключены.
   события и Outbox, а не через общую транзакцию разных ORM.
 - Модули не ссылаются на хосты. `Web.Api`, `Worker` и `Migrator` — тонкие
   точки сборки, знающие все модули.
-- Направления зависимостей и отсутствие обходов проверяются
+- Для автоматической проверки границ модулей запланирован проект
   `Anonymizer.Architecture.Tests`.
 - Внутренняя архитектура выбирается под модуль: `Anonymization` — богатый
   домен с портами и CQRS-lite; `Jobs` и `Audit` — простые технические
@@ -237,8 +224,8 @@ Scalar/Swagger UI не подключены.
   `RestoreDocument` («восстановлено», «маркер не найден», «неверная
   контрольная сумма», «доступ запрещён»), используется конкретный
   `readonly union`. Вызывающий код обязан обработать все варианты явным
-  исчерпывающим `switch`; правила чтения и запрет обёрток закреплены в
-  T-0006 и [ADR-0003](decisions/ADR-0003-anonymization-domain.md).
+  исчерпывающим `switch`. Правила разбора описаны в
+  [ADR-0003](decisions/ADR-0003-anonymization-domain.md).
 - Union-результаты остаются в домене и `Application`; на границе HTTP и БД
   используются DTO и сущности. Доменные ожидаемые отказы
   (`AnonymizationErrorCodes`, `OperationError`) не являются исключениями.
@@ -358,32 +345,15 @@ sequenceDiagram
 
 ## Тестирование и бенчмарки
 
-- Unit и property-based тесты — в тестовом проекте каждого модуля.
-- Сейчас `Anonymizer.Anonymization.Tests` в ветке T-0009 содержит 145 тестов,
-  из них 105 доменных (`TextRange`, `SourceText`, `Finding` с общими
-  `Result`/`OperationError`) и 40 прикладных (`ScanText`, валидатор
-  FluentValidation, `ValidationFailed.From`). Слоёв `Infrastructure` и
-  `Presentation` пока нет. Решения по домену, общим результатам, причинам
-  отказа и стенду закреплены в
-  [ADR-0003](decisions/ADR-0003-anonymization-domain.md).
-- Contract и golden — для форматов, маркеров и каталожных контрактов.
-- `Anonymizer.Integration.Tests` — API, PostgreSQL, MinIO, ClamAV,
-  WebSocket и сквозные сценарии с реальными зависимостями. Сейчас в нём
-  проверки `Web.Api` (health-check, DI, OpenAPI, ошибка старта без строки
-  подключения). Тестовая база поднимается в Docker через
-  `Testcontainers.PostgreSql`, локальный PostgreSQL не требуется.
-- `Anonymizer.Architecture.Tests` — границы модулей, слоёв и владение
-  схемами.
-- `Anonymizer.Security.Tests` — остатки, PII в логах, fail-closed,
-  инъекции, path traversal, подмена проекта и маркеров.
-- Оптимизация — только после BenchmarkDotNet, нагрузочных замеров и
-  сравнения с базовой линией. Стенд `Anonymizer.Benchmarks` содержит замеры
-  значений, списков, `ArrayPool`/арены, чтения текста, JSON-сериализации и
-  ручную `gc`-пробу; он не входит в продуктовые проекты. См.
-  [TESTING.md](TESTING.md) и README стенда. Замеры 2026-12-26 показали
-  упаковку структур при возврате через `Result`: около 32 Б на `TextRange` и
-  72 Б на `Finding`; это учтено в выводах, но продуктовые пулы и арена не
-  внедрялись.
+В решении два тестовых проекта. `Anonymizer.Anonymization.Tests` проверяет
+доменные правила и `ScanText` с тестовыми детекторами. `Anonymizer.Integration.Tests`
+проверяет запуск хоста, регистрацию зависимостей, OpenAPI и доступность
+PostgreSQL 18 через Testcontainers. Остальные уровни проверок описаны в
+[плане тестирования](TESTING.md#проекты-и-уровни).
+
+[Стенд BenchmarkDotNet](../src/benchmarks/Anonymizer.Benchmarks/README.md)
+ссылается на модуль обработки текста. Продуктовые проекты от стенда не зависят.
+Перед оптимизацией сравниваем время и выделения памяти на одинаковых входах.
 
 ## Решения
 
@@ -395,9 +365,8 @@ sequenceDiagram
   общий UnitOfWork и примитивы удалены, актуальная инфраструктура описана
   выше. Полезная часть ADR-0001 — выбор Testcontainers для интеграционных
   тестов.
-- [ADR-0003](decisions/ADR-0003-anonymization-domain.md) — доменное ядро
-  `Anonymization` на структурах, стенд BenchmarkDotNet и границы T-0008 без
-  `Application`.
+- [ADR-0003](decisions/ADR-0003-anonymization-domain.md) — доменные типы
+  `Anonymization`, переход на общие результаты и измерения стоимости упаковки структур.
 
 ## Открытые вопросы
 

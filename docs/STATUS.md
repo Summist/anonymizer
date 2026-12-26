@@ -1,62 +1,98 @@
 # Статус
 
-**Обновлено:** 2026-12-27
-**Этап:** 0 — каркас и правила игры
-**Ветка:** feat/T-0009-anonymization-application-scan-text (локально, не смержена; в ней шесть локальных коммитов поверх `main` `bdb412a`)
-**Общее состояние:** в `main` (`bdb412a`) есть `BuildingBlocks` только с контрактами CQRS, `Anonymizer.Infrastructure` с регистрацией `NpgsqlDataSource`, минимальный хост `Anonymizer.Web.Api` с health-check, `Anonymizer.Anonymization` с доменным ядром текста и находок, `Anonymizer.Anonymization.Tests` и `Anonymizer.Benchmarks`. В ветке T-0009 в `BuildingBlocks` перенесены из T-0006 общие `Result<TValue, TError>` и `OperationError`, а домен `Anonymization` переведён на `Result<TValue, OperationError>` со строковыми `AnonymizationErrorCodes`; доменные исключения удалены. Добавлен срез `Application` — `ScanText` на FluentValidation и с портом `IEntityDetector`; в `Anonymizer.Anonymization.Tests` 145 тестов: 105 доменных и 40 прикладных. Слоёв `Infrastructure` и `Presentation` у `Anonymization`, остальных модулей, `Worker`, `Migrator` и фронтенда пока нет
+**Обновлено 27 декабря 2026 года.** В `main` вошёл [PR #8](https://github.com/Summist/anonymizer/pull/8)
+с первым прикладным сценарием `ScanText` и общими типами результатов.
+Продолжается работа над ядром обработки текста. Сквозной сценарий с загрузкой
+документа и восстановлением данных пока недоступен.
 
 ## Что работает
 
-- Контракт агентов, правила участия, политика безопасности, кодекс
-  поведения, лицензия, changelog и шаблон сторонних компонентов.
-- В `AGENTS.md`, `docs/CONVENTIONS.md` и `CONTRIBUTING.md` закреплено: каждый
-  метод типа, включая приватные, а также методы интерфейсов и другие
-  объявления без тела получает русскую XML-документацию. XML-блок идёт
-  непосредственно перед объявлением и содержит весь контракт метода; обычные
-  комментарии `//` перед ним не ставятся. В каждом реализованном методе с
-  телом внутри тела находятся отдельные обычные поясняющие комментарии.
-  Для обобщённых типов имя файла включает обратную кавычку и число параметров
-  типа; в объявлении на C# этот суффикс не пишется.
-- [ADR-0000](../docs/decisions/ADR-0000-current-solution.md) — единый
-  актуальный снимок крупных решений: продукт, WebUI-only, модульная структура,
-  23 физических проекта, CQRS-lite, очередь и аудит, .NET 11, стиль и
-  линтер, ключи, обновления, безопасность и процесс. Прежние дробные ADR
-  удалены до первого коммита.
-- [ADR-0001](../docs/decisions/ADR-0001-postgres-infrastructure.md) — исторический
-  документ: общие транзакционные контракты и примитивы удалены; из него
-  сохраняет силу выбор Testcontainers и PostgreSQL 18 для интеграционных
-  тестов.
-- [ADR-0003](../docs/decisions/ADR-0003-anonymization-domain.md) — доменное
-  ядро `Anonymization` (`TextRange` и `Finding` как структуры, `SourceText`,
-  `EntityCategory`), историческое решение T-0008 об исключениях и датированная
-  поправка T-0009 от 2026-12-26: общие `Result<TValue, OperationError>`,
-  строковые `AnonymizationErrorCodes`, замеры упаковки структур в union и
-  ограничения стенда BenchmarkDotNet.
-- [ARCHITECTURE.md](../docs/ARCHITECTURE.md) описывает module-first монолит:
-  `Identity`, `Projects`, `Anonymization`, `Jobs`, `Audit`,
-  `BuildingBlocks`; хосты `Web.Api`, `Worker`, `Migrator`.
-- Зафиксирован физический состав: 23 `.csproj` по ADR-0000; с появлением
-  `Anonymizer.Infrastructure` по ADR-0001 целевой состав — 24 проекта:
-  12 production-библиотек классов, 3 исполняемых хоста, 8 тестовых проектов и
-  1 исполняемый проект бенчмарков. Внутренние слои модулей — папки, а не
-  отдельные проекты.
-- CQRS-lite на собственных абстракциях без MediatR; обычные ожидаемые исходы
-  выражаются общим `Result<TValue, TError>` C# 15 из
-  `BuildingBlocks.Results`, отказ — `OperationError`; для нескольких
-  семантически разных исходов допустим конкретный `readonly union`. Отдельного
-  `Result<T>` с одним параметром нет.
-- Очередь заданий в PostgreSQL, прогресс WebSocket/SignalR с резервным
-  polling; технические ошибки идут в логи, а не в `Audit`.
-- [global.json](../global.json) фиксирует .NET SDK 11.0.101;
-  [Directory.Build.props](../Directory.Build.props) задаёт `net11.0`,
-  C# 15, nullable, предупреждения и анализаторы как ошибки, генерацию
-  XML-документации.
-- [.editorconfig](../.editorconfig) жёстко фиксирует стиль. Для встроенных и
-  остальных неочевидных типов нужен явный тип (IDE0008), а когда тип назван
-  справа, требуется `var` (IDE0007); по отзыву мейнтейнера
-  `csharp_style_var_when_type_is_apparent = true:error`. Также ошибками
-  являются блочный namespace, отсутствие фигурных скобок, неявные
-  модификаторы доступа, не-readonly поля, не-sealed классы и нарушения имён.
+В [решении](../src/Anonymizer.slnx) семь проектов. Их связи показаны на
+[схеме](../README.md#архитектура).
+
+| Проект | Что можно проверить |
+|---|---|
+| [Anonymization](../src/Modules/Anonymization/README.md) | Проверка диапазонов UTF-16, обработка находок и отмена в `ScanText` |
+| [BuildingBlocks](../src/BuildingBlocks/README.md) | Контракты команд и запросов, `Result<TValue, TError>` и `OperationError` |
+| [Infrastructure](../src/Infrastructure/README.md) | Регистрация общего источника данных PostgreSQL |
+| [Web.Api](../src/Hosts/Anonymizer.Web.Api/README.md) | Запуск хоста, проверки процесса и PostgreSQL, OpenAPI в режиме разработки |
+| [Anonymization.Tests](../src/tests/README.md) | 105 доменных и 40 прикладных тестов без Docker |
+| [Integration.Tests](../src/tests/README.md#интеграционные-тесты-postgresql) | 12 тестов HTTP-хоста и PostgreSQL 18 в Docker |
+| [Benchmarks](../src/benchmarks/Anonymizer.Benchmarks/README.md) | Время обработки, выделение и удержание памяти на синтетических данных |
+
+### Обработка текста
+
+`ScanText` принимает одно окно до 1 000 000 единиц UTF-16. В тестах
+`FakeEntityDetector` возвращает подготовленные находки. Обработчик проверяет
+диапазоны, удаляет точные дубликаты и сохраняет пересечения. Результат
+упорядочен по началу диапазона, длине и категории.
+
+Домен поддерживает глобальные координаты `long`. Проверки учитывают смещение
+окна, переполнение и границы суррогатных пар. Ожидаемые отказы возвращаются
+через `OperationError`. Ошибки входных данных представлены локальным
+`ValidationFailed`. Нарушение контракта детектора прерывает обработку.
+[Описание сценария](../src/Modules/Anonymization/README.md#сценарий-scantext)
+и [причины архитектурных решений](decisions/ADR-0003-anonymization-domain.md).
+
+### Проверки и замеры
+
+Для быстрой проверки запустите `pwsh ./scripts/check.ps1 -Quick`.
+Затем при запущенном Docker команда `dotnet test src/Anonymizer.slnx --no-build -v:q`
+проверит оба тестовых проекта. [Все команды](TESTING.md#команды).
+
+В замерах от 26 декабря на создание диапазона через `Result` приходилось
+около 32 Б временных выделений. На последовательное создание диапазона и
+находки вместе — около 72 Б. Время в коротких сериях заметно менялось.
+Эти данные описывают отдельные операции, а стоимость всего запроса
+`ScanText` предстоит измерить.
+
+- Ручная проба `gc` не создаёт секундомер внутри измерения памяти: используются
+  `Stopwatch.GetTimestamp()` и `Stopwatch.GetElapsedTime`. На строках и массивах
+  контрольные замеры снизились на 40 Б за операцию. Сравнение приведено в
+  [описании стенда](../src/benchmarks/Anonymizer.Benchmarks/README.md#контрольная-проба-2026-12-27).
+
+## В процессе и ещё не сделано
+
+- В T-0010 исследуется стоимость создания и проверки доменных значений.
+  Оптимизации предстоит проверить на одинаковом входе с сохранением результатов и ошибок.
+- Реальных детекторов, обработки по окнам, маркеров и восстановления пока нет.
+  `Web.Api` не предоставляет HTTP-метод для `ScanText`.
+- В `main` ещё нет модулей `Identity`, `Projects`, `Jobs`, `Audit`, хостов
+  `Worker` и `Migrator`, веб-интерфейса и развёртывания через Docker Compose.
+
+## Дальше
+
+1. Сравнить затраты на отдельные доменные операции и на полный запрос с готовыми
+   находками и с созданием находок внутри детектора.
+2. Проверить чтение по окнам на синтетических примерах. Для реальных детекторов
+   отдельно сравнить результаты обработки целого текста и его частей.
+3. Подготовить размеченный корпус для поиска телефонов, электронной почты и ИНН.
+4. Реализовать первый [сквозной цикл на TXT и Markdown](ROADMAP.md#этап-1--сквозной-цикл-на-txtmd).
+
+## Блокеры
+
+- Для запуска хоста нужна строка подключения даже при проверке `/health/live`.
+  [Настройка подключения](../src/Hosts/Anonymizer.Web.Api/README.md#запуск).
+- Интеграционные тесты требуют запущенного Docker Desktop (Testcontainers);
+  без него `Category=Integration` и `check.ps1 -Full` не пройдут. `-Quick`
+  работает без Docker.
+- Target-typed `new()` по решению мейнтейнера остаётся нежелательным, но
+  встроенный анализатор не умеет его запрещать. От отдельного
+  Roslyn-анализатора, тестового проекта и новых проектов решили отказаться;
+  до появления иного инструмента правило остаётся пожеланием в
+  `.editorconfig` без автоматической ошибки.
+
+## Заметки
+
+Реальные документы хранятся вне репозитория. Тестовые входы синтетические.
+Правила разработки приведены в [CONVENTIONS.md](CONVENTIONS.md),
+целевой состав решения — в [ARCHITECTURE.md](ARCHITECTURE.md#состав-решения).
+Общий UnitOfWork и транзакционные примитивы удалены в [PR #6](https://github.com/Summist/anonymizer/pull/6).
+[ADR-0001](decisions/ADR-0001-postgres-infrastructure.md) сохранён для истории.
+
+<details>
+<summary>Наблюдения за инструментами в исходном окружении разработки</summary>
+
 - Официальный .NET SDK 11.0.101 установлен в `C:\Program Files\dotnet`
   (архив сверен по SHA-512 из релизных метаданных Microsoft):
   - `dotnet --list-sdks` показывает `10.0.401` и `11.0.101`;
@@ -98,166 +134,7 @@
   о намеренно сжатом `Formatting\BadFormatting.cs` и не трогает
   `Formatting\GoodFormatting.cs`. Проверки выполнялись во внешнем демо и
   продуктовый код репозитория не затрагивали.
-- README переработан: центрированная шапка, бейджи .NET 11 и C# 15,
-  описание продукта, модулей, интерфейса, статуса и документации.
-- `docs/ru/` удалён; уникальные материалы перенесены в `docs/CODE-MAP.md` и
-  `docs/GLOSSARY.md`. OpenCode и десктопный клиент исключены.
-- `CHANGELOG.md` очищен до первого релиза; история подготовительной работы
-  остаётся в Git. ADR-0000 хранит только крупные решения, детальные правила
-  стиля и документации методов находятся в `CONVENTIONS.md`.
-- `src/Anonymizer.slnx` в ветке T-0009 подключает семь проектов:
-  `Anonymizer.BuildingBlocks`, `Anonymizer.Infrastructure`,
-  `Anonymizer.Web.Api` (папка `/Hosts/`), `Anonymizer.Integration.Tests`,
-  `Anonymizer.Anonymization`, `Anonymizer.Anonymization.Tests` и
-  `Anonymizer.Benchmarks` (папка `/benchmarks/`).
-  В `BuildingBlocks` в каталоге `CQRS/` объявлены четыре интерфейса:
-  `ICommand<TResult>`, `ICommandHandler<in TCommand, TResult>`,
-  `IQuery<TResult>` и `IQueryHandler<in TQuery, TResult>`. Обработчики
-  возвращают `Task<TResult>` и получают обязательный `CancellationToken`.
-  В каталоге `Results/` из T-0006 перенесены только `Result<TValue, TError>`
-  (``Result`2.cs``) и `OperationError(string Code, string Message)`; конвейера
-  `IPipeline`, `Unit`, `ValidationFailed`, `FieldError` и декораторов здесь
-  пока нет. Диспетчера, автопоиска обработчиков и общего UnitOfWork нет:
-  сохранением и транзакциями управляет инфраструктура конкретного модуля
-  (`DbContext` для EF Core; явная транзакция — только для нескольких шагов,
-  блокировки или гонки). Настройки .NET 11, C# 15, nullable, анализаторов и
-  документации проект наследует из `Directory.Build.props`. README модуля
-  лежит в `src/BuildingBlocks/README.md`.
-- `Anonymizer.Infrastructure` — общая техническая инфраструктура. Сейчас в
-  каталоге `Postgres/DependencyInjection/` есть расширение
-  `AddPostgresInfrastructure(this IServiceCollection, string connectionString)`:
-  оно проверяет аргументы и регистрирует `NpgsqlDataSource` как singleton.
-  Источник данных используется health-check `Web.Api` и пригодится будущим
-  техническим адаптерам (например, Dapper). Модульные `DbContext`, миграции,
-  репозитории и транзакции остаются в инфраструктуре модулей; будущие общие
-  адаптеры (Redis, Outbox) добавляются каталогами внутри
-  `Anonymizer.Infrastructure` по мере реальной потребности. Описание — в
-  `src/Infrastructure/README.md`.
-- `Anonymizer.Integration.Tests` содержит 12 тестовых случаев `Web.Api` на
-  реальном PostgreSQL 18 через `Testcontainers.PostgreSql 4.17.0`: health-check
-  (live, ready 200/503, таймаут, OpenAPI в Development и его отсутствие вне
-  Development), DI (`AddPostgresInfrastructure`, singleton `NpgsqlDataSource`,
-  `SELECT 1`) и ошибка старта без строки подключения. Фикстура сама поднимает и
-  удаляет контейнер; локальный PostgreSQL не используется. Для прогона нужен
-  Docker Desktop; `scripts/check.ps1 -Quick` интеграционные тесты исключает и
-  Docker не требует.
-- Ветка `chore/T-0003-using-directive-groups` (локальный коммит `a333fd7`)
-  включает `dotnet_separate_import_directive_groups = true` в `.editorconfig`
-  и правило группировки `using` по корневым пространствам имён в
-  `docs/CONVENTIONS.md`; `dotnet format` раскладывает директивы с пустыми
-  строками между группами. `T-0002` стоит поверх этого коммита. Обе ветки
-  локальные и в `main` не смержены.
-- `scripts/dev.ps1 -NoDocker` завершается успешно и печатает будущие команды
-  запуска. Оба скрипта сохранены в UTF-8 с BOM, чтобы Windows PowerShell 5.1
-  правильно читал русский текст.
-- В `Anonymizer.Infrastructure` добавлено расширение
-  `AddPostgresInfrastructure(this IServiceCollection, string connectionString)` в
-  `Postgres/DependencyInjection/PostgresServiceCollectionExtensions.cs` (пространство имён
-  `Anonymizer.Infrastructure.Postgres.DependencyInjection`). Оно проверяет
-  непустую строку подключения и регистрирует `NpgsqlDataSource` как singleton.
-  Транзакционные контексты и UnitOfWork из инфраструктуры удалены; контракты
-  `BuildingBlocks.Persistence` также удалены. Пакет
-  `Microsoft.Extensions.DependencyInjection.Abstractions`
-  отдельно не подключается: в .NET 11 его сборка входит в базовый
-  `Microsoft.NETCore.App`, а явная ссылка отклоняется restore с `NU1510`.
-  `src/Infrastructure/README.md` описывает слой инфраструктуры, будущие
-  адаптеры, состав проекта и регистрацию источника данных в DI.
-- Добавлен `src/Hosts/Anonymizer.Web.Api` (`Microsoft.NET.Sdk.Web`, `net11.0`):
-  тонкий композиционный корень без MVC-контроллеров, Carter/FastEndpoints,
-  Identity, rate limiting, Scalar/Swagger UI и бизнес-эндпоинтов. `Program.cs`
-  читает `ConnectionStrings:Postgres`, вызывает `AddPostgresInfrastructure` и
-  только в Development включает `AddOpenApi()`/`MapOpenApi()`
-  (`/openapi/v1.json`). При отсутствии или пробельной строке подключения хост
-  падает на старте с `InvalidOperationException`, называющей ключ и способы
-  настройки и не печатающей значение. Секретов в репозитории нет:
-  `appsettings.json` содержит только логирование, для разработки
-  предусмотрены user-secrets (`UserSecretsId = anonymizer-web-api`) и
-  `ConnectionStrings__Postgres`; профиль `http` запускает хост в Development на
-  `http://localhost:5080`. Для `WebApplicationFactory<Program>` internal-класс
-  `Program` открыт тестовой сборке через `InternalsVisibleTo`.
-- Health-check оформлен вертикальным слайсом `Endpoints/Health/`
-  (`HealthEndpoints`, `HealthResponse`, `HealthStatus`): `GET /health/live`
-  отвечает `200 {"status":"ok"}` без обращения к БД; `GET /health/ready`
-  открывает соединение через `NpgsqlDataSource`, выполняет `SELECT 1` с
-  лимитом около двух секунд и учётом `HttpContext.RequestAborted`, возвращает
-  `200 {"status":"ok"}` или `503 {"status":"unavailable"}`. Строка подключения,
-  пароль и стек исключения не попадают в ответ и логи: в лог пишется только
-  предупреждение с типом исключения. Health-маршруты регистрируются отдельной
-  группой и не зависят от будущего rate limiting. Модель ответа типизирована:
-  `HealthStatus` (`Ok`/`Unavailable`) сериализуется строками `ok`/`unavailable`.
-- В `Anonymizer.Integration.Tests` 12 тестовых случаев Web.Api:
-  `HealthEndpointsTests` (live без БД, ready 200, ready 503 с
-  проверкой тела и логов, таймаут около двух секунд через молчащий TCP-приёмник,
-  OpenAPI в Development и его отсутствие вне Development),
-  `WebApiDependencyInjectionTests` (пустая строка подключения, singleton
-  `NpgsqlDataSource`, `SELECT 1` через разрешённый из DI источник данных)
-  и `WebApiStartupTests` (ошибка старта без строки подключения). Тесты
-  используют `WebApplicationFactory<Program>`, общую фикстуру
-  `PostgresDatabaseFixture` (у неё появилось свойство `ConnectionString`) и
-  xUnit-коллекцию `PostgresWebApiCollectionDefinition` с одним контейнером на
-  два класса.
-- В ветке `feat/T-0009-anonymization-application-scan-text`
-  `TextRange.Create`, `SourceText.Create`, `ValidateRange`, `GetText` и
-  `Finding.Create` возвращают `Result<TValue, OperationError>`;
-  `Contains`/`Overlaps` остаются булевыми предикатами. Добавлен
-  `AnonymizationErrorCodes` (`anonymization.invalid_range`,
-  `anonymization.range_out_of_bounds`, `anonymization.invalid_category`,
-  `anonymization.invalid_text`), а `AnonymizationDomainException` и
-  `AnonymizationDomainErrorCode` удалены. `ValidateRange` и `GetText`
-  используют общую проверку без лишней подстроки; сообщения безопасны.
-  Подробности, карта типов и Mermaid-схема — в
-  `src/Modules/Anonymization/README.md` и ADR-0003 (датированная поправка
-  T-0009 от 2026-12-26).
-- В ветке добавлен первый срез `Application/Features/ScanText`:
-  `ScanTextQuery`, `ScanTextQueryHandler`, `ScanTextQueryValidator` на
-  FluentValidation 12.2.0, `ScanTextResult`, `ScannedTextDto`, `FindingDto`,
-  `ValidationFailed`/`FieldError` и порт `IEntityDetector`.
-  `SourceText.Create` и `ValidateRange` разбираются исчерпывающим `switch` по
-  общему `Result`; ожидаемый отказ домена после успешной валидации — по-прежнему
-  техническое `InvalidOperationException` с точным безопасным кодом
-  `anonymization.range_out_of_bounds` или `anonymization.invalid_range`.
-  Публичный контракт `ScanText`, DTO, порт и валидатор не менялись при переводе
-  домена; модуль пока не подключён к БД, HTTP или фоновым заданиям, его
-  `Infrastructure`, `Presentation` и `Anonymization.Contracts` не создавались.
-- В `Anonymizer.Anonymization.Tests` — 145 тестов. Доменные 105 тестов
-  проверяют точные строковые коды, `OperationError`, приоритет отказов, границы
-  `long`, пустое окно, суррогатные пары с нулевым и ненулевым смещением,
-  комбинируемые символы и одинаковые причины `ValidateRange`/`GetText`.
-  Прикладные 40 тестов покрывают `ScanText`, валидатор FluentValidation и
-  `ValidationFailed.From`. Обработчик учитывает отмену после последнего правила
-  валидации, при обходе находок и подготовке результата; три новых случая
-  проверяют приоритет отмены и остановку до следующего чтения или детектора.
-  `check.ps1 -Quick` прошла без ошибок и предупреждений; отдельно прошли 12
-  интеграционных тестов в Docker 2026-12-27.
-- В `src/benchmarks/Anonymizer.Benchmarks` стенд BenchmarkDotNet
-  `0.16.0-preview.2` переведён на чтение `Result` исчерпывающим `switch`;
-  невозможный на синтетических данных отказ останавливает замер
-  `InvalidOperationException` с безопасным кодом. Замеры 2026-12-26
-  (13 методов, 66 случаев, `ShortRun`, Release, .NET 11.0.1, Workstation GC)
-  показали: относительно исходного дерева T-0009 аллокации и поколения GC не
-  изменились, но относительно истории до union структуры упаковываются —
-  около 32 Б на `TextRange` и 72 Б на `Finding`; `ArrayPool` и арена выделяют
-  72 Б на элемент, а не 0 Б. `GetText` по-прежнему 56 Б на сниппет.
-  Время шумное (отношение 0.50–1.55), ускорение не заявляется. Полные таблицы,
-  `gc`-проба и ограничения — в README стенда и ADR-0003; продуктовые
-  `ArrayPool`-буфер, арена и JSON-writer в модуль не добавлялись.
 
-- Ручная проба `gc` не создаёт секундомер внутри измерения памяти: используются
-  `Stopwatch.GetTimestamp()` и `Stopwatch.GetElapsedTime`. На строках и массивах
-  контрольные замеры снизились на 40 Б за операцию. Сравнение приведено в
-  [описании стенда](../src/benchmarks/Anonymizer.Benchmarks/README.md#контрольная-проба-2026-12-27).
-
-## В процессе и ещё не сделано
-
-- В репозитории есть `Anonymizer.BuildingBlocks`, `Anonymizer.Infrastructure`,
-  `Anonymizer.Web.Api`, `Anonymizer.Integration.Tests`,
-  `Anonymizer.Anonymization` (доменное ядро и срез `Application/ScanText`),
-  `Anonymizer.Anonymization.Tests` и `Anonymizer.Benchmarks`. Слоёв
-  `Infrastructure`, `Presentation` и контрактов `Anonymization`, остальных
-  модулей, `Anonymizer.Worker`, `Anonymizer.Migrator`, фронтенда и README
-  остальных модулей пока нет. Ветка T-0009 локальная: домен, `ScanText`,
-  тесты, стенд и документация зафиксированы локальными коммитами и ждут ревью.
-  Merge и push выполняет мейнтейнер.
 - Установленная Visual Studio 18.10.12224.181 содержит MSBuild 18.10.1, а
   .NET SDK 11.0.101 требует MSBuild не ниже 18.11.0. Поэтому Visual Studio
   не может разрешить `Microsoft.NET.Sdk` для `net11.0` (`MSB4236`, `MSB4276`)
@@ -265,52 +142,6 @@
   проект. Перед работой с проектами в Visual Studio её нужно обновить до
   версии с MSBuild не ниже 18.11.0; один и тот же `.editorconfig` уже
   воспроизводит правила в демо на `net10.0`.
-- [Directory.Packages.props](../Directory.Packages.props) содержит только
-  версии пакетов, используемых текущими проектами:
-  `BenchmarkDotNet` `0.16.0-preview.2` (только стенд: стабильная `0.15.8` ещё
-  не знает .NET 11), `FluentValidation` `12.2.0` (только `Anonymization`),
-  `Microsoft.AspNetCore.Mvc.Testing` `11.0.1`,
-  `Microsoft.AspNetCore.OpenApi` `11.0.1`, EF Core `11.0.1`,
-  `Microsoft.EntityFrameworkCore.Relational` `11.0.1`,
-  `Microsoft.NET.Test.Sdk` `18.13.0`, `Npgsql` `11.0.0`,
-  `Npgsql.EntityFrameworkCore.PostgreSQL` `11.0.0`,
-  `Testcontainers.PostgreSql` `4.17.0`, `xunit` `2.9.3` и
-  `xunit.runner.visualstudio` `3.1.5`.
-  `Microsoft.Extensions.DependencyInjection.Abstractions` отдельно не
-  подключается: в .NET 11 его сборка входит в базовый `Microsoft.NETCore.App`,
-  а явная ссылка даёт `NU1510`. Версии для будущих проектов добавляются при их
-  появлении.
-- Каркас фронтенда, CI, подписанный релизный манифест и updater.
-
-## Дальше
-
-1. Проверить и согласовать T-0009: перенос `Result`/`OperationError`, перевод
-   домена `Anonymization` на `Result<..., OperationError>`, строковые коды
-   отказов, срез `ScanText` с FluentValidation и 40 тестами, ручную `gc`-пробу,
-   тесты, стенд и документацию. Merge и push выполняет мейнтейнер по отдельной
-   команде.
-2. Проверить и согласовать T-0002; влить сначала
-   `chore/T-0003-using-directive-groups`, затем
-   `feat/T-0002-postgres-transactions` (merge и push выполняет мейнтейнер по
-   отдельной команде).
-3. В будущих `Worker` и `Migrator` использовать EF Core и собственные
-   `DbContext` модулей; `AddPostgresInfrastructure` при необходимости даёт им
-   `NpgsqlDataSource` для health-check и точечного Dapper/сырого SQL.
-4. Установить .NET 11 SDK 11.0.101 в CI и обновить Visual Studio до версии,
-   поддерживающей `net11.0`.
-5. После согласования T-0009 и T-0006 перенести отдельной задачей общий
-   конвейер `IPipeline`, `ValidationFailed`, `FieldError`, `Unit` и
-   декораторы; локальные `Application.Common.ValidationFailed`/`FieldError`
-   ветки T-0009 сверить с общими типами и не смешивать с доменным Result.
-6. Начать `Identity` и `Projects` по TDD с падающих тестов.
-7. Создать каркас фронтенда с русскими ресурсами.
-8. Подключить CI и первый сквозной сценарий; реализовать релизный манифест и
-   безопасное обновление.
-
-## Блокеры
-
-- Для работы с проектами `net11.0` в Visual Studio установленную 18.10 нужно
-  обновить; CLI `dotnet` с системным SDK 11.0.101 уже собирает текущий проект.
 - В установленной Visual Studio 2026 18.10.12224.181 нет визуального
   конструктора EditorConfig: Microsoft сначала убрал открытие дизайнера по
   умолчанию ([Roslyn #80524](https://github.com/dotnet/roslyn/pull/80524)),
@@ -318,30 +149,5 @@
   ([Roslyn #84272](https://github.com/dotnet/roslyn/pull/84272)).
   `.editorconfig` открывается как текст; это единственный формат настройки.
   Для визуальной проверки диагностик использован внешний демо-проект.
-- Ветка `chore/remove-common-unit-of-work` пока локальная: merge и push
-  выполняет мейнтейнер по отдельной команде.
-- Интеграционные тесты требуют запущенного Docker Desktop (Testcontainers);
-  без него `Category=Integration` и `check.ps1 -Full` не пройдут. `-Quick`
-  работает без Docker.
-- Target-typed `new()` по решению мейнтейнера остаётся нежелательным, но
-  встроенный анализатор не умеет его запрещать. От отдельного
-  Roslyn-анализатора, тестового проекта и новых проектов решили отказаться;
-  до появления иного инструмента правило остаётся пожеланием в
-  `.editorconfig` без автоматической ошибки.
 
-## Заметки
-
-- Первый коммит `c30d4c7` («Добавил базовый каркас проекта») опубликован в
-  ветке `main` репозитория
-  [Summist/anonymizer](https://github.com/Summist/anonymizer). В GitHub
-  заполнены описание и темы репозитория; в README подключён бейдж-ссылка на
-  репозиторий, все бейджи проверены. Последующие коммиты и push агент
-  выполняет только по явной команде мейнтейнера.
-- Реальные документы хранятся вне репозитория.
-- `LICENSE` остаётся на английском: это юридический текст Apache-2.0.
-- Production-реализации сейчас есть у общей инфраструктуры (регистрация
-  `NpgsqlDataSource` в `Anonymizer.Infrastructure`), health-check/хоста
-  `Anonymizer.Web.Api`, доменного ядра `Anonymization` с общими
-  `Result`/`OperationError` и среза `Application/ScanText` в ветке T-0009.
-  Остальные модули, хосты, обработчики CQRS и README модулей ещё предстоит
-  создать по целевому дереву.
+</details>

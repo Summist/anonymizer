@@ -19,7 +19,7 @@
 | [RUNBOOKS.md](RUNBOOKS.md) | Процедуры инцидентов |
 | [ADR-0000](decisions/ADR-0000-current-solution.md) | Базовый снимок крупных организационных и архитектурных решений |
 | [ADR-0001](decisions/ADR-0001-postgres-infrastructure.md) | Исторический: инфраструктурный проект PostgreSQL и транзакционные примитивы; сохраняет выбор Testcontainers и PostgreSQL 18 |
-| [ADR-0003](decisions/ADR-0003-anonymization-domain.md) | Доменное ядро Anonymization, стенд замеров и границы T-0008 |
+| [ADR-0003](decisions/ADR-0003-anonymization-domain.md) | Доменные типы Anonymization, общие результаты и замеры выделений памяти |
 
 ## Источник истины
 
