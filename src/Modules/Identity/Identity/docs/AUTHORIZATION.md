@@ -15,6 +15,11 @@
 | `CreateUser` | команда | `[RequirePermission(IdentityPermissions.Users.Create)]` | `IPipeline<CreateUserCommand, Result<CreateUserResult, PipelineError>>` | `CreateUserCommandValidator` |
 | `GetCurrentUser` | запрос | `[RequireAuthentication]` | `IPipeline<GetCurrentUserQuery, Result<GetCurrentUserResult, PipelineError>>` | нет, `ValidationDecorator` отсутствует |
 
+Для `Setup` атрибут `[AllowAnonymous]` допускает вызов без сессии.
+`InitialSetupService` отдельно проверяет [одноразовый секрет](../README.md#одноразовый-секрет-первичной-настройки).
+Это условие создания первого администратора. При отказе возвращается
+`InitialSetupFailed(InvalidSetupSecret)` в бизнес-результате.
+
 [Регистрация модуля](../Infrastructure/DependencyInjection/IdentityServiceCollectionExtensions.cs)
 использует `AddValidatedCommandPipeline` для команд и `AddQueryPipeline` для
 чтения профиля. При добавлении сценария задайте атрибут на самом типе.

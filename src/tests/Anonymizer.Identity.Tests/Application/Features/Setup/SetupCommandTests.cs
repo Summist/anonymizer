@@ -82,7 +82,8 @@ public sealed class SetupCommandTests
             "super-secret-password",
             "Иван",
             "Иванов",
-            "Иванович");
+            "Иванович",
+            setupSecret: "private-setup-value");
 
         // Получаем строку, которая может попасть в лог или сообщение об ошибке.
         string text = command.ToString();
@@ -91,6 +92,7 @@ public sealed class SetupCommandTests
         Assert.Equal(nameof(SetupCommand), text);
         Assert.DoesNotContain("admin@example.test", text);
         Assert.DoesNotContain("super-secret-password", text);
+        Assert.DoesNotContain("private-setup-value", text);
         Assert.DoesNotContain("Иванов", text);
     }
 }

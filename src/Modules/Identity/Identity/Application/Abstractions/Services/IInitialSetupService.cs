@@ -3,13 +3,13 @@ using Anonymizer.Identity.Domain.Users;
 namespace Anonymizer.Identity.Application.Abstractions.Services;
 
 /// <summary>
-/// Атомарно создаёт первого администратора, только пока в системе нет пользователей.
+/// Атомарно создаёт первого администратора по одноразовому секрету первичной настройки.
 /// </summary>
 /// <remarks>
 /// Порт отделяет сценарий первичной настройки от <c>UserManager</c> и EF Core.<br/>
 /// Реализация в инфраструктуре Identity сама открывает EF-транзакцию на <c>IdentityDbContext</c><br/>
 /// и владеет её границей: берёт <c>LOCK TABLE identity.users IN EXCLUSIVE MODE</c>, проверяет<br/>
-/// отсутствие пользователей, создаёт администратора через <c>UserManager</c>, назначает роль<br/>
+/// отсутствие пользователей, ставит отметку настройки, создаёт администратора и назначает роль<br/>
 /// <c>Admin</c> и сохраняет изменения. Коммит выполняется только после успешного создания<br/>
 /// и назначения роли; при ожидаемом отказе, исключении или отмене транзакция откатывается.<br/>
 /// Блокировка гарантирует, что при одновременных вызовах администратор будет создан ровно один раз.
@@ -17,7 +17,7 @@ namespace Anonymizer.Identity.Application.Abstractions.Services;
 public interface IInitialSetupService
 {
     /// <summary>
-    /// Создаёт первого администратора, если таблица пользователей пуста.
+    /// Проверяет секрет и создаёт первого администратора при отсутствии пользователей и отметки настройки.
     /// </summary>
     /// <param name="email">Email администратора; обрезается по краям и используется как имя входа.</param>
     /// <param name="username">Username администратора; обрезается по краям и проверяется по правилам.</param>
@@ -29,11 +29,12 @@ public interface IInitialSetupService
     /// <param name="patronymic">
     /// Отчество администратора или <see langword="null"/>; пробельная строка становится <see langword="null"/>.
     /// </param>
+    /// <param name="setupSecret">Секрет настройки без нормализации. Отсутствие значения означает отказ.</param>
     /// <param name="createdAtUtc">Момент создания учётной записи в UTC.</param>
     /// <param name="cancellationToken">Токен отмены операции.</param>
     /// <returns>
     /// <see cref="InitialSetupResult"/>: созданный администратор с назначенной ролью <c>Admin</c>,<br/>
-    /// <see cref="SetupAlreadyInitialized"/>, если пользователи уже существуют,<br/>
+    /// <see cref="SetupAlreadyInitialized"/>, если настройка завершена или уже существуют пользователи,<br/>
     /// или <see cref="InitialSetupFailed"/> с причиной ожидаемого отказа.
     /// </returns>
     /// <remarks>
@@ -53,6 +54,7 @@ public interface IInitialSetupService
         string firstName,
         string lastName,
         string? patronymic,
+        string? setupSecret,
         DateTimeOffset createdAtUtc,
         CancellationToken cancellationToken);
 }
@@ -62,18 +64,18 @@ public interface IInitialSetupService
 /// </summary>
 /// <remarks>
 /// Успешный исход содержит созданную доменную учётную запись <see cref="User"/>;<br/>
-/// если пользователи уже существуют, возвращается <see cref="SetupAlreadyInitialized"/>;<br/>
-/// ожидаемый отказ <c>UserManager</c> или доменной проверки профиля даёт <see cref="InitialSetupFailed"/><br/>
+/// при повторной настройке возвращается <see cref="SetupAlreadyInitialized"/>.<br/>
+/// Отказ проверки секрета, <c>UserManager</c> или доменной проверки профиля даёт <see cref="InitialSetupFailed"/><br/>
 /// с причиной из <see cref="InitialSetupFailureReason"/>.<br/>
 /// Тип объявлен <see langword="readonly"/>: синтезируемая компилятором структура не изменяется после создания.
 /// </remarks>
 public readonly union InitialSetupResult(User, SetupAlreadyInitialized, InitialSetupFailed);
 
 /// <summary>
-/// Указывает, что первичная настройка уже завершена и первый администратор существует.
+/// Указывает, что первичная настройка уже завершена или в системе есть пользователи.
 /// </summary>
 /// <remarks>
-/// Исход возвращается, когда к моменту выполнения setup в таблице пользователей уже есть записи.
+/// Удаление всех пользователей не снимает отметку о завершённой настройке.
 /// </remarks>
 public sealed record SetupAlreadyInitialized;
 
@@ -83,8 +85,8 @@ public sealed record SetupAlreadyInitialized;
 /// <param name="Reason">Причина отказа без персональных данных и деталей инфраструктуры.</param>
 /// <remarks>
 /// Вариант результата <see cref="InitialSetupResult"/> и результата команды <c>SetupResult</c><br/>
-/// для ошибок <c>UserManager</c> и доменной проверки профиля, которые не являются неожиданным сбоем БД.<br/>
-/// Транзакция сервиса при этом откатывается, а созданный внутри неё пользователь не сохраняется.
+/// для отказов проверки секрета, <c>UserManager</c> и доменной проверки профиля.<br/>
+/// Если транзакция уже начата, она откатывается вместе с отметкой настройки.
 /// </remarks>
 public sealed record InitialSetupFailed(InitialSetupFailureReason Reason);
 
@@ -130,5 +132,10 @@ public enum InitialSetupFailureReason
     /// <summary>
     /// Отчество не прошло доменную проверку длины или символов.
     /// </summary>
-    InvalidPatronymic = 7
+    InvalidPatronymic = 7,
+
+    /// <summary>
+    /// Не удалось подтвердить секрет настройки. Причины со стороны сервера и вызывающего не различаются.
+    /// </summary>
+    InvalidSetupSecret = 8
 }

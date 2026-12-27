@@ -441,9 +441,10 @@ Microsoft.AspNetCore.App` только ради DI-контейнера; product
 
 ### Остальные интеграционные тесты Identity
 
-- `Identity/IdentityInitialSetupTests`: первый администратор, реальные роли,
-  хеш пароля, откаты, гонка и повтор; анонимный `Setup` с невалидным вводом
-  теперь возвращает `PipelineError.ValidationFailed`.
+- `Identity/IdentityInitialSetupTests` проверяет секрет, создание администратора,
+  роль, хеш пароля, откаты, гонку и запрет повтора даже после удаления всех
+  пользователей. Ошибки полей возвращаются как `PipelineError.ValidationFailed`.
+  `IdentityDatabaseTests` проверяет отметку настройки в новой и обновлённой базе.
 - `Identity/IdentityRegistrationTests`: `Register` до setup/после setup,
   активный пользователь с ролью `User` без сессии, дубли, отсутствие роли
   `User`.

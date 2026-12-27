@@ -35,7 +35,9 @@ HTTP-обработчик аутентификации, cookie, middleware и э
 проверки `Users.CreateAdmin`, см. [AUTHORIZATION.md](AUTHORIZATION.md))
 передаёт команду в прикладной порт
    (`IInitialSetupService` или `IUserRegistrationService`).
-3. Инфраструктурный сервис создаёт доменного `User` через `User.Create`
+3. Только для `Setup` сервис сначала проверяет [секрет настройки](../README.md#одноразовый-секрет-первичной-настройки)
+   и в транзакции резервирует единственную отметку `identity.setup_completion`.
+   Затем инфраструктурный сервис создаёт доменного `User` через `User.Create`
    (профиль, но не пароль) и вызывает `UserAccountWriter.CreateAsync(user, password, role, ct)`.
 4. `UserAccountWriter` вызывает `UserManager<User>.CreateAsync(user, password)`.
    `UserManager` проверяет username и пароль по настроенным опциям Identity,
@@ -72,7 +74,13 @@ sequenceDiagram
     participant RoleManager as Роль и identity.user_roles
     participant DB as PostgreSQL
     Handler->>Service: запись учётной записи
+    opt Setup
+        Service->>Service: проверка секрета до обращения к базе
+    end
     Service->>DB: BEGIN, при необходимости блокировки
+    opt Setup
+        Service->>DB: вставка единственной отметки при отсутствии пользователей
+    end
     Service->>Service: User.Create, профиль без пароля
     Service->>Writer: CreateAsync(user, password, role, ct)
     Writer->>Manager: CreateAsync(user, password)

@@ -44,12 +44,12 @@ public sealed class SetupCommandHandler : ICommandHandler<SetupCommand, SetupRes
     /// <summary>
     /// Асинхронно выполняет первичную настройку и создаёт первого администратора.
     /// </summary>
-    /// <param name="command">Команда с email и паролем будущего администратора.</param>
+    /// <param name="command">Команда с секретом настройки и данными будущего администратора.</param>
     /// <param name="cancellationToken">Токен отмены операции.</param>
     /// <returns>
     /// <see cref="UserDto"/> созданного администратора, <see cref="SetupAlreadyInitialized"/> при уже существующих пользователях<br/>
     /// или <see cref="InitialSetupFailed"/> при ожидаемом отказе сервиса.<br/>
-    /// Отказ содержит причину: недопустимые email, username или ФИО либо ошибку <c>UserManager</c>.
+    /// Отказ сообщает об отклонённом секрете, недопустимом профиле или ошибке <c>UserManager</c>.
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="command"/> равен <see langword="null"/>.</exception>
     /// <exception cref="OperationCanceledException">
@@ -75,6 +75,7 @@ public sealed class SetupCommandHandler : ICommandHandler<SetupCommand, SetupRes
                 command.FirstName,
                 command.LastName,
                 command.Patronymic,
+                command.SetupSecret,
                 createdAtUtc,
                 cancellationToken)
             .ConfigureAwait(false);

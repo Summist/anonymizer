@@ -135,7 +135,8 @@ Identity-эндпоинты (их нет) и не описаны здесь по
   вызывает его и читает внешний `Result`: ветка `PipelineError`
   (`ValidationFailed`, `Unauthenticated`, `Forbidden`) либо успешная ветка с
   бизнес-результатом; бизнес-исход проверяет сам тест. `SetupAsync` создаёт администратора
-  `owner@example.test`, `LoginAsync` выполняет вход с валидными данными.
+  `owner@example.test` с отдельным случайным секретом для тестовой базы.
+  `LoginAsync` выполняет вход с валидными данными.
 - `IdentityRegistrationTestBase` добавляет scoped `Caller` и регистрирует
   его как `ICurrentUser`; `CreateScope(callerId)` задаёт вызывающего,
   `ExecuteAsync` выполняет команду в отдельной области, при необходимости
@@ -156,6 +157,18 @@ Identity-эндпоинты (их нет) и не описаны здесь по
   административных сценариев — `Role`) и очищает `HttpContext` в `finally`. Это не
   HTTP-обработчик аутентификации, а проверка адаптера `CurrentUser` и
   сценариев на реальной БД.
+
+## Одноразовая настройка
+
+- `IdentityServiceCollectionExtensionsTests.SetupPipeline_UnverifiedSecret_RejectsBeforeDatabaseAccess`
+  проверяет отсутствие конфигурации, пустые, неверные и несовпадающие значения,
+  регистр и пробелы. Все случаи дают `InvalidSetupSecret` до соединения с БД.
+- `IdentityInitialSetupTests.SetupPipeline_MissingSecret_RejectsWithoutCreatingAdministrator`
+  проверяет отказ через конвейер и порт и последующий успех с верным секретом.
+- `TryCreateAdministratorAsync_AfterUsersDeletedAndProviderRecreated_RejectsReplay`
+  проверяет постоянную отметку после удаления пользователей и пересоздания модуля.
+- `IdentityDatabaseTests` проверяет пустую таблицу отметок в новой базе и одну
+  строку после обновления старой базы с пользователем.
 
 ## Конкурентные сценарии, блокировки и изоляция
 
