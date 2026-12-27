@@ -6,37 +6,12 @@ namespace Anonymizer.BuildingBlocks.Authorization;
 /// Строит неизменяемую политику авторизации по атрибутам конкретного типа команды или запроса.
 /// </summary>
 /// <remarks>
-/// Resolver читает только атрибуты, объявленные непосредственно на запрашиваемом типе: атрибуты базовых<br/>
-/// классов и интерфейсов не наследуются. Результат построения кешируется по <see cref="Type"/> в одном<br/>
-/// статическом кеше для всех экземпляров, <see cref="Default"/> и всех регистраций конвейеров. Решения<br/>
-/// по конкретному пользователю не кешируются и не хранятся в resolver-е. Отсутствие правила, конфликт<br/>
-/// <see cref="AllowAnonymousAttribute"/> с ограничивающими атрибутами и пустое или пробельное имя разрешения<br/>
-/// отклоняются <see cref="InvalidOperationException"/>: невалидные метаданные никогда не разрешают доступ.<br/>
-/// Экземпляр не хранит пользовательского состояния и может использоваться как singleton.
+/// Атрибуты базовых классов и интерфейсов не наследуются. Для каждого типа запроса хранится
+/// только политика, решения по конкретным пользователям в кеш не попадают.
 /// </remarks>
-public sealed class AuthorizationPolicyResolver
+public static class AuthorizationPolicyResolver
 {
-    private static readonly ConcurrentDictionary<Type, AuthorizationPolicy> _sharedPolicies = new();
-
-    private readonly ConcurrentDictionary<Type, AuthorizationPolicy> _policies;
-
-    /// <summary>
-    /// Возвращает общий экземпляр resolver-а для вызовов из DI и статической регистрации.
-    /// </summary>
-    /// <remarks>
-    /// Все экземпляры <see cref="AuthorizationPolicyResolver"/> используют один статический кеш метаданных,<br/>
-    /// поэтому <see cref="Default"/> и новый экземпляр возвращают одинаковую политику для одного типа.
-    /// </remarks>
-    public static AuthorizationPolicyResolver Default { get; } = new();
-
-    /// <summary>
-    /// Создаёт экземпляр resolver-а, использующий общий статический кеш метаданных.
-    /// </summary>
-    public AuthorizationPolicyResolver()
-    {
-        // Экземпляр ссылается на общий кеш: разные регистрации DI не должны строить собственные копии политик.
-        _policies = _sharedPolicies;
-    }
+    private static readonly ConcurrentDictionary<Type, AuthorizationPolicy> _policies = new();
 
     /// <summary>
     /// Возвращает политику авторизации для объявленного типа команды или запроса.
@@ -47,7 +22,7 @@ public sealed class AuthorizationPolicyResolver
     /// На типе нет атрибутов авторизации, атрибут <see cref="AllowAnonymousAttribute"/> сочетается с ограничивающими<br/>
     /// атрибутами или имя разрешения в <see cref="RequirePermissionAttribute"/> пустое либо пробельное.
     /// </exception>
-    public AuthorizationPolicy Resolve<TRequest>()
+    public static AuthorizationPolicy Resolve<TRequest>()
     {
         // Политика определяется объявленным типом запроса, а не экземпляром и не атрибутами базового типа.
         return Resolve(typeof(TRequest));
@@ -63,12 +38,12 @@ public sealed class AuthorizationPolicyResolver
     /// На типе нет атрибутов авторизации, атрибут <see cref="AllowAnonymousAttribute"/> сочетается с ограничивающими<br/>
     /// атрибутами или имя разрешения в <see cref="RequirePermissionAttribute"/> пустое либо пробельное.
     /// </exception>
-    public AuthorizationPolicy Resolve(Type requestType)
+    public static AuthorizationPolicy Resolve(Type requestType)
     {
         // Проверяем аргумент до обращения к кешу, чтобы ошибка вызова не маскировалась отсутствием политики.
         ArgumentNullException.ThrowIfNull(requestType);
 
-        // Метаданные типа неизменяемы во время жизни процесса: политика строится один раз для всех регистраций.
+        // Для всех регистраций одного типа используем одну опубликованную политику.
         return _policies.GetOrAdd(requestType, BuildPolicy);
     }
 

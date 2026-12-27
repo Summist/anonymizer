@@ -609,9 +609,15 @@ public sealed class PipelineServiceCollectionExtensionsTests
         IPipeline<DerivedProtectedCommand, Result<SampleResult, PipelineError>> contravariantBase = basePipeline;
         Assert.NotSame(basePipeline, derivedPipeline);
 
-        // Базовая анонимная команда выполняется без обращения к checker-у, даже через контравариантную ссылку.
-        Result<SampleResult, PipelineError> baseResult = await contravariantBase.ExecuteAsync(
-            new DerivedProtectedCommand("базовое значение"),
+        // Несовпадение с зарегистрированным типом отклоняется до выбора политики и вызова обработчика.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => contravariantBase.ExecuteAsync(
+            new DerivedProtectedCommand("производная команда"), CancellationToken.None));
+        Assert.Empty(trace.Events);
+        Assert.Empty(checker.Calls);
+
+        // Зарегистрированный базовый тип по-прежнему выполняется по собственной анонимной политике.
+        Result<SampleResult, PipelineError> baseResult = await basePipeline.ExecuteAsync(
+            new BaseSampleCommand("базовое значение"),
             CancellationToken.None);
         SampleResult baseBusiness = Assert.IsType<SampleResult>(baseResult.Value);
         SampleResult.Accepted baseAccepted = Assert.IsType<SampleResult.Accepted>(baseBusiness.Value);

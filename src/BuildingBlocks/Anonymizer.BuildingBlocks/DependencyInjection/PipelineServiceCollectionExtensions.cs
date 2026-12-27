@@ -40,7 +40,7 @@ public static class PipelineServiceCollectionExtensions
     /// Метаданные авторизации команды отсутствуют или невалидны, либо для команды или типа обработчика уже зарегистрирован несовместимый конвейер или публичный контракт обработчика.
     /// </exception>
     /// <remarks>
-    /// Политика строится через <see cref="AuthorizationPolicyResolver.Default"/> до изменения коллекции, поэтому ошибка метаданных<br/>
+    /// Политика строится через <see cref="AuthorizationPolicyResolver"/> до изменения коллекции, поэтому ошибка метаданных<br/>
     /// обнаруживается при регистрации. Анонимная политика не требует регистрации <see cref="IPermissionChecker"/>; для защищённой<br/>
     /// отсутствие зарегистрированного checker-а даёт <see cref="InvalidOperationException"/> при разрешении конвейера.
     /// </remarks>
@@ -56,7 +56,7 @@ public static class PipelineServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         // Строим политику один раз при регистрации: невалидные или отсутствующие метаданные не меняют коллекцию.
-        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<TCommand>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<TCommand>();
 
         // Регистрируем keyed-обработчик только после успешной проверки всех конфликтов.
         object handlerKey = RegisterHandler<TCommand, TResult, THandler>(
@@ -99,7 +99,7 @@ public static class PipelineServiceCollectionExtensions
     /// Метаданные авторизации запроса отсутствуют или невалидны, либо для запроса или типа обработчика уже зарегистрирован несовместимый конвейер или публичный контракт обработчика.
     /// </exception>
     /// <remarks>
-    /// Политика строится через <see cref="AuthorizationPolicyResolver.Default"/> до изменения коллекции, поэтому ошибка метаданных<br/>
+    /// Политика строится через <see cref="AuthorizationPolicyResolver"/> до изменения коллекции, поэтому ошибка метаданных<br/>
     /// обнаруживается при регистрации. Анонимная политика не требует регистрации <see cref="IPermissionChecker"/>; для защищённой<br/>
     /// отсутствие зарегистрированного checker-а даёт <see cref="InvalidOperationException"/> при разрешении конвейера.
     /// </remarks>
@@ -115,7 +115,7 @@ public static class PipelineServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         // Строим политику один раз при регистрации: невалидные или отсутствующие метаданные не меняют коллекцию.
-        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<TQuery>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<TQuery>();
 
         // Регистрируем keyed-обработчик только после успешной проверки всех конфликтов.
         object handlerKey = RegisterHandler<TQuery, TResult, THandler>(
@@ -178,7 +178,7 @@ public static class PipelineServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         // Строим политику один раз при регистрации до регистрации handler-а и валидатора.
-        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<TCommand>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<TCommand>();
 
         // Регистрируем внутренний обработчик только после успешной проверки всех конфликтов.
         object handlerKey = RegisterHandler<TCommand, TResult, THandler>(
@@ -248,7 +248,7 @@ public static class PipelineServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         // Строим политику один раз при регистрации до регистрации handler-а и валидатора.
-        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<TQuery>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<TQuery>();
 
         // Регистрируем внутренний обработчик только после успешной проверки всех конфликтов.
         object handlerKey = RegisterHandler<TQuery, TResult, THandler>(

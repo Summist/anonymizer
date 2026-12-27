@@ -17,9 +17,8 @@ public sealed class AuthorizationPolicyResolverTests
     [Fact]
     public void Resolve_AllowAnonymousAttribute_ReturnsAnonymousPolicyWithoutAuthentication()
     {
-        // Создаём resolver и запрашиваем политику явно анонимной команды.
-        var resolver = new AuthorizationPolicyResolver();
-        AuthorizationPolicy policy = resolver.Resolve<AnonymousRequest>();
+        // Запрашиваем политику явно анонимной команды.
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<AnonymousRequest>();
 
         // Анонимная политика не требует ни личности, ни разрешений и представлена общим неизменяемым экземпляром.
         Assert.Same(AuthorizationPolicy.Anonymous, policy);
@@ -34,9 +33,8 @@ public sealed class AuthorizationPolicyResolverTests
     [Fact]
     public void Resolve_RequireAuthenticationAttribute_ReturnsAuthenticatedPolicyWithoutPermissions()
     {
-        // Создаём resolver и запрашиваем политику команды, требующей только вход.
-        var resolver = new AuthorizationPolicyResolver();
-        AuthorizationPolicy policy = resolver.Resolve<AuthenticatedRequest>();
+        // Запрашиваем политику команды, требующей только вход.
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<AuthenticatedRequest>();
 
         // Политика не анонимна, требует аутентификацию и не добавляет системных разрешений.
         Assert.Same(AuthorizationPolicy.Authenticated, policy);
@@ -52,8 +50,7 @@ public sealed class AuthorizationPolicyResolverTests
     public void Resolve_SingleRequirePermission_RequiresAuthenticationAndListedPermission()
     {
         // Разрешение без отдельного [RequireAuthentication] всё равно подразумевает подтверждённую личность.
-        var resolver = new AuthorizationPolicyResolver();
-        AuthorizationPolicy policy = resolver.Resolve<ReadDocumentsRequest>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ReadDocumentsRequest>();
 
         // Политика не анонимна, требует вход и содержит ровно одно объявленное разрешение.
         Assert.False(policy.IsAnonymous);
@@ -69,8 +66,7 @@ public sealed class AuthorizationPolicyResolverTests
     public void Resolve_MultipleRequirePermissions_RequiresAuthenticationAndAllListedPermissions()
     {
         // Повторение атрибута на одном типе не должно оставлять только последнее или первое разрешение.
-        var resolver = new AuthorizationPolicyResolver();
-        AuthorizationPolicy policy = resolver.Resolve<ExportDocumentsRequest>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ExportDocumentsRequest>();
 
         // Обязательны аутентификация и оба разрешения в порядке объявления.
         Assert.False(policy.IsAnonymous);
@@ -88,8 +84,7 @@ public sealed class AuthorizationPolicyResolverTests
     public void Resolve_RequireAuthenticationWithRequirePermission_ReturnsPermissionPolicy()
     {
         // [RequireAuthentication] совместим с [RequirePermission]: оба требования не противоречат друг другу.
-        var resolver = new AuthorizationPolicyResolver();
-        AuthorizationPolicy policy = resolver.Resolve<AuthenticatedWithPermissionRequest>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<AuthenticatedWithPermissionRequest>();
 
         // Избыточное требование входа не отменяет разрешение и не делает политику анонимной.
         Assert.False(policy.IsAnonymous);
@@ -104,10 +99,9 @@ public sealed class AuthorizationPolicyResolverTests
     public void Resolve_NoAuthorizationAttributes_ThrowsInvalidOperationExceptionWithExplicitReason()
     {
         // Тип без атрибутов не получает доступ по умолчанию.
-        var resolver = new AuthorizationPolicyResolver();
 
         InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
-            () => resolver.Resolve<UnmarkedRequest>());
+            () => AuthorizationPolicyResolver.Resolve<UnmarkedRequest>());
 
         // Сообщение называет тип и перечисляет допустимые способы явно объявить политику.
         Assert.Contains(nameof(UnmarkedRequest), exception.Message, StringComparison.Ordinal);
@@ -124,10 +118,9 @@ public sealed class AuthorizationPolicyResolverTests
     public void Resolve_UnrelatedAttributeOnly_ThrowsInvalidOperationException()
     {
         // Resolver читает только атрибуты авторизации и игнорирует остальные метаданные типа.
-        var resolver = new AuthorizationPolicyResolver();
 
         InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
-            () => resolver.Resolve<UnrelatedAttributeRequest>());
+            () => AuthorizationPolicyResolver.Resolve<UnrelatedAttributeRequest>());
 
         // Тип по-прежнему считается не имеющим политики и получает отказ по умолчанию.
         Assert.Contains(nameof(UnrelatedAttributeRequest), exception.Message, StringComparison.Ordinal);
@@ -141,10 +134,9 @@ public sealed class AuthorizationPolicyResolverTests
     public void Resolve_AllowAnonymousWithRequireAuthentication_ThrowsInvalidOperationException()
     {
         // Взаимоисключающие требования нельзя трактовать в пользу анонимного доступа.
-        var resolver = new AuthorizationPolicyResolver();
 
         InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
-            () => resolver.Resolve<AnonymousAndAuthenticatedRequest>());
+            () => AuthorizationPolicyResolver.Resolve<AnonymousAndAuthenticatedRequest>());
 
         // Сообщение называет тип и оба конфликтующих атрибута.
         Assert.Contains(nameof(AnonymousAndAuthenticatedRequest), exception.Message, StringComparison.Ordinal);
@@ -159,10 +151,9 @@ public sealed class AuthorizationPolicyResolverTests
     public void Resolve_AllowAnonymousWithRequirePermission_ThrowsInvalidOperationException()
     {
         // Анонимный доступ не может одновременно требовать системное разрешение.
-        var resolver = new AuthorizationPolicyResolver();
 
         InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
-            () => resolver.Resolve<AnonymousAndPermissionRequest>());
+            () => AuthorizationPolicyResolver.Resolve<AnonymousAndPermissionRequest>());
 
         // Сообщение называет тип и оба конфликтующих атрибута.
         Assert.Contains(nameof(AnonymousAndPermissionRequest), exception.Message, StringComparison.Ordinal);
@@ -177,10 +168,9 @@ public sealed class AuthorizationPolicyResolverTests
     public void Resolve_AllowAnonymousWithAllRestrictions_ThrowsInvalidOperationException()
     {
         // Проверяем полный набор конфликтующих атрибутов, а не только первую найденную пару.
-        var resolver = new AuthorizationPolicyResolver();
 
         InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
-            () => resolver.Resolve<AnonymousAndAllRestrictionsRequest>());
+            () => AuthorizationPolicyResolver.Resolve<AnonymousAndAllRestrictionsRequest>());
 
         // Сообщение перечисляет оба ограничивающих атрибута и не открывает анонимный доступ.
         Assert.Contains(nameof(AnonymousAndAllRestrictionsRequest), exception.Message, StringComparison.Ordinal);
@@ -201,10 +191,9 @@ public sealed class AuthorizationPolicyResolverTests
     public void Resolve_EmptyOrWhitespacePermission_ThrowsInvalidOperationException(Type requestType)
     {
         // Недопустимое значение не должно трактоваться как отсутствие требования или разрешать анонимный доступ.
-        var resolver = new AuthorizationPolicyResolver();
 
         InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
-            () => resolver.Resolve(requestType));
+            () => AuthorizationPolicyResolver.Resolve(requestType));
 
         // Сообщение указывает тип и проблемный атрибут, не раскрывая остальные разрешения.
         Assert.Contains(requestType.Name, exception.Message, StringComparison.Ordinal);
@@ -219,10 +208,9 @@ public sealed class AuthorizationPolicyResolverTests
     public void Resolve_DerivedTypeWithoutOwnAttributes_ThrowsDespiteAnonymousBase()
     {
         // Анонимный доступ базового типа не наследуется: наследник без собственной политики запрещён по умолчанию.
-        var resolver = new AuthorizationPolicyResolver();
 
         InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
-            () => resolver.Resolve<UnmarkedDerivedRequest>());
+            () => AuthorizationPolicyResolver.Resolve<UnmarkedDerivedRequest>());
 
         // Сообщение относится к конкретному наследнику, а не к базовому типу.
         Assert.Contains(nameof(UnmarkedDerivedRequest), exception.Message, StringComparison.Ordinal);
@@ -236,10 +224,9 @@ public sealed class AuthorizationPolicyResolverTests
     public void Resolve_DerivedTypeWithoutOwnAttributes_ThrowsDespitePermissionBase()
     {
         // Разрешение базового типа не даёт наследнику доступ без собственного атрибута.
-        var resolver = new AuthorizationPolicyResolver();
 
         InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
-            () => resolver.Resolve<UnmarkedPermissionDerivedRequest>());
+            () => AuthorizationPolicyResolver.Resolve<UnmarkedPermissionDerivedRequest>());
 
         // Сообщение относится к конкретному наследнику, а не к базовому типу.
         Assert.Contains(nameof(UnmarkedPermissionDerivedRequest), exception.Message, StringComparison.Ordinal);
@@ -253,8 +240,7 @@ public sealed class AuthorizationPolicyResolverTests
     public void Resolve_DerivedTypeWithOwnPermission_IgnoresAnonymousBase()
     {
         // Метаданные читаются только с конкретного типа, поэтому атрибут базового класса не учитывается.
-        var resolver = new AuthorizationPolicyResolver();
-        AuthorizationPolicy policy = resolver.Resolve<PermissionDerivedRequest>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<PermissionDerivedRequest>();
 
         // Действует только требование разрешения, объявленное на наследнике.
         Assert.False(policy.IsAnonymous);
@@ -269,8 +255,7 @@ public sealed class AuthorizationPolicyResolverTests
     public void Resolve_DerivedTypeWithOwnPermission_DoesNotIncludeBasePermission()
     {
         // Разрешения базового и производного типов не объединяются.
-        var resolver = new AuthorizationPolicyResolver();
-        AuthorizationPolicy policy = resolver.Resolve<OwnPermissionDerivedRequest>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<OwnPermissionDerivedRequest>();
 
         // Наследник требует только собственное разрешение.
         Assert.Equal("Derived.Permission", Assert.Single(policy.RequiredPermissions));
@@ -284,32 +269,24 @@ public sealed class AuthorizationPolicyResolverTests
     public void Resolve_DerivedTypeWithExplicitAllowAnonymous_IgnoresAuthenticatedBase()
     {
         // Политика наследника строится только по его собственным метаданным.
-        var resolver = new AuthorizationPolicyResolver();
-        AuthorizationPolicy policy = resolver.Resolve<ExplicitAnonymousDerivedRequest>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ExplicitAnonymousDerivedRequest>();
 
         // Явно объявленный анонимный доступ наследника не отменяется атрибутом базового типа.
         Assert.Same(AuthorizationPolicy.Anonymous, policy);
     }
 
     /// <summary>
-    /// Проверяет, что разные экземпляры resolver-а и <see cref="AuthorizationPolicyResolver.Default"/> используют один кеш метаданных.
+    /// Проверяет, что обе перегрузки используют общий кеш метаданных.
     /// </summary>
     [Fact]
-    public void Resolve_SameTypeAcrossInstancesAndDefault_ReturnsSameCachedPolicy()
+    public void Resolve_SameTypeAcrossOverloads_ReturnsSameCachedPolicy()
     {
-        // Все экземпляры resolver-а и статический Default обязаны делить один кеш метаданных.
-        var firstResolver = new AuthorizationPolicyResolver();
-        var secondResolver = new AuthorizationPolicyResolver();
+        // Для одного типа зарегистрирована единственная неизменяемая политика.
+        AuthorizationPolicy fromFirst = AuthorizationPolicyResolver.Resolve<ExportDocumentsRequest>();
+        Type requestType = typeof(ExportDocumentsRequest);
+        AuthorizationPolicy fromTypeOverload = AuthorizationPolicyResolver.Resolve(requestType);
 
-        Type exportRequestType = typeof(ExportDocumentsRequest);
-        AuthorizationPolicy fromFirst = firstResolver.Resolve<ExportDocumentsRequest>();
-        AuthorizationPolicy fromSecond = secondResolver.Resolve<ExportDocumentsRequest>();
-        AuthorizationPolicy fromDefault = AuthorizationPolicyResolver.Default.Resolve<ExportDocumentsRequest>();
-        AuthorizationPolicy fromTypeOverload = secondResolver.Resolve(exportRequestType);
-
-        // Повторное разрешение возвращает тот же неизменяемый экземпляр политики независимо от способа вызова.
-        Assert.Same(fromFirst, fromSecond);
-        Assert.Same(fromFirst, fromDefault);
+        Assert.Same(fromFirst, AuthorizationPolicyResolver.Resolve<ExportDocumentsRequest>());
         Assert.Same(fromFirst, fromTypeOverload);
         Assert.Collection(
             fromFirst.RequiredPermissions,
@@ -324,12 +301,11 @@ public sealed class AuthorizationPolicyResolverTests
     public void Resolve_DifferentTypes_KeepsCachedPoliciesIndependent()
     {
         // Кеш индексируется по Type: политика одного типа не должна влиять на другой и смешиваться с ним.
-        var resolver = new AuthorizationPolicyResolver();
 
         Type readRequestType = typeof(ReadDocumentsRequest);
-        AuthorizationPolicy readPolicy = resolver.Resolve<ReadDocumentsRequest>();
-        AuthorizationPolicy exportPolicy = resolver.Resolve<ExportDocumentsRequest>();
-        AuthorizationPolicy repeatedReadPolicy = resolver.Resolve(readRequestType);
+        AuthorizationPolicy readPolicy = AuthorizationPolicyResolver.Resolve<ReadDocumentsRequest>();
+        AuthorizationPolicy exportPolicy = AuthorizationPolicyResolver.Resolve<ExportDocumentsRequest>();
+        AuthorizationPolicy repeatedReadPolicy = AuthorizationPolicyResolver.Resolve(readRequestType);
 
         // Разные типы получают разные политики со своими наборами разрешений.
         Assert.NotSame(readPolicy, exportPolicy);
@@ -348,13 +324,12 @@ public sealed class AuthorizationPolicyResolverTests
     public void Resolve_ConcurrentCallsForSameType_ReturnSingleCachedInstance()
     {
         // Одновременные вызовы из разных потоков не должны создавать разные политики для одного типа.
-        var resolver = new AuthorizationPolicyResolver();
         var policies = new AuthorizationPolicy[64];
 
         Parallel.For(
             0,
             policies.Length,
-            index => policies[index] = resolver.Resolve<ExportDocumentsRequest>());
+            index => policies[index] = AuthorizationPolicyResolver.Resolve<ExportDocumentsRequest>());
 
         // Все потоки получают один закешированный экземпляр.
         AuthorizationPolicy first = policies[0];
@@ -371,9 +346,8 @@ public sealed class AuthorizationPolicyResolverTests
     public void Resolve_NullType_ThrowsArgumentNullException()
     {
         // null вместо Type является ошибкой контракта вызова, а не отсутствием политики.
-        var resolver = new AuthorizationPolicyResolver();
 
-        ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() => resolver.Resolve(null!));
+        ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() => AuthorizationPolicyResolver.Resolve(null!));
 
         // Имя параметра указывает на тип запроса.
         Assert.Equal("requestType", exception.ParamName);

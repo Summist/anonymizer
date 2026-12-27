@@ -66,6 +66,9 @@ public sealed class AuthorizationDecorator<TRequest, TResult>
     /// частью результата следующего этапа.
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="request"/> равен <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// Фактический тип запроса отличается от типа, для которого зарегистрирована политика.
+    /// </exception>
     /// <exception cref="OperationCanceledException">
     /// Операция отменена через <paramref name="cancellationToken"/> до проверок, внутри checker-а или перед следующим этапом.
     /// </exception>
@@ -76,6 +79,13 @@ public sealed class AuthorizationDecorator<TRequest, TResult>
         // Проверяем контракт вызова и предотмену до любых обращений к checker-у и следующему этапу.
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
+
+        // Контравариантность интерфейса не должна переносить политику базового типа на другую операцию.
+        if (request.GetType() != typeof(TRequest))
+        {
+            throw new InvalidOperationException(
+                $"Для запроса типа '{request.GetType().Name}' требуется собственный конвейер вместо '{typeof(TRequest).Name}'.");
+        }
 
         // Анонимная политика не зависит от checker-а: он может отсутствовать и не вызывается.
         if (!_policy.IsAnonymous)

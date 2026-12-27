@@ -18,7 +18,7 @@ public sealed class AuthorizationDecoratorTests
     public void Constructor_NullNext_ThrowsArgumentNullException()
     {
         // Берём анонимную политику, для которой отсутствие checker допустимо, чтобы проверить именно аргумент next.
-        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<SampleCommand>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<SampleCommand>();
 
         // Отсутствие следующего этапа — ошибка контракта вызова.
         ArgumentNullException exception = Assert.Throws<ArgumentNullException>(
@@ -50,7 +50,7 @@ public sealed class AuthorizationDecoratorTests
     public void Constructor_ProtectedAuthenticationPolicyWithNullChecker_ThrowsInvalidOperationException()
     {
         // Политика [RequireAuthentication] требует проверки личности, поэтому null checker — ошибка конфигурации.
-        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<AuthenticatedCommand>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<AuthenticatedCommand>();
         var next = new RecordingPipeline<AuthenticatedCommand, Result<SampleResult, PipelineError>>(
             (_, _) => throw new Xunit.Sdk.XunitException("Следующий этап не должен вызываться."));
 
@@ -69,7 +69,7 @@ public sealed class AuthorizationDecoratorTests
     public void Constructor_ProtectedPermissionPolicyWithNullChecker_ThrowsInvalidOperationException()
     {
         // Политика [RequirePermission] также неанонимна и не может выполняться без checker-а.
-        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<ReadDocumentsCommand>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ReadDocumentsCommand>();
         var next = new RecordingPipeline<ReadDocumentsCommand, Result<SampleResult, PipelineError>>(
             (_, _) => throw new Xunit.Sdk.XunitException("Следующий этап не должен вызываться."));
 
@@ -88,7 +88,7 @@ public sealed class AuthorizationDecoratorTests
     public async Task ExecuteAsync_AnonymousPolicyWithNullChecker_CallsNextOnceWithSameRequestAndToken()
     {
         // Анонимная операция не должна зависеть от IPermissionChecker.
-        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<SampleCommand>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<SampleCommand>();
         SampleResult businessResult = new SampleResult.Accepted("анонимно");
         var request = new SampleCommand("значение");
         using var cancellation = new CancellationTokenSource();
@@ -114,7 +114,7 @@ public sealed class AuthorizationDecoratorTests
     public async Task ExecuteAsync_AnonymousPolicyWithUnauthenticatedChecker_IgnoresCheckerAndCallsNext()
     {
         // Даже неаутентифицированный checker не должен влиять на явно анонимную политику.
-        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<SampleCommand>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<SampleCommand>();
         var checker = new FakePermissionChecker(false);
         var next = new RecordingPipeline<SampleCommand, Result<SampleResult, PipelineError>>(
             (_, _) => Task.FromResult(AcceptedOuter("анонимно")));
@@ -137,7 +137,7 @@ public sealed class AuthorizationDecoratorTests
     public async Task ExecuteAsync_RequireAuthenticationAndUnauthenticated_ReturnsUnauthenticatedWithoutCallingNext()
     {
         // Проверяем политику [RequireAuthentication] с неаутентифицированным checker-ом.
-        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<AuthenticatedCommand>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<AuthenticatedCommand>();
         var checker = new FakePermissionChecker(false);
         var next = new RecordingPipeline<AuthenticatedCommand, Result<SampleResult, PipelineError>>(
             (_, _) => throw new Xunit.Sdk.XunitException("Следующий этап не должен вызываться."));
@@ -160,7 +160,7 @@ public sealed class AuthorizationDecoratorTests
     public async Task ExecuteAsync_RequireAuthenticationAndAuthenticated_CallsNextOnceWithoutPermissionChecks()
     {
         // Политика [RequireAuthentication] не содержит разрешений, поэтому HasPermission не вызывается.
-        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<AuthenticatedCommand>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<AuthenticatedCommand>();
         var checker = new FakePermissionChecker(true);
         var next = new RecordingPipeline<AuthenticatedCommand, Result<SampleResult, PipelineError>>(
             (_, _) => Task.FromResult(AcceptedOuter("доступно")));
@@ -183,7 +183,7 @@ public sealed class AuthorizationDecoratorTests
     public async Task ExecuteAsync_RequirePermissionAndUnauthenticated_ReturnsUnauthenticatedWithoutPermissionCheckOrNext()
     {
         // Даже назначенное разрешение не помогает неаутентифицированному пользователю: сначала проверяется личность.
-        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<ReadDocumentsCommand>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ReadDocumentsCommand>();
         var checker = new FakePermissionChecker(false, "Documents.Read");
         var next = new RecordingPipeline<ReadDocumentsCommand, Result<SampleResult, PipelineError>>(
             (_, _) => throw new Xunit.Sdk.XunitException("Следующий этап не должен вызываться."));
@@ -206,7 +206,7 @@ public sealed class AuthorizationDecoratorTests
     public async Task ExecuteAsync_RequirePermissionAndMissingPermission_ReturnsForbiddenWithoutCallingNext()
     {
         // Пользователь аутентифицирован, но требуемое разрешение не назначено.
-        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<ReadDocumentsCommand>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ReadDocumentsCommand>();
         var checker = new FakePermissionChecker(true);
         var next = new RecordingPipeline<ReadDocumentsCommand, Result<SampleResult, PipelineError>>(
             (_, _) => throw new Xunit.Sdk.XunitException("Следующий этап не должен вызываться."));
@@ -229,7 +229,7 @@ public sealed class AuthorizationDecoratorTests
     public async Task ExecuteAsync_RequirePermissionAndGrantedPermission_CallsNextOnceWithSameRequestAndToken()
     {
         // Назначаем ровно требуемое разрешение и передаём отдельный токен отмены.
-        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<ReadDocumentsCommand>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ReadDocumentsCommand>();
         var checker = new FakePermissionChecker(true, "Documents.Read");
         SampleResult businessResult = new SampleResult.Accepted("прочитано");
         var request = new ReadDocumentsCommand("значение");
@@ -257,7 +257,7 @@ public sealed class AuthorizationDecoratorTests
     public async Task ExecuteAsync_MultiplePermissionsAndOneMissing_ReturnsForbiddenWithoutCallingNext()
     {
         // Назначено только первое разрешение: второе обязательно и должно привести к отказу.
-        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<ExportDocumentsCommand>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ExportDocumentsCommand>();
         var checker = new FakePermissionChecker(true, "Documents.Read");
         var next = new RecordingPipeline<ExportDocumentsCommand, Result<SampleResult, PipelineError>>(
             (_, _) => throw new Xunit.Sdk.XunitException("Следующий этап не должен вызываться."));
@@ -282,7 +282,7 @@ public sealed class AuthorizationDecoratorTests
     public async Task ExecuteAsync_MultiplePermissionsAndFirstMissing_StopsAtFirstMissingPermissionWithoutCallingNext()
     {
         // Назначено только второе разрешение: первое отсутствует, поэтому проверка прекращается на нём.
-        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<ExportDocumentsCommand>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ExportDocumentsCommand>();
         var checker = new FakePermissionChecker(true, "Documents.Export");
         var next = new RecordingPipeline<ExportDocumentsCommand, Result<SampleResult, PipelineError>>(
             (_, _) => throw new Xunit.Sdk.XunitException("Следующий этап не должен вызываться."));
@@ -305,7 +305,7 @@ public sealed class AuthorizationDecoratorTests
     public async Task ExecuteAsync_MultiplePermissionsAllGranted_CallsNextOnce()
     {
         // Назначаем оба разрешения, чтобы политика с логическим И прошла полностью.
-        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<ExportDocumentsCommand>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ExportDocumentsCommand>();
         var checker = new FakePermissionChecker(true, "Documents.Read", "Documents.Export");
         var request = new ExportDocumentsCommand("значение");
         var next = new RecordingPipeline<ExportDocumentsCommand, Result<SampleResult, PipelineError>>(
@@ -331,7 +331,7 @@ public sealed class AuthorizationDecoratorTests
     public async Task ExecuteAsync_ProtectedQueryWithGrantedPermission_ReturnsNextBusinessResult()
     {
         // Политика разрешения для запроса строится по атрибуту [RequirePermission] конкретного типа ProtectedQuery.
-        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<ProtectedQuery>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ProtectedQuery>();
         var checker = new FakePermissionChecker(true, "Documents.Read");
         var next = new RecordingPipeline<ProtectedQuery, Result<string, PipelineError>>(
             (_, _) => Task.FromResult<Result<string, PipelineError>>("защищённый ответ"));
@@ -352,7 +352,7 @@ public sealed class AuthorizationDecoratorTests
     public async Task ExecuteAsync_AuthorizedAndNextReturnsValidationFailed_ReturnsSamePipelineErrorUnchanged()
     {
         // Следующий этап возвращает внешний отказ валидации; авторизация уже пройдена.
-        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<ReadDocumentsCommand>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ReadDocumentsCommand>();
         var checker = new FakePermissionChecker(true, "Documents.Read");
         var validationFailed = new ValidationFailed([new FieldError("value", "Укажите значение.")]);
         PipelineError expectedError = validationFailed;
@@ -377,7 +377,7 @@ public sealed class AuthorizationDecoratorTests
     public async Task ExecuteAsync_AuthorizedAndNextThrows_PropagatesSameException()
     {
         // Checker пропускает запрос, а следующий этап выбрасывает техническое исключение.
-        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<ReadDocumentsCommand>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ReadDocumentsCommand>();
         var checker = new FakePermissionChecker(true, "Documents.Read");
         var exception = new InvalidOperationException("Сбой следующего этапа.");
         var next = new RecordingPipeline<ReadDocumentsCommand, Result<SampleResult, PipelineError>>(
@@ -398,7 +398,7 @@ public sealed class AuthorizationDecoratorTests
     public async Task ExecuteAsync_IsAuthenticatedThrows_PropagatesSameExceptionWithoutCheckingPermissionsOrNext()
     {
         // Имитируем технический сбой проверки личности.
-        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<ReadDocumentsCommand>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ReadDocumentsCommand>();
         var exception = new InvalidOperationException("Сбой проверки личности.");
         var checker = new FakePermissionChecker(true, "Documents.Read") { IsAuthenticatedException = exception };
         var next = new RecordingPipeline<ReadDocumentsCommand, Result<SampleResult, PipelineError>>(
@@ -420,7 +420,7 @@ public sealed class AuthorizationDecoratorTests
     public async Task ExecuteAsync_HasPermissionThrows_PropagatesSameExceptionWithoutCallingNext()
     {
         // Имитируем технический сбой проверки разрешения.
-        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<ReadDocumentsCommand>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ReadDocumentsCommand>();
         var exception = new InvalidOperationException("Сбой проверки разрешения.");
         var checker = new FakePermissionChecker(true, "Documents.Read") { HasPermissionException = exception };
         var next = new RecordingPipeline<ReadDocumentsCommand, Result<SampleResult, PipelineError>>(
@@ -442,7 +442,7 @@ public sealed class AuthorizationDecoratorTests
     public async Task ExecuteAsync_PreCanceledTokenWithProtectedPolicy_ThrowsWithoutCallingCheckerOrNext()
     {
         // Создаём уже отменённый токен и исправные зависимости, чтобы проверить порядок раннего выхода.
-        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<ReadDocumentsCommand>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ReadDocumentsCommand>();
         var checker = new FakePermissionChecker(true, "Documents.Read");
         var next = new RecordingPipeline<ReadDocumentsCommand, Result<SampleResult, PipelineError>>(
             (_, _) => throw new Xunit.Sdk.XunitException("Следующий этап не должен вызываться."));
@@ -465,7 +465,7 @@ public sealed class AuthorizationDecoratorTests
     public async Task ExecuteAsync_PreCanceledTokenWithAnonymousPolicy_ThrowsWithoutCallingNext()
     {
         // Анонимная политика не отменяет общий контракт отмены до следующего этапа.
-        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<SampleCommand>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<SampleCommand>();
         var next = new RecordingPipeline<SampleCommand, Result<SampleResult, PipelineError>>(
             (_, _) => throw new Xunit.Sdk.XunitException("Следующий этап не должен вызываться."));
         var decorator = new AuthorizationDecorator<SampleCommand, SampleResult>(next, null, policy);
@@ -489,7 +489,7 @@ public sealed class AuthorizationDecoratorTests
     public async Task ExecuteAsync_CancellationInsideIsAuthenticated_ThrowsBeforePermissionChecksAndNext(bool isAuthenticated)
     {
         // Checker отменяет токен во время чтения IsAuthenticated, возвращая как false, так и true.
-        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<ReadDocumentsCommand>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ReadDocumentsCommand>();
         using var cancellation = new CancellationTokenSource();
         var checker = new FakePermissionChecker(isAuthenticated, "Documents.Read")
         {
@@ -514,7 +514,7 @@ public sealed class AuthorizationDecoratorTests
     public async Task ExecuteAsync_CancellationInsideDeniedPermission_ThrowsInsteadOfForbiddenWithoutCallingNext()
     {
         // Checker отменяет токен и возвращает false, что без повторной проверки токена дало бы Forbidden.
-        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<ReadDocumentsCommand>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ReadDocumentsCommand>();
         using var cancellation = new CancellationTokenSource();
         var checker = new FakePermissionChecker(true)
         {
@@ -539,7 +539,7 @@ public sealed class AuthorizationDecoratorTests
     public async Task ExecuteAsync_CancellationInsideGrantedPermission_StopsBeforeRemainingPermissionsAndNext()
     {
         // Checker отменяет токен на первом разрешении и возвращает true, что без проверки отмены привело бы к успеху.
-        AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve<ExportDocumentsCommand>();
+        AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ExportDocumentsCommand>();
         using var cancellation = new CancellationTokenSource();
         var checker = new FakePermissionChecker(true, "Documents.Read", "Documents.Export")
         {

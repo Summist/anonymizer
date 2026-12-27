@@ -45,23 +45,23 @@ public sealed class IdentityAuthorizationArchitectureTests
         // Resolver обязан построить политику для каждого типа; отсутствие атрибута или конфликт дают ошибку.
         foreach (Type requestType in requests)
         {
-            AuthorizationPolicy policy = AuthorizationPolicyResolver.Default.Resolve(requestType);
+            AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve(requestType);
             Assert.NotNull(policy);
         }
 
         // Дополнительно фиксируем согласованные политики пяти существующих сценариев.
-        Assert.True(AuthorizationPolicyResolver.Default.Resolve<SetupCommand>().IsAnonymous);
-        Assert.True(AuthorizationPolicyResolver.Default.Resolve<RegisterCommand>().IsAnonymous);
-        Assert.True(AuthorizationPolicyResolver.Default.Resolve<LoginCommand>().IsAnonymous);
+        Assert.True(AuthorizationPolicyResolver.Resolve<SetupCommand>().IsAnonymous);
+        Assert.True(AuthorizationPolicyResolver.Resolve<RegisterCommand>().IsAnonymous);
+        Assert.True(AuthorizationPolicyResolver.Resolve<LoginCommand>().IsAnonymous);
 
         AuthorizationPolicy currentUserPolicy =
-            AuthorizationPolicyResolver.Default.Resolve<GetCurrentUserQuery>();
+            AuthorizationPolicyResolver.Resolve<GetCurrentUserQuery>();
         Assert.False(currentUserPolicy.IsAnonymous);
         Assert.True(currentUserPolicy.RequiresAuthentication);
         Assert.Empty(currentUserPolicy.RequiredPermissions);
 
         AuthorizationPolicy createUserPolicy =
-            AuthorizationPolicyResolver.Default.Resolve<CreateUserCommand>();
+            AuthorizationPolicyResolver.Resolve<CreateUserCommand>();
         Assert.False(createUserPolicy.IsAnonymous);
         Assert.True(createUserPolicy.RequiresAuthentication);
         Assert.Equal([IdentityPermissions.Users.Create], createUserPolicy.RequiredPermissions);
