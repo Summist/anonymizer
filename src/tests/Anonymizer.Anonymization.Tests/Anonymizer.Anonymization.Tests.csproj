@@ -15,4 +15,7 @@
     <ProjectReference Include="..\..\benchmarks\Anonymizer.Benchmarks\Anonymizer.Benchmarks.csproj" />
     <ProjectReference Include="..\..\Modules\Anonymization\Anonymization\Anonymizer.Anonymization.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
 </Project>

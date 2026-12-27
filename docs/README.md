@@ -24,6 +24,17 @@
 | [ADR-0003](decisions/ADR-0003-anonymization-domain.md) | Доменные типы Anonymization, общие результаты и замеры выделений памяти |
 | [ADR-0004](decisions/ADR-0004-cqrs-validation-pipeline.md) | Единый `IPipeline`, типизированные адаптеры и декораторы CQRS |
 | [ADR-0005](decisions/ADR-0005-authorization-and-permissions.md) | Системная авторизация, `Result<TResult, PipelineError>`, permissions и будущая ресурсная модель |
+| [ADR-0006](decisions/ADR-0006-anonymization-application-pipeline.md) | Перевод `ScanText` Anonymization на общий CQRS-конвейер: `[RequireAuthentication]`, удаление локальных типов, DI и ответственность потребителя |
+
+Документация реализованных модулей: [Identity](../src/Modules/Identity/Identity/README.md)
+с [подробными документами](../src/Modules/Identity/Identity/docs/ARCHITECTURE.md)
+и [Anonymization](../src/Modules/Anonymization/README.md) с
+[архитектурой](../src/Modules/Anonymization/Anonymization/docs/ARCHITECTURE.md),
+[сценариями](../src/Modules/Anonymization/Anonymization/docs/USE-CASES.md),
+[авторизацией](../src/Modules/Anonymization/Anonymization/docs/AUTHORIZATION.md),
+[моделью данных](../src/Modules/Anonymization/Anonymization/docs/DATA-MODEL.md),
+[картой классов](../src/Modules/Anonymization/Anonymization/docs/CLASS-MAP.md) и
+[тестированием](../src/Modules/Anonymization/Anonymization/docs/TESTING.md).
 
 ## Источник истины
 
@@ -38,6 +49,10 @@
 модель и будущая ресурсная модель — в
 [AUTHORIZATION.md](AUTHORIZATION.md); ресурсная модель пока является планом,
 а не реализованным поведением.
+Применение общего конвейера к `Anonymization.ScanText`, его системная
+политика и ответственность потребителя зарегистрировать детекторы и
+`IPermissionChecker` закреплены в
+[ADR-0006](decisions/ADR-0006-anonymization-application-pipeline.md).
 Повседневные правила стиля, документации и ревью ведутся в
 [CONVENTIONS.md](CONVENTIONS.md), текущее состояние — в
 [STATUS.md](STATUS.md). Прежние черновые ADR удалены до первого коммита.
@@ -56,6 +71,6 @@
 - Файла памяти проекта нет. Достаточно `AGENTS.md` и этого каталога.
 - Отдельного русского слоя `docs/ru/` нет: вся документация уже на русском.
 - README модулей создаются вместе с кодом соответствующего модуля, а не
-  заранее; сейчас README есть у `Identity`, `Anonymization`, общих проектов
-  `BuildingBlocks` и `Infrastructure`, хоста `Web.Api`, тестов и стенда
-  замеров.
+  заранее; сейчас README и подробные документы в `docs/` есть у `Identity`
+  и `Anonymization`. README также есть у общих проектов `BuildingBlocks` и
+  `Infrastructure`, хоста `Web.Api`, тестов и стенда замеров.

@@ -1,8 +1,8 @@
-using Anonymizer.Anonymization.Application.Abstractions;
 using Anonymizer.Anonymization.Application.Features.ScanText;
 using Anonymizer.Anonymization.Domain.Categories;
 using Anonymizer.Anonymization.Domain.Findings;
 using Anonymizer.Anonymization.Domain.Text;
+using Anonymizer.Anonymization.Tests.Application.Fakes;
 
 using Xunit;
 
@@ -17,7 +17,7 @@ public sealed class WindowScannerTests
     {
         // Соседние восклицательные знаки запрещают совпадение. Перенос строки и пробел разрешают его.
         const string text = "😀 a😀b a😀b!a😀b a😀b!\r\na😀b 😀a😀b";
-        var detector = new LiteralDetector();
+        var detector = new FakeWindowDetector();
         var scanner = new WindowScanner([detector, detector]);
         FindingDto[] expected = Expected(text);
         Assert.NotEmpty(expected);
@@ -44,20 +44,25 @@ public sealed class WindowScannerTests
     {
         // Два совпадения пересекают реальные стыки, короткое последнее окно также обрабатывается.
         string text = new string(' ', 249_998) + "a😀b" + new string(' ', 249_996) + "a😀b ";
-        var detector = new LiteralDetector();
+        var detector = new FakeWindowDetector();
         var query = new ScanTextQuery(text);
-        var handler = new ScanTextQueryHandler(new ScanTextQueryValidator(), [detector, detector]);
-        ScanTextResult output = await handler.HandleAsync(query, CancellationToken.None);
-        Assert.Equal(Expected(text), Assert.IsType<ScannedTextDto>(output.Value).Findings);
+        var handler = new ScanTextQueryHandler([detector, detector]);
+        ScannedTextDto output = await handler.HandleAsync(query, CancellationToken.None);
+        Assert.Equal(Expected(text), output.Findings);
         Assert.Equal(6, detector.Windows);
         Assert.Equal(0, detector.Whole);
 
         // Детектор без гарантии ограниченного контекста требует целого текста.
-        var fallback = new ScanTextQueryHandler(new ScanTextQueryValidator(), [detector, new WholeDetector()]);
-        ScanTextResult whole = await fallback.HandleAsync(query, CancellationToken.None);
-        Assert.Equal(Expected(text), Assert.IsType<ScannedTextDto>(whole.Value).Findings);
+        var wholeDetector = new FakeEntityDetector();
+        var fallback = new ScanTextQueryHandler([detector, wholeDetector]);
+        ScannedTextDto whole = await fallback.HandleAsync(query, CancellationToken.None);
+        Assert.Equal(Expected(text), whole.Findings);
         Assert.Equal(1, detector.Whole);
         Assert.Equal(6, detector.Windows);
+        Assert.Equal(1, wholeDetector.CallCount);
+        SourceText received = Assert.IsType<SourceText>(wholeDetector.ReceivedText);
+        Assert.Equal(500_003L, received.Length);
+        Assert.Equal(0L, received.Offset);
     }
 
     /// <summary>Проверяет глобальные координаты без упаковки старших битов в локальный ключ.</summary>
@@ -65,7 +70,7 @@ public sealed class WindowScannerTests
     public void ScanPart_LastWindowAtLongLimit_RetainsOffsets()
     {
         // Виртуальный документ не материализуется, читается только запрошенный хвост.
-        var scanner = new WindowScanner([new LiteralDetector()]);
+        var scanner = new WindowScanner([new FakeWindowDetector()]);
         ScannedTextDto result = scanner.ScanPart(long.MaxValue, long.MaxValue - 5, 64, (_, destination, _) =>
         {
             destination.Fill(' ');
@@ -80,11 +85,11 @@ public sealed class WindowScannerTests
     public void ScanPart_InvalidInputOrCancellation_NeverReturnsPartialSuccess()
     {
         // Неполное окно не даёт достаточного контекста для принятия решения.
-        var detector = new LiteralDetector();
+        var detector = new FakeWindowDetector();
         var scanner = new WindowScanner([detector]);
         Assert.Throws<EndOfStreamException>(() => scanner.ScanPart(100, 4, 8, (_, _, _) => 0, CancellationToken.None));
-        Assert.Throws<InvalidOperationException>(() => new WindowScanner([new LiteralDetector(0)]));
-        var invalid = new WindowScanner([new LiteralDetector(3)]);
+        Assert.Throws<InvalidOperationException>(() => new WindowScanner([new FakeWindowDetector(0)]));
+        var invalid = new WindowScanner([new FakeWindowDetector(3)]);
         Assert.Throws<InvalidOperationException>(() => invalid.ScanPart(4, 0, 4, (_, buffer, _) =>
         {
             "a😀b".AsSpan().CopyTo(buffer);
@@ -154,75 +159,7 @@ public sealed class WindowScannerTests
     /// <summary>Вычисляет ожидаемые начала по целой строке без обращения к оконному коду.</summary>
     private static FindingDto[] Expected(string text)
     {
-        // Независимое правило опирается на полное окружение каждой позиции.
-        var result = new List<FindingDto>();
-        for (int i = 0; i + 4 <= text.Length; i++)
-        {
-            if (text.AsSpan(i, 4).SequenceEqual("a😀b") && (i == 0 || text[i - 1] != '!')
-                && (i + 4 == text.Length || text[i + 4] != '!'))
-            {
-                result.Add(new FindingDto(i, 4, EntityCategory.Phone));
-            }
-        }
-
-        return result.ToArray();
-    }
-
-    /// <summary>Ищет синтетическую последовательность с одним знаком контекста слева и справа.</summary>
-    private sealed class LiteralDetector(int maximum = 4) : IWindowDetector
-    {
-        public int Windows { get; private set; }
-        public int Whole { get; private set; }
-        public int MaxLength => maximum;
-        public int LeftContext => 1;
-        public int RightContext => 1;
-
-        /// <summary>Возвращает точные дубликаты в обратном порядке специально для проверки нормализации.</summary>
-        public void DetectWindow(ReadOnlySpan<char> text, long offset, bool final, ref WindowFindings output, CancellationToken token)
-        {
-            // Внутренние границы не разрезают корректные пары.
-            Windows++;
-            Assert.False(char.IsLowSurrogate(text[0]));
-            Assert.False(char.IsHighSurrogate(text[^1]));
-            for (int i = text.Length - 4; i >= 0; i--)
-            {
-                if (text.Slice(i, 4).SequenceEqual("a😀b") && (i == 0 || text[i - 1] != '!')
-                    && (i + 4 == text.Length || text[i + 4] != '!'))
-                {
-                    Finding finding = Create(i);
-                    output.Add(finding);
-                    output.Add(finding);
-                }
-            }
-        }
-
-        /// <summary>Обрабатывает целый запрос при совместной работе с обычным детектором.</summary>
-        public Task<IReadOnlyList<Finding>> DetectAsync(SourceText text, CancellationToken cancellationToken)
-        {
-            // Возвращаем такую же выдачу при отсутствии окон.
-            Whole++;
-            return Task.FromResult<IReadOnlyList<Finding>>(Expected(text.Value).Select(x => Create(x.Start)).ToArray());
-        }
-
-        /// <summary>Создаёт корректную тестовую находку.</summary>
-        private static Finding Create(long start)
-        {
-            // Обе фабрики обязаны принять координаты известной последовательности.
-            Assert.True(TextRange.TryCreate(start, 4, out TextRange range, out _));
-            Assert.True(Finding.TryCreate(range, EntityCategory.Phone, out Finding finding, out _));
-            return finding;
-        }
-    }
-
-    /// <summary>Обычный детектор не заявляет возможность сканирования по частям.</summary>
-    private sealed class WholeDetector : IEntityDetector
-    {
-        /// <summary>Проверяет однократное получение всего текста.</summary>
-        public Task<IReadOnlyList<Finding>> DetectAsync(SourceText text, CancellationToken cancellationToken)
-        {
-            // Ограничивать этот вход размером окна нельзя.
-            Assert.Equal(500_003, text.Length);
-            return Task.FromResult<IReadOnlyList<Finding>>([]);
-        }
+        // Независимый поиск по полной строке вынесен в общий тестовый детектор и не использует оконный код.
+        return FakeWindowDetector.ExpectedFindings(text);
     }
 }

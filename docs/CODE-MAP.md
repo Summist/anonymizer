@@ -1,16 +1,21 @@
 # Карта кода
 
 > Реализованы [Anonymization](../src/Modules/Anonymization/README.md)
-> и [Identity](../src/Modules/Identity/Identity/README.md). Конвейер
-> авторизации и валидации подключён к Identity. Доступ к ресурсам описан в
+> и [Identity](../src/Modules/Identity/Identity/README.md). Общий конвейер
+> авторизации и валидации подключён к Identity и `Anonymization.ScanText`;
+> для `ScanText` нужны зарегистрированные детекторы и `IPermissionChecker`.
+> Доступ к ресурсам описан в
 > [AUTHORIZATION.md](AUTHORIZATION.md). Каноническое описание архитектуры —
 > [ARCHITECTURE.md](ARCHITECTURE.md), ключевые решения —
 > [ADR-0000](decisions/ADR-0000-current-solution.md),
 > [ADR-0002](decisions/ADR-0002-identity-local-auth.md),
-> [ADR-0004](decisions/ADR-0004-cqrs-validation-pipeline.md) и
-> [ADR-0005](decisions/ADR-0005-authorization-and-permissions.md), детали
-> Identity — [README модуля](../src/Modules/Identity/Identity/README.md) и
-> [docs модуля](../src/Modules/Identity/Identity/docs/ARCHITECTURE.md).
+> [ADR-0004](decisions/ADR-0004-cqrs-validation-pipeline.md),
+> [ADR-0005](decisions/ADR-0005-authorization-and-permissions.md) и
+> [ADR-0006](decisions/ADR-0006-anonymization-application-pipeline.md).
+> Детали Anonymization — [README модуля](../src/Modules/Anonymization/README.md)
+> и [docs модуля](../src/Modules/Anonymization/Anonymization/docs/ARCHITECTURE.md);
+> детали Identity — [README модуля](../src/Modules/Identity/Identity/README.md)
+> и [docs модуля](../src/Modules/Identity/Identity/docs/ARCHITECTURE.md).
 
 ## Текущее дерево
 
@@ -38,7 +43,12 @@ src/
 ├── Modules/
 │   ├── Anonymization/
 │   │   ├── README.md
-│   │   └── Anonymization/                Domain/, Application/Features/ScanText/
+│   │   └── Anonymization/                Anonymization.csproj
+│   │       ├── docs/                     ARCHITECTURE.md, USE-CASES.md, AUTHORIZATION.md,
+│   │       │                             DATA-MODEL.md, CLASS-MAP.md, TESTING.md
+│   │       ├── Application/              Abstractions/IEntityDetector, Features/ScanText
+│   │       ├── Domain/                   Categories, Errors, Findings, Text
+│   │       └── Infrastructure/           DependencyInjection/AddAnonymizationModule
 │   └── Identity/
 │       └── Identity/                     Anonymizer.Identity.csproj, README.md
 │           ├── docs/                     ARCHITECTURE.md, USE-CASES.md, AUTHENTICATION.md,
@@ -79,12 +89,14 @@ src/
 ├── Hosts/
 │   └── Anonymizer.Web.Api/               Program.cs, Endpoints/Health/, README.md
 ├── benchmarks/
-│   ├── Anonymizer.Benchmarks/            Замеры обработки текста, находок и сериализации
+│   ├── Anonymizer.Benchmarks/            Primitives/ScanTextPipelineBenchmarks, ScanTextBenchmarkInputs, ScanBatchWorker
 │   └── Anonymizer.Identity.Benchmarks/   README.md, Program.cs, PersonNameNormalizeBenchmarks,
 │                                         PersonNameSamples, PersonNameNormalizationVariants,
 │                                         PersonNameNormalizationGuard
 └── tests/
-    ├── Anonymizer.Anonymization.Tests/   Domain/, Application/, Benchmarks/
+    ├── Anonymizer.Anonymization.Tests/   Domain/, Application/ (Authorization, Fakes/FakeWindowDetector),
+    │                                    Infrastructure/DependencyInjection/ (включая ScanTextWindowPipelineTests),
+    │                                    Benchmarks/BenchmarkCorrectnessTests
     ├── README.md
     ├── Anonymizer.BuildingBlocks.Tests/  Authorization/ (атрибуты, политика, resolver),
     │                                     Pipeline/ (адаптеры, ValidationDecorator,
@@ -102,16 +114,32 @@ src/
 
 `Module.Presentation`, отдельные `*.Contracts`, `Anonymizer.Worker`,
 `Anonymizer.Migrator`, будущие модули, таблицы `projects.*` и frontend в этой
-ветке ещё не созданы. Каталога `Application/Common` в Identity больше нет.
+ветке ещё не созданы. Каталогов `Application/Common` нет ни в Identity, ни в
+Anonymization; локальные `ScanTextResult`, `ValidationFailed` и `FieldError`
+удалены в T-0011. `Infrastructure` Anonymization содержит только регистрацию
+конвейера в DI; `Presentation`, реальных детекторов и адаптеров пока нет.
 
 ## С чего начинать чтение
 
-Для обработки текста начните с [описания ScanText](../src/Modules/Anonymization/README.md#сценарий-scantext)
-и [ADR-0003](decisions/ADR-0003-anonymization-domain.md). В
-`Application/Features/ScanText/` находятся запрос, валидатор и обработчик.
-`WindowScanner` обрабатывает перекрывающиеся части для `IWindowDetector`,
-`WindowFindings` отбирает находки по началу, а `FindingNormalizer` устраняет
-повторы и восстанавливает глобальные координаты.
+Для обработки текста начните с [README Anonymization](../src/Modules/Anonymization/README.md),
+его [архитектуры](../src/Modules/Anonymization/Anonymization/docs/ARCHITECTURE.md),
+[сценариев](../src/Modules/Anonymization/Anonymization/docs/USE-CASES.md),
+[ADR-0006](decisions/ADR-0006-anonymization-application-pipeline.md) и
+[ADR-0003](decisions/ADR-0003-anonymization-domain.md). В
+`Application/Features/ScanText/` находятся `ScanTextQuery` с
+`[RequireAuthentication]`, отдельный `ScanTextQueryValidator`, handler без
+валидатора и DTO `ScannedTextDto`/`FindingDto`. Публичный вход и регистрацию
+задаёт `Infrastructure/DependencyInjection/AnonymizationServiceCollectionExtensions.cs`;
+внешний контракт — `IPipeline<ScanTextQuery, Result<ScannedTextDto, PipelineError>>`.
+`WindowScanner` обрабатывает перекрывающиеся части для внутреннего
+`IWindowDetector`, `WindowFindings` отбирает находки по началу, а
+`FindingNormalizer` проверяет диапазоны, устраняет повторы и восстанавливает
+глобальные координаты. Сквозной оконный путь через реальную регистрацию DI и
+строгий provider читайте в
+`Infrastructure/DependencyInjection/ScanTextWindowPipelineTests.cs`; общий
+управляемый оконный двойник — `Application/Fakes/FakeWindowDetector.cs`.
+Границы архитектурных проверок и методика стендов разобраны в
+[TESTING модуля](../src/Modules/Anonymization/Anonymization/docs/TESTING.md).
 [Стенд T-0010](../src/benchmarks/Anonymizer.Benchmarks/README.md#нагрузка-на-очередь-частей)
 проверяет стыки при обработке очереди.
 Проверка диапазонов и находок лежит в `Domain/Text/` и `Domain/Findings/`.
@@ -184,6 +212,11 @@ src/
 | Общие декораторы: `AuthorizationDecorator`, `ValidationDecorator` | `src/BuildingBlocks/Anonymizer.BuildingBlocks/Pipeline/Decorators/` |
 | Централизованная регистрация конвейеров и порядок декораторов | `src/BuildingBlocks/Anonymizer.BuildingBlocks/DependencyInjection/PipelineServiceCollectionExtensions.cs` |
 | Общие результаты и ошибки (`PipelineError`, `Unauthenticated`, `Forbidden`, `ValidationFailed`, …) | `src/BuildingBlocks/Anonymizer.BuildingBlocks/Results/` |
+| Доменные типы Anonymization: диапазон, окно, находка, категория, коды | `src/Modules/Anonymization/Anonymization/Domain/` |
+| Порт детектора и прикладной сценарий `ScanText` | `Application/Abstractions/IEntityDetector.cs`, `Application/Features/ScanText/` |
+| Запрос `ScanTextQuery` с `[RequireAuthentication]`, DTO и валидатор входа | `Application/Features/ScanText/ScanTextQuery.cs`, `ScannedTextDto.cs`, `FindingDto.cs`, `ScanTextQueryValidator.cs` |
+| Оконный путь, нормализация и внутренние оптимизации T-0010 | `WindowScanner.cs`, `IWindowDetector.cs`, `WindowFindings.cs`, `FindingNormalizer.cs` |
+| Регистрация `Anonymization` в DI (`AddAnonymizationModule`) | `src/Modules/Anonymization/Anonymization/Infrastructure/DependencyInjection/AnonymizationServiceCollectionExtensions.cs` |
 | Доменные сущности и правила Identity | `src/Modules/Identity/Identity/Domain/` |
 | Пользователи, правила email/username/ФИО, парольная политика | `src/Modules/Identity/Identity/Domain/Users/` |
 | Роли и точное сопоставление имён `Admin`/`User` | `src/Modules/Identity/Identity/Domain/Roles/` |
@@ -226,6 +259,30 @@ src/
 → keyed handler. Отказ авторизации даёт `PipelineError.Unauthenticated`/
 `Forbidden` до валидации и handler-а; ошибки полей — `PipelineError.ValidationFailed`;
 успешная ветка содержит бизнес-результат.
+
+Защищённый валидируемый `ScanText` в Anonymization:
+
+```text
+IPipeline<ScanTextQuery, Result<ScannedTextDto, PipelineError>>
+  → AuthorizationDecorator ([RequireAuthentication], общий атрибут)
+      → IPermissionChecker.IsAuthenticated == false
+            → PipelineError.Unauthenticated; валидатор и handler не вызываются
+      → HasPermission не вызывается: RequiredPermissions пуст
+  → ValidationDecorator (ScanTextQueryValidator: NotEmpty, MaximumLength 1_000_000)
+      → ошибки → PipelineError.ValidationFailed с общими FieldError
+  → QueryHandlerAdapter
+    → keyed ScanTextQueryHandler (только IEnumerable<IEntityDetector>)
+      → SourceText(text, Offset=0); обычный путь или WindowScanner для >250 000
+        при поддержке IWindowDetector всеми детекторами
+      → FindingNormalizer: диапазоны, дедупликация, сортировка
+      → ScannedTextDto(Findings) в успешной ветке внешнего Result
+```
+
+Потребитель `ScanText` отдельно регистрирует хотя бы один `IEntityDetector` и
+`IPermissionChecker`. Сам `AddAnonymizationModule` публикует scoped
+`IPipeline<ScanTextQuery, Result<ScannedTextDto, PipelineError>>`, скрывает
+handler keyed-регистрацией и не подключает детекторы, checker или `Web.Api`.
+Подробнее — [ADR-0006](decisions/ADR-0006-anonymization-application-pipeline.md).
 
 Валидируемая анонимная команда (пример `Login`, аналогично `Setup`/`Register`):
 
@@ -322,6 +379,12 @@ HTTP-маппинга `PipelineError` нет. `SessionIssuer`/`SessionValidator`
 
 | Вопрос | Куда смотреть |
 |---|---|
+| Как устроен модуль Anonymization по слоям и зависимостям? | [docs/ARCHITECTURE.md](../src/Modules/Anonymization/Anonymization/docs/ARCHITECTURE.md), `Domain/`, `Application/`, `Infrastructure/DependencyInjection/` |
+| Как проходит `ScanText`, какие у него исходы и технические границы? | [README Anonymization](../src/Modules/Anonymization/README.md), [USE-CASES.md](../src/Modules/Anonymization/Anonymization/docs/USE-CASES.md), [ADR-0006](decisions/ADR-0006-anonymization-application-pipeline.md) |
+| Какая авторизация у `ScanText`, есть ли permissions Anonymization и кто регистрирует checker/детекторы? | [AUTHORIZATION.md модуля](../src/Modules/Anonymization/Anonymization/docs/AUTHORIZATION.md), [docs/AUTHORIZATION.md](AUTHORIZATION.md), `AddAnonymizationModule`, `ScanTextQuery.cs` |
+| Какие DTO и доменные типы использует `ScanText`, есть ли БД? | [DATA-MODEL.md](../src/Modules/Anonymization/Anonymization/docs/DATA-MODEL.md), `Domain/`, `ScannedTextDto.cs`, `FindingDto.cs` |
+| Где находятся реализация окон T-0010 и оптимизации без упаковки? | `WindowScanner.cs`, `IWindowDetector.cs`, `WindowFindings.cs`, `FindingNormalizer.cs`, `SourceText.ValidateRangeCore`, `Finding.TryCreate`; [TESTING.md модуля](../src/Modules/Anonymization/Anonymization/docs/TESTING.md) |
+| Что проверяют тесты Anonymization и какие числа являются историческими? | [TESTING.md модуля](../src/Modules/Anonymization/Anonymization/docs/TESTING.md), [src/tests/README.md](../src/tests/README.md), [docs/TESTING.md](TESTING.md) |
 | Как устроен модуль Identity по слоям и зависимостям? | [docs/ARCHITECTURE.md](../src/Modules/Identity/Identity/docs/ARCHITECTURE.md), `Application/Abstractions/`, `Infrastructure/` |
 | Что реализовано и что вне рамок? | [STATUS.md](STATUS.md), [README модуля](../src/Modules/Identity/Identity/README.md), [docs/USE-CASES.md](../src/Modules/Identity/Identity/docs/USE-CASES.md) |
 | Как устроена системная авторизация и permissions? | [AUTHORIZATION.md](AUTHORIZATION.md), [Identity docs/AUTHORIZATION.md](../src/Modules/Identity/Identity/docs/AUTHORIZATION.md), [ADR-0005](decisions/ADR-0005-authorization-and-permissions.md) |

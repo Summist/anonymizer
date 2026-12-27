@@ -1,7 +1,4 @@
-using System.Diagnostics.CodeAnalysis;
-
 using Anonymizer.Anonymization.Application.Abstractions;
-using Anonymizer.Anonymization.Application.Common;
 using Anonymizer.Anonymization.Application.Features.ScanText;
 using Anonymizer.Anonymization.Domain.Categories;
 using Anonymizer.Anonymization.Domain.Findings;
@@ -16,17 +13,16 @@ namespace Anonymizer.Benchmarks.Primitives;
 /// <remarks>
 /// Синтетический детектор не ищет персональные данные: он возвращает подготовленные находки либо вызывает<br/>
 /// доменные фабрики для подготовленных координат внутри DetectAsync. Оба режима дают одинаковый список DTO,<br/>
-/// что проверяется вне измерения. Измеряемый вызов включает валидацию запроса, работу обработчика и создание DTO.
+/// что проверяется вне измерения. Измеряемый вызов включает только работу обработчика и создание DTO:<br/>
+/// авторизация, валидация и внешний Result измеряются отдельно в <see cref="ScanTextPipelineBenchmarks"/>.
 /// </remarks>
 [MemoryDiagnoser]
 [SimpleJob(warmupCount: 3, iterationCount: 12, launchCount: 1)]
-[SuppressMessage("Performance", "CA1852:Seal internal types", Justification = "BenchmarkDotNet требует незапечатанный класс для генерации обёртки.")]
 public class ScanTextBenchmarks
 {
     private readonly Dictionary<int, PreparedScan> _dense = new Dictionary<int, PreparedScan>();
     private readonly Dictionary<int, PreparedScan> _threeDetectors = new Dictionary<int, PreparedScan>();
-    private PreparedScan _empty = null!;
-    private PreparedScan _single = null!;
+    private readonly Dictionary<string, PreparedScan> _paired = new Dictionary<string, PreparedScan>(StringComparer.Ordinal);
     private PreparedScan _duplicates = null!;
     private PreparedScan _sameStart = null!;
     private PreparedScan _overlaps = null!;
@@ -41,15 +37,19 @@ public class ScanTextBenchmarks
         // Сначала проверяются модели стенда, затем реальные сценарии обработчика.
         PrimitiveEquivalence.EnsureEquivalent();
 
-        // Пустой список и одна находка показывают фиксированную стоимость сценария.
-        _empty = PreparePair("empty", Array.Empty<Finding>(), expectedCount: 0);
-        _single = PreparePair(
-            "single",
-            new[] { PrimitiveInputs.CreateFinding(16L, 4L, EntityCategory.Phone) },
-            expectedCount: 1);
+        // Повторная подготовка того же экземпляра начинает коллекции сценариев заново.
+        _dense.Clear();
+        _threeDetectors.Clear();
+        _paired.Clear();
 
-        // Плотная серия расширяется до ста тысяч находок на допустимом тексте.
-        int[] denseCounts = [1_000, 16_384, PrimitiveInputs.DenseFindingCount];
+        // Шесть общих пар обработчиков и конвейера получают независимые копии входов из каталога.
+        foreach (ScanTextBenchmarkInputs.Scenario scenario in ScanTextBenchmarkInputs.CreateAll())
+        {
+            _paired.Add(scenario.Name, PrepareScenario(scenario));
+        }
+
+        // Дополнительные исторические плотные нагрузки на тысячу и шестнадцать тысяч находок остаются на месте.
+        int[] denseCounts = [1_000, 16_384];
         for (int i = 0; i < denseCounts.Length; i++)
         {
             int count = denseCounts[i];
@@ -69,8 +69,8 @@ public class ScanTextBenchmarks
         // Обратный порядок входа должен дать тот же упорядоченный результат.
         _reverse = PreparePair("reverse", CreateReversedFindings(), expectedCount: 16_384);
 
-        // Несколько последовательных детекторов проверяются на тысяче и шестнадцати тысячах находок каждого.
-        int[] multiCounts = [1_000, 16_384];
+        // Дополнительная трёхдетекторная нагрузка на шестнадцать тысяч находок каждого детектора остаётся на месте.
+        int[] multiCounts = [16_384];
         for (int i = 0; i < multiCounts.Length; i++)
         {
             int count = multiCounts[i];
@@ -79,47 +79,91 @@ public class ScanTextBenchmarks
     }
 
     /// <summary>
-    /// Сканирует текст с готовым пустым списком находок.
+    /// Сканирует полный текст длиной 1 000 000 единиц UTF-16 с готовым пустым списком находок.
     /// </summary>
     /// <returns>Результат сканирования без повторного обхода.</returns>
     [Benchmark]
     public ScannedTextDto Scan_Ready_Empty()
     {
-        // В готовом режиме пустой список и задача уже созданы вне измерения.
-        return Execute(_empty.ReadyHandler, _empty.Query);
+        // Готовый детектор полного текста возвращает пустой список, созданный вне измерения.
+        return Execute(_paired["full-0"].ReadyHandler, _paired["full-0"].Query);
     }
 
     /// <summary>
-    /// Сканирует текст с созданием пустого списка находок в детекторе.
+    /// Сканирует полный текст длиной 1 000 000 единиц UTF-16 с созданием пустого списка находок в детекторе.
     /// </summary>
     /// <returns>Результат сканирования без повторного обхода.</returns>
     [Benchmark]
     public ScannedTextDto Scan_Creating_Empty()
     {
-        // В режиме создания детектор также проходит свою ветку вызова, но не создаёт находок.
-        return Execute(_empty.CreatingHandler, _empty.Query);
+        // Создающий детектор полного текста проходит свою ветку вызова, но не создаёт находок.
+        return Execute(_paired["full-0"].CreatingHandler, _paired["full-0"].Query);
     }
 
     /// <summary>
-    /// Сканирует текст с одной готовой находкой.
+    /// Сканирует полный текст длиной 1 000 000 единиц UTF-16 с одной готовой находкой.
     /// </summary>
     /// <returns>Результат сканирования без повторного обхода.</returns>
     [Benchmark]
     public ScannedTextDto Scan_Ready_Single()
     {
-        // Единственная находка проходит все стадии валидации, дедупликации и преобразования в DTO.
-        return Execute(_single.ReadyHandler, _single.Query);
+        // Единственная находка полного текста проходит все стадии проверки диапазона, нормализации и преобразования в DTO.
+        return Execute(_paired["full-1"].ReadyHandler, _paired["full-1"].Query);
     }
 
     /// <summary>
-    /// Сканирует текст с созданием одной находки в детекторе.
+    /// Сканирует полный текст длиной 1 000 000 единиц UTF-16 с созданием одной находки в детекторе.
     /// </summary>
     /// <returns>Результат сканирования без повторного обхода.</returns>
     [Benchmark]
     public ScannedTextDto Scan_Creating_Single()
     {
         // К обработчику добавляется стоимость двух доменных фабрик внутри измеряемого вызова.
-        return Execute(_single.CreatingHandler, _single.Query);
+        return Execute(_paired["full-1"].CreatingHandler, _paired["full-1"].Query);
+    }
+
+    /// <summary>
+    /// Сканирует короткий текст с готовым пустым списком находок.
+    /// </summary>
+    /// <returns>Результат сканирования без находок.</returns>
+    [Benchmark]
+    public ScannedTextDto Scan_Ready_Short_Empty()
+    {
+        // Короткий текст и пустой готовый список показывают фиксированную стоимость бизнес-обработчика.
+        return Execute(_paired["short-0"].ReadyHandler, _paired["short-0"].Query);
+    }
+
+    /// <summary>
+    /// Сканирует короткий текст с создающим детектором и пустым набором находок.
+    /// </summary>
+    /// <returns>Результат сканирования без находок.</returns>
+    [Benchmark]
+    public ScannedTextDto Scan_Creating_Short_Empty()
+    {
+        // Для нуля находок создающий детектор возвращает пустую выдачу без построения массива находок.
+        return Execute(_paired["short-0"].CreatingHandler, _paired["short-0"].Query);
+    }
+
+    /// <summary>
+    /// Сканирует короткий текст с одной готовой находкой.
+    /// </summary>
+    /// <returns>Результат сканирования с одной находкой.</returns>
+    [Benchmark]
+    public ScannedTextDto Scan_Ready_Short_Single()
+    {
+        // Единственная находка на коротком тексте проходит бизнес-обработчик без создания новых находок.
+        return Execute(_paired["short-1"].ReadyHandler, _paired["short-1"].Query);
+    }
+
+    /// <summary>
+    /// Сканирует короткий текст с одной находкой, создаваемой детектором при каждом вызове.
+    /// </summary>
+    /// <returns>Результат сканирования с одной находкой.</returns>
+    [Benchmark]
+    public ScannedTextDto Scan_Creating_Short_Single()
+    {
+        // Стоимость доменных фабрик единственной находки входит в измеряемый вызов.
+        return Execute(_paired["short-1"].CreatingHandler, _paired["short-1"].Query);
     }
 
     /// <summary>
@@ -133,8 +177,11 @@ public class ScanTextBenchmarks
     [Arguments(100_000)]
     public ScannedTextDto Scan_Ready_Dense(int count)
     {
-        // Подготовленный список не создаёт находки внутри измерения.
-        return Execute(_dense[count].ReadyHandler, _dense[count].Query);
+        // Стотысячная пара берётся из общего каталога, остальные исторические размеры — из прежних массивов.
+        PreparedScan prepared = count == PrimitiveInputs.DenseFindingCount
+            ? _paired["full-100000"]
+            : _dense[count];
+        return Execute(prepared.ReadyHandler, prepared.Query);
     }
 
     /// <summary>
@@ -148,8 +195,11 @@ public class ScanTextBenchmarks
     [Arguments(100_000)]
     public ScannedTextDto Scan_Creating_Dense(int count)
     {
-        // Детектор заново создаёт каждую пару TextRange и Finding, а обработчик обрабатывает готовый список.
-        return Execute(_dense[count].CreatingHandler, _dense[count].Query);
+        // Стотысячный создающий детектор берётся из общего каталога, остальные исторические размеры остаются прежними.
+        PreparedScan prepared = count == PrimitiveInputs.DenseFindingCount
+            ? _paired["full-100000"]
+            : _dense[count];
+        return Execute(prepared.CreatingHandler, prepared.Query);
     }
 
     /// <summary>
@@ -250,8 +300,11 @@ public class ScanTextBenchmarks
     [Arguments(16_384)]
     public ScannedTextDto Scan_Ready_ThreeDetectors(int count)
     {
-        // Все три готовых списка созданы вне измерения, а обработчик обходит их последовательно.
-        return Execute(_threeDetectors[count].ReadyHandler, _threeDetectors[count].Query);
+        // Тысяча находок на детектор берётся из общего каталога, исторический размер 16 384 остаётся прежним.
+        PreparedScan prepared = count == 1_000
+            ? _paired["full-3×1000"]
+            : _threeDetectors[count];
+        return Execute(prepared.ReadyHandler, prepared.Query);
     }
 
     /// <summary>
@@ -264,28 +317,36 @@ public class ScanTextBenchmarks
     [Arguments(16_384)]
     public ScannedTextDto Scan_Creating_ThreeDetectors(int count)
     {
-        // Каждый из трёх вызовов DetectAsync заново создаёт свой список находок.
-        return Execute(_threeDetectors[count].CreatingHandler, _threeDetectors[count].Query);
+        // Создающая тройка по тысяче находок берётся из общего каталога, исторический размер остаётся прежним.
+        PreparedScan prepared = count == 1_000
+            ? _paired["full-3×1000"]
+            : _threeDetectors[count];
+        return Execute(prepared.CreatingHandler, prepared.Query);
     }
 
     /// <summary>
-    /// Вызывает обработчик и разбирает union результата без доступа к внутреннему представлению.
+    /// Возвращает подготовленную пару обработчиков общего каталога по каноническому имени сценария.
+    /// </summary>
+    /// <param name="name">Каноническое имя сценария из <see cref="ScanTextBenchmarkInputs.CreateAll"/>.</param>
+    /// <returns>Подготовленная пара с эталоном и числом детекторов.</returns>
+    /// <exception cref="KeyNotFoundException">Сценарий с таким именем не готовился текущим экземпляром стенда.</exception>
+    internal PreparedScan GetPairedScan(string name)
+    {
+        // Возвращаем подготовленную пару без копирования: тесты только читают её входы и эталон.
+        return _paired[name];
+    }
+
+    /// <summary>
+    /// Вызывает бизнес-обработчик и возвращает созданный им DTO.
     /// </summary>
     /// <param name="handler">Подготовленный обработчик сканирования.</param>
     /// <param name="query">Подготовленный запрос.</param>
     /// <param name="token">Сигнал отмены операции.</param>
-    /// <returns>Успешный DTO сканирования.</returns>
-    /// <exception cref="InvalidOperationException">Получен неожиданный отказ валидации.</exception>
+    /// <returns>DTO сканирования, созданный обработчиком.</returns>
     internal static ScannedTextDto Execute(ScanTextQueryHandler handler, ScanTextQuery query, CancellationToken token = default)
     {
         // Ожидание завершения обязательно: иначе измерялась бы только постановка задачи.
-        ScanTextResult result = handler.HandleAsync(query, token).GetAwaiter().GetResult();
-        return result switch
-        {
-            ScannedTextDto dto => dto,
-            ValidationFailed failed => throw new InvalidOperationException(
-                $"Неожиданный отказ валидации сканирования на синтетических данных: {failed.Errors.Count}.")
-        };
+        return handler.HandleAsync(query, token).GetAwaiter().GetResult();
     }
 
     /// <summary>
@@ -294,7 +355,7 @@ public class ScanTextBenchmarks
     /// <param name="caseName">Безопасное имя сценария для диагностики.</param>
     /// <param name="readyFindings">Подготовленные находки в порядке входного списка.</param>
     /// <param name="expectedCount">Ожидаемое число уникальных находок после обработки.</param>
-    /// <returns>Пара обработчиков и общий запрос.</returns>
+    /// <returns>Пара обработчиков, общий запрос, независимый эталон и число детекторов.</returns>
     internal static PreparedScan PreparePair(
         string caseName,
         IReadOnlyList<Finding> readyFindings,
@@ -308,8 +369,8 @@ public class ScanTextBenchmarks
             lengths,
             categories,
             readyFindings.Count);
-        var readyHandler = new ScanTextQueryHandler(new ScanTextQueryValidator(), new IEntityDetector[] { readyDetector });
-        var creatingHandler = new ScanTextQueryHandler(new ScanTextQueryValidator(), new IEntityDetector[] { creatingDetector });
+        var readyHandler = new ScanTextQueryHandler([readyDetector]);
+        var creatingHandler = new ScanTextQueryHandler([creatingDetector]);
         var query = new ScanTextQuery(PrimitiveInputs.ScanText);
 
         // Полная выдача двух режимов сравнивается до измерения, включая порядок и каждую тройку полей.
@@ -318,14 +379,46 @@ public class ScanTextBenchmarks
         EnsureOutput(caseName, readyOutput, expectedCount);
         EnsureOutput($"{caseName}-creating", creatingOutput, expectedCount);
         ScanTextReference.Verify(caseName, readyFindings, readyOutput, creatingOutput);
-        return new PreparedScan(readyHandler, creatingHandler, query);
+        FindingDto[] expected = ScanTextReference.Normalize(readyFindings);
+        return new PreparedScan(readyHandler, creatingHandler, query, expected, detectorCount: 1);
+    }
+
+    /// <summary>
+    /// Готовит пару обработчиков для сценария общего каталога и сверяет обе выдачи с независимым эталоном.
+    /// </summary>
+    /// <param name="scenario">Свежий сценарий из <see cref="ScanTextBenchmarkInputs.CreateAll"/>.</param>
+    /// <returns>Пара обработчиков, общий запрос, эталон и число детекторов сценария.</returns>
+    /// <exception cref="InvalidOperationException">Готовая или создающая выдача расходится с эталоном.</exception>
+    private static PreparedScan PrepareScenario(ScanTextBenchmarkInputs.Scenario scenario)
+    {
+        // Каждый режим получает собственные детекторы, построенные из одних и тех же входов сценария.
+        var readyHandler = new ScanTextQueryHandler(scenario.CreateReadyDetectors());
+        var creatingHandler = new ScanTextQueryHandler(scenario.CreateCreatingDetectors());
+        var query = new ScanTextQuery(scenario.Text);
+
+        // Эталон строится независимо по всем находкам всех детекторов без участия нормализатора.
+        FindingDto[] expected = ScanTextReference.Normalize(
+            scenario.DetectorFindings.SelectMany(static findings => findings));
+        ScannedTextDto readyOutput = Execute(readyHandler, query);
+        ScannedTextDto creatingOutput = Execute(creatingHandler, query);
+        if (!expected.SequenceEqual(readyOutput.Findings) || !expected.SequenceEqual(creatingOutput.Findings))
+        {
+            throw new InvalidOperationException($"Выдача сценария {scenario.Name} расходится с эталоном.");
+        }
+
+        return new PreparedScan(
+            readyHandler,
+            creatingHandler,
+            query,
+            expected,
+            scenario.DetectorFindings.Count);
     }
 
     /// <summary>
     /// Готовит тройку последовательных детекторов и проверяет совпадение выдачи двух режимов.
     /// </summary>
     /// <param name="count">Число находок каждого детектора.</param>
-    /// <returns>Пара обработчиков с тремя детекторами и общий запрос.</returns>
+    /// <returns>Пара обработчиков с тремя детекторами, общий запрос, эталон и число детекторов.</returns>
     private static PreparedScan PrepareThreeDetectors(int count)
     {
         // Каждый детектор получает собственные координаты, чтобы результаты не совпадали как дубликаты.
@@ -356,8 +449,8 @@ public class ScanTextBenchmarks
         }
 
         // Обработчик получает три детектора в фиксированном порядке.
-        var readyHandler = new ScanTextQueryHandler(new ScanTextQueryValidator(), readyDetectors);
-        var creatingHandler = new ScanTextQueryHandler(new ScanTextQueryValidator(), creatingDetectors);
+        var readyHandler = new ScanTextQueryHandler(readyDetectors);
+        var creatingHandler = new ScanTextQueryHandler(creatingDetectors);
         var query = new ScanTextQuery(PrimitiveInputs.ScanText);
         ScannedTextDto readyOutput = Execute(readyHandler, query);
         ScannedTextDto creatingOutput = Execute(creatingHandler, query);
@@ -366,7 +459,8 @@ public class ScanTextBenchmarks
         EnsureOutput(caseName, readyOutput, expectedCount);
         EnsureOutput($"{caseName}-creating", creatingOutput, expectedCount);
         ScanTextReference.Verify(caseName, combined, readyOutput, creatingOutput);
-        return new PreparedScan(readyHandler, creatingHandler, query);
+        FindingDto[] expected = ScanTextReference.Normalize(combined);
+        return new PreparedScan(readyHandler, creatingHandler, query, expected, detectorCount: 3);
     }
 
     /// <summary>
@@ -506,10 +600,14 @@ public class ScanTextBenchmarks
     /// <param name="readyHandler">Обработчик с готовыми находками.</param>
     /// <param name="creatingHandler">Обработчик с созданием находок.</param>
     /// <param name="query">Запрос с синтетическим текстом.</param>
+    /// <param name="expected">Независимый эталон упорядоченных DTO.</param>
+    /// <param name="detectorCount">Число детекторов, переданных обработчику.</param>
     internal sealed class PreparedScan(
         ScanTextQueryHandler readyHandler,
         ScanTextQueryHandler creatingHandler,
-        ScanTextQuery query)
+        ScanTextQuery query,
+        FindingDto[] expected,
+        int detectorCount)
     {
         /// <summary>
         /// Возвращает обработчик режима готовых находок.
@@ -525,5 +623,15 @@ public class ScanTextBenchmarks
         /// Возвращает подготовленный запрос сканирования.
         /// </summary>
         public ScanTextQuery Query { get; } = query;
+
+        /// <summary>
+        /// Возвращает независимый эталон упорядоченных DTO.
+        /// </summary>
+        public FindingDto[] Expected { get; } = expected;
+
+        /// <summary>
+        /// Возвращает число детекторов, переданных обработчику.
+        /// </summary>
+        public int DetectorCount { get; } = detectorCount;
     }
 }

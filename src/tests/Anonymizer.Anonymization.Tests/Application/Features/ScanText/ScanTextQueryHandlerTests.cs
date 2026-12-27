@@ -8,34 +8,29 @@ using Anonymizer.Anonymization.Domain.Text;
 using Anonymizer.Anonymization.Tests.Application.Fakes;
 using Anonymizer.BuildingBlocks.Results;
 
-using FluentValidation;
-
 using Xunit;
-
-using FieldError = Anonymizer.Anonymization.Application.Common.FieldError;
-using ValidationFailed = Anonymizer.Anonymization.Application.Common.ValidationFailed;
 
 namespace Anonymizer.Anonymization.Tests.Application.Features.ScanText;
 
 /// <summary>
-/// Проверяет сценарий <c>ScanText</c> на уровне Application: валидацию входа, вызов детекторов,
-/// нормализацию находок, отказ при сбоях и границы безопасности.
+/// Проверяет бизнес-обработчик <c>ScanText</c> на уровне Application: вызов детекторов,
+/// нормализацию находок, контракт аргументов, отмену, отказ при сбоях и границы безопасности.
 /// </summary>
 /// <remarks>
 /// Детекторы заменены управляемыми фейками, поэтому тесты не зависят от регулярных выражений,
-/// NER, файлов и базы данных и проверяют только протокол обработчика.
+/// NER, файлов и базы данных и проверяют только протокол обработчика.<br/>
+/// Вход проверяет общий <c>ValidationDecorator</c>; сценарии валидации проверяются в <c>ScanTextPipelineTests</c>,
+/// а здесь handler вызывается напрямую только с уже допустимыми данными либо для проверки технического контракта.
 /// </remarks>
 public sealed class ScanTextQueryHandlerTests
 {
     private const string SampleText = "Тел.: +7 900 000-00-00, email: ivanov@example.test, ИНН 7700000009.";
 
-    private const int MaxTextLength = 1_000_000;
-
     /// <summary>
     /// Проверяет успешный путь: детектор получает исходный текст и токен, а результат содержит DTO находки без текста.
     /// </summary>
     [Fact]
-    public async Task HandleAsync_ValidTextWithDetector_ReturnsFindingDto()
+    public async Task HandleAsync_ValidTextWithDetector_ReturnsScannedTextDto()
     {
         // Готовим одну синтетическую находку телефона и фейковый детектор с ней.
         Finding phone = CreateFinding(6L, 16L, EntityCategory.Phone);
@@ -44,10 +39,10 @@ public sealed class ScanTextQueryHandlerTests
         using var cancellation = new CancellationTokenSource();
 
         // Выполняем сценарий с отдельным токеном отмены, чтобы проверить его передачу в порт.
-        ScanTextResult result = await handler.HandleAsync(new ScanTextQuery(SampleText), cancellation.Token);
+        ScannedTextDto result = await handler.HandleAsync(new ScanTextQuery(SampleText), cancellation.Token);
 
-        // Проверяем успешный исход и координаты находки в DTO.
-        ScannedTextDto dto = Assert.IsType<ScannedTextDto>(result.Value);
+        // Проверяем бизнес-результат и координаты находки в DTO; внешний Result формирует адаптер конвейера.
+        ScannedTextDto dto = result;
         FindingDto finding = Assert.Single(dto.Findings);
         Assert.Equal(6L, finding.Start);
         Assert.Equal(16L, finding.Length);
@@ -77,10 +72,10 @@ public sealed class ScanTextQueryHandlerTests
         ScanTextQueryHandler handler = CreateHandler(detector);
 
         // Пустой список находок — допустимый успешный результат детектора.
-        ScanTextResult result = await handler.HandleAsync(new ScanTextQuery(text), CancellationToken.None);
+        ScannedTextDto result = await handler.HandleAsync(new ScanTextQuery(text), CancellationToken.None);
 
         // Проверяем успех и точное совпадение переданного окна с исходной строкой.
-        ScannedTextDto dto = Assert.IsType<ScannedTextDto>(result.Value);
+        ScannedTextDto dto = result;
         Assert.Empty(dto.Findings);
         SourceText receivedText = Assert.IsType<SourceText>(detector.ReceivedText);
         Assert.Equal(text, receivedText.Value);
@@ -105,10 +100,10 @@ public sealed class ScanTextQueryHandlerTests
         ScanTextQueryHandler handler = CreateHandler(first, second);
 
         // Выполняем сценарий с двумя детекторами.
-        ScanTextResult result = await handler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None);
+        ScannedTextDto result = await handler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None);
 
         // Точный дубликат телефона должен исчезнуть; пересечение и вторая категория того же диапазона остаются.
-        ScannedTextDto dto = Assert.IsType<ScannedTextDto>(result.Value);
+        ScannedTextDto dto = result;
         Assert.Equal(
             new[]
             {
@@ -232,7 +227,7 @@ public sealed class ScanTextQueryHandlerTests
     {
         // Пустой набор означал бы успешное сканирование без единой проверки, поэтому это ошибка конфигурации.
         ArgumentException exception = Assert.Throws<ArgumentException>(
-            () => new ScanTextQueryHandler(new ScanTextQueryValidator(), Array.Empty<IEntityDetector>()));
+            () => new ScanTextQueryHandler(Array.Empty<IEntityDetector>()));
 
         Assert.Equal("detectors", exception.ParamName);
     }
@@ -245,7 +240,7 @@ public sealed class ScanTextQueryHandlerTests
     {
         // null-коллекция не должна превращаться в пустой набор и проходить конфигурацию.
         ArgumentNullException exception = Assert.Throws<ArgumentNullException>(
-            () => new ScanTextQueryHandler(new ScanTextQueryValidator(), null!));
+            () => new ScanTextQueryHandler(null!));
 
         Assert.Equal("detectors", exception.ParamName);
     }
@@ -258,89 +253,9 @@ public sealed class ScanTextQueryHandlerTests
     {
         // Элемент null привёл бы к сбою во время сценария; лучше отклонить такую конфигурацию при создании обработчика.
         ArgumentException exception = Assert.Throws<ArgumentException>(
-            () => new ScanTextQueryHandler(new ScanTextQueryValidator(), new IEntityDetector[] { null! }));
+            () => new ScanTextQueryHandler(new IEntityDetector[] { null! }));
 
         Assert.Equal("detectors", exception.ParamName);
-    }
-
-    /// <summary>
-    /// Проверяет, что обработчик нельзя создать без валидатора запроса.
-    /// </summary>
-    [Fact]
-    public void Constructor_NullValidator_ThrowsArgumentNullException()
-    {
-        // Валидатор обязателен: без него обработчик не сможет проверить входные данные.
-        ArgumentNullException exception = Assert.Throws<ArgumentNullException>(
-            () => new ScanTextQueryHandler(null!, new[] { new FakeEntityDetector() }));
-
-        Assert.Equal("validator", exception.ParamName);
-    }
-
-    /// <summary>
-    /// Проверяет, что отсутствующий или пробельный текст возвращает ошибку валидации и не вызывает детекторы.
-    /// </summary>
-    /// <param name="text">Отсутствующий или пробельный текст.</param>
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    [InlineData("\r\n\t")]
-    public async Task HandleAsync_MissingOrBlankText_ReturnsValidationFailedWithoutCallingDetectors(string? text)
-    {
-        // Текст из одних пробелов не содержит проверяемого содержимого и не должен запускать детекторы.
-        var detector = new FakeEntityDetector();
-        ScanTextQueryHandler handler = CreateHandler(detector);
-
-        ScanTextResult result = await handler.HandleAsync(new ScanTextQuery(text), CancellationToken.None);
-
-        // Проверяем безопасную ошибку поля без эха исходного текста и отсутствие вызова детектора.
-        ValidationFailed failed = Assert.IsType<ValidationFailed>(result.Value);
-        FieldError error = Assert.Single(failed.Errors);
-        Assert.Equal("text", error.Field);
-        Assert.Equal("Укажите текст для проверки.", error.Message);
-        Assert.Equal(0, detector.CallCount);
-    }
-
-    /// <summary>
-    /// Проверяет, что текст ровно на пределе длины в UTF-16-единицах допускается к сканированию.
-    /// </summary>
-    [Fact]
-    public async Task HandleAsync_TextLengthAtLimit_IsScanned()
-    {
-        // Эмодзи занимает две UTF-16-единицы: строка имеет длину ровно 1 000 000 единиц и должна быть принята.
-        string text = new string('x', MaxTextLength - 2) + "😀";
-        var detector = new FakeEntityDetector();
-        ScanTextQueryHandler handler = CreateHandler(detector);
-
-        ScanTextResult result = await handler.HandleAsync(new ScanTextQuery(text), CancellationToken.None);
-
-        // Проверяем успешный исход и длину окна, переданного детектору.
-        ScannedTextDto dto = Assert.IsType<ScannedTextDto>(result.Value);
-        Assert.Empty(dto.Findings);
-        Assert.Equal(1, detector.CallCount);
-        SourceText receivedText = Assert.IsType<SourceText>(detector.ReceivedText);
-        Assert.Equal((long)MaxTextLength, receivedText.Length);
-    }
-
-    /// <summary>
-    /// Проверяет, что текст длиннее предела в UTF-16-единицах отклоняется до вызова детекторов.
-    /// </summary>
-    [Fact]
-    public async Task HandleAsync_TextLongerThanLimit_ReturnsValidationFailedWithoutCallingDetectors()
-    {
-        // Эмодзи добавляет две единицы сверх предела; длина считается в UTF-16 code units, как и координаты находок.
-        string text = new string('x', MaxTextLength) + "😀";
-        var detector = new FakeEntityDetector();
-        ScanTextQueryHandler handler = CreateHandler(detector);
-
-        ScanTextResult result = await handler.HandleAsync(new ScanTextQuery(text), CancellationToken.None);
-
-        // Проверяем ошибку поля, отсутствие эха текста и отсутствие вызова детектора.
-        ValidationFailed failed = Assert.IsType<ValidationFailed>(result.Value);
-        FieldError error = Assert.Single(failed.Errors);
-        Assert.Equal("text", error.Field);
-        Assert.Equal("Текст не может быть длиннее 1 000 000 символов (единиц кода UTF-16).", error.Message);
-        Assert.Equal(0, detector.CallCount);
     }
 
     /// <summary>
@@ -359,12 +274,12 @@ public sealed class ScanTextQueryHandlerTests
     }
 
     /// <summary>
-    /// Проверяет, что заранее отменённый токен прерывает сценарий до валидации и вызова детекторов.
+    /// Проверяет, что заранее отменённый токен прерывает прямой вызов обработчика до обращения к детекторам.
     /// </summary>
     [Fact]
-    public async Task HandleAsync_PreCanceledToken_ThrowsBeforeValidationAndDetectorCall()
+    public async Task HandleAsync_PreCanceledToken_ThrowsBeforeDetectorCall()
     {
-        // Даже пробельный текст не должен превратиться в ValidationFailed, если операция уже отменена.
+        // Заранее отменённый токен должен остановить handler до создания SourceText и вызова детектора.
         var detector = new FakeEntityDetector();
         ScanTextQueryHandler handler = CreateHandler(detector);
         using var cancellation = new CancellationTokenSource();
@@ -373,7 +288,7 @@ public sealed class ScanTextQueryHandlerTests
         await Assert.ThrowsAsync<OperationCanceledException>(
             () => handler.HandleAsync(new ScanTextQuery("   "), cancellation.Token));
 
-        // Отмена не должна доходить до детектора и не должна давать успешный или валидационный результат.
+        // Отмена не должна доходить до детектора и не должна давать успешный результат.
         Assert.Equal(0, detector.CallCount);
     }
 
@@ -398,37 +313,6 @@ public sealed class ScanTextQueryHandlerTests
         // Второй детектор не должен получить управление после отмены.
         Assert.Equal(1, first.CallCount);
         Assert.Equal(0, second.CallCount);
-    }
-
-    /// <summary>
-    /// Проверяет приоритет отмены в последнем правиле независимо от результата проверки.
-    /// </summary>
-    /// <param name="addError">Добавить ли ошибку поля одновременно с отменой.</param>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task HandleAsync_CanceledByLastValidationRule_StopsBeforeDetector(bool addError)
-    {
-        // Запрашиваем отмену точно перед возвратом результата без задержек и второго потока.
-        using var cancellation = new CancellationTokenSource();
-        var validator = new InlineValidator<ScanTextQuery>();
-        validator.RuleFor(query => query.Text).Custom((_, context) =>
-        {
-            if (addError)
-            {
-                context.AddFailure("Ошибка проверки текста.");
-            }
-
-            cancellation.Cancel();
-        });
-        var detector = new FakeEntityDetector();
-        var handler = new ScanTextQueryHandler(validator, [detector]);
-
-        // Оба исхода проверки уступают отмене, до сканирования дело не доходит.
-        OperationCanceledException exception = await Assert.ThrowsAsync<OperationCanceledException>(
-            () => handler.HandleAsync(new ScanTextQuery(SampleText), cancellation.Token));
-        Assert.Equal(cancellation.Token, exception.CancellationToken);
-        Assert.Equal(0, detector.CallCount);
     }
 
     /// <summary>
@@ -466,10 +350,10 @@ public sealed class ScanTextQueryHandlerTests
         ScanTextQueryHandler handler = CreateHandler(emptyBefore, nonEmpty, emptyAfter);
 
         // Выполняем сценарий с тремя детекторами: пустой, непустой и снова пустой.
-        ScanTextResult result = await handler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None);
+        ScannedTextDto result = await handler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None);
 
         // Пустые списки не добавляют DTO, а единственная находка непустого детектора сохраняется.
-        ScannedTextDto dto = Assert.IsType<ScannedTextDto>(result.Value);
+        ScannedTextDto dto = result;
         Assert.Equal(new[] { new FindingDto(6L, 16L, EntityCategory.Phone) }, dto.Findings.ToArray());
         Assert.Equal(1, emptyBefore.CallCount);
         Assert.Equal(1, nonEmpty.CallCount);
@@ -489,10 +373,10 @@ public sealed class ScanTextQueryHandlerTests
         ScanTextQueryHandler handler = CreateHandler(detector);
 
         // Сценарий должен дедуплицировать находки внутри одного списка, а не только между детекторами.
-        ScanTextResult result = await handler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None);
+        ScannedTextDto result = await handler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None);
 
         // Телефон сохраняется один раз, email остаётся, итоговый порядок задаёт сортировка.
-        ScannedTextDto dto = Assert.IsType<ScannedTextDto>(result.Value);
+        ScannedTextDto dto = result;
         Assert.Equal(
             new[]
             {
@@ -517,10 +401,10 @@ public sealed class ScanTextQueryHandlerTests
         ScanTextQueryHandler handler = CreateHandler(detector);
 
         // При равном начале более короткий диапазон должен идти раньше независимо от категории.
-        ScanTextResult result = await handler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None);
+        ScannedTextDto result = await handler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None);
 
         // Сверяем полный ожидаемый порядок DTO по длине: 2, 5, 16.
-        ScannedTextDto dto = Assert.IsType<ScannedTextDto>(result.Value);
+        ScannedTextDto dto = result;
         Assert.Equal(
             new[]
             {
@@ -545,10 +429,10 @@ public sealed class ScanTextQueryHandlerTests
         ScanTextQueryHandler handler = CreateHandler(detector);
 
         // Совпадение диапазона не считается дубликатом, если различается категория.
-        ScanTextResult result = await handler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None);
+        ScannedTextDto result = await handler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None);
 
         // Ожидаем все три DTO в порядке Phone = 1, Email = 2, Inn = 3.
-        ScannedTextDto dto = Assert.IsType<ScannedTextDto>(result.Value);
+        ScannedTextDto dto = result;
         Assert.Equal(
             new[]
             {
@@ -578,8 +462,8 @@ public sealed class ScanTextQueryHandlerTests
             new FakeEntityDetector(inn, phone));
 
         // Выполняем оба сценария на одном и том же синтетическом тексте.
-        ScanTextResult forwardResult = await forwardHandler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None);
-        ScanTextResult reversedResult = await reversedHandler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None);
+        ScannedTextDto forward = await forwardHandler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None);
+        ScannedTextDto reversed = await reversedHandler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None);
 
         // Ожидаемый порядок задан началом и длиной; оба входа обязаны дать одинаковый массив.
         FindingDto[] expected =
@@ -589,8 +473,6 @@ public sealed class ScanTextQueryHandlerTests
             new FindingDto(10L, 10L, EntityCategory.Inn),
             new FindingDto(31L, 19L, EntityCategory.Email),
         ];
-        ScannedTextDto forward = Assert.IsType<ScannedTextDto>(forwardResult.Value);
-        ScannedTextDto reversed = Assert.IsType<ScannedTextDto>(reversedResult.Value);
         Assert.Equal(expected, forward.Findings.ToArray());
         Assert.Equal(expected, reversed.Findings.ToArray());
     }
@@ -611,10 +493,10 @@ public sealed class ScanTextQueryHandlerTests
         var query = new ScanTextQuery(original);
 
         // Выполняем сценарий и сохраняем входную строку нетронутой для последующих проверок.
-        ScanTextResult result = await handler.HandleAsync(query, CancellationToken.None);
+        ScannedTextDto result = await handler.HandleAsync(query, CancellationToken.None);
 
         // Проверяем неизменность значения и ссылки строки, переданной запросом и окном детектора.
-        ScannedTextDto dto = Assert.IsType<ScannedTextDto>(result.Value);
+        ScannedTextDto dto = result;
         Assert.Equal(snapshot, original);
         Assert.Equal(snapshot, query.Text);
         SourceText receivedText = Assert.IsType<SourceText>(detector.ReceivedText);
@@ -635,48 +517,21 @@ public sealed class ScanTextQueryHandlerTests
     }
 
     /// <summary>
-    /// Проверяет, что null-текст, пропущенный кастомным валидатором, даёт документированное исключение до вызова детектора.
+    /// Проверяет, что прямой вызов с null-текстом в обход валидатора даёт техническую ошибку до вызова детектора.
     /// </summary>
     [Fact]
-    public async Task HandleAsync_CustomValidatorAcceptsNullText_ThrowsInvalidOperationExceptionWithoutCallingDetectors()
+    public async Task HandleAsync_NullTextWithoutPipeline_ThrowsInvalidOperationExceptionWithoutCallingDetectors()
     {
-        // Пустой InlineValidator считает запрос валидным, поэтому обработчик доходит до контрактной ветки с null-текстом.
-        var validator = new InlineValidator<ScanTextQuery>();
+        // Null-текст недопустим для уже проверенного запроса; handler защищает внутренний контракт от прямого вызова.
         var detector = new FakeEntityDetector(CreateFinding(6L, 16L, EntityCategory.Phone));
-        var handler = new ScanTextQueryHandler(validator, [detector]);
+        ScanTextQueryHandler handler = CreateHandler(detector);
 
-        // Ожидаем техническое исключение о нарушении контракта валидатора, а не ValidationFailed.
+        // Ожидаем техническое исключение, а не бизнес-результат: штатная валидация находится во внешнем декораторе.
         InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
             () => handler.HandleAsync(new ScanTextQuery(null), CancellationToken.None));
 
-        // Проверяем точное документированное сообщение и то, что детектор не был вызван.
-        Assert.Equal("Валидатор пропустил запрос без текста.", exception.Message);
-        Assert.Equal(0, detector.CallCount);
-    }
-
-    /// <summary>
-    /// Проверяет, что отмена в кастомном правиле валидатора важнее контрактной ветки с null-текстом.
-    /// </summary>
-    [Fact]
-    public async Task HandleAsync_CanceledByValidatorRuleWithNullText_ThrowsOperationCanceledException()
-    {
-        // Кастомное правило отменяет токен, а сам запрос содержит null-текст, который иначе дал бы InvalidOperationException.
-        using var cancellation = new CancellationTokenSource();
-        var validator = new InlineValidator<ScanTextQuery>();
-        validator.RuleFor(query => query.Text).Custom((_, _) =>
-        {
-            // Отменяем операцию прямо во время проверки, чтобы отмена возникла до возврата из валидатора.
-            cancellation.Cancel();
-        });
-        var detector = new FakeEntityDetector();
-        var handler = new ScanTextQueryHandler(validator, [detector]);
-
-        // Ожидаем отмену, а не исключение о пропущенном валидатором null-тексте.
-        OperationCanceledException exception = await Assert.ThrowsAsync<OperationCanceledException>(
-            () => handler.HandleAsync(new ScanTextQuery(null), cancellation.Token));
-
-        // Токен отмены передаётся в исключение, детектор не вызывается.
-        Assert.Equal(cancellation.Token, exception.CancellationToken);
+        // Проверяем точное безопасное сообщение и отсутствие вызова детектора.
+        Assert.Equal("Обработчик получил запрос без текста после успешной валидации.", exception.Message);
         Assert.Equal(0, detector.CallCount);
     }
 
@@ -916,30 +771,14 @@ public sealed class ScanTextQueryHandlerTests
     }
 
     /// <summary>
-    /// Проверяет, что строковое представление запроса не раскрывает исходный текст.
-    /// </summary>
-    [Fact]
-    public void ScanTextQuery_ToString_DoesNotExposeText()
-    {
-        // Автоматический ToString записи напечатал бы Text, поэтому запрос обязан переопределить его.
-        const string text = "Синтетический текст, который нельзя печатать в логах.";
-        var query = new ScanTextQuery(text);
-
-        // Свойство хранит текст без изменений, а ToString возвращает только имя типа.
-        Assert.Equal(text, query.Text);
-        Assert.Equal(nameof(ScanTextQuery), query.ToString());
-        Assert.DoesNotContain(text, query.ToString());
-    }
-
-    /// <summary>
-    /// Создаёт обработчик с реальным валидатором и переданными фейковыми детекторами.
+    /// Создаёт обработчик с переданными фейковыми детекторами без DI-контейнера.
     /// </summary>
     /// <param name="detectors">Детекторы, которые получит обработчик.</param>
     /// <returns>Обработчик сканирования, собранный без DI-контейнера.</returns>
     private static ScanTextQueryHandler CreateHandler(params IEntityDetector[] detectors)
     {
-        // Валидатор реальный, потому что тесты обработчика проверяют и преобразование его ошибок.
-        return new ScanTextQueryHandler(new ScanTextQueryValidator(), detectors);
+        // Обработчик получает только детекторы: валидация относится к внешнему декоратору конвейера.
+        return new ScanTextQueryHandler(detectors);
     }
 
     /// <summary>

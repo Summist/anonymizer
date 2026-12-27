@@ -64,11 +64,16 @@
 | Конвертное шифрование | Envelope encryption | Мастер-ключ организации из KMS/Vault защищает отдельные ключи проектов. |
 | Union-тип | Union type | Тип C# 15, значение которого принадлежит одному из объявленных вариантов. |
 | Диапазон текста | TextRange | Полуоткрытый непустой интервал `[start, start + length)` в UTF-16 code units; `readonly record struct`, `default` невалиден. |
-| Окно текста | SourceText | Неизменяемое окно над строкой с глобальным смещением и длиной; отдаёт сниппеты только на границе отображения. |
+| Окно текста | SourceText | Неизменяемое окно над строкой с глобальным смещением и длиной; `GetText` по запросу копирует проверенную подстроку, `ValidateRange` проверяет без копирования. |
 | Кандидат-находка | Finding | Предположение алгоритма о ПДн в диапазоне: только `Range` и `Category`, без исходного текста, статуса и уверенности; `readonly record struct`. |
 | Категория сущности | EntityCategory | Закрытый набор категорий находок: `Phone = 1`, `Email = 2`, `Inn = 3`. |
 | Результат операции | Result<TValue, TError> | Общий `readonly union` из `Anonymizer.BuildingBlocks.Results`: успешное значение или ожидаемый отказ; читается исчерпывающим `switch` с явными типами обоих вариантов. |
 | Ожидаемый отказ операции | OperationError | Общая запись `OperationError(string Code, string Message)` со стабильным строковым кодом и безопасным русским сообщением без текста, значений ПДн и исключений. |
 | Код отказа Anonymization | AnonymizationErrorCodes | Статический класс строковых констант кодов ожидаемых отказов доменных операций: `InvalidRange = "anonymization.invalid_range"`, `RangeOutOfBounds`, `InvalidCategory`, `InvalidText`; доменные исключения не используются. |
-| Арена | Arena | Прототип пула участков памяти для множества мелких выделений; в T-0008 только экспериментальный `Values/BenchmarkArena.cs`, не продуктовый тип. |
+| Порт детектора Anonymization | IEntityDetector | Публичный порт `DetectAsync(SourceText, CancellationToken)`: получает окно с глобальными координатами и возвращает доменные находки; реализации предоставляет потребитель или инфраструктура. |
+| Оконный детектор | IWindowDetector | Внутренний контракт `Anonymization` для детектора с ограниченными `MaxLength`/`LeftContext`/`RightContext`; позволяет обрабатывать строки длиннее 250 000 единиц UTF-16 частями с перекрытием. Не публичный API. |
+| Нормализатор находок | FindingNormalizer | Внутренний компонент `Anonymization`: проверяет диапазоны выдачи, убирает точные дубликаты, сортирует по началу, длине и категории и материализует `FindingDto`; хранит локальные 64-битные ключи. |
+| Результат ScanText | ScannedTextDto | Публичный безопасный DTO успешного `ScanText`: только `IReadOnlyList<FindingDto> Findings` с `Start`, `Length`, `Category`; исходный текст не содержит. |
+| Регистрация Anonymization | AddAnonymizationModule | Расширение `IServiceCollection`, публикующее scoped `IPipeline<ScanTextQuery, Result<ScannedTextDto, PipelineError>>`; не регистрирует детекторы и `IPermissionChecker`. |
+| Арена | Arena | Экспериментальный прототип пула участков памяти в стенде `Values/BenchmarkArena.cs`, не продуктовый тип. |
 | Локальный UnitOfWork Identity | IIdentityUnitOfWork | Модульный порт сохранения изменений Identity через `SaveChangesAsync`; не является общим UnitOfWork между модулями. |

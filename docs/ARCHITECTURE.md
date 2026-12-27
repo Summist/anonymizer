@@ -4,7 +4,7 @@
 состояние решения. Реализованы [Identity](../src/Modules/Identity/Identity/README.md)
 с локальной аутентификацией и системными разрешениями, а также
 [Anonymization](../src/Modules/Anonymization/README.md) с доменным ядром
-и прикладным сценарием `ScanText`. Общие компоненты — `BuildingBlocks`
+и прикладным сценарием `ScanText` в общем CQRS-конвейере. Общие компоненты — `BuildingBlocks`
 и инфраструктура PostgreSQL. Хост `Web.Api` пока публикует только проверки
 доступности. [Ресурсная авторизация](AUTHORIZATION.md) запланирована.
 
@@ -114,13 +114,66 @@ flowchart LR
 - [Решение и границы T-0006](decisions/ADR-0005-authorization-and-permissions.md)
 - [Открытый вопрос о восстановлении данных](AUTHORIZATION.md#12-прямой-вопрос-restore__scope)
 
-## Текущая граница ScanText
+## Anonymization и `ScanText`
 
-Сценарий использует контракты CQRS и доменные результаты из BuildingBlocks.
-Обработчик сам вызывает FluentValidation и возвращает локальный
-`ScanTextResult`. Описанный ниже конвейер авторизации и валидации применяется
-в Identity. Перенос `ScanText` на него выделен в отдельную задачу T-0011.
-Правила диапазонов и находок приведены в [ADR-0003](decisions/ADR-0003-anonymization-domain.md).
+Модуль — библиотека `Anonymizer.Anonymization` с доменным ядром, прикладным
+слоем и инфраструктурной регистрацией в DI. Реальных детекторов, БД, файловых
+адаптеров, HTTP и `Presentation` нет. Документация модуля:
+[README](../src/Modules/Anonymization/README.md),
+[ARCHITECTURE](../src/Modules/Anonymization/Anonymization/docs/ARCHITECTURE.md),
+[USE-CASES](../src/Modules/Anonymization/Anonymization/docs/USE-CASES.md),
+[AUTHORIZATION](../src/Modules/Anonymization/Anonymization/docs/AUTHORIZATION.md),
+[DATA-MODEL](../src/Modules/Anonymization/Anonymization/docs/DATA-MODEL.md),
+[CLASS-MAP](../src/Modules/Anonymization/Anonymization/docs/CLASS-MAP.md),
+[TESTING](../src/Modules/Anonymization/Anonymization/docs/TESTING.md).
+
+`ScanTextQuery` реализует `IQuery<ScannedTextDto>` и объявляет
+`[RequireAuthentication]` общим атрибутом. Отдельных системных permissions у
+модуля нет. Внешний контракт — только scoped
+`IPipeline<ScanTextQuery, Result<ScannedTextDto, PipelineError>>`; его
+публикует `AddAnonymizationModule`. Обработчик
+`ScanTextQueryHandler : IQueryHandler<ScanTextQuery, ScannedTextDto>` зависит
+только от `IEnumerable<IEntityDetector>`, не вызывает FluentValidation и
+возвращает бизнес-DTO. `ScanTextQueryValidator` с правилами `NotEmpty` и
+`MaximumLength(1_000_000)` запускает общий `ValidationDecorator` после
+`AuthorizationDecorator` и до адаптера. Локальных `ScanTextResult`,
+`ValidationFailed`, `FieldError`, `ValidationFailed.From` и каталога
+`Application/Common` больше нет; ошибки входа — общий
+`PipelineError.ValidationFailed` с `FieldError` из `BuildingBlocks.Results`.
+
+Потребитель обязан зарегистрировать хотя бы один `IEntityDetector` и
+`IPermissionChecker` для защищённой политики. Модуль не регистрирует ни
+детекторы, ни checker и не подключается в `Web.Api`. Тестовые двойники этих
+портов не являются production-компонентами. Решение и ответственность сторон
+зафиксированы в [ADR-0006](decisions/ADR-0006-anonymization-application-pipeline.md).
+
+Домен хранит `long`-координаты UTF-16 и умеет работать с `SourceText`-окном.
+T-0010 добавил внутренний оконный путь для строк длиннее 250 000 единиц, если
+все детекторы реализуют внутренний `IWindowDetector`; иначе текст сканируется
+целиком. Публичный лимит — 1 000 000 единиц. Оконный путь, `FindingNormalizer`
+и внутренние безупаковочные фабрики сохраняются; правила диапазонов и находок
+приведены в [ADR-0003](decisions/ADR-0003-anonymization-domain.md), ограничения
+и синтетические замеры — в
+[отчёте T-0010](../src/benchmarks/Anonymizer.Benchmarks/docs/T-0010-domain-performance.md).
+
+После ревью R-01–R-06 продуктовые слои не менялись, но доказательства
+усилены. `ScanTextWindowPipelineTests` (10) проходят оконный и fallback-пути
+через реальные `ServiceCollection`, `FakePermissionChecker`,
+`AddAnonymizationModule`, strict provider (`ValidateOnBuild`/`ValidateScopes`),
+scope и `IPipeline`: порог 250 000/250 001, неполный хвост, несколько
+оконных детекторов, mixed fallback, пересечение стыка, суррогатная пара,
+лимит 1 000 000/1 000 001, анонимный отказ без запуска детектора и
+детерминированная отмена без таймеров. Проверки DTO подтверждают фактические
+типы полей и отсутствие исходного текста/значений находок в `ToString()` и
+стандартном JSON. Архитектурный контроль R-02 анализирует объявления и
+сигнатуры типов, включая базы, интерфейсы, поля, свойства, события,
+конструкторы, методы, generic-ограничения, массивы/byref/указатели и
+вложенные generic-аргументы, но **не инструкции тел методов**; отдельный
+IL-анализатор не реализован. Стендовые профили валидируют вход до
+декодирования/аренды, а входы шести синтетических сценариев общие для обоих
+стендов и проверяются на корректность. Долгие замеры не выполнялись, новых
+чисел производительности T-0011 нет. Подробности и границы —
+[TESTING модуля](../src/Modules/Anonymization/Anonymization/docs/TESTING.md).
 
 ## BuildingBlocks
 
@@ -515,8 +568,10 @@ HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CS
 `Anonymizer.Web.Api` — минимальный запускаемый HTTP-хост и композиционный
 корень. Он поддерживает проверки состояния, регистрацию
 PostgreSQL-инфраструктуры и отдачу OpenAPI-документа в Development. Identity,
-rate limiting, бизнес-эндпоинты, MVC-контроллеры, Carter/FastEndpoints и
-Scalar/Swagger UI не подключены.
+Anonymization, rate limiting, бизнес-эндпоинты, MVC-контроллеры,
+Carter/FastEndpoints и Scalar/Swagger UI не подключены. `AddAnonymizationModule`
+существует в модуле и проверяется тестами композиции, но не вызывается из
+`Web.Api`.
 
 - `Program.cs` содержит только композицию: чтение `ConnectionStrings:Postgres`,
   `AddPostgresInfrastructure`, условные `AddOpenApi()`/`MapOpenApi()` в
@@ -775,8 +830,11 @@ sequenceDiagram
 - `Anonymizer.Identity.Benchmarks` — BenchmarkDotNet-замеры `PersonNameRules`:
   `MemoryDiagnoser`, конфигурация `Release`, README с методикой, командами и
   результатами.
-- `Anonymizer.Architecture.Tests` — границы модулей, слоёв и владение
-  схемами.
+- `Anonymizer.Architecture.Tests` — целевой отдельный проект границ модулей,
+  слоёв и владения схемами; пока не создан. Фактические архитектурные
+  проверки Anonymization находятся в
+  `Anonymizer.Anonymization.Tests/Application/Authorization` (25 сценариев) и
+  ограничены метаданными объявлений/сигнатур, не телами методов.
 - `Anonymizer.Security.Tests` — остатки, PII в логах, fail-closed,
   инъекции, path traversal, подмена проекта и маркеров.
 - Оптимизация — только после BenchmarkDotNet, нагрузочных замеров и
@@ -815,6 +873,15 @@ sequenceDiagram
   `PipelineError`, permissions Identity, сохранение транзакционной проверки
   `CreateUser`, разделение реализованного и будущей ресурсной модели,
   `Admin` с полным доступом без членства, статус `Restore__Scope`.
+- [ADR-0006](decisions/ADR-0006-anonymization-application-pipeline.md) —
+  `ScanText` в общем конвейере: `[RequireAuthentication]`, `IQuery<ScannedTextDto>`,
+  удаление локальных типов валидации, `AddAnonymizationModule`, обязанности
+  потребителя зарегистрировать `IEntityDetector` и `IPermissionChecker`,
+  сохранение домена и окон T-0010. Уточнения после ревью R-01–R-06:
+  сквозные оконные тесты через строгую DI-композицию, структурная проверка
+  DTO и отсутствие утечки, граф метаданных handler-а без FluentValidation,
+  границы анализа зависимостей по сигнатурам без тел методов и
+  адаптированная методика стендов без новых измерений.
 
 ## Открытые вопросы
 

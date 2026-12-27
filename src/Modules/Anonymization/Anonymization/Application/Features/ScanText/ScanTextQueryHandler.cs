@@ -1,54 +1,41 @@
 using Anonymizer.Anonymization.Application.Abstractions;
-using Anonymizer.Anonymization.Application.Common;
 using Anonymizer.Anonymization.Domain.Findings;
 using Anonymizer.Anonymization.Domain.Text;
 using Anonymizer.BuildingBlocks.CQRS;
-
-using FluentValidation;
-using FluentValidation.Results;
 
 using OperationError = Anonymizer.BuildingBlocks.Results.OperationError;
 
 namespace Anonymizer.Anonymization.Application.Features.ScanText;
 
 /// <summary>
-/// Обрабатывает запрос сканирования текста: валидирует вход, вызывает детекторы и нормализует находки.
+/// Обрабатывает запрос сканирования текста: вызывает детекторы и нормализует находки.
 /// </summary>
 /// <remarks>
 /// Сценарий работает с одним полным текстом в памяти и не читает файлы, не обращается к БД и не сохраняет состояние.<br/>
-/// Входные данные проверяет <see cref="ScanTextQueryValidator"/> через FluentValidation; ошибки возвращаются как <see cref="ValidationFailed"/>.<br/>
+/// Входные данные проверяет общий <c>ValidationDecorator</c> до вызова обработчика; сюда запрос попадает только после успешной проверки.<br/>
+/// Авторизацию, валидацию и преобразование результата выполняет общий конвейер; обработчик возвращает только бизнес-DTO.<br/>
 /// Детекторы вызываются последовательно; сбой любого из них прерывает сценарий без частичного результата.<br/>
 /// Находки проверяются относительно переданного текста, дубликаты удаляются, пересечения сохраняются для ревью.<br/>
 /// Нарушение контракта детектора или домена после успешной валидации — техническая ошибка, а не бизнес-отказ.<br/>
 /// При ограниченном контексте всех детекторов длинная строка обрабатывается с перекрытием по границам частей.
 /// </remarks>
-public sealed class ScanTextQueryHandler : IQueryHandler<ScanTextQuery, ScanTextResult>
+public sealed class ScanTextQueryHandler : IQueryHandler<ScanTextQuery, ScannedTextDto>
 {
-    private readonly IValidator<ScanTextQuery> _validator;
     private readonly IEntityDetector[] _detectors;
     private readonly WindowScanner? _scanner;
 
     /// <summary>
     /// Создаёт обработчик сканирования с заданным набором детекторов.
     /// </summary>
-    /// <param name="validator">Валидатор входных данных запроса.</param>
     /// <param name="detectors">Непустой набор детекторов без <see langword="null"/>-элементов.</param>
-    /// <exception cref="ArgumentNullException">
-    /// <paramref name="validator"/> или <paramref name="detectors"/> равен <see langword="null"/>.
-    /// </exception>
+    /// <exception cref="ArgumentNullException"><paramref name="detectors"/> равен <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">
     /// Набор пуст или содержит <see langword="null"/> вместо детектора.
     /// </exception>
-    public ScanTextQueryHandler(IValidator<ScanTextQuery> validator, IEnumerable<IEntityDetector> detectors)
+    public ScanTextQueryHandler(IEnumerable<IEntityDetector> detectors)
     {
-        // Валидатор обязателен: без него обработчик не сможет проверить входные данные.
-        ArgumentNullException.ThrowIfNull(validator);
-
         // null-коллекция — ошибка вызова, а не пустой набор.
         ArgumentNullException.ThrowIfNull(detectors);
-
-        // Сохраняем валидатор, который подставляет DI-контейнер или тест.
-        _validator = validator;
 
         // Материализуем набор один раз, чтобы перечисление DI-коллекции не зависело от числа вызовов сценария.
         _detectors = detectors.ToArray();
@@ -73,58 +60,45 @@ public sealed class ScanTextQueryHandler : IQueryHandler<ScanTextQuery, ScanText
     }
 
     /// <summary>
-    /// Асинхронно сканирует текст и возвращает нормализованные находки или ошибку валидации.
+    /// Асинхронно сканирует текст и возвращает нормализованные находки.
     /// </summary>
-    /// <param name="query">Запрос с исходным текстом; не может быть <see langword="null"/>.</param>
+    /// <param name="query">Проверенный запрос с исходным текстом; не может быть <see langword="null"/>.</param>
     /// <param name="cancellationToken">Токен отмены операции.</param>
-    /// <returns>
-    /// <see cref="ScannedTextDto"/> при успешном сканировании или <see cref="ValidationFailed"/><br/>
-    /// при отсутствующем, пробельном или слишком длинном тексте.
-    /// </returns>
+    /// <returns>Безопасный DTO с нормализованными находками; пустой список означает отсутствие находок.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="query"/> равен <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">
-    /// Валидатор пропустил запрос без текста, домен отклонил текст после успешной валидации,<br/>
+    /// Обработчик получил запрос без текста в обход валидации, домен отклонил текст после успешной валидации,<br/>
     /// детектор вернул <see langword="null"/> вместо списка находок или вернул находку с невалидным диапазоном,<br/>
     /// диапазоном вне текста или разрезом суррогатной пары.
     /// </exception>
     /// <exception cref="OperationCanceledException">
-    /// Операция отменена через <paramref name="cancellationToken"/> при проверке запроса,
-    /// вызове детекторов или обработке находок. Отмена имеет приоритет над ошибками проверки.
+    /// Операция отменена через <paramref name="cancellationToken"/> до или во время вызова детекторов либо обработки находок.
     /// </exception>
     /// <remarks>
-    /// Правила входа задаёт <see cref="ScanTextQueryValidator"/> через FluentValidation: непустой текст и предел длины.<br/>
+    /// Обработчик не проверяет FluentValidation и не вызывает валидатор: вход уже проверен декоратором конвейера.<br/>
+    /// Внешний <c>Result&lt;ScannedTextDto, PipelineError&gt;</c> формирует адаптер; здесь исключения не перехватываются.<br/>
     /// Исключения детекторов не перехватываются и не превращаются в частичный результат.<br/>
     /// Текст не нормализуется. Детекторы получают целую строку или срезы с контекстом.<br/>
-    /// Ошибки валидации преобразуются в <see cref="ValidationFailed"/> с именами полей в camelCase.<br/>
     /// Доменные операции возвращают union-результаты; их отказы после успешной валидации означают<br/>
     /// нарушение внутреннего контракта и приводят к <see cref="InvalidOperationException"/> без исходного текста.
     /// </remarks>
-    public async Task<ScanTextResult> HandleAsync(ScanTextQuery query, CancellationToken cancellationToken)
+    public async Task<ScannedTextDto> HandleAsync(ScanTextQuery query, CancellationToken cancellationToken)
     {
-        // Проверяем контракт вызова до валидации и любых обращений к детекторам.
+        // Проверяем контракт вызова до любых обращений к детекторам.
         ArgumentNullException.ThrowIfNull(query);
 
-        // Заранее отменённый вызов не должен доходить до валидации текста и вызова детекторов.
+        // Заранее отменённый вызов не должен доходить до вызова детекторов и обработки текста.
         cancellationToken.ThrowIfCancellationRequested();
 
-        // Валидируем вход через FluentValidation; при ошибках не вызываем детекторы и возвращаем безопасный результат.
-        ValidationResult validation = await _validator.ValidateAsync(query, cancellationToken).ConfigureAwait(false);
-
-        // Последнее правило может запросить отмену одновременно с ошибкой поля.
-        cancellationToken.ThrowIfCancellationRequested();
-        if (!validation.IsValid)
-        {
-            return ValidationFailed.From(validation.Errors);
-        }
-
-        // Валидатор гарантирует непустой текст; null здесь возможен только при нарушении его контракта.
+        // Валидатор конвейера гарантирует непустой текст; null здесь возможен только при прямом обходе конвейера.
         string? text = query.Text;
         if (text is null)
         {
-            throw new InvalidOperationException("Валидатор пропустил запрос без текста.");
+            throw new InvalidOperationException("Обработчик получил запрос без текста после успешной валидации.");
         }
 
-        // Делим только длинную строку после общей валидации. Малые запросы сохраняют прежний путь.
+        // Бизнес-код возвращает только DTO; успешную ветку внешнего Result формирует общий адаптер.
+        // Делим только длинную строку. Малые запросы сохраняют полный путь обработки.
         if (_scanner is not null && text.Length > WindowScanner.Step)
         {
             return _scanner.Scan(text, cancellationToken);

@@ -7,9 +7,15 @@
 операций. Доменных типов, кодов, правил и permissions модулей здесь нет.
 
 В [Identity](../Modules/Identity/Identity/README.md) через конвейер проходят
-все пять операций. [ScanText](../Modules/Anonymization/README.md#сценарий-scantext)
-пока использует контракты CQRS и общие доменные результаты напрямую.
-Валидация и типы ошибок полей этого сценария остаются локальными.
+все пять операций. В [Anonymization](../Modules/Anonymization/README.md#сценарий-scantext)
+через него проходит `ScanText`: `[RequireAuthentication]`, общий
+`ValidationDecorator` и `Result<ScannedTextDto, PipelineError>`. Локальные
+`ScanTextResult`, `ValidationFailed`, `FieldError` и `ValidationFailed.From`
+удалены; модуль публикует scoped `IPipeline` через
+`AddAnonymizationModule` и не дублирует технические типы и декораторы.
+Потребитель `ScanText` отдельно предоставляет `IEntityDetector` и
+`IPermissionChecker`. Решение —
+[ADR-0006](../../docs/decisions/ADR-0006-anonymization-application-pipeline.md).
 
 ## Назначение
 

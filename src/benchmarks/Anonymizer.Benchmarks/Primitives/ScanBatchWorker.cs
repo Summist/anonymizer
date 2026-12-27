@@ -13,6 +13,9 @@ namespace Anonymizer.Benchmarks.Primitives;
 /// <summary>Один последовательный исполнитель стенда. Заимствованные данные доступны только до возврата результата.</summary>
 internal sealed class ScanBatchWorker : IEntityDetector, IDisposable
 {
+    private const int MaxTextLength = 1_000_000;
+    private const string InvalidTextMessage = "Некорректное окно синтетического документа.";
+
     private readonly string _profile;
     private readonly int _count;
     private readonly SyntheticEntityDetector _generator;
@@ -36,7 +39,7 @@ internal sealed class ScanBatchWorker : IEntityDetector, IDisposable
         _count = input.Length;
         ScanTextBenchmarks.ExtractCoordinates(input, out long[] starts, out long[] lengths, out EntityCategory[] categories);
         _generator = SyntheticEntityDetector.FromCoordinates(starts, lengths, categories, _count);
-        _handler = new ScanTextQueryHandler(new ScanTextQueryValidator(), [this]);
+        _handler = new ScanTextQueryHandler([this]);
         if (profile is "worker" or "window-worker" or "window-string")
         {
             _findings = new Finding[_count];
@@ -59,46 +62,73 @@ internal sealed class ScanBatchWorker : IEntityDetector, IDisposable
     /// <summary>Обрабатывает одну часть однобайтового синтетического файла и возвращает независимый результат.</summary>
     internal ScannedTextDto Scan(ReadOnlySpan<byte> bytes, CancellationToken token)
     {
-        // Полная цепочка использует тот же обработчик и его валидатор для всех способов хранения находок.
+        // Проверяем состояние и отмену до любых проверок и аренды рабочих буферов.
         ObjectDisposedException.ThrowIf(_disposed, this);
         token.ThrowIfCancellationRequested();
+
+        // Однобайтовый ASCII даёт ровно один UTF-16 code unit на байт, поэтому длину можно отсечь до декодирования и аренды.
+        if (bytes.Length > MaxTextLength)
+        {
+            throw new InvalidOperationException(InvalidTextMessage);
+        }
+
+        // Span-профили декодируют байты прямо в арендованный массив символов и не создают строку ради проверки.
+        if (_profile is "window-worker" or "window-pool" or "window-arena")
+        {
+            using var characters = new BufferLease<char>(_profile, _characters, bytes.Length);
+            Span<char> destination = characters.Segment.AsSpan();
+            int written = Encoding.ASCII.GetChars(bytes, destination);
+            ReadOnlySpan<char> span = destination[..written];
+            ValidateText(span);
+
+            using var windowBuffer = new BufferLease<Finding>(_profile, _findings, _count);
+            _generator.Fill(windowBuffer.Segment.AsSpan(), publicFactories: false, token);
+            return Normalize(span, windowBuffer.Segment, token);
+        }
+
+        // String-профили декодируют вход один раз и проверяют уже готовую строку до аренды буфера находок и обработчика.
+        string text = Encoding.ASCII.GetString(bytes);
+        ValidateText(text);
+
         using var buffer = new BufferLease<Finding>(_profile, _findings, _count);
         _generator.Fill(buffer.Segment.AsSpan(), _profile == "public", token);
-        if (!_profile.StartsWith("window-", StringComparison.Ordinal))
-        {
-            _current = buffer.Segment;
-            try
-            {
-                var query = new ScanTextQuery(Encoding.ASCII.GetString(bytes));
-                return ScanTextBenchmarks.Execute(_handler, query, token);
-            }
-            finally
-            {
-                _current = null;
-            }
-        }
-
-        // Для сравнения декодирования обе ветки используют одинаковый синхронный путь уже найденных диапазонов.
         if (_profile == "window-string")
         {
-            return Normalize(Encoding.ASCII.GetString(bytes), buffer.Segment, token);
+            return Normalize(text, buffer.Segment, token);
         }
 
-        using var characters = new BufferLease<char>(_profile, _characters, bytes.Length);
-        Span<char> destination = characters.Segment.AsSpan();
-        int written = Encoding.ASCII.GetChars(bytes, destination);
-        return Normalize(destination[..written], buffer.Segment, token);
+        _current = buffer.Segment;
+        try
+        {
+            // Полный бизнес-обработчик используется для всех способов хранения находок в профилях без суффикса window-.
+            return ScanTextBenchmarks.Execute(_handler, new ScanTextQuery(text), token);
+        }
+        finally
+        {
+            _current = null;
+        }
     }
 
-    /// <summary>Проверяет локальное окно стенда и передаёт его общему нормализатору без удержания среза.</summary>
+    /// <summary>
+    /// Проверяет уже декодированный локальный текст по единым правилам всех профилей стенда.
+    /// </summary>
+    /// <param name="text">Декодированный текст части; может быть пустым или состоять только из пробельных символов.</param>
+    /// <exception cref="InvalidOperationException">
+    /// Текст пуст, состоит только из пробельных символов или длиннее 1 000 000 единиц UTF-16.
+    /// </exception>
+    private static void ValidateText(ReadOnlySpan<char> text)
+    {
+        // Проверяем длину и содержимое без копирования и без включения текста в безопасное сообщение.
+        if (text.IsEmpty || text.IsWhiteSpace() || text.Length > MaxTextLength)
+        {
+            throw new InvalidOperationException(InvalidTextMessage);
+        }
+    }
+
+    /// <summary>Передаёт уже проверенный локальный текст общему нормализатору без удержания среза.</summary>
     private static ScannedTextDto Normalize(ReadOnlySpan<char> text, IReadOnlyList<Finding> values, CancellationToken token)
     {
-        // У стенда допустим только непустой синтетический текст в границах одного запроса.
-        if (text.Length > 1_000_000 || text.IsWhiteSpace())
-        {
-            throw new InvalidOperationException("Некорректное окно синтетического документа.");
-        }
-
+        // Проверка текста уже выполнена один раз до аренды буфера находок; здесь остаётся только нормализация.
         var normalizer = new FindingNormalizer();
         normalizer.Append(text, values, token);
         return normalizer.Finish(token);

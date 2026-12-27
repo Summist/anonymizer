@@ -288,6 +288,20 @@ union-типы: до фиксации изменений они заменены
   [README стенда](../../src/benchmarks/Anonymizer.Benchmarks/README.md) и
   [README модуля](../../src/Modules/Anonymization/README.md).
 
+> **Оговорка от 2026-12-27 (T-0011).** Абзац выше и числа 244/52 относятся к
+> раннему срезу T-0010 и сохранены как история. На итоговом срезе T-0010
+> оконный путь, `IWindowDetector`, `WindowScanner`, `WindowFindings` и
+> `FindingNormalizer` уже вошли в продукт; итоговая документация T-0010
+> указывает 291 тест. T-0011 сохранил доменные типы, публичные фабрики,
+> внутренние `TryCreate`/`ValidateRangeCore` и оконный путь, но перевёл
+> `ScanText` на общий конвейер: `ScanTextQueryValidator` по-прежнему проверяет
+> вход, однако его вызывает `ValidationDecorator`, а не handler; локальные
+> `ScanTextResult`, `ValidationFailed`, `FieldError` и `ValidationFailed.From`
+> удалены. Актуальные контракт, авторизация и последствия зафиксированы в
+> [ADR-0006](ADR-0006-anonymization-application-pipeline.md) и документации
+> модуля. Настоящая оговорка не переписывает исторические абзацы и числа
+> выше.
+
 ## Дополнение T-0010 от 2026-12-27. Нормализация выдачи детекторов
 
 Обработчик сохраняет обязательную проверку каждой находки и отслеживает

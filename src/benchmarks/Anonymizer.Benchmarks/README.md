@@ -9,6 +9,161 @@
 аллокации, связанные с упаковкой структур в union. Это не продуктовый код: в
 модуль и приложение проект не подключается.
 
+> **Семантика после T-0011 (оговорка от 2026-12-27).** `ScanTextQueryHandler` теперь принимает только
+> детекторы и возвращает `ScannedTextDto` напрямую. Авторизация, проверка
+> входа и внешний `Result<ScannedTextDto, PipelineError>` вынесены в общий
+> конвейер. Поэтому все числа T-0010 ниже — историческая база прежней версии:
+> тогда `ScanTextBenchmarks` и ручной `throughput` включали валидатор внутри
+> вызова обработчика. Для полного конвейера после T-0011 добавлен отдельный
+> `ScanTextPipelineBenchmarks`; результаты T-0010 не переписаны и напрямую с
+> ним не сравниваются.
+
+## Полный конвейер ScanText после T-0011
+
+`Primitives/ScanTextPipelineBenchmarks.cs` измеряет реальную цепочку
+`AuthorizationDecorator → ValidationDecorator → QueryHandlerAdapter →
+ScanTextQueryHandler` с `[MemoryDiagnoser]` и тем же `SimpleJob`, что и
+`ScanTextBenchmarks`. В `[GlobalSetup]` конвейер собирается вручную, без
+DI-контейнера и без ссылок на реализацию DI в проекте стенда:
+
+- политика берётся из `AuthorizationPolicyResolver.Resolve<ScanTextQuery>()`
+  по атрибуту `[RequireAuthentication]`;
+- локальный `IPermissionChecker` всегда подтверждает личность и не выдаёт
+  системных разрешений, которых сценарий не требует;
+- используется реальный `ScanTextQueryValidator`;
+- детекторы синтетические: режим готового списка и режим повторного создания
+  находок через доменные фабрики; поиск персональных данных не выполняется.
+
+### R-04 (2026-12-27): шесть общих сценариев и 12 пар
+
+`Primitives/ScanTextBenchmarkInputs.cs` — единый каталог входов. Его
+`CreateAll()` при каждом вызове создаёт заново шесть сценариев в порядке
+`short-0`, `short-1`, `full-0`, `full-1`, `full-100000`, `full-3×1000`.
+У каждого сценария есть `Name`, `Text`, `DetectorFindings` — находки по
+детекторам. Длинный текст — `PrimitiveInputs.ScanText` длиной 1 000 000
+единиц UTF-16; короткий — прежний `"Тел.: +7 900 000-00-00."` длиной 23.
+Пустые сценарии используют один детектор с пустым списком находок;
+одиночные — один детектор с находкой; `full-100000` — один детектор со
+свежей копией первых 100 000 `DenseFindings`; `full-3×1000` — три
+детектора по 1000 свежих находок с прежним детерминированным правилом T-0010.
+`Scenario.CreateReadyDetectors()` и `CreateCreatingDetectors()` строят новые
+массивы `SyntheticEntityDetector`, причём создающий режим извлекает
+координаты из тех же списков находок. Каждый `[GlobalSetup]` обоих стендов
+вызывает каталог самостоятельно, поэтому массивы и детекторы не разделяются
+между стендами; независимая проверка получает ещё один свежий вызов
+`CreateAll()`. Эталон для обоих режимов и обоих стендов — независимый
+`ScanTextReference.Normalize` по всем находкам всех детекторов.
+
+| Сценарий | Режим | Handler | Pipeline | Длина текста, UTF-16 | Находок (вход → эталон) | Детекторов | Что измеряется |
+|---|---|---|---|---:|---:|---:|---|
+| `short-0` | Ready | `Scan_Ready_Short_Empty` | `Pipeline_Ready_Empty` | 23 | 0 → 0 | 1 | Handler: только `HandleAsync`; Pipeline: полный конвейер |
+| `short-0` | Creating | `Scan_Creating_Short_Empty` | `Pipeline_Creating_Empty` | 23 | 0 → 0 | 1 | То же; создающий детектор на нуле координат |
+| `short-1` | Ready | `Scan_Ready_Short_Single` | `Pipeline_Ready_Small` | 23 | 1 → 1 | 1 | Handler: только `HandleAsync`; Pipeline: полный конвейер |
+| `short-1` | Creating | `Scan_Creating_Short_Single` | `Pipeline_Creating_Small` | 23 | 1 → 1 | 1 | То же; одна находка создаётся заново внутри вызова |
+| `full-0` | Ready | `Scan_Ready_Empty` | `Pipeline_Ready_FullLength_Empty` | 1 000 000 | 0 → 0 | 1 | Handler: только `HandleAsync`; Pipeline: полный конвейер |
+| `full-0` | Creating | `Scan_Creating_Empty` | `Pipeline_Creating_FullLength_Empty` | 1 000 000 | 0 → 0 | 1 | То же; создающий детектор на нуле координат |
+| `full-1` | Ready | `Scan_Ready_Single` | `Pipeline_Ready_FullLength_Single` | 1 000 000 | 1 → 1 | 1 | Handler: только `HandleAsync`; Pipeline: полный конвейер |
+| `full-1` | Creating | `Scan_Creating_Single` | `Pipeline_Creating_FullLength_Single` | 1 000 000 | 1 → 1 | 1 | То же; одна находка создаётся заново внутри вызова |
+| `full-100000` | Ready | `Scan_Ready_Dense(100000)` | `Pipeline_Ready_Dense100000` | 1 000 000 | 100 000 → 100 000 | 1 | Handler: только `HandleAsync`; Pipeline: полный конвейер |
+| `full-100000` | Creating | `Scan_Creating_Dense(100000)` | `Pipeline_Creating_Dense100000` | 1 000 000 | 100 000 → 100 000 | 1 | То же; 100 000 находок создаются заново внутри вызова |
+| `full-3×1000` | Ready | `Scan_Ready_ThreeDetectors(1000)` | `Pipeline_Ready_ThreeDetectors` | 1 000 000 | 3 000 → 3 000 | 3 | Handler: только `HandleAsync`; Pipeline: полный конвейер |
+| `full-3×1000` | Creating | `Scan_Creating_ThreeDetectors(1000)` | `Pipeline_Creating_ThreeDetectors` | 1 000 000 | 3 000 → 3 000 | 3 | То же; три детектора создают по 1000 находок заново |
+
+`Pipeline_*` включают авторизацию, реальную валидацию, адаптер, бизнес-обработчик,
+нормализацию, создание DTO и внешний `Result`; в `Creating` также входит
+создание находок. `Scan_*` включают только бизнес-обработчик, нормализацию и
+DTO; валидатора, авторизации и внешнего `Result` в этой границе нет.
+До замеров `GlobalSetup` обоих стендов сверяет обе выдачи каждого из шести
+сценариев с эталоном. Методы замеров содержат только синхронный `Execute`,
+без сравнения эталона внутри измерения.
+
+**Разность средних не равна автоматически стоимости инфраструктуры.**
+Сопоставление времени `Pipeline_*` и `Scan_*` нельзя без дополнительной
+статистики объявлять ценой авторизации, валидации, адаптера или внешнего
+`Result`: это разные границы измерения, а на результат влияют разброс,
+погрешность, прогрев, JIT, сборка мусора и состав нагрузки. Для такого вывода
+нужны повторные серии в одинаковых условиях, оценка разброса/погрешности и
+контроль того, что оба замера используют одинаковые входы. Реальных чисел
+после R-04 в этом изменении нет — замеры не запускались; числа T-0010 ниже
+не переписаны.
+
+```powershell
+$project = 'src/benchmarks/Anonymizer.Benchmarks'
+dotnet build $project -c Release --nologo -v:m
+dotnet run --project $project -c Release --no-build -- --filter '*ScanTextPipelineBenchmarks*' --artifacts <каталог>
+```
+
+Границы измерения остальных стендов после T-0011:
+
+- `ScanTextBenchmarks` и ручной `throughput` вызывают только
+  `ScanTextQueryHandler.HandleAsync`: без авторизации, валидатора, адаптера и
+  внешнего `Result`. Их прежние числа включали валидатор и с новыми прогонами
+  напрямую не сравниваются.
+- В `BatchMemoryBenchmarks` и `ScanBatchWorker` профили без суффикса `window-`
+  (`public`, `new`, `pool`, `arena`, `worker`) проходят только через
+  бизнес-обработчик.
+  Профили `window-*` по-прежнему обходят обработчик и вызывают
+  `FindingNormalizer` напрямую; `product` и `edges` по-прежнему проверяют
+  `WindowScanner.ScanPart`. Ни один из этих профилей не включает общий
+  конвейер целиком.
+- `ScanTextCandidateBenchmarks`, `PrimitiveEquivalence`, фабричные и доменные
+  микробенчмарки не меняли измеряемую логику T-0010.
+
+### R-03 (2026-12-27): единая проверка текста в `ScanBatchWorker`
+
+Все девять профилей `ScanBatchWorker` теперь проверяют уже декодированный
+текст одной функцией `ValidateText(ReadOnlySpan<char>)`: текст обязан быть
+непустым, не состоять только из пробельных символов и иметь длину не больше
+1 000 000 единиц UTF-16. Отказ — `InvalidOperationException` с единым
+безопасным сообщением «Некорректное окно синтетического документа.»; сам
+текст и его фрагменты в сообщение не попадают. Общая неизменяемая строка
+сообщения используется и при ранней проверке размера, без создания строки
+или вызова `ToString` у среза.
+
+Порядок внутри измеряемого `Scan` для всех профилей:
+
+1. Проверяются `Dispose` и предотменённый токен, как раньше.
+2. До декодирования и аренды буферов отсекается `bytes.Length > 1_000_000`:
+   для однобайтового ASCII число байт равно числу UTF-16 code units, поэтому
+   сверхдлинный вход не создаёт большую строку и не арендует большие буферы.
+3. String-профили (`public`, `new`, `pool`, `arena`, `worker`,
+   `window-string`) один раз декодируют ASCII в `string`, сразу вызывают
+   `ValidateText` и только после успеха арендуют `BufferLease<Finding>`,
+   создают/заполняют находки и идут в handler либо нормализатор.
+4. Span-профили (`window-worker`, `window-pool`, `window-arena`) после ранней
+   проверки размера декодируют байты в существующий `BufferLease<char>`
+   (`Encoding.ASCII.GetChars`), вызывают `ValidateText` один раз для
+   полученного `ReadOnlySpan<char>` и только затем арендуют
+   `BufferLease<Finding>`, заполняют находки и вызывают `Normalize`.
+   Строка или копия текста ради проверки не создаётся.
+5. `Normalize` больше не проверяет текст дважды: он получает уже проверенный
+   срез и выполняет только `FindingNormalizer.Append`/`Finish`. Очистка
+   записанных участков `BufferLease` при нормальном возврате, исключении и
+   отмене и проверки токена сохранены.
+
+| Профиль | Декодирование внутри `Scan` | После `ValidateText`: буферы и путь | Граница замера |
+|---|---|---|---|
+| `public` | ASCII → новая `string` | новый `Finding[]`, публичные фабрики, `ScanTextQueryHandler` и `FindingNormalizer` | Только бизнес-обработчик и DTO |
+| `new` | ASCII → новая `string` | новый `Finding[]`, внутренние фабрики, handler и нормализатор | То же |
+| `pool` | ASCII → новая `string` | `ArrayPool<Finding>`, внутренние фабрики, handler и нормализатор | То же |
+| `arena` | ASCII → новая `string` | `BenchmarkArena<Finding>`, внутренние фабрики, handler и нормализатор | То же |
+| `worker` | ASCII → новая `string` | постоянный `Finding[]` исполнителя, внутренние фабрики, handler и нормализатор | То же |
+| `window-string` | ASCII → новая `string` | постоянный `Finding[]`, внутренние фабрики, напрямую `FindingNormalizer` | Без handler, авторизации и валидатора конвейера |
+| `window-worker` | ASCII → `Span<char>` в постоянном `char[]` | постоянный `Finding[]`, внутренние фабрики, напрямую `FindingNormalizer` | То же |
+| `window-pool` | ASCII → `Span<char>` в `ArrayPool<char>` | `ArrayPool<Finding>`, внутренние фабрики, напрямую `FindingNormalizer` | То же |
+| `window-arena` | ASCII → `Span<char>` в `BenchmarkArena<char>` | `BenchmarkArena<Finding>`, внутренние фабрики, напрямую `FindingNormalizer` | То же |
+
+В измеряемую стоимость входят декодирование, `ValidateText`, создание/заполнение
+находок по правилам профиля, нормализация с материализацией DTO, а также
+очистка и возврат арендованных участков; у string-профилей с handler
+по-прежнему нет авторизации, валидатора конвейера и адаптера внешнего
+`Result`. Числа T-0010 ниже получены до R-03 и R-04: тогда не было единой
+ранней проверки длины и `ValidateText` для всех профилей, а `Normalize`
+содержал собственную проверку только оконных срезов. Поэтому новые замеры
+нельзя автоматически сравнивать с историческими числами T-0010 как будто
+граница измерения и входной контракт не изменились. Новых фактических чисел
+R-03 в этом изменении нет — длительные бенчмарки не запускались.
+
 ## Создание находок и память окна
 
 [Результаты сравнения девяти профилей и ограничения](docs/T-0010-domain-performance.md#память-и-время-обработки-части).
@@ -176,7 +331,9 @@ Anonymizer.Benchmarks/
     SourceTextBenchmarks.cs
     RangeValidationBenchmarks.cs
     PrimitiveSequenceBenchmarks.cs
+    ScanTextBenchmarkInputs.cs
     ScanTextBenchmarks.cs
+    ScanTextPipelineBenchmarks.cs
     WindowValidationBenchmarks.cs
     ...                     модели кандидатов A1/B/C и синтетический детектор
   docs/

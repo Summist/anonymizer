@@ -1,12 +1,16 @@
 # Авторизация и доступ к ресурсам
 
-В T-0006 работает системная авторизация. Владелец проекта, дополнительные
+В T-0006 работает системная авторизация Identity; в T-0011 к общему
+конвейеру подключён `Anonymization.ScanText` с политикой
+`[RequireAuthentication]` без permissions. Владелец проекта, дополнительные
 права участника и доступ к отдельному документу описаны здесь как **план**.
 Таблиц, миграций и проверок для этих ресурсов пока нет.
 
 - [Системная авторизация в Identity](../src/Modules/Identity/Identity/docs/AUTHORIZATION.md) — действующие политики, диаграммы и типы отказов.
+- [Авторизация Anonymization](../src/Modules/Anonymization/Anonymization/docs/AUTHORIZATION.md) — реализованный `ScanText` с `[RequireAuthentication]` и границы плана ресурсной модели.
 - [Общий конвейер](../src/BuildingBlocks/README.md) — как зарегистрировать операцию.
 - [ADR-0005](decisions/ADR-0005-authorization-and-permissions.md) — решения и их обоснование.
+- [ADR-0006](decisions/ADR-0006-anonymization-application-pipeline.md) — применение конвейера и политики к `ScanText`.
 
 ## 1. Термины
 
@@ -32,6 +36,7 @@
 |---|---|---|
 | Общий конвейер | Требования конкретного типа команды или запроса | [Политики](../src/BuildingBlocks/Anonymizer.BuildingBlocks/Authorization), [декоратор](../src/BuildingBlocks/Anonymizer.BuildingBlocks/Pipeline/Decorators/AuthorizationDecorator%602.cs) |
 | Identity | Действительность сессии, текущую роль и её системные права | [Карта классов](../src/Modules/Identity/Identity/docs/CLASS-MAP.md) |
+| Anonymization (реализовано) | `ScanText` требует только подтверждённой личности; собственных permissions и ресурсных проверок нет | [Авторизация модуля](../src/Modules/Anonymization/Anonymization/docs/AUTHORIZATION.md), [ADR-0006](decisions/ADR-0006-anonymization-application-pipeline.md) |
 | Владелец ресурса (план) | Доступ субъекта к проекту, документу или результату задания | [Алгоритм проверки](#10-будущий-алгоритм-проверки-доступа-к-документу-план) |
 
 ## 3. Системные права
@@ -46,6 +51,29 @@
 Перед записью Identity повторно проверяет полномочия инициатора в транзакции.
 [Разбор CreateUser](../src/Modules/Identity/Identity/docs/AUTHORIZATION.md#создание-пользователя)
 показывает, как меняется результат при отказе на разных этапах.
+
+### Реализованное исключение только для личности: `Anonymization.ScanText`
+
+`ScanTextQuery` помечен общим `[RequireAuthentication]` из
+`BuildingBlocks.Authorization`. Отдельного permission у сценария нет:
+`Anonymization` не добавляет констант в `IdentityPermissions`, не расширяет
+`RolePermissions` и не заводит собственных атрибутов. `Admin` и `User` в
+отношении этого сценария равны: обоим достаточно подтверждённой личности.
+
+`AuthorizationDecorator` стоит снаружи `ValidationDecorator`; анонимный вызов
+возвращает `PipelineError.Unauthenticated`, не вызывая валидатор, handler и
+детекторы. `HasPermission` не вызывается, поскольку политика не содержит
+permissions. `Forbidden` остаётся общим вариантом `PipelineError` для
+сценариев с permissions, но текущей политикой `ScanText` не порождается.
+Проверку личности выполняет `IPermissionChecker`, который предоставляет
+потребитель; `AddAnonymizationModule` его не регистрирует, а в
+`Web.Api` подключение модуля и production-checker пока отсутствует.
+
+Это **системная** проверка для сценария над переданным текстом. Она не даёт
+прав на будущие проекты, документы, ревизии, результаты заданий или
+восстановление и не является ресурсной авторизацией. Ресурсные матрицы,
+проектные/документные permissions и будущие проверки владельца объекта ниже
+остаются планом; `ScanText` не вводит для них ни одного permission.
 
 ## 4. Проверка конкретного объекта (план)
 
@@ -744,7 +772,9 @@ public sealed record RestoreDocumentCommand : IDocumentRequest;
 ## 16. Связанные документы
 
 - [ADR-0005: Системная авторизация, permissions и будущая ресурсная модель](decisions/ADR-0005-authorization-and-permissions.md)
+- [ADR-0006: `ScanText` Anonymization в общем конвейере](decisions/ADR-0006-anonymization-application-pipeline.md)
 - [Identity docs/AUTHORIZATION.md](../src/Modules/Identity/Identity/docs/AUTHORIZATION.md) — фактическая реализация Identity
+- [Anonymization docs/AUTHORIZATION.md](../src/Modules/Anonymization/Anonymization/docs/AUTHORIZATION.md) — фактическая системная политика `ScanText` и границы плана
 - [ADR-0000](decisions/ADR-0000-current-solution.md), [ADR-0002](decisions/ADR-0002-identity-local-auth.md), [ADR-0004](decisions/ADR-0004-cqrs-validation-pipeline.md)
 - [ARCHITECTURE.md](ARCHITECTURE.md), [CONVENTIONS.md](CONVENTIONS.md), [TESTING.md](TESTING.md), [STATUS.md](STATUS.md)
 - [AGENTS.md](../AGENTS.md) — обязательные правила для агентов

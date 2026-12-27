@@ -11,7 +11,7 @@
 
 | Проект | Назначение | Особенности запуска |
 |---|---|---|
-| `Anonymizer.Anonymization.Tests` | Доменные unit-тесты `Anonymization` и тесты Application-сценария `ScanText` | Без Docker; входят в `check.ps1 -Quick` |
+| `Anonymizer.Anonymization.Tests` | Доменные тесты `Anonymization`, контракт и DTO `ScanText`, архитектурные проверки, DI-композиция и реальный общий конвейер с фейковыми `IEntityDetector`/`IPermissionChecker` | Без Docker; входят в `check.ps1 -Quick`; `FrameworkReference Microsoft.AspNetCore.App` только для тестового DI |
 | `Anonymizer.BuildingBlocks.Tests` | Быстрые тесты `IPipeline`, двух адаптеров, `AuthorizationPolicy`/`AuthorizationPolicyResolver` и атрибутов, `AuthorizationDecorator`, `ValidationDecorator`, `PipelineError`, DI-расширений и порядка декораторов | Быстрый, без БД и Docker |
 | `Anonymizer.Identity.Tests` | Быстрые тесты домена и правил Identity (`PersonNameRules`, `PasswordPolicy`, `TryGetRoleName`), `UserProfileMapper`, общих компонентов и валидаторов создания учётной записи, бизнес-обработчиков Setup/Register/CreateUser/Login/GetCurrentUser, `CurrentUser`, `PermissionChecker`, `IdentityPermissions`/`RolePermissions`, `PasswordVerifier`, `SessionTokenService`, форматов и результатов сессий, реальных конвейеров авторизации/валидации и DI модуля без PostgreSQL | Быстрый, без БД и Docker; production-порты зарегистрированы, фейки используются для управляемых ответов |
 | `Anonymizer.Integration.Tests` | Интеграционные тесты PostgreSQL и `Web.Api`: health-check, DI, запуск хоста, миграции и первичная настройка Identity, публичный `IPipeline` Setup, самостоятельная регистрация и административное создание, вход, выпуск и проверка сессий с ролью, репозитории и единица работы, системная авторизация (`IdentityAuthorizationTests`), транзакционные проверки и гонки | Нужен Docker Desktop; PostgreSQL 18 поднимается через Testcontainers |
@@ -178,42 +178,140 @@ Production-реализации всех портов зарегистриров
   одиночным суррогатом, модель правого контекста `L-1` и отказ при `L-2`,
   ленивый поток окон с логическим размахом больше `int.MaxValue`.
 
-## Тесты Application
+## Тесты Anonymization
 
-`Anonymizer.Anonymization.Tests/Application` содержит 57 прикладных тестов:
+Документация T-0010 заявляет исторический снимок 291 теста — 192 доменных,
+57 прикладных и 42 проверки стенда. **Проверено 27.12.2026 после исправлений
+T-0011 по R-01–R-06:** Debug-сборка всего решения — 0 ошибок, 0
+предупреждений; Debug-прогон `Anonymizer.Anonymization.Tests` с
+`--no-build` при `DOTNET_PROCESSOR_COUNT=2`, `-m:1` — **398/398**. Группы:
+Domain — 192, Application.Authorization — 25, Application.Features.ScanText —
+41, Infrastructure.DependencyInjection — 40, Benchmarks — 100. Вместе с
+`BuildingBlocks` (115/115) и `Identity` (619/619) три проекта дают
+**1132/1132**. Число до T-0011 отдельным свежим прогоном не подтверждалось;
+промежуточный фактический прогон до исправлений ревью давал 314/314 и
+1048/1048. В проходе ревью добавлено **84 случая**: 16 в Authorization,
+11 в DependencyInjection, 3 факта и 54 случая в Benchmarks.
 
-- `Application/Features/ScanText/ScanTextQueryValidatorTests.cs` — правила
-  FluentValidation: обязательность и предел длины текста в UTF-16-единицах,
-  включительные границы и отсутствие эха текста в ошибках;
-- `Application/Common/ValidationFailedTests.cs` — преобразование ошибок
-  FluentValidation в `FieldError` с camelCase-именем поля и сохранение
-  порядка сообщений;
-- `Application/Features/ScanText/ScanTextQueryHandlerTests.cs` — успешный путь,
-  сохранение исходного текста без нормализации, объединение находок
-  нескольких детекторов, удаление точных дубликатов, сохранение пересечений,
-  одинаковых начал с разными длинами/категориями, обратного порядка,
-  сортировка, валидация входа, технические ошибки при сбоях и некорректных
-  находках с точными кодами
-  `anonymization.range_out_of_bounds`/`anonymization.invalid_range`,
-  отмена при валидации, вызове детектора и чтении находок, приоритет отмены
-  после асинхронного ожидания и на последнем элементе,
-  безопасный `ToString` запроса;
+### Что изменилось в T-0011
+
+- `Application/Features/ScanText/ScanTextQueryHandlerTests.cs` теперь вызывает
+  handler напрямую и проверяет возвращаемый `Task<ScannedTextDto>` без
+  `IValidator`: успех, отсутствие нормализации, несколько детекторов,
+  дедупликацию/сортировку, `null`-результат и исключения детектора, диапазон
+  вне текста, разрез суррогата, `default`, ошибки конструктора, `null`-запрос,
+  отмену до/во время/после ожидания и прямой вызов с `null`-текстом в обход
+  валидатора. Ожидаемые `ValidationFailed` больше не возвращает handler.
+- `Application/Features/ScanText/ScanTextQueryValidatorTests.cs` остаётся
+  проверкой FluentValidation: `NotEmpty`, предел 1 000 000 UTF-16-единиц,
+  включительная граница, отсутствие эха текста.
 - `Application/Fakes/FakeEntityDetector.cs` — управляемый фейк порта
-  `IEntityDetector`.
+  `IEntityDetector`; `Application/Fakes/FakePermissionChecker.cs` — двойник
+  `IPermissionChecker` с ручными `IsAuthenticated`/`Grant` и счётчиками.
+- `Application/Features/ScanText/ScanTextQueryTests.cs` — **перенос**
+  существующего теста `ScanTextQuery_ToString_DoesNotExposeText` из
+  `ScanTextQueryHandlerTests.cs`: безопасный `ToString()` и неизменное
+  хранение `Text`. Новым сценарием не является.
+- `Application/Features/ScanText/ScannedTextDtoTests.cs` — R-06: фактические
+  типы `IReadOnlyList<FindingDto> Findings`, `long Start/Length`,
+  `EntityCategory Category`, без лишних public instance properties.
+  Бессодержательная проверка `ToString()` удалена. Отсутствие утечки
+  переданного текста и вымышленных маркеров в `ToString()` и
+  `System.Text.Json` проверяет сквозной R-06-тест в `ScanTextPipelineTests`.
+- `Application/Authorization/AnonymizationAuthorizationArchitectureTests.cs`
+  (**25** сценариев: 9 первого прохода + 16 контрольных R-02/R-05) — политика
+  `[RequireAuthentication]` без permissions, общие атрибуты, отсутствие
+  локальных копий ошибок и технических вариантов в бизнес-результате.
+  R-02 `DomainTypeSignatures_DoNotReferenceForbiddenDependencies` обходит
+  объявления и сигнатуры: базу/цепочку наследования, интерфейсы, поля,
+  свойства/индексаторы, события, конструкторы, методы, generic-ограничения
+  типа/методов, массивы/byref/указатели и вложенные generic-аргументы.
+  Ordinal-сравнение namespace учитывает корень и дочерние через точку;
+  запрещены `System.Net`, `System.IO` целиком, `System.Data`,
+  `Microsoft.AspNetCore`, `Microsoft.EntityFrameworkCore`,
+  `Microsoft.Extensions.DependencyInjection/Hosting/Logging`, `Npgsql`,
+  `FluentValidation`, `Application`/`Infrastructure`/`Presentation` модуля и
+  потомки. Контроли проверяют forbidden base/interface, nested generic,
+  array element и generic constraint. **Тела методов не анализируются** —
+  это граница и возможное будущее усиление отдельным IL-анализатором.
+  R-05 обходит полный граф метаданных handler-а: запрещены любые объявления
+  и ссылки FluentValidation, сохраняются `IQueryHandler<ScanTextQuery,
+  ScannedTextDto>` и `Task<ScannedTextDto>`. Helper
+  `FindFluentValidationDependencies` контрольно обнаруживает
+  `IValidator<ScanTextQuery>` в ctor-параметре, поле, свойстве и вложенной
+  коллекции; положительный контроль — класс с несколькими допустимыми
+  зависимостями без FluentValidation.
+- `Infrastructure/DependencyInjection/AnonymizationServiceCollectionExtensionsTests.cs`
+  (12) — единственный scoped общий конвейер и валидатор, keyed-сокрытие
+  handler-а, отсутствие старых контрактов, передача всех детекторов,
+  разрешение с checker+детектором, ошибки без них, `null`-сервисов и при
+  повторной регистрации.
+- `Application/Features/ScanText/WindowScannerTests.cs` обновлён на
+  `ScannedTextDto`; оконный алгоритм делегирован общему
+  `Application/Fakes/FakeWindowDetector.cs`, сохранён прямой тест fallback с
+  `FakeEntityDetector`. Проверяются стыки, контекст, пересечения, суррогатные
+  пары, отмена и предельные смещения. `FakeWindowDetector` — новый
+  вспомогательный двойник без собственных тестов.
+- `Infrastructure/DependencyInjection/AnonymizationAuthorizationPipelineTests.cs`
+  (3) — реальный общий конвейер: анонимный вызов с невалидным `null` даёт
+  `Unauthenticated` без валидатора/детектора/`HasPermission`; подтверждённый
+  пользователь доходит до handler без проверки permissions; отмена имеет
+  приоритет.
+- `Infrastructure/DependencyInjection/ScanTextPipelineTests.cs` (**15**):
+  прежние 14 сценариев (успешный DTO, исходная строка и токен, общие
+  `FieldError`, граница длины, несколько детекторов, отмена в последнем
+  валидаторе, исключение детектора, однократный вызов дополнительного
+  валидатора, безопасная диагностика) и новый сквозной R-06-тест отсутствия
+  исходного текста и маркеров находки в строковых/JSON-представлениях.
+- `Infrastructure/DependencyInjection/ScanTextWindowPipelineTests.cs` — **10
+  новых сквозных R-01-тестов**. Каждый идёт через `ServiceCollection`,
+  `FakePermissionChecker`, зарегистрированные `IEntityDetector`,
+  `AddAnonymizationModule`, strict provider (`ValidateOnBuild`,
+  `ValidateScopes`), scope и
+  `IPipeline<ScanTextQuery, Result<ScannedTextDto, PipelineError>>`: порог
+  250 000 идёт целой строкой; 250 001 — окнами и обрабатывает неполный
+  хвост; несколько оконных детекторов на трёх участках с дублями и
+  детерминированным порядком; mixed с обычным детектором откатывается на
+  целую строку; пересечение стыка 250 000 с глобальными координатами;
+  суррогатная пара на стыке; максимум 1 000 000 по четырём участкам;
+  1 000 001 даёт `ValidationFailed` до детекторов; `Unauthenticated` не
+  запускает детектор; детерминированная отмена из первого окна даёт
+  `OperationCanceledException` с тем же токеном и `Windows == 1`, без
+  таймеров. Продуктовый код при R-01 не менялся; прежние
+  `WindowScannerTests` и `ScanTextPipelineTests` сохранены.
 
-- `Application/Features/ScanText/WindowScannerTests.cs` — проверка стыков,
-  контекста, пересечений, отмены и предельных смещений.
+`Benchmarks/BenchmarkCorrectnessTests.cs` и `Benchmarks` теперь содержат
+**100** проверок корректности (было 43; +3 факта R-04 и +54 случая шести
+`Theory`×9 профилей R-03). `ScanBatchWorker` во всех девяти профилях
+проверяет `ascii bytes.Length > 1_000_000` до декодирования/аренды;
+string-профили декодируют один раз и валидируют до буфера/handler-а,
+span-профили — в `BufferLease<char>` до буфера/`Normalize`; дубль проверки из
+`Normalize` удалён. Шесть Theory×9: `Empty`/`Whitespace`/`AboveLimit` —
+отклонение, `AtLimit` — принятие, `Valid` — эквивалентность,
+`AfterValidationFailure` — повторное использование. R-04: новый
+`Primitives/ScanTextBenchmarkInputs.cs` даёт шесть независимых сценариев и 12
+пар Handler/Pipeline Ready/Creating; три факта сверяют их с независимым
+эталоном. Это проверки корректности, не измерения производительности.
+Матрица и методика — в [README стенда](../benchmarks/Anonymizer.Benchmarks/README.md).
 
-В модуле 291 тест, из них 192 доменных, 57 прикладных и 42 проверки стенда. Слоёв
-`Infrastructure` и `Presentation` у модуля пока нет. Новые сценарии
-`Application` получат тесты в этом же проекте.
+Новых сценариев в первом проходе T-0011 было 40; проход R-01–R-06 добавил
+84. `FakePermissionChecker.cs` и `FakeWindowDetector.cs` — вспомогательные
+классы без собственных тестов. Подробная карта и ограничения доказательств —
+в [TESTING модуля Anonymization](../Modules/Anonymization/Anonymization/docs/TESTING.md).
 
-Исследование T-0010 также подтвердило эквивалентность публичных примитивов
-оракулу и зафиксировало ограничения будущих окон: уже обрезанное окно не
-видит отсутствующую половину суррогатной пары, а правый контекст `L-1`
-достаточен только для находок ограниченной длины. Подробности, сырые
-результаты и ограничения — в [отчёте стенда](../benchmarks/Anonymizer.Benchmarks/docs/T-0010-domain-performance.md).
-
+`Infrastructure` модуля теперь содержит только регистрацию в DI;
+`Presentation` пока нет. T-0010 подтвердил эквивалентность публичных
+примитивов оракулу и ограничения окон: уже обрезанное окно не видит
+отсутствующую половину суррогатной пары, правый контекст `L-1` достаточен
+только для находок ограниченной длины. Числа и сырые результаты T-0010 в
+[отчёте стенда](../benchmarks/Anonymizer.Benchmarks/docs/T-0010-domain-performance.md)
+остаются историческими для ревизий T-0010. Стенды уже адаптированы к T-0011:
+`ScanTextPipelineBenchmarks` переработан, каталог входов и девять профилей
+`ScanBatchWorker` проверены correctness-тестами. Долгие BenchmarkDotNet-
+замеры не запускались; новых метрик T-0011 нет. Docker в окружении
+недоступен, поэтому интеграционные тесты в этом проходе не запускались и не
+подтверждены. `dotnet format --verify-no-changes` по 11 C# текущего прохода
+прошёл; полный format без `--include` сохраняет известное замечание T-0010.
 ## Интеграционные тесты PostgreSQL
 
 `Anonymizer.Integration.Tests` использует `Testcontainers.PostgreSql 4.17.0`
@@ -322,8 +420,9 @@ Production-реализации всех портов зарегистриров
   авторизацию: реальную цепочку «сессия → роль → `PermissionChecker` →
   конвейер», смену и деактивацию роли, устаревшие claims против
   транзакционной проверки `LockAndCheckAdministratorAsync`. `Web.Api`
-  по-прежнему не подключает модуль Identity; HTTP-эндпоинтов и HTTP-маппинга
-  `PipelineError` нет.
+  по-прежнему не подключает ни Identity, ни Anonymization
+  (`AddAnonymizationModule` существует только в модуле и тестах композиции);
+  HTTP-эндпоинтов и HTTP-маппинга `PipelineError` нет.
 - Чего нет и что не покрыто: HTTP-эндпоинтов (включая вход, выход, `/me`,
   регистрацию), cookie-слоя, CSRF, `SessionAuthenticationHandler`, смены и
   восстановления пароля, подтверждения email и реальной отправки писем по
