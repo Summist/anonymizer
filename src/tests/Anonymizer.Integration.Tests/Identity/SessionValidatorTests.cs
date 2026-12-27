@@ -38,6 +38,28 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
 
     private readonly AdjustableTimeProvider _clock;
 
+    /// <summary>Активность записывается с интервалом пять минут без изменения срока действия.</summary>
+    [Fact]
+    public async Task Validate_RecordsActivityWithoutExtendingLifetime()
+    {
+        // Первая минута не требует записи.
+        await SetupAsync();
+        LoginResult.Authenticated login = await LoginAsync();
+        Session initial = await ReadSingleSessionAsync();
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
+        _clock.SetUtcNow(_initialTimeUtc.AddMinutes(1));
+        Assert.IsType<ValidatedSession>((await validator.ValidateAsync(login.SessionToken, TestToken)).Value);
+        Assert.Equal(_initialTimeUtc, (await ReadSingleSessionAsync()).LastActivityAtUtc);
+
+        // На границе интервала меняется только отметка активности.
+        _clock.SetUtcNow(_initialTimeUtc.AddMinutes(5));
+        Assert.IsType<ValidatedSession>((await validator.ValidateAsync(login.SessionToken, TestToken)).Value);
+        Session updated = await ReadSingleSessionAsync();
+        Assert.Equal(_clock.GetUtcNow(), updated.LastActivityAtUtc);
+        Assert.Equal(initial.ExpiresAtUtc, updated.ExpiresAtUtc);
+    }
+
     /// <summary>
     /// Создаёт тест с управляемыми часами и отдельной базой для одного сценария.
     /// </summary>
@@ -572,6 +594,7 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         Assert.Matches(@"(?i)\bLIMIT\s+2\b", sql);
         string[] excludedColumns =
         [
+            "ip_address", "user_agent", "revoked_by_user_id", "revocation_reason",
             "password_hash", "security_stamp", "email", "user_name", "first_name", "last_name", "patronymic", "phone_number"
         ];
         Assert.All(excludedColumns, column => Assert.DoesNotContain(column, sql, StringComparison.OrdinalIgnoreCase));
