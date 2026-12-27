@@ -809,12 +809,7 @@ extension-методов преобразования ошибок. `IJobQueue` 
   35 + 428 + 100 на 2026-12-26, а также более ранние 423/332/56) сохранены
   как история. После коммитов `07cb303`/`347b9d4`/`e2af1f6` были
   зафиксированы промежуточные BuildingBlocks 79 и Identity 572 (до миграции
-  Commit 4–5). Итоговый полный прогон T-0006 (2026-12-27): сборка `Debug` —
-  0 предупреждений/0 ошибок; **847 тестов, 0 падений, 0 пропусков**:
-  `BuildingBlocks.Tests` — **115**, `Identity.Tests` — **617**,
-  `Integration.Tests` — **115** (PostgreSQL 18/Testcontainers); штатный
-  `scripts/check.ps1 -Quick` (через `powershell`) успешно проверил
-  форматирование, выполнил сборку и прогнал unit+архитектурные тесты 115 + 617.
+  Commit 4–5). Последний прогон описан в [статусе проекта](../STATUS.md).
 - **Новый канон документации.** Актуальная общая модель —
   [docs/AUTHORIZATION.md](../AUTHORIZATION.md), фактическая реализация
   Identity — [Identity docs/AUTHORIZATION.md](../../src/Modules/Identity/Identity/docs/AUTHORIZATION.md),

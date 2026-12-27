@@ -10,13 +10,7 @@
 `AuthorizationDecorator`, единый внешний результат
 `Result<TResult, PipelineError>`, системные permissions Identity,
 `PermissionChecker`, актуальная роль в сессии/claims, атрибуты сценариев,
-условное разрешение `Users.CreateAdmin`) реализованы в ветке. Итоговый
-полный прогон T-0006 успешен: сборка `Debug` — 0 предупреждений и 0 ошибок;
-**847 тестов, 0 падений, 0 пропусков** (`BuildingBlocks.Tests` — 115,
-`Identity.Tests` — 617, `Integration.Tests` — 115 на PostgreSQL
-18/Testcontainers); штатный `scripts/check.ps1 -Quick` (через `powershell`)
-успешно проверил форматирование, выполнил сборку и прогнал
-unit+архитектурные тесты 115 + 617.
+условное разрешение `Users.CreateAdmin`) реализованы в ветке.
 
 **Ресурсная модель** (проектные роли, несколько владельцев, точечные
 проектные и индивидуальные документные permissions, таблицы `projects.*`,
@@ -35,20 +29,16 @@ HTTP-слой (эндпоинты, `SessionAuthenticationHandler`, cookie, CSRF,
 
 ### Платформа, сборка и тесты
 
-**Итог T-0006 (2026-12-27):**
+**Проверка T-0006 после ревью**
 
-- `dotnet build src/Anonymizer.slnx -c Debug --nologo -v:m` — успешно,
-  **0 предупреждений и 0 ошибок**;
-- `dotnet test src/Anonymizer.slnx --no-build -v:q` — **847 тестов,
-  0 падений, 0 пропусков**: `Anonymizer.BuildingBlocks.Tests` — **115**,
-  `Anonymizer.Identity.Tests` — **617**, `Anonymizer.Integration.Tests` —
-  **115** (PostgreSQL 18/Testcontainers, включая системную авторизацию
-  Identity);
-- штатный `scripts/check.ps1 -Quick` выполнен через
-  `powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Quick`
-  (`pwsh` в окружении отсутствует): проверка форматирования, сборка и
-  unit+архитектурные тесты 115 + 617 — успешно; интеграционные тесты в
-  `-Quick` не входят и проверены отдельным полным прогоном выше.
+- `dotnet build src/Anonymizer.slnx -c Debug --nologo -v:m` — 0 предупреждений и 0 ошибок.
+- `dotnet test src/Anonymizer.slnx --no-build -v:q` — **850 тестов прошли**,
+  0 падений, 0 пропусков. Из них 115 в BuildingBlocks, 619 в Identity
+  и 116 интеграционных на PostgreSQL.
+- `pwsh ./scripts/check.ps1 -Quick` — сборка и 734 теста прошли.
+  Интеграционные тесты входят в полный прогон выше. Форматирование
+  изменённых файлов C# отдельно проверено через `dotnet format`
+  с параметрами `--verify-no-changes --no-restore --include`.
 - .NET 11 / C# 15, nullable, анализаторы и предупреждения как ошибки.
 
 Исторические срезы:
@@ -67,9 +57,7 @@ HTTP-слой (эндпоинты, `SessionAuthenticationHandler`, cookie, CSRF,
   Commit 4–5 на новый внешний контракт).
 - **Commit 4–5** (`AuthorizationDecorator`, единый внешний
   `Result<TResult, PipelineError>`, атрибуты сценариев, условный
-  `Users.CreateAdmin`, обновлённые unit-/интеграционные тесты) завершён;
-  итоговые числа полного прогона — 847 (115 + 617 + 115), 0 падений и
-  0 пропусков.
+  `Users.CreateAdmin`, обновлённые тесты) до ревью — 847 тестов (115 + 617 + 115).
 - В решении восемь проектов: production — `Anonymizer.BuildingBlocks`,
   `Anonymizer.Infrastructure`, `Anonymizer.Identity`, `Anonymizer.Web.Api`;
   тестовые — `Anonymizer.BuildingBlocks.Tests`, `Anonymizer.Identity.Tests`,
@@ -105,7 +93,7 @@ HTTP-слой (эндпоинты, `SessionAuthenticationHandler`, cookie, CSRF,
   `RequireAuthenticationAttribute`, `RequirePermissionAttribute`,
   `AuthorizationPolicy` (`Anonymous`, `Authenticated`,
   `RequirePermissions`), `AuthorizationPolicyResolver`
-  (`Default.Resolve<TRequest>()`/`Resolve(Type)`, собственные атрибуты
+  (`Resolve<TRequest>()`/`Resolve(Type)`, собственные атрибуты
   `inherit: false`, запрет по умолчанию, ошибки конфликтов/пустых имён,
   общий статический кеш только метаданных `Type → AuthorizationPolicy`).
 - `AuthorizationDecorator<TRequest, TResult>` находится снаружи
@@ -282,9 +270,8 @@ HTTP-слой (эндпоинты, `SessionAuthenticationHandler`, cookie, CSRF,
 
 ### Документация
 
-- Новые документы: [ADR-0005](decisions/ADR-0005-authorization-and-permissions.md),
-  [docs/AUTHORIZATION.md](AUTHORIZATION.md) (общая модель, матрицы, шесть
-  логических Mermaid-диаграмм — семь блоков, так как ER-модель разделена на
+  [общая модель](AUTHORIZATION.md) с матрицами прав, схемой хранения,
+  порядком фоновых проверок и открытым вопросом о `Restore__Scope`,
   реализованную и будущую, — будущая ресурсная модель и `Restore__Scope`),
   [Identity docs/AUTHORIZATION.md](../src/Modules/Identity/Identity/docs/AUTHORIZATION.md)
   (фактическая реализация Identity).
@@ -298,10 +285,11 @@ HTTP-слой (эндпоинты, `SessionAuthenticationHandler`, cookie, CSRF,
   [ADR-0002](decisions/ADR-0002-identity-local-auth.md) и
   [ADR-0004](decisions/ADR-0004-cqrs-validation-pipeline.md) добавлены
   датированные дополнения от 2026-12-27; исторические разделы сохранены.
-- Итоговые результаты T-0006 зафиксированы в `STATUS.md`, `TESTING.md`,
-  `ARCHITECTURE.md`, README/тестовой карте и ADR: 847 тестов (115 + 617 +
-  115), 0 падений и 0 пропусков, сборка `Debug` — 0 предупреждений и
-  0 ошибок; `check.ps1 -Quick` через `powershell` успешен.
+- После ревью конвейер проверяет точный тип запроса, архитектурный тест
+  проверяет и вложенные варианты бизнес-результата. `PermissionChecker`
+  читает утверждения один раз на каждую проверку. Для валидации сессии
+  интеграционный тест проверяет один запрос с ограничением в две строки
+  без полей профиля.
 
 ### Чего в этой ветке нет (вне рамок T-0006)
 
@@ -416,10 +404,6 @@ HTTP-слой (эндпоинты, `SessionAuthenticationHandler`, cookie, CSRF,
   выпуск сессии» опирается на то, что смена пароля обязана менять
   `security_stamp` и отзывать все сессии в одной транзакции; в текущей ветке
   такого сценария нет.
-- Итог T-0006 подтверждён полным прогоном: 847 тестов (115 + 617 + 115),
-  0 падений, 0 пропусков; сборка `Debug` — 0 предупреждений и 0 ошибок;
-  `check.ps1 -Quick` через `powershell` успешен. Исторические срезы
-  (563 baseline; 79/572 после коммитов 1–3) сохранены только как история.
 
 ## Дальше
 
@@ -459,8 +443,7 @@ HTTP-слой (эндпоинты, `SessionAuthenticationHandler`, cookie, CSRF,
 
 ## Блокеры
 
-Нет блокеров для реализованного объёма системной авторизации; итоговый
-полный прогон T-0006 успешен (847 тестов, 0 падений, 0 пропусков).
+Для реализованной системной авторизации блокеров нет.
 Публикация входа, регистрации и
 административного создания как HTTP-сценариев заблокирована до появления
 Presentation/HTTP-слоя, `SessionAuthenticationHandler`, cookie/CSRF и
@@ -506,6 +489,4 @@ SMTP-адаптера и подтверждения email. Реализация 
   Commit 4–5 (декоратор, единый результат, DI, атрибуты сценариев,
   условный `CreateAdmin`, тесты). Созданы
   [ADR-0005](decisions/ADR-0005-authorization-and-permissions.md) и
-  документы авторизации; исторические решения ADR сохранены с датированными
-  дополнениями. Итоговый полный прогон ветки: 847 тестов (115 + 617 + 115),
-  0 падений и 0 пропусков; сборка `Debug` — 0 предупреждений и 0 ошибок.
+  документы авторизации. Исторические решения сохранены в ADR.

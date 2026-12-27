@@ -314,9 +314,9 @@ HTTP-маппинга `PipelineError` нет. `SessionIssuer`/`SessionValidator`
 | Как устроен модуль Identity по слоям и зависимостям? | [docs/ARCHITECTURE.md](../src/Modules/Identity/Identity/docs/ARCHITECTURE.md), `Application/Abstractions/`, `Infrastructure/` |
 | Что реализовано и что вне рамок? | [STATUS.md](STATUS.md), [README модуля](../src/Modules/Identity/Identity/README.md), [docs/USE-CASES.md](../src/Modules/Identity/Identity/docs/USE-CASES.md) |
 | Как устроена системная авторизация и permissions? | [AUTHORIZATION.md](AUTHORIZATION.md), [Identity docs/AUTHORIZATION.md](../src/Modules/Identity/Identity/docs/AUTHORIZATION.md), [ADR-0005](decisions/ADR-0005-authorization-and-permissions.md) |
-| Какие системные роли, permissions и матрицы? | `Application/Authorization/IdentityPermissions.cs`, `RolePermissions.cs`; [AUTHORIZATION.md](AUTHORIZATION.md) |
-| Как добавить новую команду/запрос и объявить доступ? | [AUTHORIZATION.md](AUTHORIZATION.md) раздел 16, `docs/CONVENTIONS.md`, `src/BuildingBlocks/README.md` |
-| Как проверить права в handler-е условно? | `Application/Features/CreateUser/CreateUserCommandHandler.cs` (`Users.CreateAdmin` при роли `Admin`), [AUTHORIZATION.md](AUTHORIZATION.md) |
+| Где посмотреть системные роли и разрешения? | [Матрица Identity](../src/Modules/Identity/Identity/docs/AUTHORIZATION.md#разрешения), `IdentityPermissions.cs`, `RolePermissions.cs` |
+| Как добавить команду или запрос и объявить доступ? | [Добавление сценария](../src/Modules/Identity/Identity/docs/AUTHORIZATION.md#добавление-сценария), [конвейер](../src/BuildingBlocks/README.md) |
+| Где проверяется право на создание администратора? | [Создание пользователя](../src/Modules/Identity/Identity/docs/AUTHORIZATION.md#создание-пользователя), `CreateUserCommandHandler.cs` |
 | Почему `ValidationFailed` не входит в `LoginResult`/`SetupResult`/`RegisterResult`/`CreateUserResult`, и где `Unauthenticated`/`Forbidden`? | [ADR-0004](decisions/ADR-0004-cqrs-validation-pipeline.md), [ADR-0005](decisions/ADR-0005-authorization-and-permissions.md), `BuildingBlocks/Pipeline/Decorators/`, `Results/PipelineError.cs` |
 | Как устроены правила email, username, ФИО и пароля? | `Domain/Users/`, [docs/USE-CASES.md](../src/Modules/Identity/Identity/docs/USE-CASES.md), тесты `UserRulesTests`, `PersonNameRulesTests` |
 | Почему создание и вход проверяют длину пароля по-разному? | `Domain/Users/PasswordPolicy.cs`, [AUTHENTICATION.md](../src/Modules/Identity/Identity/docs/AUTHENTICATION.md), актуализация в [ADR-0002](decisions/ADR-0002-identity-local-auth.md) |

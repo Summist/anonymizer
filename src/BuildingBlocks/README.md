@@ -64,14 +64,16 @@
 - `AuthorizationPolicy` — неизменяемая политика ровно в одном состоянии:
   `Anonymous`, `Authenticated` или `RequirePermissions(params string[])`.
   Коллекция разрешений только для чтения и копируется при создании.
-- `AuthorizationPolicyResolver` — `Default.Resolve<TRequest>()` и
-  `Resolve(Type)` строят политику по **собственным** атрибутам типа
+- Статический `AuthorizationPolicyResolver` предоставляет `Resolve<TRequest>()` и
+  `Resolve(Type)`. Оба метода строят политику по **собственным** атрибутам типа
   (`GetCustomAttributes(inherit: false)`). Отсутствие атрибута, сочетание
   `[AllowAnonymous]` с ограничивающими атрибутами, пустое или пробельное
   имя разрешения — `InvalidOperationException`. Общий статический кеш
   `Type → AuthorizationPolicy` хранит только метаданные политик и не хранит
-  решений по пользователям. Экземпляр не хранит пользовательского
-  состояния и может использоваться как singleton.
+  решений по пользователям. При выполнении `AuthorizationDecorator`
+  требует `request.GetType() == typeof(TRequest)`. Производному типу
+  нужен свой конвейер. При несовпадении возникает `InvalidOperationException`
+  до вызова проверки прав, валидатора и обработчика.
 
 Правила для модулей:
 
@@ -82,8 +84,8 @@
 - `IPermissionChecker` реализует модуль (в Identity — scoped
   `PermissionChecker` поверх `ICurrentUser` и неизменяемой карты ролей);
   `BuildingBlocks` не знает, откуда берутся роль и permissions;
-- новые permissions, матрицы и правила добавления сценариев —
-  [docs/AUTHORIZATION.md](../../docs/AUTHORIZATION.md).
+- [правила добавления сценариев Identity](../Modules/Identity/Identity/docs/AUTHORIZATION.md)
+  и [модель доступа к ресурсам](../../docs/AUTHORIZATION.md).
 
 ## IPipeline, адаптеры и декораторы
 
@@ -210,7 +212,7 @@ services.AddCommandValidator<LoginCommand, LoginCommandPolicyValidator>();
 Правила регистрации:
 
 - при регистрации вызывается
-  `AuthorizationPolicyResolver.Default.Resolve<TRequest>()` до изменения
+  `AuthorizationPolicyResolver.Resolve<TRequest>()` до изменения
   коллекции сервисов; невалидные или отсутствующие метаданные дают
   `InvalidOperationException` без частичной регистрации;
 - валидаторы регистрируются scoped через `TryAddEnumerable`: разные типы

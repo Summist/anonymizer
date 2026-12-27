@@ -25,21 +25,7 @@
 
 ## Фактические результаты
 
-**Итог T-0006 (2026-12-27):**
-
-- `dotnet build src/Anonymizer.slnx -c Debug --nologo -v:m` — успешно,
-  **0 предупреждений и 0 ошибок**;
-- `dotnet test src/Anonymizer.slnx --no-build -v:q` — **847 тестов,
-  0 падений, 0 пропусков**:
-  - `Anonymizer.BuildingBlocks.Tests` — **115**;
-  - `Anonymizer.Identity.Tests` — **617**;
-  - `Anonymizer.Integration.Tests` — **115** (PostgreSQL 18/Testcontainers,
-    включая системную авторизацию Identity).
-- штатный `scripts/check.ps1 -Quick` выполнен через
-  `powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Quick`
-  (`pwsh` в окружении отсутствует): проверка форматирования, сборка и
-  unit+архитектурные тесты 115 + 617 прошли успешно; интеграционные тесты в
-  `-Quick` не входят и подтверждены полным прогоном выше.
+Сводка последнего прогона находится в [статусе проекта](../../docs/STATUS.md).
 
 Исторические срезы:
 
@@ -110,8 +96,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Full
   lifetime, ошибка разрешения защищённого конвейера без `IPermissionChecker`,
   отклонение повторной/смешанной регистрации и старых контрактов.
 
-`Anonymizer.Identity.Tests` (без Docker и PostgreSQL; итог T-0006 — 617
-тестов; исторический срез после коммитов 1–3 — 572) включает:
+`Anonymizer.Identity.Tests` выполняется без Docker и PostgreSQL. В набор входят
 
 - `Application/Authorization/IdentityPermissionsTests.cs` — точные значения
   семи констант и полнота состава;

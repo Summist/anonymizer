@@ -3,22 +3,7 @@
 Документ описывает фактические тесты модуля, тестовые двойники,
 инфраструктуру PostgreSQL/Testcontainers, конкурентные и откатные сценарии и
 команды запуска. Ниже перечислены только реально существующие файлы и
-тесты; сводные результаты ветки ведутся в общих
-[STATUS.md](../../../../../docs/STATUS.md) и
-[TESTING.md](../../../../../docs/TESTING.md).
-
-**Итоговый полный прогон T-0006 (2026-12-27):** `dotnet build src/Anonymizer.slnx -c Debug --nologo -v:m` —
-0 предупреждений, 0 ошибок; `dotnet test src/Anonymizer.slnx --no-build -v:q` —
-**847 тестов, 0 падений, 0 пропусков**: `Anonymizer.BuildingBlocks.Tests` —
-**115**, `Anonymizer.Identity.Tests` — **617**,
-`Anonymizer.Integration.Tests` — **115** (PostgreSQL 18/Testcontainers).
-Штатный `scripts/check.ps1 -Quick` (через
-`powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Quick`;
-`pwsh` в окружении отсутствует) успешно проверил форматирование, выполнил
-сборку и прогнал unit+архитектурные тесты 115 + 617; интеграционные тесты в `-Quick` не входят
-и подтверждены отдельным полным прогоном выше. Исторические срезы: до
-изменений авторизации — 563 (35 + 428 + 100); после коммитов 1–3 —
-BuildingBlocks 79, Identity 572 (до миграции Commit 4–5).
+тесты. Сводные результаты ветки приведены в [статусе проекта](../../../../../docs/STATUS.md).
 
 ## Структура тестов
 
@@ -245,6 +230,9 @@ SQL-командами (`UPDATE identity.users SET security_stamp = ...`,
   реальный `CurrentUser` передаёт `UserId`, `PermissionChecker` проверяет
   полный контекст и разрешения, сервис проверяет роль по БД и создаёт
   администратора без сессии для него.
+- `SessionValidatorTests` перехватывает фактический запрос к PostgreSQL.
+  Для проверки сессии ожидается одна команда с ограничением в две строки
+  без полей профиля, хеша пароля и метки безопасности.
 - `SessionValidatorTests` проверяет единый отказ: код
   `IdentityErrorCodes.InvalidSession`, сообщение «Сессия недействительна.»,
   токен в сообщение не попадает; успешная валидация не заполняет
@@ -282,12 +270,16 @@ SQL-командами (`UPDATE identity.users SET security_stamp = ...`,
   корректном контексте, смену контекста без кеширования, чтение только
   основной личности и изоляцию двух одновременных запросов с общим
   контейнером и штатным `IHttpContextAccessor`.
-- **Системная авторизация и permissions.** `IdentityPermissionsTests` и
+- [IdentityAuthorizationArchitectureTests](../../../../tests/Anonymizer.Identity.Tests/Application/Authorization/IdentityAuthorizationArchitectureTests.cs)
+  проверяет политики и границы бизнес-результатов, включая типы вариантов
+  вложенных объединений и `Result`.
+- **Системная авторизация.** `IdentityPermissionsTests` и
   `RolePermissionsTests` фиксируют семь констант, неизменяемую карту
   `Admin` → все известные / `User` → пусто, отказ неизвестным, пустым,
   пробельным и набранным в другом регистре именам для всех ролей, включая
-  `Admin`. `PermissionCheckerTests` проверяет полный контекст и его
-  неполноту, `Admin`/`User`, отсутствие кеша при смене `ICurrentUser` и
+  `Admin`. `PermissionCheckerTests` проверяет однократное перечисление
+  утверждений на вызов и смену роли между вызовами, полный и неполный
+  контекст, `Admin` и `User`, отсутствие кеша при смене `ICurrentUser` и
   реального `HttpContext`, изоляцию параллельных запросов и разрешение
   `IPermissionChecker` из строгого контейнера `AddIdentityModule`.
   `FakePermissionCheckerTests` проверяет поведение ручного двойника.

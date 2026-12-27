@@ -36,21 +36,7 @@
 
 ## Фактические результаты
 
-**Итог T-0006 (2026-12-27):**
-
-- `dotnet build src/Anonymizer.slnx -c Debug --nologo -v:m` — успешно,
-  **0 предупреждений и 0 ошибок**;
-- `dotnet test src/Anonymizer.slnx --no-build -v:q` — **847 тестов,
-  0 падений, 0 пропусков** (PostgreSQL 18/Testcontainers):
-  - `Anonymizer.BuildingBlocks.Tests` — **115**;
-  - `Anonymizer.Identity.Tests` — **617**;
-  - `Anonymizer.Integration.Tests` — **115** (включая системную авторизацию
-    Identity на реальном PostgreSQL);
-- штатный `scripts/check.ps1 -Quick` выполнен через
-  `powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Quick`
-  (`pwsh` в окружении отсутствует): проверка форматирования, сборка и
-  unit+архитектурные тесты 115 + 617 прошли успешно; интеграционные тесты в
-  `-Quick` не входят и проверены отдельным полным прогоном выше.
+Результаты последнего прогона и состав проверок приведены в [статусе проекта](STATUS.md).
 
 Исторические срезы (не итог текущей ветки):
 
@@ -127,7 +113,8 @@ PostgreSQL. После T-0006 в нём проверяются:
   `[RequireAuthentication]` и `[RequirePermission]` как И, ошибки конфликтов
   с `[AllowAnonymous]`, пустых/пробельных имён и дубликатов, общий кеш
   метаданных и конкурентные вызовы;
-- `Pipeline/AuthorizationDecoratorTests`: анонимная политика без checker-а;
+- `Pipeline/AuthorizationDecoratorTests` проверяет точное соответствие типа
+  запроса политике и анонимный доступ без проверки прав,
   защищённая политика без checker-а — ошибка конфигурации; `Unauthenticated`
   и `Forbidden` до следующего этапа; несколько разрешений как И;
   `[RequireAuthentication]`; проброс исключений checker-а/следующего этапа;
@@ -153,9 +140,7 @@ PostgreSQL. После T-0006 в нём проверяются:
 
 ## Быстрые тесты Identity
 
-`Anonymizer.Identity.Tests` (без PostgreSQL и Docker; итог T-0006 — 617
-тестов; исторический срез после коммитов 1–3 — 572)
-покрывает:
+`Anonymizer.Identity.Tests` выполняется без PostgreSQL и Docker. В набор входят
 
 - домен и правила: `UserTests`, `UserRulesTests`, `RoleTests`,
   `UserRoleTests`, `UserRoleNameTests`, `SessionTests`,
@@ -265,7 +250,8 @@ PostgreSQL. После T-0006 в нём проверяются:
     авторизации раньше валидации;
   - `AdminWithInvalidCreateCommand_ReceivesValidationFailedWithoutWrite` —
     `PipelineError.ValidationFailed` без записи в БД.
-- `Identity/SessionValidatorTests` расширен проверками роли:
+- `Identity/SessionValidatorTests` проверяет один запрос с `LIMIT 2` без полей
+  профиля и следующие условия для роли:
   `ValidateAsync_ActiveUserSession_ReturnsUserRole`,
   `ValidateAsync_UserWithoutRoles_ReturnsInvalidSession`,
   `ValidateAsync_UserWithMultipleRoles_ReturnsInvalidSession`,

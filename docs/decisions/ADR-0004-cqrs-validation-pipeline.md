@@ -480,7 +480,7 @@ Commit 4–5. Где исторические разделы и диаграмм
   `AddQueryPipeline`, `AddValidatedCommandPipeline`,
   `AddValidatedQueryPipeline`, `AddCommandValidator`, `AddQueryValidator`
   сохранены. Политика строится при регистрации
-  `AuthorizationPolicyResolver.Default.Resolve<T>()` до изменения
+  `AuthorizationPolicyResolver.Resolve<T>()` до изменения
   коллекции; невалидные метаданные дают `InvalidOperationException`.
   Защищённая политика без зарегистрированного `IPermissionChecker` даёт
   `InvalidOperationException` при разрешении конвейера (в конструкторе
@@ -507,15 +507,7 @@ Commit 4–5. Где исторические разделы и диаграмм
   `ICurrentUser`/`CurrentUser` возвращают `Role?` и `IsAuthenticated` по
   трём доверенным claims (`UserId`, `SessionId`, `Role`). Кеша
   пользовательских решений нет.
-- **Старые числа тестов не являются итогом.** Исторические 35 тестов
-  `BuildingBlocks.Tests` и 563 суммарно — прошлый срез; после коммитов 1–3
-  были зафиксированы промежуточные BuildingBlocks 79 и Identity 572 (до
-  миграции Commit 4–5). Итоговый полный прогон T-0006 (2026-12-27): сборка
-  `Debug` — 0 предупреждений/0 ошибок; **847 тестов, 0 падений, 0 пропусков**:
-  `BuildingBlocks.Tests` — **115**, `Identity.Tests` — **617**,
-  `Integration.Tests` — **115** (PostgreSQL 18/Testcontainers); штатный
-  `scripts/check.ps1 -Quick` (через `powershell`) успешно проверил
-  форматирование, выполнил сборку и прогнал unit+архитектурные тесты 115 + 617.
+- Результаты прежних прогонов относятся к соответствующим этапам. Актуальные числа приведены в [статусе проекта](../STATUS.md).
 - **`Admin` и доступ к данным.** Подтверждено: `Admin` имеет полный доступ к
   данным, включая будущие проекты и документы, без членства в проекте;
   альтернатива с ограничением членством отклонена. `Admin` не обходит

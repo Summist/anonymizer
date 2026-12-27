@@ -418,10 +418,11 @@ return result switch
 - `AddCommandPipeline`, `AddQueryPipeline`, `AddValidatedCommandPipeline`,
   `AddValidatedQueryPipeline`, `AddCommandValidator`, `AddQueryValidator`
   находятся в `BuildingBlocks.DependencyInjection` и используют только
-  стандартный Microsoft.Extensions.DependencyInjection. Рефлексия, сканирование
-  сборок, `static abstract`, `dynamic`, небезопасные приведения и фабрики
-  преобразования ошибок на команду запрещены. Политика строится при
-  регистрации через `AuthorizationPolicyResolver.Default.Resolve<T>()` до
+  стандартный Microsoft.Extensions.DependencyInjection. Единственное
+  применение рефлексии в этом процессе — чтение атрибутов типа запроса.
+  Сканирование сборок, `static abstract`, `dynamic`, небезопасные приведения
+  и фабрики преобразования ошибок на команду запрещены. Политика строится при
+  регистрации через `AuthorizationPolicyResolver.Resolve<T>()` до
   изменения коллекции сервисов.
 - Регистрация скрывает `THandler` под keyed-сервисом с приватным ключом и
   публикует только финальный `IPipeline<TRequest, TResponse>`. Внутренние
@@ -438,8 +439,8 @@ return result switch
   разрешается никому, включая `Admin`; `User` не получает административных
   прав. Предварительная проверка по доверенным claims не отменяет актуальную
   проверку в транзакции владельца для критичных изменений полномочий.
-  Подробности, будущая ресурсная модель и правила для новых permissions —
-  в [docs/AUTHORIZATION.md](AUTHORIZATION.md).
+  [Добавление разрешения в Identity](../src/Modules/Identity/Identity/docs/AUTHORIZATION.md#добавление-сценария)
+  и [модель прав на ресурсы](AUTHORIZATION.md) описаны отдельно.
 - `IIdentityUnitOfWork` — локальный модульный порт сохранения Identity, а не
   общий UnitOfWork. Он содержит только `SaveChangesAsync`: в `Identity` это
   тонкая обёртка над `IdentityDbContext.SaveChangesAsync`. Методы конкретных

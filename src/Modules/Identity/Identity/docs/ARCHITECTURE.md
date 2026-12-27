@@ -284,7 +284,7 @@ participant Handler as ICommandHandler
 - не позволяют разрешить `ICommandHandler<...>`, `IQueryHandler<...>`,
   конкретный handler, адаптер, `AuthorizationDecorator` или
   `ValidationDecorator` как обычный сервис;
-- строят политику при регистрации (`AuthorizationPolicyResolver.Default.Resolve<T>()`)
+- строят политику при регистрации (`AuthorizationPolicyResolver.Resolve<T>()`)
   до изменения коллекции; невалидные или отсутствующие атрибуты дают
   `InvalidOperationException` без частичной регистрации;
 - собирают цепочку keyed handler → адаптер → при необходимости

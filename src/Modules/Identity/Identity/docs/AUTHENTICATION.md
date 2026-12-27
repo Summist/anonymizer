@@ -330,11 +330,11 @@ sequenceDiagram
    - `Sessions` фильтруются по `session.TokenHash == tokenHash`;
    - `INNER JOIN` с `Users` по `session.UserId == user.Id` (сессия без
      пользователя не даёт строки);
-   - `LEFT JOIN` с `UserRoles` по `user.Id == assignment.UserId` и `LEFT JOIN`
-     с `Roles` по `assignment.RoleId == assignedRole.Id` — пользователь без
-     ролей даёт одну строку с `RoleName = null`, а не исчезает из выборки;
-   - проекция: `Session`, `OwnerIsActive = user.IsActive`, `RoleName`
-     (исходное `assignedRole.Name` или `null`).
+   - два левых соединения с `UserRoles` и `Roles` сохраняют сессию
+     без назначения роли в виде строки с `RoleName = null`;
+   - в выборку входят сессия, признак активности владельца и имя роли.
+     `Take(2)` ограничивает результат на стороне PostgreSQL. Вторая строка
+     уже означает, что роль неоднозначна.
    `PasswordHash`, `SecurityStamp` и профиль не загружаются; сущности не
    отслеживаются.
 5. Проверить отмену после чтения.
@@ -395,9 +395,9 @@ sequenceDiagram
 `AddHttpContextAccessor()`. Порт отдаёт `Guid? UserId`, `Guid? SessionId`,
 `UserRole? Role`, `bool IsAuthenticated`. Адаптер:
 
-- читает `_httpContextAccessor.HttpContext?.User` при каждом обращении к
-  любому свойству, ничего не кешируя; публичных setter-ов и методов
-  инициализации нет;
+- при каждом обращении к свойству читает текущую личность и за один
+  проход по её утверждениям собирает `CurrentUserSnapshot`. Для каждой
+  проверки `PermissionChecker` берёт один такой снимок без кеширования;
 - использует только основную `ClaimsIdentity` из `HttpContext.User.Identity`.
   Если она отсутствует или не аутентифицирована, все значения пусты, даже
   если вторичная личность аутентифицирована; другие личности не дополняют
