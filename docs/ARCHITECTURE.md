@@ -1,17 +1,12 @@
 # Архитектура
 
-**Статус:** живой контракт. Документ — каноническое описание целевой
-архитектуры. Сейчас в решении есть `Anonymizer.BuildingBlocks` с контрактами
-CQRS и двумя общими типами результатов, `Anonymizer.Infrastructure` с общей
-инфраструктурой PostgreSQL,
-минимальный хост `Anonymizer.Web.Api` с health-check,
-`Anonymizer.Integration.Tests`, а в ветке T-0009 — `Anonymizer.Anonymization`
-с доменным ядром на общих `Result<TValue, TError>` и `OperationError` и
-первым срезом `Application/ScanText`,
-`Anonymizer.Anonymization.Tests` и стенд `Anonymizer.Benchmarks`; остальные
-проекты появятся при реализации.
-Действующие решения зафиксированы в ADR-0000, ADR-0002, ADR-0003 и этом
-документе; ADR-0001 является историческим.
+**Статус:** живой контракт. Документ описывает целевую архитектуру и фактическое
+состояние решения. Реализованы [Identity](../src/Modules/Identity/Identity/README.md)
+с локальной аутентификацией и системными разрешениями, а также
+[Anonymization](../src/Modules/Anonymization/README.md) с доменным ядром
+и прикладным сценарием `ScanText`. Общие компоненты — `BuildingBlocks`
+и инфраструктура PostgreSQL. Хост `Web.Api` пока публикует только проверки
+доступности. [Ресурсная авторизация](AUTHORIZATION.md) запланирована.
 
 ## Контекст
 
@@ -60,8 +55,9 @@ flowchart LR
 
 ## Состав решения
 
-Одно решение `src/Anonymizer.slnx` объединяет **24 проекта** с учётом
-инфраструктурного проекта по ADR-0001:
+Одно решение `src/Anonymizer.slnx` объединяет **25 проектов** в целевом
+составе с учётом `Anonymizer.Infrastructure` по ADR-0001 и
+`Anonymizer.BuildingBlocks.Tests` по ADR-0004:
 
 | Группа | Проекты | Количество |
 |---|---|---:|
@@ -70,27 +66,23 @@ flowchart LR
 | Контракты модулей | `Anonymizer.Identity.Contracts`, `Anonymizer.Projects.Contracts`, `Anonymizer.Anonymization.Contracts`, `Anonymizer.Jobs.Contracts`, `Anonymizer.Audit.Contracts` | 5 |
 | Реализации модулей | `Anonymizer.Identity`, `Anonymizer.Projects`, `Anonymizer.Anonymization`, `Anonymizer.Jobs`, `Anonymizer.Audit` | 5 |
 | Хосты | `Anonymizer.Web.Api`, `Anonymizer.Worker`, `Anonymizer.Migrator` | 3 |
+| Тесты BuildingBlocks | `Anonymizer.BuildingBlocks.Tests` | 1 |
 | Тесты модулей | `Anonymizer.Identity.Tests`, `Anonymizer.Projects.Tests`, `Anonymizer.Anonymization.Tests`, `Anonymizer.Jobs.Tests`, `Anonymizer.Audit.Tests` | 5 |
 | Сквозные тесты | `Anonymizer.Architecture.Tests`, `Anonymizer.Integration.Tests`, `Anonymizer.Security.Tests` | 3 |
 | Бенчмарки | `Anonymizer.Benchmarks` | 1 |
 
-15 production-проектов (12 библиотек и 3 хоста), 8 тестовых проектов и 1 проект
-бенчмарков. Внутренние слои модуля — папки, а не отдельные `.csproj`. Сейчас в
-решении есть `Anonymizer.BuildingBlocks` с контрактами CQRS и результатами,
-`Anonymizer.Infrastructure` с общей инфраструктурой PostgreSQL и регистрацией
-в DI, минимальный хост `Anonymizer.Web.Api` с health-check,
-`Anonymizer.Integration.Tests`, а в ветке T-0009 — `Anonymizer.Anonymization`
-с доменным ядром `Domain` и `Application/Features/ScanText`,
-`Anonymizer.Anonymization.Tests` и `Anonymizer.Benchmarks`; остальные проекты
-появятся при реализации. README
-есть у `BuildingBlocks`, слоя `src/Infrastructure/`, проекта `Web.Api` и
-модуля `Anonymization`.
+Целевой набор — 25 проектов (15 production, 9 тестовых и 1 бенчмарк).
+Фактически в решении 11 проектов. Пять основных библиотек и хостов,
+четыре тестовых проекта и два стенда замеров показаны на
+[схеме](../README.md#архитектура). Отдельный стенд
+`Anonymizer.Identity.Benchmarks` для `PersonNameRules` в целевой
+набор не входит. Внутренние слои модулей организованы по каталогам.
 
 ## Модули
 
 | Модуль | Ответственность | Владеет |
 |---|---|---|
-| `Identity` | Пользователи, вход, сессии, роли; локальный режим, позже Negotiate/AD, OIDC, LDAP | Схема `identity` |
+| `Identity` | Пользователи (настройка, регистрация, административное создание), вход, сессии, роли; локальный режим, позже Negotiate/AD, OIDC, LDAP | Схема `identity` |
 | `Projects` | Проекты, документы, ревизии, контрольные точки, MinIO, ключи KMS/Vault, AV и карантин | Схема `projects`, бакеты MinIO, ссылки на ключи |
 | `Anonymization` | Форматы, поиск ПДн, NER, находки, ревью, маркеры, экспорт, остатки, прямое восстановление | Схема `anonymization` |
 | `Jobs` | Очередь заданий в PostgreSQL, аренда, повторы, прогресс, отмена | Схема `jobs` |
@@ -103,31 +95,88 @@ flowchart LR
 `Identity` отвечает за личность, роли и разрешения. Доступ к конкретному
 проекту, документу или действию проверяет модуль, который владеет объектом.
 
+## Авторизация действий и доступ к объектам
+
+В T-0006 реализована системная авторизация. [Общий конвейер](../src/BuildingBlocks/README.md)
+применяет политику точного типа запроса до валидации. Identity проверяет
+личность и системные разрешения. При создании пользователя модуль повторно
+проверяет актуальные полномочия инициатора внутри транзакции.
+[Сценарии, диаграммы и отказы](../src/Modules/Identity/Identity/docs/AUTHORIZATION.md)
+показывают, где выполняется каждая проверка.
+
+Для проектов и документов запланирован отдельный уровень. Модуль, владеющий
+ресурсом, будет проверять доступ к конкретному объекту. Системный администратор
+получит полный доступ. Для остальных пользователей учитываются роль в проекте
+и явные разрешения на проект или документ. Таблиц и кода ресурсных проверок
+пока нет.
+
+- [Модель доступа, матрицы прав и будущая схема хранения](AUTHORIZATION.md)
+- [Решение и границы T-0006](decisions/ADR-0005-authorization-and-permissions.md)
+- [Открытый вопрос о восстановлении данных](AUTHORIZATION.md#12-прямой-вопрос-restore__scope)
+
+## Текущая граница ScanText
+
+Сценарий использует контракты CQRS и доменные результаты из BuildingBlocks.
+Обработчик сам вызывает FluentValidation и возвращает локальный
+`ScanTextResult`. Описанный ниже конвейер авторизации и валидации применяется
+в Identity. Перенос `ScanText` на него выделен в отдельную задачу T-0011.
+Правила диапазонов и находок приведены в [ADR-0003](decisions/ADR-0003-anonymization-domain.md).
+
 ## BuildingBlocks
 
-`Anonymizer.BuildingBlocks` — минимальный общий проект. Сейчас в каталоге
-`CQRS/` объявлены интерфейсы:
+`Anonymizer.BuildingBlocks` — общий проект технических примитивов. В каталоге
+`CQRS/` объявлены неизменные бизнес-контракты:
 
 - `ICommand<TResult>` и `ICommandHandler<in TCommand, TResult>` — команда и её
   обработчик;
 - `IQuery<TResult>` и `IQueryHandler<in TQuery, TResult>` — запрос и его
   обработчик.
 
-В каталоге `Results/` из решений T-0006 перенесены только два общих типа:
-`Result<TValue, TError>` (пространство имён `Anonymizer.BuildingBlocks.Results`,
-`public readonly union` C# 15) и `OperationError(string Code, string Message)`.
-Успешное значение или ожидаемый отказ возвращаются неявным преобразованием;
-`OperationError` несёт стабильный строковый код и безопасное русское
-сообщение без текста, значений ПДн и исключений. Константы кодов объявляет
-модуль, например `AnonymizationErrorCodes` со значениями
-`anonymization.invalid_range`, `anonymization.range_out_of_bounds`,
-`anonymization.invalid_category`, `anonymization.invalid_text`.
+Бизнес-обработчики возвращают `Task<TResult>` и получают обязательный
+`CancellationToken`; `TResult` — только бизнес-результат, без
+`ValidationFailed`. Внешний контракт **любой** команды или запроса —
+`IPipeline<TRequest, Result<TResult, PipelineError>>`. Общие сквозные
+механизмы реализованы через единый `IPipeline<in TRequest, TResponse>` и
+типизированные адаптеры:
 
-Обработчики возвращают `Task<TResult>` и получают обязательный
-`CancellationToken`. Интерфейсы не реализуют диспетчер, не выполняют автопоиск
-обработчиков и не используют MediatR или pipeline behaviors. Обобщённые файлы
-именуются с суффиксом арности: например, ``ICommand`1.cs`` и
-``ICommandHandler`2.cs``.
+- `CommandHandlerAdapter` и `QueryHandlerAdapter` — два адаптера; оба
+  помещают бизнес-результат в успешную ветку
+  `Result<TResult, PipelineError>`;
+- `PipelineError(ValidationFailed, Unauthenticated, Forbidden)` и безопасные
+  записи `Unauthenticated`/`Forbidden` (`Results/`) — типизированная ошибка
+  внешнего результата; `ValidationFailed` — её вариант, а не
+  непосредственный `TError` и не вариант бизнес-union;
+- `AuthorizationDecorator<TRequest, TResult>` — общий декоратор системной
+  авторизации снаружи валидации и адаптера; проверяет личность и
+  разрешения политики, возвращает `PipelineError.Unauthenticated`/`Forbidden`;
+  анонимная политика не требует `IPermissionChecker`, защищённая без него —
+  ошибка конфигурации;
+- `ValidationDecorator<TRequest, TResult>` — общий декоратор FluentValidation
+  для команд и запросов; все валидаторы выполняются последовательно, ошибки
+  агрегируются в `PipelineError.ValidationFailed`, при ошибке следующий этап
+  не вызывается; у невалидируемых операций декоратора нет;
+- контракты `Authorization/`: `IPermissionChecker`, `AllowAnonymousAttribute`,
+  `RequireAuthenticationAttribute`, `RequirePermissionAttribute`,
+  `AuthorizationPolicy`, `AuthorizationPolicyResolver` (запрет по умолчанию,
+  собственные атрибуты типа `inherit: false`, общий кеш только метаданных
+  политик);
+- будущие Logging/Metrics/Transaction декораторы реализуют тот же `IPipeline`
+  и добавляются через `decorate` снаружи `AuthorizationDecorator` без
+  изменения обработчиков и адаптеров. Порядок выполнения с валидацией:
+  `decorate → Authorization → Validation → Adapter → Handler`.
+
+`DependencyInjection/PipelineServiceCollectionExtensions` централизованно
+регистрирует сценарии через стандартный Microsoft DI: только финальный
+`IPipeline` публичен, внутренний handler скрыт keyed-регистрацией с приватным
+ключом, адаптеры и декораторы не являются обычными сервисами. Политика
+строится при регистрации; отсутствие/конфликт атрибутов отклоняется до
+изменения коллекции, отсутствие `IPermissionChecker` у защищённой политики —
+ошибка при разрешении конвейера. Повторная или смешанная регистрация
+отклоняется. Рефлексии, сканирования сборок, `static abstract`, `dynamic` и
+фабрик преобразования ошибок на команду нет. Подробности — в
+[ADR-0004](decisions/ADR-0004-cqrs-validation-pipeline.md),
+[ADR-0005](decisions/ADR-0005-authorization-and-permissions.md),
+[AUTHORIZATION.md](AUTHORIZATION.md) и `src/BuildingBlocks/README.md`.
 
 Общего UnitOfWork в `BuildingBlocks` нет. Транзакциями и сохранением управляют
 средства доступа к данным в инфраструктуре конкретного модуля. Для основного
@@ -137,15 +186,23 @@ flowchart LR
 открывается внутри сервиса модуля, а не в общей абстракции.
 
 Типизированные идентификаторы при реальной необходимости допустимы, но сейчас
-не добавляются. Отдельного `Result<T>` с одним параметром нет; общий
-`Result<TValue, TError>` выражает один успешный результат и один ожидаемый
-отказ. Конкретные `readonly union` остаются точечным инструментом для
-нескольких семантически разных исходов. Конвейер `IPipeline`, `Unit`,
-`ValidationFailed`, `FieldError` и декораторы из T-0006 в эту ветку пока не
-перенесены. В `BuildingBlocks` запрещены доменные типы, `DbContext`, SQL,
-адаптеры, HTTP, логирование и настройки мониторинга. README `BuildingBlocks`
-описывает назначение, состав CQRS и результатов, границы проекта; следующие
-типы добавляются отдельными задачами по мере реальной потребности.
+не добавляются. В `BuildingBlocks/Results` лежат технические типы результатов:
+общий `Result<TValue, TError>`, `OperationError`, `Unit`, `ValidationFailed`,
+`FieldError`, `PipelineError`, `Unauthenticated`, `Forbidden` и
+extension-методы `ToValidationFailed` для ошибок FluentValidation.
+`ValidationFailed` — только вариант `PipelineError`, не вариант
+бизнес-union. Обычный результат операции — `Result<TValue, OperationError>`;
+конкретные бизнес-union (`InitialSetupResult`, `SetupResult`, `RegisterResult`,
+`CreateUserResult`, `LoginResult`, `GetCurrentUserResult`, а рядом с портом
+`IUserRegistrationService` — `SelfRegistrationResult` и
+`AdministrativeUserCreationResult`) остаются для нескольких семантически разных
+исходов и объявляются по правилам
+[CONVENTIONS.md](CONVENTIONS.md#результаты-операций-и-union).
+Библиотека не содержит доменных типов, кодов и правил, `DbContext`, SQL,
+адаптеров, HTTP, логирования и настроек мониторинга; permissions и
+ресурсная бизнес-логика модулей в неё не переносятся. README `BuildingBlocks`
+описывает назначение, состав CQRS, `Authorization`, `IPipeline`, адаптеры,
+декораторы и `Results`, а также границы проекта.
 
 ## Общая инфраструктура
 
@@ -169,10 +226,294 @@ flowchart LR
 по мере реальной потребности. Состав и правила слоя описаны в
 `src/Infrastructure/README.md`.
 
+## Identity
+
+Модуль `Identity` отвечает за пользователей, локальный вход, серверные
+сессии, системные роли и разрешения (`IdentityPermissions`,
+`RolePermissions`, `PermissionChecker`), проверку паролей и чтение текущего
+профиля. В ветке T-0006
+реализованы первичная настройка, самостоятельная регистрация после setup,
+административное создание пользователя, вход с выпуском серверной сессии,
+проверка сессии с актуальной ролью, системная авторизация сценариев и чтение
+текущего профиля. Production-адаптеры портов входа, сессий, проверки пароля,
+`ICurrentUser` и `IPermissionChecker` находятся в `Infrastructure`;
+HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CSRF в ветке
+нет. Подробности по слоям, сценариям, модели данных и классам — в
+документации модуля:
+[README](../src/Modules/Identity/Identity/README.md),
+[ARCHITECTURE](../src/Modules/Identity/Identity/docs/ARCHITECTURE.md),
+[USE-CASES](../src/Modules/Identity/Identity/docs/USE-CASES.md),
+[AUTHENTICATION](../src/Modules/Identity/Identity/docs/AUTHENTICATION.md),
+[AUTHORIZATION](../src/Modules/Identity/Identity/docs/AUTHORIZATION.md),
+[DATA-MODEL](../src/Modules/Identity/Identity/docs/DATA-MODEL.md),
+[CLASS-MAP](../src/Modules/Identity/Identity/docs/CLASS-MAP.md),
+[TESTING](../src/Modules/Identity/Identity/docs/TESTING.md). Решения —
+[ADR-0002](decisions/ADR-0002-identity-local-auth.md) с актуализацией от
+2026-12-26, [ADR-0004](decisions/ADR-0004-cqrs-validation-pipeline.md) и
+[ADR-0005](decisions/ADR-0005-authorization-and-permissions.md); общая
+модель — [AUTHORIZATION.md](AUTHORIZATION.md).
+
+### Структура слоёв и зависимости
+
+- `Domain`: `User` и правила `EmailRules`, `UsernameRules`, `PersonNameRules`,
+  `PasswordPolicy`; `Role`, `UserRole` и `UserRoleExtensions`
+  (`TryGetRoleName` даёт каноническое имя `Admin`/`User`, `TryParseRoleName`
+  разбирает исходное имя из БД, оба без `Enum.ToString()`/`Enum.Parse()`);
+  `Session` (`Create`, `IsActiveAt`, `Revoke`); `IdentityErrorCodes`.
+  Домен не зависит от FluentValidation, EF Core и HTTP; осознанное исключение —
+  наследование `User`/`Role` от `IdentityUser`/`IdentityRole`.
+- `Application` не зависит от EF Core, `DbContext`, HTTP, `HttpContext`,
+  `ClaimsPrincipal`, `IHttpContextAccessor` и `Infrastructure`; при этом
+  использует общие контракты `Anonymizer.BuildingBlocks.Authorization`
+  (`IPermissionChecker`, атрибуты доступа). Общие компоненты сгруппированы по
+  назначению, каталога `Application/Common` нет:
+  - `Application/Abstractions/Authentication`: `ICurrentUser` (`UserId?`,
+    `SessionId?`, `Role?`, `IsAuthenticated`),
+    `IPasswordVerifier`, `ISessionTokenService`, `ISessionIssuer` (с
+    `SessionIssueResult`) и `ISessionValidator` (с `ValidatedSession(UserId,
+    SessionId, Role)`);
+  - `Application/Authorization`: `IdentityPermissions` (7 констант; 2
+    используются, 5 зарезервированы) и `RolePermissions` (неизменяемая
+    `FrozenDictionary`/`FrozenSet`, ordinal);
+  - `Application/Abstractions/Persistence`: `IUserRepository`,
+    `ISessionRepository`, `IIdentityUnitOfWork`, `IUserProfileReader`;
+  - `Application/Abstractions/Services`: `IInitialSetupService` с
+    `InitialSetupResult`, `IUserRegistrationService` с
+    `SelfRegistrationResult` и `AdministrativeUserCreationResult`;
+  - `Application/Sessions`: `SessionLifetime.Default` (12 часов) и
+    `SessionTokenFormat` (43 символа base64url, `IsValid`);
+  - `Application/Users/Creation`: `UserAccountInput`,
+    `UserCreationValidator<TCommand>`, `RegistrationConflict`,
+    `RegistrationRoleUnavailable`;
+  - `Application/Users/Profiles`: `UserDto`, `UserProfile` (отдельный файл),
+    `UserProfileMapper` и `UserProfileViolation`;
+  - `Application/Features`: `Setup`, `Register`, `CreateUser`, `Login`,
+    `GetCurrentUser`; команды/запрос объявляют политики доступа атрибутами.
+- `Infrastructure` реализует порты Application и содержит EF Core, Identity
+  Core и транзакции:
+  - `Infrastructure/Authentication`: `CurrentUser` (`internal`, scoped) —
+    адаптер `ICurrentUser` над `IHttpContextAccessor`, читает только
+    основную аутентифицированную личность из `HttpContext.User.Identity`;
+    требует ровно один claim каждого типа. `IdentityClaimTypes` (`UserId =
+    ClaimTypes.NameIdentifier`, `SessionId = "session_id"`, `Role =
+    ClaimTypes.Role`). Возвращает `Role?` и `IsAuthenticated` (только при
+    полном корректном контексте); без БД, setter-ов и кеша. Это единственное
+    место модуля, где используются `IHttpContextAccessor` и `ClaimsIdentity`;
+    будущий `SessionAuthenticationHandler` также относится к этому слою и
+    будет вызывать `ISessionValidator` и формировать claims, включая `Role`;
+  - `Infrastructure/Authorization`: `PermissionChecker` (`internal`, scoped)
+    — реализация `IPermissionChecker` поверх `ICurrentUser` и
+    `RolePermissions`, без БД, `HttpContext`, `UserManager` и кеша;
+  - `Infrastructure/Sessions`: `SessionIssuer`, `SessionValidator`,
+    `SessionTokenService`;
+  - `Infrastructure/Passwords`: `PasswordVerifier`, `DummyPasswordHash`,
+    `DummyPasswordHashCache`;
+  - `Infrastructure/Persistence`: `IdentityDbContext`, конфигурации,
+    миграции, `Repositories/` (`SessionRepository`, `UserRepository`,
+    `UserProfileReader`) и `IdentityUnitOfWork`;
+  - `Infrastructure/Setup`: `InitialSetupService`;
+    `Infrastructure/Registration`: `UserRegistrationService`,
+    `UserAccountWriter`, `UserAccountWriteResult`;
+  - `Infrastructure/DependencyInjection`: `AddIdentityModule`.
+  - Слоя `Presentation` и `*.Contracts` в ветке нет.
+
+### Порты, адаптеры и результаты
+
+| Порт | Контракт | Реализация и особенности |
+|---|---|---|
+| `ICurrentUser` | `Guid? UserId`, `Guid? SessionId`, `UserRole? Role`, `bool IsAuthenticated` | `CurrentUser` (`internal`, scoped): читает только основную аутентифицированную `ClaimsIdentity`; ровно один claim каждого типа (`NameIdentifier`, `session_id`, `ClaimTypes.Role`); отсутствие, дублирование, повреждённый GUID, `Guid.Empty`, неизвестная/неверная по регистру роль — `null`/`false`; без БД, cookie, setter-ов и кеша |
+| `IPasswordVerifier` | `Task<bool> VerifyAsync(User?, string, CancellationToken)` | `PasswordVerifier` (`internal`, scoped): `IPasswordHasher<User>` Identity + `DummyPasswordHashCache`; для неизвестного пользователя или пустого хеша — фиктивная проверка, всегда `false`; `Success`/`SuccessRehashNeeded` → `true`; хеш не перезаписывается |
+| `ISessionTokenService` | `string Issue()`, `string Hash(string)` | `SessionTokenService` (`internal`, singleton): 32 случайных байта CSPRNG в base64url; SHA-256 в нижнем регистре hex |
+| `ISessionIssuer` | `Task<SessionIssueResult> IssueAsync(User, CancellationToken)` | `SessionIssuer` (`internal`, scoped): `TimeProvider`, `SessionLifetime.Default`, `Session.Create`, локальная EF-транзакция, `FOR SHARE` по `security_stamp`, `ISessionRepository.AddAsync`, `IIdentityUnitOfWork.SaveChangesAsync`, `CommitAsync`; `Issued` возвращается только после фиксации |
+| `ISessionValidator` | `Task<Result<ValidatedSession, OperationError>> ValidateAsync(string?, CancellationToken)` | `SessionValidator` (`internal`, scoped): отмена, `SessionTokenFormat.IsValid`, хеш через `ISessionTokenService`, один EF LINQ-запрос `AsNoTracking` с `INNER JOIN users` и `LEFT JOIN user_roles/roles`; `Count == 1`, известное точное имя роли, `OwnerIsActive`, `Session.IsActiveAt(now)`; любой дефект — `IdentityErrorCodes.InvalidSession`; возвращает `UserId`, `SessionId`, `Role` |
+| `IPermissionChecker` | `bool IsAuthenticated`, `bool HasPermission(string)` | `PermissionChecker` (`internal`, scoped): полный доверенный контекст `ICurrentUser` и `RolePermissions`; `Admin` — все известные разрешения, `User` — пусто; неизвестные/пустые/неверный регистр — `false`; реализация — `Infrastructure/Authorization/PermissionChecker.cs` (порт — `BuildingBlocks.Authorization`) |
+| `IUserRepository` | `FindByEmailAsync`, `GetRoleNamesAsync` | `UserRepository`: чтение без отслеживания (`AsNoTracking`) и проекция имён ролей |
+| `IUserProfileReader` | `GetByIdAsync` | `UserProfileReader`: `AsNoTracking`-проекция профиля и имён ролей без `PasswordHash` |
+| `ISessionRepository` | `AddAsync`, `FindByIdAsync` | `SessionRepository`: `AddAsync` только добавляет сущность; `FindByIdAsync` намеренно возвращает отслеживаемую сессию для доменного `Revoke` и сохранения; `UpdateAsync`/`FindByTokenHashAsync` удалены |
+| `IIdentityUnitOfWork` | `Task SaveChangesAsync(CancellationToken)` | `IdentityUnitOfWork`: тонкая обёртка над `IdentityDbContext.SaveChangesAsync`; методов конкретных бизнес-сценариев нет |
+| `IInitialSetupService` | `TryCreateAdministratorAsync` → `InitialSetupResult` | `InitialSetupService`: явная транзакция, `LOCK TABLE identity.users IN EXCLUSIVE MODE`, общий `UserAccountWriter` |
+| `IUserRegistrationService` | `RegisterAsync` → `SelfRegistrationResult`; `CreateAsAdministratorAsync` → `AdministrativeUserCreationResult` | `UserRegistrationService` (scoped): явная транзакция, проверка предусловий/полномочий и запись через `UserAccountWriter` |
+
+Публичные результаты и коды:
+
+- `SessionIssueResult` — конкретный `public readonly union` в
+  `ISessionIssuer.cs`: `Issued(Token, ExpiresAtUtc)` и `CredentialsChanged`;
+  `Issued.ToString()` не содержит сырой токен. Возвращается
+  `ISessionIssuer.IssueAsync`.
+- `ISessionValidator.ValidateAsync` возвращает штатный
+  `Result<ValidatedSession, OperationError>`, а не отдельный union;
+  `ValidatedSession(UserId, SessionId, Role)` содержит проверенные
+  идентификаторы и актуальную системную роль. Отказ — `OperationError` с кодом
+  `IdentityErrorCodes.InvalidSession` (`identity.invalid_session`) без
+  раскрытия причины.
+- Остальные бизнес-результаты сценариев (`SetupResult`, `RegisterResult`,
+  `CreateUserResult`, `LoginResult`, `GetCurrentUserResult`) и union портов
+  сохранены. Внешний контракт любого конвейера теперь
+  `Result<TResult, PipelineError>`; `ValidationFailed`,
+  `Unauthenticated`, `Forbidden` — варианты `PipelineError` в ветке ошибки,
+  бизнес-отказы остаются вариантами бизнес-union в успешной ветке.
+
+### Сессии, пароли и конкурентность
+
+- `SessionIssuer` выпускает сессию только после проверки пароля. В локальной
+  EF-транзакции он берёт `FOR SHARE` по строке владельца с условием
+  `is_active`, сравнивает `security_stamp` со снимком, переданным после
+  проверки пароля, и при расхождении возвращает `CredentialsChanged` без
+  вставки. Разделяемая блокировка совместима с другими входами того же
+  пользователя, но несовместима с конкурентным `UPDATE` строки при смене
+  пароля. После `AddAsync`, `SaveChangesAsync` и `CommitAsync` наружу
+  возвращается `Issued`. Вызов с несохранёнными изменениями отклоняется
+  до выпуска токена. Сбой до фиксации приводит к откату. При потере связи
+  во время фиксации результат в базе может быть неизвестен. Без подтверждения
+  фиксации токен не выдаётся, отсоединяется только подготовленная сессия.
+- Будущая смена/сброс пароля обязана в одной транзакции обновить хеш пароля и
+  `security_stamp` и отозвать все сессии пользователя, удерживая строку
+  пользователя через `FOR UPDATE`. Два порядка с `SessionIssuer`
+  безопасны: если смена пароля получила блокировку первой, `SessionIssuer`
+  после ожидания увидит новый `security_stamp` и вернёт `CredentialsChanged`;
+  если первым зафиксировался `SessionIssuer`, смена пароля затем отзовёт и
+  только что выпущенную сессию в той же транзакции. Сейчас смена пароля не
+  реализована; порядок и последствия описаны в документации модуля и
+  моделируются в интеграционных тестах `SessionIssuerTests`.
+- `SessionValidator` читает актуальное состояние без отслеживания, поэтому
+  отзыв или деактивация, зафиксированные другим контекстом, видны при
+  следующей проверке; загружаются поля сессии, признак активности владельца
+  и имена ролей (без `PasswordHash`, `SecurityStamp` и профиля). Действующей
+  считается ровно одна строка с известным точным именем роли; 0 строк,
+  несколько ролей, отсутствующая/неизвестная роль или другой регистр дают
+  единый `invalid_session`. Валидатор не хранит личность, не меняет
+  `HttpContext`, не работает с cookie.
+- `PasswordVerifier` проверяет пароль через внедрённый
+  `IPasswordHasher<User>` (та же реализация Identity, что у
+  `UserManager.CreateAsync`). Для неизвестного пользователя или пустого
+  `PasswordHash` выполняется проверка по фиктивному хешу через тот же хешер,
+  чтобы время ответа не раскрывало существование email; результат всегда
+  `false`. `DummyPasswordHashCache` хранит пару из заглушки и её хеша,
+  созданную под блокировкой при первой фиктивной проверке. Устаревший хеш
+  (`SuccessRehashNeeded`) считается успешным, но не перезаписывается.
+- `PasswordPolicy`: создание учётной записи — 12–128 символов; вход
+  (`IsValidLogin`) — непустой пароль не длиннее 128 символов. Это намеренное
+  различие для обратной совместимости с ранее созданными короткими паролями.
+- `SessionTokenFormat` (43 символа base64url) проверяется до хеширования и
+  запроса к БД; сырой токен не хранится в БД (только SHA-256), не логируется
+  и не входит в `ToString()` результатов.
+
+Сценарии проходят через общий конвейер:
+
+| Сценарий | Атрибут доступа | Бизнес-обработчик | Внешний контракт |
+|---|---|---|---|
+| Setup | `[AllowAnonymous]` | `SetupCommandHandler` | `IPipeline<SetupCommand, Result<SetupResult, PipelineError>>` |
+| Register | `[AllowAnonymous]` | `RegisterCommandHandler` | `IPipeline<RegisterCommand, Result<RegisterResult, PipelineError>>` |
+| CreateUser | `[RequirePermission(IdentityPermissions.Users.Create)]` | `CreateUserCommandHandler` | `IPipeline<CreateUserCommand, Result<CreateUserResult, PipelineError>>` |
+| Login | `[AllowAnonymous]` | `LoginCommandHandler` | `IPipeline<LoginCommand, Result<LoginResult, PipelineError>>` |
+| GetCurrentUser | `[RequireAuthentication]` | `GetCurrentUserQueryHandler` | `IPipeline<GetCurrentUserQuery, Result<GetCurrentUserResult, PipelineError>>`; без `ValidationDecorator` |
+
+Порядок выполнения: `AuthorizationDecorator` → `ValidationDecorator` (если
+есть) → `CommandHandlerAdapter`/`QueryHandlerAdapter` → keyed handler.
+Отказ авторизации (`PipelineError.Unauthenticated`/`Forbidden`) происходит
+до валидации и handler-а. Подробная фактическая цепочка Identity — в
+[Identity docs/AUTHORIZATION.md](../src/Modules/Identity/Identity/docs/AUTHORIZATION.md).
+
+- `Register` не принимает роль и не обращается к `ICurrentUser`: сервис
+  `UserRegistrationService.RegisterAsync` в явной EF-транзакции проверяет
+  наличие пользователей (иначе откат и `SetupRequired`) и создаёт пользователя
+  с ролью `User`. Результат — `RegisterResult(UserDto,
+  RegisterResult.SetupRequired, RegistrationConflict,
+  RegistrationRoleUnavailable)`.
+- `CreateUser` принимает роль `User`/`Admin` (валидатор проверяет её через
+  `TryGetRoleName`). Политика `[RequirePermission(Users.Create)]` проверяется
+  `AuthorizationDecorator` до валидации: анонимный вызывающий получает
+  `PipelineError.Unauthenticated`, пользователь без `Users.Create` —
+  `PipelineError.Forbidden`. В handler-е при `Role == Admin` дополнительно
+  требуется `IPermissionChecker.HasPermission(Users.CreateAdmin)`, иначе
+  бизнес-вариант `CreateUserResult.Forbidden` до вызова порта; для роли
+  `User` это условие не проверяется. При отсутствующем или пустом
+  `ICurrentUser.UserId` handler возвращает бизнес-вариант
+  `CreateUserResult.Unauthenticated` без обращения к БД (`SessionId` не
+  проверяется). Затем `CreateAsAdministratorAsync` в той же транзакции
+  блокирует вызывающего и читает его роли из БД и требует активность, ровно
+  одну роль и точное имя `Admin`, иначе — бизнес-`Forbidden` без записи и
+  назначения роли. Результат — `CreateUserResult(UserDto,
+  CreateUserResult.Unauthenticated, CreateUserResult.Forbidden,
+  RegistrationConflict, RegistrationRoleUnavailable)` в успешной ветке
+  внешнего `Result`. Транзакционная проверка сохранена.
+- `LoginCommandHandler` зависит ровно от трёх портов: `IUserRepository`,
+  `IPasswordVerifier` и `ISessionIssuer`. Он находит пользователя по email,
+  всегда вызывает `VerifyAsync` (в том числе для неизвестного email — с
+  фиктивной проверкой), отклоняет неизвестного, неверный пароль, неактивную
+  запись и повреждённый профиль как `InvalidCredentials` с внутренней
+  причиной, затем вызывает `GetRoleNamesAsync`, `UserProfileMapper.Map` и
+  `ISessionIssuer.IssueAsync`. `Issued` даёт `LoginResult.Authenticated(User,
+  SessionToken, ExpiresAtUtc)`, `CredentialsChanged` —
+  `InvalidCredentials("Учётные данные изменились во время входа.")`.
+  Генерация токена, хеширование, создание сессии, срок жизни 12 часов,
+  транзакция и проверка `SecurityStamp` находятся в `SessionIssuer`.
+- `GetCurrentUserQueryHandler` зависит от `ICurrentUser` и
+  `IUserProfileReader`. Политика `[RequireAuthentication]` проверяется
+  `AuthorizationDecorator` до handler-а: без полного доверенного контекста
+  возвращается `PipelineError.Unauthenticated` без чтения профиля. В
+  handler-е без `ICurrentUser.UserId` сохранён бизнес-вариант
+  `GetCurrentUserResult.Unauthenticated` без обращения к БД; иначе читает
+  профиль и роли через `IUserProfileReader`, проверяет активность и
+  нормализует профиль общим `UserProfileMapper.Map`. Отсутствующий,
+  деактивированный или повреждённый профиль даёт
+  `GetCurrentUserResult.ProfileUnavailable` с внутренним текстом причины.
+- `UserAccountWriter` — единственное место записи нового пользователя и
+  назначения роли для Setup и регистрации: `UserManager.CreateAsync`, поиск
+  роли по `NormalizedName`, точная проверка исходного `Name`, `AddToRoleAsync`
+  по каноническому имени и `SaveChangesAsync`. Writer не владеет транзакцией,
+  не откатывает и не очищает контекст и не перехватывает технические
+  исключения. `InitialSetupService` сохраняет явную транзакцию,
+  `LOCK TABLE identity.users IN EXCLUSIVE MODE`, проверку пустоты и прежние
+  причины отказа.
+- `UserRegistrationService` проверяет предусловия каждой команды в её
+  транзакции, а запись и фиксацию выполняет общий метод `CreateAndCommitAsync`.
+  При административном создании до конца транзакции защищены статус и
+  роли вызывающего. Обе команды блокируют целевую роль при назначении.
+  Уникальные индексы разрешают гонки за адрес и имя пользователя.
+  При отказе, отмене или сбое записи без фиксации сервис очищает отслеживание
+  EF. Границы транзакций и разбор ошибок описаны в
+  [ADR-0002](decisions/ADR-0002-identity-local-auth.md).
+- `AddIdentityModule` регистрирует `IdentityDbContext`, Identity Core с
+  ролями и EF stores, `TryAddSingleton(TimeProvider.System)`,
+  `AddHttpContextAccessor()`, scoped-сервисы и порты (`IInitialSetupService`,
+  `IUserRegistrationService`, `IUserRepository`, `IUserProfileReader`,
+  `ISessionRepository`, `IIdentityUnitOfWork`, `ISessionIssuer`,
+  `ISessionValidator`, `IPasswordVerifier`,
+  `ICurrentUser`, `IPermissionChecker`), singleton `ISessionTokenService` и
+  `DummyPasswordHashCache`, а также конвейеры
+  Setup/Register/CreateUser/Login/GetCurrentUser через общие расширения
+  `BuildingBlocks.DependencyInjection`; внутренние обработчики скрыты
+  keyed-регистрацией. Регистрация без подмен проходит `ValidateOnBuild` и
+  `ValidateScopes`; тестовая подмена портов работает. `Web.Api` модуль пока
+  не подключает.
+- Регистрация не создаёт сессий, cookie и автовхода; пароль обрабатывает
+  `UserManager` при создании записи, а вход проверяет пароль через
+  `IPasswordVerifier`. Схема БД и миграции не менялись; в `BuildingBlocks` и
+  Identity добавлена описанная выше системная авторизация. До подключения к
+  HTTP остаются
+  `SessionAuthenticationHandler`, cookie/CSRF, ограничение частоты запросов,
+  подтверждение почты, аудит и HTTP-маппинг `PipelineError`. Защита
+  последнего администратора пока отсутствует; проектная модель владельцев —
+  только план в [AUTHORIZATION.md](AUTHORIZATION.md).
+
+### `PersonNameRules` и бенчмарки
+
+Нормализация ФИО (`PersonNameRules.Normalize`) — горячий путь валидаторов и
+маппера. По результатам BenchmarkDotNet-замеров выбран и внедрён вариант
+`FastPath`: после `Trim()` строка без повторяющихся обычных пробелов
+возвращается без `StringBuilder` сразу; при повторяющихся пробелах
+выполняется прежний путь через `StringBuilder`. Проектные замеры лежат в
+`src/benchmarks/Anonymizer.Identity.Benchmarks`, методика, команда запуска и
+фактические результаты — в
+[README бенчмарков](../src/benchmarks/Anonymizer.Identity.Benchmarks/README.md).
+Семантика нормализации при оптимизации не изменилась и закреплена тестами
+`PersonNameRulesTests`.
+
 ## Web.Api
 
 `Anonymizer.Web.Api` — минимальный запускаемый HTTP-хост и композиционный
-корень. В T-0005 он умеет только health-check, регистрацию
+корень. Он поддерживает проверки состояния, регистрацию
 PostgreSQL-инфраструктуры и отдачу OpenAPI-документа в Development. Identity,
 rate limiting, бизнес-эндпоинты, MVC-контроллеры, Carter/FastEndpoints и
 Scalar/Swagger UI не подключены.
@@ -218,7 +559,7 @@ Scalar/Swagger UI не подключены.
   события и Outbox, а не через общую транзакцию разных ORM.
 - Модули не ссылаются на хосты. `Web.Api`, `Worker` и `Migrator` — тонкие
   точки сборки, знающие все модули.
-- Направления зависимостей и отсутствие обходов проверяются
+- Для автоматической проверки границ модулей запланирован проект
   `Anonymizer.Architecture.Tests`.
 - Внутренняя архитектура выбирается под модуль: `Anonymization` — богатый
   домен с портами и CQRS-lite; `Jobs` и `Audit` — простые технические
@@ -227,23 +568,44 @@ Scalar/Swagger UI не подключены.
 ## CQRS-lite и результаты
 
 - Команды и запросы разделены внутри `Application` каждого модуля.
-- Обработчики вызываются напрямую через DI или собственный тонкий
-  диспетчер. MediatR и внешние библиотеки CQRS не используются.
+- Публичный вход сценария — `IPipeline<TRequest, TResponse>`, получаемый из
+  Microsoft DI. Бизнес-обработчики вызываются через типизированные адаптеры;
+  MediatR, рефлексивные диспетчеры и отдельные `IValidated*Handler` не
+  используются. Единый механизм обязателен для всех будущих модулей.
 - Одна PostgreSQL, сильная согласованность, без отдельных read-баз.
   Материализованные read-модели — только по доказанной потребности.
-- Обычная операция с одним успешным результатом и одним ожидаемым отказом
-  возвращает общий `Result<TValue, OperationError>` C# 15 с кодом-константой
-  модуля. Для нескольких семантически разных исходов, например у
-  `RestoreDocument` («восстановлено», «маркер не найден», «неверная
-  контрольная сумма», «доступ запрещён»), используется конкретный
-  `readonly union`. Вызывающий код обязан обработать все варианты явным
-  исчерпывающим `switch`; правила чтения и запрет обёрток закреплены в
-  T-0006 и [ADR-0003](decisions/ADR-0003-anonymization-domain.md).
+- Ожидаемые исходы команд и запросов по умолчанию выражаются общим
+  `Result<TValue, TError>` из `Anonymizer.BuildingBlocks.Results`: обычная
+  форма — `Result<TValue, OperationError>` со стабильным строковым кодом и
+  безопасным сообщением, типизированная — `Result<TValue, TError>` с типом
+  ошибки модуля. Внешний результат любого CQRS-сценария —
+  `Result<TResult, PipelineError>`; `PipelineError` объединяет
+  `ValidationFailed`, `Unauthenticated` и `Forbidden`. Ошибки
+  FluentValidation возвращаются только как `PipelineError.ValidationFailed`
+  из `ValidationDecorator`, отказы системной авторизации — как
+  `PipelineError.Unauthenticated`/`Forbidden` из `AuthorizationDecorator`;
+  операции без валидации идут без `ValidationDecorator`, но с тем же внешним
+  `Result` и `AuthorizationDecorator`. Бизнес-отказы остаются вариантами
+  бизнес-union в успешной ветке. Конкретный
+  `public readonly union` применяется точечно для нескольких семантически
+  разных исходов (например, `RestoreDocument`: «восстановлено», «маркер не
+  найден», «неверная контрольная сумма», «доступ запрещён»). Он объявляется
+  отдельным верхнеуровневым типом в файле владельца; кейсы по умолчанию
+  вкладываются в него, общие кейсы и успешные сущности/DTO переиспользуются.
+  Все варианты читаются исчерпывающим `switch` expression напрямую по
+  результату; для операции CQRS чтение двухуровневое (внешний
+  `Result<TResult, PipelineError>`, затем бизнес-union). Подробные правила — в
+  [CONVENTIONS.md](CONVENTIONS.md#результаты-операций-и-union).
+- Ожидаемый бизнес-отказ (доменная проверка сохранённых/переданных данных,
+  «уже существует», неверные учётные данные, отказ шага сценария) возвращается
+  union-вариантом, а не исключением или `null`. Ошибка входного формата
+  FluentValidation возвращается `PipelineError.ValidationFailed`; для неё
+  исключения не используются. Доменные фабрики следуют тому же правилу.
 - Union-результаты остаются в домене и `Application`; на границе HTTP и БД
-  используются DTO и сущности. Доменные ожидаемые отказы
-  (`AnonymizationErrorCodes`, `OperationError`) не являются исключениями.
-  Исключения — для неожиданных и технических сбоев; они перехватываются на
-  границе хоста и не отдают пользователю чувствительные детали.
+  используются DTO и сущности. Исключения — для неожиданных сбоев, которые
+  перехватываются на границе хоста и не отдают пользователю чувствительные
+  детали: сбои БД/EF/сети, отмена, ошибки конфигурации/программиста и
+  повреждённая целостность данных.
 
 ## Фоновые задания и прогресс
 
@@ -264,6 +626,14 @@ Scalar/Swagger UI не подключены.
 `Jobs` не знает бизнес-логику. Модули реализуют обработчики, `Worker`
 загружает их и запускает. Для очереди используется Npgsql и явный SQL,
 без EF Core и Dapper.
+
+Доступ к фоновым операциям — план ресурсной модели
+([AUTHORIZATION.md](AUTHORIZATION.md#101-worker-и-фоновая-обработка)):
+у задания различаются инициатор и системное исполнение; `HttpContext` в
+Worker не предполагается. Статус, результат, оригинал и восстановление
+требуют повторной проверки прав при обращении; при смене полномочий между
+запуском и получением результата доступ не сохраняется автоматически.
+Идентификатор задания не является доказательством доступа.
 
 ## Поток документа
 
@@ -358,46 +728,93 @@ sequenceDiagram
 
 ## Тестирование и бенчмарки
 
-- Unit и property-based тесты — в тестовом проекте каждого модуля.
-- Сейчас `Anonymizer.Anonymization.Tests` в ветке T-0009 содержит 145 тестов,
-  из них 105 доменных (`TextRange`, `SourceText`, `Finding` с общими
-  `Result`/`OperationError`) и 40 прикладных (`ScanText`, валидатор
-  FluentValidation, `ValidationFailed.From`). Слоёв `Infrastructure` и
-  `Presentation` пока нет. Решения по домену, общим результатам, причинам
-  отказа и стенду закреплены в
-  [ADR-0003](decisions/ADR-0003-anonymization-domain.md).
+Результаты последнего прогона и команды проверки приведены в [статусе проекта](STATUS.md).
+
+Исторические срезы:
+
+- **До изменений авторизации T-0006 (2026-12-26):** сборка `Debug` — 0
+  предупреждений и 0 ошибок; **563 теста, 0 падений, 0 пропусков**:
+  `BuildingBlocks.Tests` — 35, `Identity.Tests` — 428,
+  `Integration.Tests` — 100. Это исторический baseline.
+- **После коммитов `07cb303` (контракты), `347b9d4` (роль в сессии и
+  `CurrentUser`), `e2af1f6` (permissions/PermissionChecker):**
+  `Anonymizer.BuildingBlocks.Tests` — **79** тестов,
+  `Anonymizer.Identity.Tests` — **572** теста (до миграции тестов
+  Commit 4–5 на новый внешний контракт).
+
+- `Anonymizer.BuildingBlocks.Tests` — быстрые тесты без PostgreSQL:
+  `IPipeline`, два адаптера, `AuthorizationPolicy`/`AuthorizationPolicyResolver`
+  и атрибуты, `AuthorizationDecorator`, `ValidationDecorator`, `PipelineError`
+  и DI-расширения/порядок декораторов.
+- `Anonymizer.Identity.Tests` — быстрые тесты без PostgreSQL: домен и
+  правила профиля (включая `TryGetRoleName` и `PersonNameRulesTests`), mapper,
+  общие валидаторы и их паритет, валидаторы и бизнес-обработчики
+  Setup/Register/CreateUser/Login/GetCurrentUser с фейками, реальные цепочки
+  авторизации/валидации и DI модуля, `IdentityPermissionsTests`,
+  `RolePermissionsTests`, `PermissionCheckerTests`, `CurrentUserTests`,
+  `IdentityAuthorizationPipelineTests`, `PasswordVerifierTests`,
+  `SessionTokenServiceTests`, `SessionIssueResultTests`,
+  `SessionTokenFormatTests`, `SessionLifetimeTests`.
 - Contract и golden — для форматов, маркеров и каталожных контрактов.
-- `Anonymizer.Integration.Tests` — API, PostgreSQL, MinIO, ClamAV,
-  WebSocket и сквозные сценарии с реальными зависимостями. Сейчас в нём
+- `Anonymizer.Integration.Tests` — тесты с PostgreSQL 18 в Docker:
   проверки `Web.Api` (health-check, DI, OpenAPI, ошибка старта без строки
-  подключения). Тестовая база поднимается в Docker через
-  `Testcontainers.PostgreSql`, локальный PostgreSQL не требуется.
+  подключения), миграций/seed Identity, атомарного setup, его откатов и гонки,
+  публичный `IPipeline<SetupCommand, Result<SetupResult, PipelineError>>`,
+  а также самостоятельная регистрация и административное создание
+  пользователя: роли, отказы авторизации, дубли и гонки, отсутствие и
+  неверный регистр роли, конкурентные сценарии CreateUser+CreateUser и
+  Register+CreateUser. Интеграционные классы проверяют реальный вход
+  (`IdentityAuthenticationTests`), выпуск сессий и гонки блокировок
+  (`SessionIssuerTests`), проверку сессий и ролей (`SessionValidatorTests`),
+  репозитории и единицу работы (`IdentityPersistenceTests`), а также
+  системную авторизацию (`IdentityAuthorizationTests`: реальная цепочка
+  «сессия → роль → PermissionChecker → конвейер», `Admin`/`User`, смена и
+  деактивация роли, устаревшие claims против транзакционной проверки).
+  Тестовая база поднимается в Docker через `Testcontainers.PostgreSql`,
+  локальный PostgreSQL не требуется; быстрые проекты Docker не требуют.
+- `Anonymizer.Identity.Benchmarks` — BenchmarkDotNet-замеры `PersonNameRules`:
+  `MemoryDiagnoser`, конфигурация `Release`, README с методикой, командами и
+  результатами.
 - `Anonymizer.Architecture.Tests` — границы модулей, слоёв и владение
   схемами.
 - `Anonymizer.Security.Tests` — остатки, PII в логах, fail-closed,
   инъекции, path traversal, подмена проекта и маркеров.
 - Оптимизация — только после BenchmarkDotNet, нагрузочных замеров и
-  сравнения с базовой линией. Стенд `Anonymizer.Benchmarks` содержит замеры
-  значений, списков, `ArrayPool`/арены, чтения текста, JSON-сериализации и
-  ручную `gc`-пробу; он не входит в продуктовые проекты. См.
-  [TESTING.md](TESTING.md) и README стенда. Замеры 2026-12-26 показали
-  упаковку структур при возврате через `Result`: около 32 Б на `TextRange` и
-  72 Б на `Finding`; это учтено в выводах, но продуктовые пулы и арена не
-  внедрялись.
+  сравнения с базовой линией. См. [TESTING.md](TESTING.md),
+  [README бенчмарков](../src/benchmarks/Anonymizer.Identity.Benchmarks/README.md)
+  и [TESTING модуля Identity](../src/Modules/Identity/Identity/docs/TESTING.md).
 
 ## Решения
 
 - [ADR-0000](decisions/ADR-0000-current-solution.md) — единый снимок всех
-  действующих решений: продукт, модули, 23 проекта, CQRS-lite, очередь и
+  действующих решений: продукт, модули, целевой состав 25 проектов, CQRS-lite, очередь и
   аудит, .NET 11, стиль и линтер, ключи, обновления и инженерные правила.
 - [ADR-0001](decisions/ADR-0001-postgres-infrastructure.md) — историческое
   решение об инфраструктурном проекте PostgreSQL и транзакционных примитивах;
   общий UnitOfWork и примитивы удалены, актуальная инфраструктура описана
   выше. Полезная часть ADR-0001 — выбор Testcontainers для интеграционных
   тестов.
-- [ADR-0003](decisions/ADR-0003-anonymization-domain.md) — доменное ядро
-  `Anonymization` на структурах, стенд BenchmarkDotNet и границы T-0008 без
-  `Application`.
+- [ADR-0002](decisions/ADR-0002-identity-local-auth.md) — локальный вход
+  Identity Core, серверные сессии, первый администратор; дополнение от
+  2026-12-26 отменяет прежнее исключение регистрации и фиксирует
+  самостоятельное и административное создание пользователя, а актуализация
+  от 2026-12-26 фиксирует рефакторинг Identity, `SessionIssuer`,
+  `SessionValidator`, `CurrentUser`, `PasswordVerifier` и порядок будущей
+  смены пароля.
+- [ADR-0003](decisions/ADR-0003-anonymization-domain.md) — доменные типы
+  `Anonymization`, переход на общие результаты и измерения стоимости упаковки структур.
+- [ADR-0004](decisions/ADR-0004-cqrs-validation-pipeline.md) — единый
+  `IPipeline<in TRequest, TResponse>`, типизированные адаптеры, общий
+  `ValidationDecorator` и централизованная регистрация DI; актуализация от
+  2026-12-26 — состав DI, lifetimes, три порта `LoginCommandHandler` и границы
+  `ValidationFailed`; дополнение от 2026-12-27 заменяет внешний результат
+  на `Result<TResult, PipelineError>`, оставляет два адаптера и добавляет
+  `AuthorizationDecorator`.
+- [ADR-0005](decisions/ADR-0005-authorization-and-permissions.md) — системная
+  авторизация, `IPermissionChecker`, атрибуты и `AuthorizationPolicyResolver`,
+  `PipelineError`, permissions Identity, сохранение транзакционной проверки
+  `CreateUser`, разделение реализованного и будущей ресурсной модели,
+  `Admin` с полным доступом без членства, статус `Restore__Scope`.
 
 ## Открытые вопросы
 
@@ -406,3 +823,8 @@ sequenceDiagram
 - Провайдер KMS/Vault для корпоративного контура.
 - Финальное название и бренд, лицензирование и коммерческая модель.
 - Состав и сроки хранения журнала аудита.
+- Будущая ресурсная модель авторизации: полный перечень проектных и
+  документных permissions, правила владения и делегирования, связь
+  `EditFindings` с исходными значениями, судьба `Restore__Scope`
+  (`company` действует исторически, `own_projects` не согласован).
+- HTTP-маппинг `PipelineError` и аудит отказов (HTTP-слой не реализован).

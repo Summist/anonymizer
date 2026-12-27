@@ -3,7 +3,7 @@ namespace Anonymizer.BuildingBlocks.Results;
 /// <summary>
 /// Возвращает результат операции: успешное значение или ожидаемый отказ.
 /// </summary>
-/// <typeparam name="TValue">Тип успешного значения: сущность, DTO, примитив или <c>Unit</c>.</typeparam>
+/// <typeparam name="TValue">Тип успешного значения: сущность, DTO, примитив или <see cref="Unit"/>.</typeparam>
 /// <typeparam name="TError">Тип ожидаемого отказа: <see cref="OperationError"/>, код или тип ошибки модуля.</typeparam>
 /// <remarks>
 /// Тип является общим техническим union-примитивом C# 15 для результатов операций.<br/>

@@ -6,7 +6,6 @@ using System.Runtime.InteropServices;
 using Anonymizer.Anonymization.Domain.Categories;
 using Anonymizer.Anonymization.Domain.Findings;
 using Anonymizer.Anonymization.Domain.Text;
-using Anonymizer.Benchmarks.Shared;
 using Anonymizer.Benchmarks.Values;
 using Anonymizer.BuildingBlocks.Results;
 

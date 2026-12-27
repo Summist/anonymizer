@@ -14,12 +14,18 @@
     <File Path="Modules/Anonymization/README.md" />
     <Project Path="Modules/Anonymization/Anonymization/Anonymizer.Anonymization.csproj" />
   </Folder>
+  <Folder Name="/Modules/Identity/">
+    <Project Path="Modules/Identity/Identity/Anonymizer.Identity.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <File Path="tests/README.md" />
     <Project Path="tests/Anonymizer.Anonymization.Tests/Anonymizer.Anonymization.Tests.csproj" />
+    <Project Path="tests/Anonymizer.BuildingBlocks.Tests/Anonymizer.BuildingBlocks.Tests.csproj" />
+    <Project Path="tests/Anonymizer.Identity.Tests/Anonymizer.Identity.Tests.csproj" />
     <Project Path="tests/Anonymizer.Integration.Tests/Anonymizer.Integration.Tests.csproj" />
   </Folder>
   <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/Anonymizer.Identity.Benchmarks/Anonymizer.Identity.Benchmarks.csproj" />
     <Project Path="benchmarks/Anonymizer.Benchmarks/Anonymizer.Benchmarks.csproj" />
   </Folder>
 </Solution>

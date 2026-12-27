@@ -13,7 +13,7 @@ namespace Anonymizer.Anonymization.Application.Features.ScanText;
 /// </remarks>
 public sealed class ScanTextQueryValidator : AbstractValidator<ScanTextQuery>
 {
-    private const int _maxTextLength = 1_000_000;
+    private const int MaxTextLength = 1_000_000;
 
     /// <summary>
     /// Создаёт валидатор запроса сканирования текста.
@@ -29,7 +29,7 @@ public sealed class ScanTextQueryValidator : AbstractValidator<ScanTextQuery>
         // Длина считается в UTF-16-единицах, как и координаты находок; верхняя граница включительна.
         RuleFor(query => query.Text)
             .Cascade(CascadeMode.Stop)
-            .MaximumLength(_maxTextLength)
+            .MaximumLength(MaxTextLength)
             .WithMessage("Текст не может быть длиннее 1 000 000 символов (единиц кода UTF-16).");
     }
 }

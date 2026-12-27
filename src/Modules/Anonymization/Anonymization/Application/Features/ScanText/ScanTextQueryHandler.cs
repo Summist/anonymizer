@@ -3,10 +3,11 @@ using Anonymizer.Anonymization.Application.Common;
 using Anonymizer.Anonymization.Domain.Findings;
 using Anonymizer.Anonymization.Domain.Text;
 using Anonymizer.BuildingBlocks.CQRS;
-using Anonymizer.BuildingBlocks.Results;
 
 using FluentValidation;
 using FluentValidation.Results;
+
+using OperationError = Anonymizer.BuildingBlocks.Results.OperationError;
 
 namespace Anonymizer.Anonymization.Application.Features.ScanText;
 
