@@ -61,22 +61,32 @@ internal sealed class SessionValidator : ISessionValidator
         // Вычисляем ключ поиска тем же сервисом, который выпускает токены; в БД хранится только хеш.
         string tokenHash = _tokens.Hash(token!);
 
-        // Одним запросом читаем сессию, активность владельца и все назначения его ролей.
-        // LEFT JOIN сохраняет строку пользователя без ролей: отсутствие роли отличается от отсутствия сессии.
-        var candidates = await (
-                from session in _context.Sessions.AsNoTracking()
-                where session.TokenHash == tokenHash
-                join user in _context.Users.AsNoTracking() on session.UserId equals user.Id
-                join assignment in _context.UserRoles.AsNoTracking() on user.Id equals assignment.UserId into assignments
-                from assignment in assignments.DefaultIfEmpty()
-                join assignedRole in _context.Roles.AsNoTracking() on assignment.RoleId equals assignedRole.Id into roles
-                from assignedRole in roles.DefaultIfEmpty()
-                select new
+        // Сохраняем сессию в выборке даже при отсутствии назначения. Не загружаем профиль владельца.
+        var candidates = await _context.Sessions
+            .AsNoTracking()
+            .Where(session => session.TokenHash == tokenHash)
+            .Join(
+                _context.Users,
+                session => session.UserId,
+                user => user.Id,
+                (session, user) => new { Session = session, OwnerIsActive = user.IsActive })
+            .LeftJoin(
+                _context.UserRoles,
+                row => row.Session.UserId,
+                assignment => assignment.UserId,
+                (row, assignment) => new
                 {
-                    Session = session,
-                    OwnerIsActive = user.IsActive,
-                    RoleName = assignedRole == null ? null : assignedRole.Name
+                    row.Session,
+                    row.OwnerIsActive,
+                    RoleId = assignment == null ? (Guid?)null : assignment.RoleId
                 })
+            .LeftJoin(
+                _context.Roles,
+                row => row.RoleId,
+                role => role.Id,
+                (row, role) => new { row.Session, row.OwnerIsActive, RoleName = role == null ? null : role.Name })
+            // Различаем отсутствие, единственное и множественное назначение без чтения остальных строк.
+            .Take(2)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 

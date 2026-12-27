@@ -1,3 +1,6 @@
+using System.Data.Common;
+using System.Globalization;
+
 using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Abstractions.Authentication;
 using Anonymizer.Identity.Application.Abstractions.Persistence;
@@ -13,6 +16,7 @@ using Anonymizer.Identity.Infrastructure.Persistence;
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 using Xunit;
@@ -54,6 +58,9 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         {
             // Последняя регистрация TimeProvider заменяет системные часы модуля управляемыми часами теста.
             services.AddSingleton<TimeProvider>(clock);
+            services.AddScoped<SessionQueryObserver>();
+            services.ConfigureDbContext<IdentityDbContext>((provider, options) =>
+                options.AddInterceptors(provider.GetRequiredService<SessionQueryObserver>()));
         })
     {
         // Сохраняем часы, чтобы тест мог проверять границу абсолютного срока сессии.
@@ -544,7 +551,61 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
     }
 
     /// <summary>
-    /// Проверяет, что валидация не отслеживает сущности и возвращает только идентификаторы без данных профиля.
+    /// Проверяет число команд, ограничение числа строк и состав данных при валидации сессии.
+    /// </summary>
+    /// <returns>Задача проверки запроса реального провайдера PostgreSQL.</returns>
+    [Fact]
+    public async Task ValidateAsync_ActiveSession_UsesOneBoundedQueryWithoutProfileColumns()
+    {
+        // Отделяем команды подготовки от единственного запроса в новой области зависимостей.
+        await SetupAsync();
+        LoginResult.Authenticated login = await LoginAsync();
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        SessionQueryObserver observer = scope.ServiceProvider.GetRequiredService<SessionQueryObserver>();
+        ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
+
+        Result<ValidatedSession, OperationError> result = await validator.ValidateAsync(login.SessionToken, TestToken);
+        Assert.IsType<ValidatedSession>(result.Value);
+
+        // Двух строк достаточно для выявления неоднозначного назначения ролей.
+        string sql = Assert.Single(observer.Commands);
+        Assert.Matches(@"(?i)\bLIMIT\s+2\b", sql);
+        string[] excludedColumns =
+        [
+            "password_hash", "security_stamp", "email", "user_name", "first_name", "last_name", "patronymic", "phone_number"
+        ];
+        Assert.All(excludedColumns, column => Assert.DoesNotContain(column, sql, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Наблюдает за командами одной области без сохранения значений токена и других данных пользователя.
+    /// </summary>
+    private sealed class SessionQueryObserver : DbCommandInterceptor
+    {
+        /// <summary>Тексты команд с раскрытым числовым пределом выборки.</summary>
+        public List<string> Commands { get; } = [];
+
+        /// <inheritdoc />
+        public override DbCommand CommandInitialized(CommandEndEventData eventData, DbCommand result)
+        {
+            // Провайдер может передать предел выборки параметром. Другие значения не читаем.
+            string sql = result.CommandText;
+            foreach (DbParameter parameter in result.Parameters)
+            {
+                if (parameter.Value is int limit)
+                {
+                    string name = parameter.ParameterName.TrimStart('@', ':');
+                    sql = sql.Replace("@" + name, limit.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+                }
+            }
+
+            Commands.Add(sql);
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// Проверяет отсутствие отслеживания и возврат только идентификаторов и роли без данных профиля.
     /// </summary>
     /// <returns>Задача проверки пустого ChangeTracker и состава результата.</returns>
     [Fact]
@@ -567,7 +628,7 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         Assert.Empty(context.ChangeTracker.Entries<Session>());
         Assert.Empty(context.ChangeTracker.Entries<User>());
 
-        // Результат содержит только идентификаторы и не имеет полей пароля или профиля.
+        // Результат содержит идентификаторы и роль без полей пароля или профиля.
         string[] propertyNames = typeof(ValidatedSession).GetProperties()
             .Select(property => property.Name)
             .OrderBy(name => name, StringComparer.Ordinal)
