@@ -40,7 +40,7 @@
 маркерами и после получения ответа восстановит исходные значения на сервере компании.
 
 > [!IMPORTANT]
-> Пока можно запустить тесты обработки текста и проверить доступность API и PostgreSQL.
+> Можно запустить тесты Identity и обработки текста и проверить доступность API и PostgreSQL.
 > Реальных детекторов, загрузки документов, замены данных и веб-интерфейса ещё нет.
 > Используйте для экспериментов только синтетические данные.
 
@@ -55,13 +55,12 @@
 | Модуль | Что доступно в `main` | Что предстоит |
 |---|---|---|
 | Anonymization | Диапазоны, окна текста, находки и `ScanText` | Детекторы, обработка по окнам, маркеры и восстановление |
-| Identity | В `main` пока отсутствует | Вход, пользователи и сессии |
+| Identity | [Регистрация, вход, сессии и системные разрешения](src/Modules/Identity/Identity/README.md) | Подключение к HTTP и управление учётной записью |
 | Projects | Запланирован | Проекты, документы, файлы и ревизии |
 | Jobs | Запланирован | Очередь и выполнение заданий |
 | Audit | Запланирован | Журнал действий |
 
-**157 тестов** охватывают домен (105), прикладной сценарий (40) и интеграцию
-HTTP-хоста с PostgreSQL (12). [Состояние разработки и ограничения](docs/STATUS.md).
+[Состояние разработки и ограничения](docs/STATUS.md).
 
 ### Ближайшие шаги
 
@@ -121,7 +120,7 @@ flowchart LR
 ## Архитектура
 
 Проект строится как модульный монолит. В [решении](src/Anonymizer.slnx)
-сейчас семь проектов. Стрелки показывают ссылки между проектами.
+сейчас 11 проектов. Стрелки показывают ссылки между проектами.
 
 ```mermaid
 flowchart LR
@@ -130,6 +129,11 @@ flowchart LR
     Anon --> Blocks["BuildingBlocks"]
     Integration["Integration.Tests"] --> Api["Web.Api"]
     Integration --> Infra["Infrastructure"]
+    IdentityTests["Identity.Tests"] --> Identity
+    IdentityBench["Identity.Benchmarks"] --> Identity
+    BlockTests["BuildingBlocks.Tests"] --> Blocks
+    Integration --> Identity
+    Identity --> Blocks
     Api --> Infra
 ```
 
@@ -137,7 +141,7 @@ flowchart LR
 [общую инфраструктуру](src/Infrastructure/README.md) для подключения к PostgreSQL.
 Сценарий `ScanText` работает внутри библиотеки и пока не доступен через HTTP.
 [BuildingBlocks](src/BuildingBlocks/README.md) предоставляет контракты команд
-и запросов, `Result<TValue, TError>` и `OperationError`.
+и запросов, общие результаты и конвейер авторизации и валидации для Identity.
 
 Подробнее о [границах модулей](docs/ARCHITECTURE.md) и [расположении кода](docs/CODE-MAP.md).
 
@@ -169,6 +173,10 @@ dotnet build src/Anonymizer.slnx -c Debug --no-restore --nologo -v:m
 
 # Тесты Anonymization (без Docker)
 dotnet test src/tests/Anonymizer.Anonymization.Tests --no-build -v:q
+
+# Тесты Identity и общих компонентов (без Docker)
+dotnet test src/tests/Anonymizer.Identity.Tests --no-build -v:q
+dotnet test src/tests/Anonymizer.BuildingBlocks.Tests --no-build -v:q
 
 # Быстрая локальная проверка без Docker
 pwsh ./scripts/check.ps1 -Quick

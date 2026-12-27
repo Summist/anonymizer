@@ -10,7 +10,7 @@ namespace Anonymizer.Anonymization.Tests.Domain.Text;
 /// </summary>
 public sealed class SourceTextTests
 {
-    private const string _sampleText = "Тел.: +7 900 000-00-00, email: ivanov@example.test, ИНН 7700000009.";
+    private const string SampleText = "Тел.: +7 900 000-00-00, email: ivanov@example.test, ИНН 7700000009.";
 
     /// <summary>
     /// Проверяет, что создание текста сохраняет строку без изменений и задаёт нулевое смещение окна.
@@ -19,11 +19,11 @@ public sealed class SourceTextTests
     public void Create_SampleText_ReturnsWindowWithPreservedValueAndZeroOffset()
     {
         // Создаём текст из синтетической строки и извлекаем успешный вариант union-результата.
-        Result<SourceText, OperationError> result = SourceText.Create(_sampleText);
+        Result<SourceText, OperationError> result = SourceText.Create(SampleText);
         SourceText text = Assert.IsType<SourceText>(result.Value);
 
         // Проверяем координаты окна, совпадающего со всем документом.
-        Assert.Equal(_sampleText, text.Value);
+        Assert.Equal(SampleText, text.Value);
         Assert.Equal(0L, text.Offset);
         Assert.Equal(67L, text.Length);
         Assert.Equal(67L, text.End);
@@ -369,13 +369,13 @@ public sealed class SourceTextTests
     public void GetText_ValidRange_ReturnsExpectedFragment(long start, long length, string expected)
     {
         // Читаем фрагменты из синтетической строки и убеждаемся, что неизменяемый SourceText остался прежним.
-        SourceText text = CreateText(_sampleText);
+        SourceText text = CreateText(SampleText);
         TextRange range = CreateRange(start, length);
 
         string fragment = Read(text, range);
 
         Assert.Equal(expected, fragment);
-        Assert.Equal(_sampleText, text.Value);
+        Assert.Equal(SampleText, text.Value);
     }
 
     /// <summary>
@@ -441,7 +441,7 @@ public sealed class SourceTextTests
     public void GetText_DefaultRange_ReturnsInvalidRangeFailure()
     {
         // default(TextRange) имеет Length = 0; без явной проверки он прошёл бы границы окна и вернул пустую строку.
-        SourceText text = CreateText(_sampleText);
+        SourceText text = CreateText(SampleText);
 
         Result<string, OperationError> result = text.GetText(default);
 

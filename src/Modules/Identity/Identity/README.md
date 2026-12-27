@@ -1,0 +1,187 @@
+# Модуль Identity
+
+Модуль локальной идентификации и аутентификации Anonymizer. Он отвечает за
+учётные записи пользователей, фиксированные системные роли `Admin` и `User`,
+первичную настройку, самостоятельную регистрацию, административное создание
+пользователей, вход по email и паролю, непрозрачные серверные сессии,
+чтение профиля текущего пользователя, а также за **системные разрешения и
+проверку полномочий** (`IdentityPermissions`, `RolePermissions`,
+`PermissionChecker`).
+
+Модуль владеет схемой PostgreSQL `identity` и не предоставляет HTTP-слой:
+эндпоинты, cookie-аутентификация, CSRF, почта и аудит в этот срез не входят.
+Доступ к проектам и документам определяет будущая ресурсная модель
+модулей-владельцев, а не `Identity`: проектные роли, дополнительные и
+документные permissions — **план**, описанный в
+[docs/AUTHORIZATION.md](../../../../docs/AUTHORIZATION.md). Системная
+авторизация Identity реализована и описана в
+[docs/AUTHORIZATION.md](docs/AUTHORIZATION.md).
+
+## Статус
+
+| Область | Состояние |
+|---|---|
+| Домен, прикладные сценарии, EF-конфигурации и миграции | реализовано |
+| Первичная настройка, самостоятельная регистрация, административное создание пользователя | реализовано; доступно через `IPipeline` и реальный PostgreSQL |
+| Системные разрешения Identity (`IdentityPermissions`, `RolePermissions`) и `PermissionChecker` | реализовано; 2 разрешения используются, 5 зарезервированы |
+| Атрибуты сценариев и `AuthorizationDecorator` в общем конвейере | реализовано: `Setup`/`Register`/`Login` анонимны, `GetCurrentUser` требует личность, `CreateUser` требует `Users.Create` и условно `Users.CreateAdmin` |
+| Вход, выпуск и проверка серверной сессии (с актуальной ролью) | реализовано в `Application` и `Infrastructure`; HTTP-входа нет |
+| Чтение профиля текущего пользователя | реализовано; личность и роль берутся из доверенных claims адаптера `CurrentUser` |
+| Регистрация модуля в DI (`AddIdentityModule`) | реализовано; `Web.Api` модуль пока не подключает |
+| HTTP-эндпоинты, `SessionAuthenticationHandler`, cookie, CSRF, JWT/Bearer, маппинг `PipelineError` в HTTP-статусы | не реализовано (целевая архитектура) |
+| SMTP, подтверждение email, смена и сброс пароля, `Logout`, `LogoutAll` | не реализовано |
+| Аудит, rate limiting, lockout, фоновая очистка сессий | не реализовано |
+| Сценарий смены системной роли (`ChangeRole`) | не реализовано; разрешение `Users.ChangeRole` зарезервировано |
+| Проектные и документные разрешения, `IProjectPermissionChecker`, `IDocumentPermissionChecker`, будущие атрибуты | не реализовано (только план в общем [AUTHORIZATION.md](../../../../docs/AUTHORIZATION.md)) |
+| Слой `Presentation`, проект `Anonymizer.Identity.Contracts` | отсутствуют |
+
+## Реализованные сценарии
+
+| Сценарий | Атрибут доступа | Публичный контракт | Бизнес-обработчик | Ключевой порт и реализация | Транзакционная граница |
+|---|---|---|---|---|---|
+| Первичная настройка `Setup` | `[AllowAnonymous]` | `IPipeline<SetupCommand, Result<SetupResult, PipelineError>>` | `SetupCommandHandler` | `IInitialSetupService` → `InitialSetupService` | явная транзакция EF; `LOCK TABLE identity.users IN EXCLUSIVE MODE` |
+| Самостоятельная регистрация `Register` | `[AllowAnonymous]` | `IPipeline<RegisterCommand, Result<RegisterResult, PipelineError>>` | `RegisterCommandHandler` | `IUserRegistrationService` → `UserRegistrationService` | явная транзакция EF; проверка наличия пользователей; роль всегда `User` |
+| Административное создание `CreateUser` | `[RequirePermission(IdentityPermissions.Users.Create)]`; в handler-е условно `Users.CreateAdmin` при роли `Admin` | `IPipeline<CreateUserCommand, Result<CreateUserResult, PipelineError>>` | `CreateUserCommandHandler` | `IUserRegistrationService` → `UserRegistrationService`; `IPermissionChecker` → `PermissionChecker` | явная транзакция EF; `FOR UPDATE` вызывающего и `FOR SHARE` его ролей; блокировки целевой роли |
+| Вход `Login` | `[AllowAnonymous]` | `IPipeline<LoginCommand, Result<LoginResult, PipelineError>>` | `LoginCommandHandler` | `IPasswordVerifier` → `PasswordVerifier`, `ISessionIssuer` → `SessionIssuer` | проверка пароля вне транзакции; выпуск сессии в явной транзакции EF с `FOR SHARE` на строке владельца |
+| Текущий пользователь `GetCurrentUser` | `[RequireAuthentication]` | `IPipeline<GetCurrentUserQuery, Result<GetCurrentUserResult, PipelineError>>`; без `ValidationDecorator` | `GetCurrentUserQueryHandler` | `ICurrentUser` → `CurrentUser`, `IUserProfileReader` → `UserProfileReader` | только чтение без отслеживания |
+
+Во всех сценариях `AuthorizationDecorator` выполняется первым — снаружи
+`ValidationDecorator` (если он есть) и адаптера. Отказ авторизации приходит
+как `PipelineError.Unauthenticated` или `PipelineError.Forbidden` в ветке
+ошибки внешнего `Result`; ошибки полей — как
+`PipelineError.ValidationFailed`; бизнес-отказы остаются вариантами
+бизнес-union в успешной ветке. Подробные последовательности, ошибки и данные
+каждого сценария — в [USE-CASES.md](docs/USE-CASES.md), системная
+авторизация — в [docs/AUTHORIZATION.md](docs/AUTHORIZATION.md).
+
+## Технологии
+
+- .NET 11, C# 15, nullable-контекст и предупреждения как ошибки.
+- ASP.NET Core Identity Core: `AddIdentityCore<User>()`, `AddRoles<Role>()`,
+  EF-хранилища; без cookie-аутентификации Identity, `SignInManager` и UI.
+- EF Core 11 и Npgsql 11, PostgreSQL, схема `identity`, миграции
+  `InitialIdentity` и `AddUserProfileFields`; в T-0006 схема не менялась.
+- FluentValidation для входных правил; общий конвейер `IPipeline`,
+  `AuthorizationDecorator`, `ValidationDecorator` и результаты
+  `Result<TValue, TError>`, `PipelineError` из `Anonymizer.BuildingBlocks`.
+- xUnit для unit- и интеграционных тестов, Testcontainers с `postgres:18` для
+  интеграции, BenchmarkDotNet для микробенчмарка нормализации ФИО.
+
+## Структура каталогов
+
+```text
+src/Modules/Identity/Identity/
+├── README.md
+├── docs/                         подробная документация модуля:
+│                                 ARCHITECTURE.md, USE-CASES.md, AUTHENTICATION.md,
+│                                 AUTHORIZATION.md, DATA-MODEL.md, CLASS-MAP.md, TESTING.md
+├── Domain/
+│   ├── Errors/                   IdentityErrorCodes
+│   ├── Roles/                    Role, UserRole, UserRoleExtensions
+│   ├── Sessions/                 Session
+│   └── Users/                    User, EmailRules, UsernameRules,
+│                                 PersonNameRules, PasswordPolicy
+├── Application/
+│   ├── Abstractions/
+│   │   ├── Authentication/       ICurrentUser, IPasswordVerifier,
+│   │   │                         ISessionTokenService, ISessionIssuer,
+│   │   │                         ISessionValidator (+ ValidatedSession)
+│   │   ├── Persistence/          IUserRepository, IUserProfileReader,
+│   │   │                         ISessionRepository, IIdentityUnitOfWork
+│   │   └── Services/             IInitialSetupService,
+│   │                             IUserRegistrationService
+│   ├── Authorization/            IdentityPermissions, RolePermissions
+│   ├── Features/                 Setup, Register, CreateUser, Login,
+│   │                             GetCurrentUser
+│   ├── Sessions/                 SessionLifetime, SessionTokenFormat
+│   └── Users/
+│       ├── Creation/             UserAccountInput, UserCreationValidator<T>,
+│       │                         RegistrationConflict, RegistrationRoleUnavailable
+│       └── Profiles/             UserDto, UserProfile, UserProfileMapper,
+│                                 UserProfileViolation
+└── Infrastructure/
+    ├── Authentication/           CurrentUser, IdentityClaimTypes
+    ├── Authorization/            PermissionChecker (реализация IPermissionChecker)
+    ├── Passwords/                PasswordVerifier, DummyPasswordHash,
+    │                             DummyPasswordHashCache
+    ├── Sessions/                 SessionIssuer, SessionValidator,
+    │                             SessionTokenService
+    ├── Registration/             UserRegistrationService, UserAccountWriter,
+    │                             UserAccountWriteResult
+    ├── Setup/                    InitialSetupService
+    ├── Persistence/              IdentityDbContext, IdentityDbContextFactory,
+    │   │                         IdentityUnitOfWork
+    │   ├── Repositories/         UserRepository, UserProfileReader,
+    │   │                         SessionRepository
+    │   ├── Configurations/       UserConfiguration, RoleConfiguration,
+    │   │                         SessionConfiguration
+    │   └── Migrations/           InitialIdentity, AddUserProfileFields
+    └── DependencyInjection/      AddIdentityModule
+```
+
+## Регистрация в DI
+
+Точка входа — расширение
+[`AddIdentityModule(IServiceCollection, string connectionString)`](Infrastructure/DependencyInjection/IdentityServiceCollectionExtensions.cs).
+Оно регистрирует `IdentityDbContext` с историей миграций в схеме `identity`,
+`AddIdentityCore<User>` с политикой пароля и алфавитом username, роли и
+EF-хранилища, `AddHttpContextAccessor()`, `TimeProvider` через
+`TryAddSingleton(TimeProvider.System)`, реализации портов с необходимыми
+lifetime (`ICurrentUser → CurrentUser` и `IPermissionChecker → PermissionChecker`
+— scoped) и пять конвейеров через `BuildingBlocks.DependencyInjection`.
+Внутренние обработчики скрыты keyed-регистрацией. Состав регистраций,
+lifetime, политики и обоснование — в [ARCHITECTURE.md](docs/ARCHITECTURE.md),
+[AUTHENTICATION.md](docs/AUTHENTICATION.md) и
+[AUTHORIZATION.md](docs/AUTHORIZATION.md).
+
+## Проверка
+
+```bash
+# Сборка и все тесты решения (интеграционным тестам нужен Docker)
+dotnet restore src/Anonymizer.slnx
+dotnet build src/Anonymizer.slnx -c Debug --nologo -v:m
+dotnet test src/Anonymizer.slnx --no-build -v:q
+
+# Только быстрые unit-тесты Identity (Docker и PostgreSQL не нужны)
+dotnet test src/tests/Anonymizer.Identity.Tests/Anonymizer.Identity.Tests.csproj --nologo -v:q
+
+# Интеграционные тесты проекта: Identity на PostgreSQL 18 и Web.Api (нужен Docker)
+dotnet test src/tests/Anonymizer.Integration.Tests/Anonymizer.Integration.Tests.csproj --nologo -v:q --filter "Category=Integration"
+
+# Локальная проверка: -Quick без Integration/E2E, -Full со всеми тестами
+pwsh ./scripts/check.ps1 -Quick
+pwsh ./scripts/check.ps1 -Full
+
+# Бенчмарк нормализации ФИО (BenchmarkDotNet, конфигурация Release)
+dotnet run -c Release --project src/benchmarks/Anonymizer.Identity.Benchmarks/Anonymizer.Identity.Benchmarks.csproj -- --filter "*"
+```
+
+Unit-тесты `Anonymizer.Identity.Tests` не требуют PostgreSQL и Docker.
+Интеграционные тесты `Anonymizer.Integration.Tests` поднимают `postgres:18`
+через Testcontainers и создают отдельную базу на тест; без Docker они падают,
+а не пропускаются. Итоговые числа полного прогона ветки ведутся в
+[docs/STATUS.md](../../../../docs/STATUS.md) и
+[docs/TESTING.md](../../../../docs/TESTING.md); состав тестов, двойники и
+матрица покрытия — в [TESTING.md](docs/TESTING.md).
+
+## Документация модуля
+
+| Документ | Что описывает |
+|---|---|
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | слои, зависимости, CQRS и `IPipeline`, системная авторизация, репозитории, UnitOfWork, транзакции, обработка результатов |
+| [USE-CASES.md](docs/USE-CASES.md) | пять реализованных сценариев с sequence-диаграммами, атрибутами, ошибками и тестами; запланированные сценарии и порядок смены пароля |
+| [AUTHENTICATION.md](docs/AUTHENTICATION.md) | хеширование и проверка пароля, фиктивный хеш, выпуск и проверка серверной сессии с ролью, `CurrentUser`, целевая HTTP-интеграция |
+| [AUTHORIZATION.md](docs/AUTHORIZATION.md) | фактическая реализация системной авторизации Identity: permissions, `RolePermissions`, `PermissionChecker`, claims, `SessionValidator`, `AuthorizationDecorator`, `PipelineError`, порядок конвейера и тесты |
+| [DATA-MODEL.md](docs/DATA-MODEL.md) | таблицы, ключи, индексы, ограничения, `SecurityStamp` и `ConcurrencyStamp`, транзакционные гарантии и миграции |
+| [CLASS-MAP.md](docs/CLASS-MAP.md) | карта типов по слоям и соответствие интерфейсов реализациям с lifetime |
+| [TESTING.md](docs/TESTING.md) | проекты и уровни тестов, тестовые двойники, Testcontainers, конкурентные сценарии, команды и матрица покрытия |
+
+Архитектурные решения и общие правила репозитория:
+[ADR-0002 «Локальный вход Identity и серверные сессии»](../../../../docs/decisions/ADR-0002-identity-local-auth.md),
+[ADR-0004 «Единый IPipeline, типизированные адаптеры и декораторы CQRS»](../../../../docs/decisions/ADR-0004-cqrs-validation-pipeline.md),
+[ADR-0005 «Системная авторизация, permissions и будущая ресурсная модель»](../../../../docs/decisions/ADR-0005-authorization-and-permissions.md),
+[CONVENTIONS.md](../../../../docs/CONVENTIONS.md) и общая
+[AUTHORIZATION.md](../../../../docs/AUTHORIZATION.md).
+Документы модуля описывают фактическое состояние кода ветки; ADR фиксируют
+принятые решения и историю, поэтому в части «что уже реализовано» могут
+отставать от кода.

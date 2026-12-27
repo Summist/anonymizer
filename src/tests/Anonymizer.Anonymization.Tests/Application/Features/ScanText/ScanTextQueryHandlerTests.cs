@@ -1,7 +1,6 @@
 using System.Collections;
 
 using Anonymizer.Anonymization.Application.Abstractions;
-using Anonymizer.Anonymization.Application.Common;
 using Anonymizer.Anonymization.Application.Features.ScanText;
 using Anonymizer.Anonymization.Domain.Categories;
 using Anonymizer.Anonymization.Domain.Findings;
@@ -12,6 +11,9 @@ using Anonymizer.BuildingBlocks.Results;
 using FluentValidation;
 
 using Xunit;
+
+using FieldError = Anonymizer.Anonymization.Application.Common.FieldError;
+using ValidationFailed = Anonymizer.Anonymization.Application.Common.ValidationFailed;
 
 namespace Anonymizer.Anonymization.Tests.Application.Features.ScanText;
 
@@ -25,9 +27,9 @@ namespace Anonymizer.Anonymization.Tests.Application.Features.ScanText;
 /// </remarks>
 public sealed class ScanTextQueryHandlerTests
 {
-    private const string _sampleText = "Тел.: +7 900 000-00-00, email: ivanov@example.test, ИНН 7700000009.";
+    private const string SampleText = "Тел.: +7 900 000-00-00, email: ivanov@example.test, ИНН 7700000009.";
 
-    private const int _maxTextLength = 1_000_000;
+    private const int MaxTextLength = 1_000_000;
 
     /// <summary>
     /// Проверяет успешный путь: детектор получает исходный текст и токен, а результат содержит DTO находки без текста.
@@ -42,7 +44,7 @@ public sealed class ScanTextQueryHandlerTests
         using var cancellation = new CancellationTokenSource();
 
         // Выполняем сценарий с отдельным токеном отмены, чтобы проверить его передачу в порт.
-        ScanTextResult result = await handler.HandleAsync(new ScanTextQuery(_sampleText), cancellation.Token);
+        ScanTextResult result = await handler.HandleAsync(new ScanTextQuery(SampleText), cancellation.Token);
 
         // Проверяем успешный исход и координаты находки в DTO.
         ScannedTextDto dto = Assert.IsType<ScannedTextDto>(result.Value);
@@ -54,13 +56,13 @@ public sealed class ScanTextQueryHandlerTests
         // Детектор должен получить исходный текст как окно с нулевым смещением и тот же токен отмены.
         Assert.Equal(1, detector.CallCount);
         SourceText receivedText = Assert.IsType<SourceText>(detector.ReceivedText);
-        Assert.Equal(_sampleText, receivedText.Value);
+        Assert.Equal(SampleText, receivedText.Value);
         Assert.Equal(0L, receivedText.Offset);
-        Assert.Equal((long)_sampleText.Length, receivedText.Length);
+        Assert.Equal((long)SampleText.Length, receivedText.Length);
         Assert.Equal(cancellation.Token, detector.ReceivedCancellationToken);
 
         // Текст документа не должен попадать в строковое представление результата.
-        Assert.DoesNotContain(_sampleText, result.ToString());
+        Assert.DoesNotContain(SampleText, result.ToString());
     }
 
     /// <summary>
@@ -103,7 +105,7 @@ public sealed class ScanTextQueryHandlerTests
         ScanTextQueryHandler handler = CreateHandler(first, second);
 
         // Выполняем сценарий с двумя детекторами.
-        ScanTextResult result = await handler.HandleAsync(new ScanTextQuery(_sampleText), CancellationToken.None);
+        ScanTextResult result = await handler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None);
 
         // Точный дубликат телефона должен исчезнуть; пересечение и вторая категория того же диапазона остаются.
         ScannedTextDto dto = Assert.IsType<ScannedTextDto>(result.Value);
@@ -131,10 +133,10 @@ public sealed class ScanTextQueryHandlerTests
 
         // Ожидаем исключение о нарушении контракта, а не успешный частичный результат.
         InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => handler.HandleAsync(new ScanTextQuery(_sampleText), CancellationToken.None));
+            () => handler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None));
 
         // Текст документа не должен попадать в сообщение об ошибке, а второй детектор не должен вызываться.
-        Assert.DoesNotContain(_sampleText, exception.Message);
+        Assert.DoesNotContain(SampleText, exception.Message);
         Assert.Equal(1, first.CallCount);
         Assert.Equal(0, second.CallCount);
     }
@@ -154,7 +156,7 @@ public sealed class ScanTextQueryHandlerTests
 
         // Ожидаем исходное исключение, а не его подмену или частичный успех.
         InvalidOperationException actual = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => handler.HandleAsync(new ScanTextQuery(_sampleText), CancellationToken.None));
+            () => handler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None));
 
         // Убеждаемся, что ошибка не замаскирована и выполнение остановилось на сбойном детекторе.
         Assert.Same(expected, actual);
@@ -175,7 +177,7 @@ public sealed class ScanTextQueryHandlerTests
 
         // Ожидаем отказ до формирования DTO: некорректная находка не должна молча отбрасываться.
         InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => handler.HandleAsync(new ScanTextQuery(_sampleText), CancellationToken.None));
+            () => handler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None));
 
         Assert.Equal(
             "Детектор вернул некорректный диапазон находки: anonymization.range_out_of_bounds.",
@@ -214,7 +216,7 @@ public sealed class ScanTextQueryHandlerTests
 
         // Ожидаем техническую ошибку невалидного диапазона, а не частичный результат.
         InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => handler.HandleAsync(new ScanTextQuery(_sampleText), CancellationToken.None));
+            () => handler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None));
 
         Assert.Equal(
             "Детектор вернул некорректный диапазон находки: anonymization.invalid_range.",
@@ -305,7 +307,7 @@ public sealed class ScanTextQueryHandlerTests
     public async Task HandleAsync_TextLengthAtLimit_IsScanned()
     {
         // Эмодзи занимает две UTF-16-единицы: строка имеет длину ровно 1 000 000 единиц и должна быть принята.
-        string text = new string('x', _maxTextLength - 2) + "😀";
+        string text = new string('x', MaxTextLength - 2) + "😀";
         var detector = new FakeEntityDetector();
         ScanTextQueryHandler handler = CreateHandler(detector);
 
@@ -316,7 +318,7 @@ public sealed class ScanTextQueryHandlerTests
         Assert.Empty(dto.Findings);
         Assert.Equal(1, detector.CallCount);
         SourceText receivedText = Assert.IsType<SourceText>(detector.ReceivedText);
-        Assert.Equal((long)_maxTextLength, receivedText.Length);
+        Assert.Equal((long)MaxTextLength, receivedText.Length);
     }
 
     /// <summary>
@@ -326,7 +328,7 @@ public sealed class ScanTextQueryHandlerTests
     public async Task HandleAsync_TextLongerThanLimit_ReturnsValidationFailedWithoutCallingDetectors()
     {
         // Эмодзи добавляет две единицы сверх предела; длина считается в UTF-16 code units, как и координаты находок.
-        string text = new string('x', _maxTextLength) + "😀";
+        string text = new string('x', MaxTextLength) + "😀";
         var detector = new FakeEntityDetector();
         ScanTextQueryHandler handler = CreateHandler(detector);
 
@@ -390,7 +392,7 @@ public sealed class ScanTextQueryHandlerTests
         ScanTextQueryHandler handler = CreateHandler(first, second);
 
         await Assert.ThrowsAsync<OperationCanceledException>(
-            () => handler.HandleAsync(new ScanTextQuery(_sampleText), cancellation.Token));
+            () => handler.HandleAsync(new ScanTextQuery(SampleText), cancellation.Token));
 
         // Второй детектор не должен получить управление после отмены.
         Assert.Equal(1, first.CallCount);
@@ -423,7 +425,7 @@ public sealed class ScanTextQueryHandlerTests
 
         // Оба исхода проверки уступают отмене, до сканирования дело не доходит.
         OperationCanceledException exception = await Assert.ThrowsAsync<OperationCanceledException>(
-            () => handler.HandleAsync(new ScanTextQuery(_sampleText), cancellation.Token));
+            () => handler.HandleAsync(new ScanTextQuery(SampleText), cancellation.Token));
         Assert.Equal(cancellation.Token, exception.CancellationToken);
         Assert.Equal(0, detector.CallCount);
     }
@@ -443,7 +445,7 @@ public sealed class ScanTextQueryHandlerTests
 
         // Проверяем момент остановки, чтобы запоздалая отмена после второго детектора не прошла тест.
         OperationCanceledException exception = await Assert.ThrowsAsync<OperationCanceledException>(
-            () => handler.HandleAsync(new ScanTextQuery(_sampleText), cancellation.Token));
+            () => handler.HandleAsync(new ScanTextQuery(SampleText), cancellation.Token));
         Assert.Equal(cancellation.Token, exception.CancellationToken);
         Assert.Equal(1, findings.ReadCount);
         Assert.Equal(0, second.CallCount);
