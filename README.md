@@ -167,16 +167,16 @@ flowchart LR
 независимых сценариев, а все девять профилей `ScanBatchWorker` покрыты
 correctness-тестами. Долгие BenchmarkDotNet-замеры не запускались, новых
 чисел производительности T-0011 нет; матрица и методика — в
-[README стенда](src/benchmarks/Anonymizer.Benchmarks/README.md). Числа T-0010 в
-[отчёте](src/benchmarks/Anonymizer.Benchmarks/docs/T-0010-domain-performance.md)
+[README стенда](src/benchmarks/Anonymizer.Anonymization.Benchmarks/README.md). Числа T-0010 в
+[отчёте](src/benchmarks/Anonymizer.Anonymization.Benchmarks/docs/T-0010-domain-performance.md)
 относятся к указанным там ревизиям и не являются RPS продукта или метриками
 T-0011.
 
 ```bash
-dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- --list flat
+dotnet run --project src/benchmarks/Anonymizer.Anonymization.Benchmarks -c Release -- --list flat
 ```
 
-[Команды, результаты и ограничения замеров](src/benchmarks/Anonymizer.Benchmarks/README.md).
+[Команды, результаты и ограничения замеров](src/benchmarks/Anonymizer.Anonymization.Benchmarks/README.md).
 
 ## Быстрый старт
 

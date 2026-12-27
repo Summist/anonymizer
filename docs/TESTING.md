@@ -28,7 +28,7 @@
 | Integration | HTTP API, PostgreSQL, MinIO, ClamAV, WebSocket/SignalR, задания Worker; в текущей ветке — PostgreSQL и `Web.Api`, включая вход, выпуск и проверку сессий, репозитории и единицу работы Identity, системную авторизацию | `src/tests/Anonymizer.Integration.Tests` | Перед merge |
 | Security | Остатки, PII в логах, fail-closed, инъекции, path traversal, права восстановления | `src/tests/Anonymizer.Security.Tests` | Перед merge |
 | E2E | Критические пользовательские сценарии в браузере | `frontend/e2e` | Перед merge |
-| Performance | Горячие пути, API, очередь, память NER; сейчас — `PersonNameRules.Normalize`, микробенчмарки доменных примитивов Anonymization и синтетические замеры `ScanText`/окон | `src/benchmarks/Anonymizer.Identity.Benchmarks` и существующий общий `src/benchmarks/Anonymizer.Benchmarks` (BenchmarkDotNet и ручные пробы) | По расписанию и перед оптимизацией |
+| Performance | Горячие пути, API, очередь, память NER; сейчас — `PersonNameRules.Normalize`, микробенчмарки доменных примитивов Anonymization и синтетические замеры `ScanText`/окон | `src/benchmarks/Anonymizer.Identity.Benchmarks` и существующий общий `src/benchmarks/Anonymizer.Anonymization.Benchmarks` (BenchmarkDotNet и ручные пробы) | По расписанию и перед оптимизацией |
 | Mutation | Качество набора тестов на критических модулях | CI | По расписанию, опционально |
 
 В решении четыре тестовых проекта и два отдельных стенда замеров.
@@ -59,7 +59,7 @@ Application.Features.ScanText сохранила 41: существующий `T
 заявляется. Release-сборка всего решения прошла с 0 ошибок и 0 предупреждений;
 Release-тесты трёх unit/архитектурных проектов — 398/398, 115/115 и 619/619.
 `scripts/check.ps1 -Quick` завершился успешно за 81,4 с.
-`dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release --no-build -- --list flat`
+`dotnet run --project src/benchmarks/Anonymizer.Anonymization.Benchmarks -c Release --no-build -- --list flat`
 завершился с кодом 0 и перечислил методы обоих ScanText-стендов; длительного
 замера и сбора новых чисел производительности не было.
 
@@ -114,10 +114,10 @@ pwsh ./scripts/check.ps1 -Quick
 pwsh ./scripts/check.ps1 -Full
 
 # Стенд: список замеров, группа, один метод, ручная GC-проба
-dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- --list flat
-dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- --filter "*Values*"
-dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- --filter "*FindingCreationBenchmarks*"
-dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- gc
+dotnet run --project src/benchmarks/Anonymizer.Anonymization.Benchmarks -c Release -- --list flat
+dotnet run --project src/benchmarks/Anonymizer.Anonymization.Benchmarks -c Release -- --filter "*Values*"
+dotnet run --project src/benchmarks/Anonymizer.Anonymization.Benchmarks -c Release -- --filter "*FindingCreationBenchmarks*"
+dotnet run --project src/benchmarks/Anonymizer.Anonymization.Benchmarks -c Release -- gc
 ```
 
 `check.ps1 -Quick` исключает тесты с `Category=Integration` и `Category=E2E`,
@@ -366,8 +366,8 @@ Microsoft.AspNetCore.App` только ради DI-контейнера; product
 `WindowScanner.ScanPart`, но публичный строковый путь не является потоковым
 файловым конвейером. Подробности и ограничения — в
 [TESTING модуля](../src/Modules/Anonymization/Anonymization/docs/TESTING.md),
-[README стенда](../src/benchmarks/Anonymizer.Benchmarks/README.md) и
-[отчёте T-0010](../src/benchmarks/Anonymizer.Benchmarks/docs/T-0010-domain-performance.md).
+[README стенда](../src/benchmarks/Anonymizer.Anonymization.Benchmarks/README.md) и
+[отчёте T-0010](../src/benchmarks/Anonymizer.Anonymization.Benchmarks/docs/T-0010-domain-performance.md).
 Числа T-0010 относятся к указанным там ревизиям и синтетическим сценариям:
 они не являются RPS продукта или измерениями T-0011. Подробнее в
 [ADR-0003](decisions/ADR-0003-anonymization-domain.md) и
@@ -555,7 +555,7 @@ production-поставку. Он сравнивает три варианта �
 
 ### Бенчмарки Anonymization и границы чисел T-0010
 
-`src/benchmarks/Anonymizer.Benchmarks` — существующий отдельный исполняемый
+`src/benchmarks/Anonymizer.Anonymization.Benchmarks` — существующий отдельный исполняемый
 стенд, а не тестовый проект. Он измеряет доменные значения и коллекции,
 чтение текста, JSON, синтетические сценарии `ScanText`, кандидатов
 нормализации, очередь и окна. Микробенчмарки и стресс-профили помогают
@@ -564,7 +564,7 @@ production-поставку. Он сравнивает три варианта �
 
 Числа и отчёты T-0010, включая аллокации на находку, проценты оконного пути и
 очередь частей, относятся к ревизиям и синтетическим условиям, указанным в
-[отчёте T-0010](../src/benchmarks/Anonymizer.Benchmarks/docs/T-0010-domain-performance.md),
+[отчёте T-0010](../src/benchmarks/Anonymizer.Anonymization.Benchmarks/docs/T-0010-domain-performance.md),
 и сохраняются как история. Стенды уже адаптированы к контракту T-0011:
 `ScanTextPipelineBenchmarks` переработан, `ScanTextBenchmarkInputs.CreateAll()`
 даёт шесть независимых сценариев, а `ScanBatchWorker` проверяет вход до
@@ -572,7 +572,7 @@ production-поставку. Он сравнивает три варианта �
 проверяют пустой/пробельный/слишком длинный вход, границу, эквивалентность и
 переиспользование после ошибки; три факта R-04 сверяют сценарии и эталон.
 Подробная матрица и методика — в
-[README стенда](../src/benchmarks/Anonymizer.Benchmarks/README.md). Долгие
+[README стенда](../src/benchmarks/Anonymizer.Anonymization.Benchmarks/README.md). Долгие
 BenchmarkDotNet-замеры не запускались, новых чисел производительности T-0011
 нет; correctness-тесты стенда зелёные.
 

@@ -137,7 +137,7 @@ flowchart TD
 
 Ограничения, происхождение чисел и условия применимости описаны в
 [README модуля](../../README.md), [ADR-0003](../../../../../docs/decisions/ADR-0003-anonymization-domain.md)
-и [отчёте T-0010](../../../../benchmarks/Anonymizer.Benchmarks/docs/T-0010-domain-performance.md).
+и [отчёте T-0010](../../../../benchmarks/Anonymizer.Anonymization.Benchmarks/docs/T-0010-domain-performance.md).
 Реальные оконные детекторы, кодировки и потоковая обработка документов не
 реализованы.
 

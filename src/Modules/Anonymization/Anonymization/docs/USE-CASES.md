@@ -101,7 +101,7 @@ DTO не входят; пустой массив означает отсутст
 потоковое сканирование произвольного файла. Реальные оконные детекторы не
 реализованы. `ScanPart` и очередь — внутренние/стендовые возможности, не публичный
 сценарий. Подробности ограничений — [ADR-0003](../../../../../docs/decisions/ADR-0003-anonymization-domain.md)
-и [отчёт T-0010](../../../../benchmarks/Anonymizer.Benchmarks/docs/T-0010-domain-performance.md).
+и [отчёт T-0010](../../../../benchmarks/Anonymizer.Anonymization.Benchmarks/docs/T-0010-domain-performance.md).
 
 ## Регистрация сценария
 

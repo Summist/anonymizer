@@ -26,6 +26,6 @@
   </Folder>
   <Folder Name="/benchmarks/">
     <Project Path="benchmarks/Anonymizer.Identity.Benchmarks/Anonymizer.Identity.Benchmarks.csproj" />
-    <Project Path="benchmarks/Anonymizer.Benchmarks/Anonymizer.Benchmarks.csproj" />
+    <Project Path="benchmarks/Anonymizer.Anonymization.Benchmarks/Anonymizer.Anonymization.Benchmarks.csproj" />
   </Folder>
 </Solution>

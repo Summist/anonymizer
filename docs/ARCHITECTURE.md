@@ -69,7 +69,7 @@ flowchart LR
 | Тесты BuildingBlocks | `Anonymizer.BuildingBlocks.Tests` | 1 |
 | Тесты модулей | `Anonymizer.Identity.Tests`, `Anonymizer.Projects.Tests`, `Anonymizer.Anonymization.Tests`, `Anonymizer.Jobs.Tests`, `Anonymizer.Audit.Tests` | 5 |
 | Сквозные тесты | `Anonymizer.Architecture.Tests`, `Anonymizer.Integration.Tests`, `Anonymizer.Security.Tests` | 3 |
-| Бенчмарки | `Anonymizer.Benchmarks` | 1 |
+| Бенчмарки | `Anonymizer.Anonymization.Benchmarks` | 1 |
 
 Целевой набор — 25 проектов (15 production, 9 тестовых и 1 бенчмарк).
 Фактически в решении 11 проектов. Пять основных библиотек и хостов,
@@ -154,7 +154,7 @@ T-0010 добавил внутренний оконный путь для стр
 и внутренние безупаковочные фабрики сохраняются; правила диапазонов и находок
 приведены в [ADR-0003](decisions/ADR-0003-anonymization-domain.md), ограничения
 и синтетические замеры — в
-[отчёте T-0010](../src/benchmarks/Anonymizer.Benchmarks/docs/T-0010-domain-performance.md).
+[отчёте T-0010](../src/benchmarks/Anonymizer.Anonymization.Benchmarks/docs/T-0010-domain-performance.md).
 
 После ревью R-01–R-06 продуктовые слои не менялись, но доказательства
 усилены. `ScanTextWindowPipelineTests` (10) проходят оконный и fallback-пути

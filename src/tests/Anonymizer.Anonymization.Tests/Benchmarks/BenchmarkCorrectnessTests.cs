@@ -1,10 +1,10 @@
 using System.Text;
 
 using Anonymizer.Anonymization.Application.Features.ScanText;
+using Anonymizer.Anonymization.Benchmarks.Primitives;
 using Anonymizer.Anonymization.Domain.Categories;
 using Anonymizer.Anonymization.Domain.Findings;
 using Anonymizer.Anonymization.Domain.Text;
-using Anonymizer.Benchmarks.Primitives;
 using Anonymizer.BuildingBlocks.Results;
 
 using Xunit;

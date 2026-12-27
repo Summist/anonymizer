@@ -89,7 +89,7 @@ src/
 ├── Hosts/
 │   └── Anonymizer.Web.Api/               Program.cs, Endpoints/Health/, README.md
 ├── benchmarks/
-│   ├── Anonymizer.Benchmarks/            Primitives/ScanTextPipelineBenchmarks, ScanTextBenchmarkInputs, ScanBatchWorker
+│   ├── Anonymizer.Anonymization.Benchmarks/ Primitives/ScanTextPipelineBenchmarks, ScanTextBenchmarkInputs, ScanBatchWorker
 │   └── Anonymizer.Identity.Benchmarks/   README.md, Program.cs, PersonNameNormalizeBenchmarks,
 │                                         PersonNameSamples, PersonNameNormalizationVariants,
 │                                         PersonNameNormalizationGuard
@@ -140,10 +140,10 @@ Anonymization; локальные `ScanTextResult`, `ValidationFailed` и `Field
 управляемый оконный двойник — `Application/Fakes/FakeWindowDetector.cs`.
 Границы архитектурных проверок и методика стендов разобраны в
 [TESTING модуля](../src/Modules/Anonymization/Anonymization/docs/TESTING.md).
-[Стенд T-0010](../src/benchmarks/Anonymizer.Benchmarks/README.md#нагрузка-на-очередь-частей)
+[Стенд T-0010](../src/benchmarks/Anonymizer.Anonymization.Benchmarks/README.md#нагрузка-на-очередь-частей)
 проверяет стыки при обработке очереди.
 Проверка диапазонов и находок лежит в `Domain/Text/` и `Domain/Findings/`.
-[Стенд замеров](../src/benchmarks/Anonymizer.Benchmarks/README.md) запускается отдельно.
+[Стенд замеров](../src/benchmarks/Anonymizer.Anonymization.Benchmarks/README.md) запускается отдельно.
 
 Для авторизации и управления пользователями используйте следующий маршрут.
 

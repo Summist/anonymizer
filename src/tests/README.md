@@ -15,7 +15,7 @@
 | `Anonymizer.BuildingBlocks.Tests` | Быстрые тесты `IPipeline`, двух адаптеров, `AuthorizationPolicy`/`AuthorizationPolicyResolver` и атрибутов, `AuthorizationDecorator`, `ValidationDecorator`, `PipelineError`, DI-расширений и порядка декораторов | Быстрый, без БД и Docker |
 | `Anonymizer.Identity.Tests` | Быстрые тесты домена и правил Identity (`PersonNameRules`, `PasswordPolicy`, `TryGetRoleName`), `UserProfileMapper`, общих компонентов и валидаторов создания учётной записи, бизнес-обработчиков Setup/Register/CreateUser/Login/GetCurrentUser, `CurrentUser`, `PermissionChecker`, `IdentityPermissions`/`RolePermissions`, `PasswordVerifier`, `SessionTokenService`, форматов и результатов сессий, реальных конвейеров авторизации/валидации и DI модуля без PostgreSQL | Быстрый, без БД и Docker; production-порты зарегистрированы, фейки используются для управляемых ответов |
 | `Anonymizer.Integration.Tests` | Интеграционные тесты PostgreSQL и `Web.Api`: health-check, DI, запуск хоста, миграции и первичная настройка Identity, публичный `IPipeline` Setup, самостоятельная регистрация и административное создание, вход, выпуск и проверка сессий с ролью, репозитории и единица работы, системная авторизация (`IdentityAuthorizationTests`), транзакционные проверки и гонки | Нужен Docker Desktop; PostgreSQL 18 поднимается через Testcontainers |
-| `Anonymizer.Benchmarks` | Замеры обработки текста и находок | Отдельный запуск в Release |
+| `Anonymizer.Anonymization.Benchmarks` | Замеры обработки текста и находок | Отдельный запуск в Release |
 | `Anonymizer.Identity.Benchmarks` (в `src/benchmarks/`, не в `src/tests/`) | BenchmarkDotNet-замеры вариантов `PersonNameRules.Normalize` (`MemoryDiagnoser`, `Release`) | Не тестовый проект; запускается вручную, Docker не нужен |
 
 По мере развития модулей появятся их тестовые проекты (`Anonymizer.Projects.Tests`,
@@ -292,7 +292,7 @@ span-профили — в `BufferLease<char>` до буфера/`Normalize`; д
 `Primitives/ScanTextBenchmarkInputs.cs` даёт шесть независимых сценариев и 12
 пар Handler/Pipeline Ready/Creating; три факта сверяют их с независимым
 эталоном. Это проверки корректности, не измерения производительности.
-Матрица и методика — в [README стенда](../benchmarks/Anonymizer.Benchmarks/README.md).
+Матрица и методика — в [README стенда](../benchmarks/Anonymizer.Anonymization.Benchmarks/README.md).
 
 Новых сценариев в первом проходе T-0011 было 40; проход R-01–R-06 добавил
 84. `FakePermissionChecker.cs` и `FakeWindowDetector.cs` — вспомогательные
@@ -304,7 +304,7 @@ span-профили — в `BufferLease<char>` до буфера/`Normalize`; д
 примитивов оракулу и ограничения окон: уже обрезанное окно не видит
 отсутствующую половину суррогатной пары, правый контекст `L-1` достаточен
 только для находок ограниченной длины. Числа и сырые результаты T-0010 в
-[отчёте стенда](../benchmarks/Anonymizer.Benchmarks/docs/T-0010-domain-performance.md)
+[отчёте стенда](../benchmarks/Anonymizer.Anonymization.Benchmarks/docs/T-0010-domain-performance.md)
 остаются историческими для ревизий T-0010. Стенды уже адаптированы к T-0011:
 `ScanTextPipelineBenchmarks` переработан, каталог входов и девять профилей
 `ScanBatchWorker` проверены correctness-тестами. Долгие BenchmarkDotNet-

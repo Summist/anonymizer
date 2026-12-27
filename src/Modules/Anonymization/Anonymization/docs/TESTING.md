@@ -41,7 +41,7 @@ dotnet test src/tests/Anonymizer.Anonymization.Tests --no-build -v:q -m:1
 - Release-сборка всего решения — 0 ошибок, 0 предупреждений; Release-тесты
   Anonymization — 398/398, BuildingBlocks — 115/115, Identity — 619/619.
 - `scripts/check.ps1 -Quick` завершился успешно за 81,4 с.
-- `dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release --no-build -- --list flat`
+- `dotnet run --project src/benchmarks/Anonymizer.Anonymization.Benchmarks -c Release --no-build -- --list flat`
   завершился с кодом 0 и перечислил `ScanTextBenchmarks` и
   `ScanTextPipelineBenchmarks`. Долгие BenchmarkDotNet-замеры не выполнялись;
   correctness-тесты стенда зелёные, новых чисел времени/аллокаций T-0011 нет.
@@ -271,9 +271,9 @@ three-detectors 16384) сохранены вне 12 пар. Методы тол�
 сверяют с независимым `ScanTextReference.Normalize` из свежего каталога.
 
 Подробная матрица, команды и ограничения — в
-[README стенда](../../../../benchmarks/Anonymizer.Benchmarks/README.md).
+[README стенда](../../../../benchmarks/Anonymizer.Anonymization.Benchmarks/README.md).
 Долгие BenchmarkDotNet-замеры не запускались; новых чисел T-0011 нет. Числа
-T-0010 в [отчёте T-0010](../../../../benchmarks/Anonymizer.Benchmarks/docs/T-0010-domain-performance.md)
+T-0010 в [отчёте T-0010](../../../../benchmarks/Anonymizer.Anonymization.Benchmarks/docs/T-0010-domain-performance.md)
 относятся только к указанным там ревизиям и синтетическим условиям.
 
 ## Что доказывают и чего не доказывают проверки

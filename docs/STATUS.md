@@ -186,7 +186,7 @@ UTF-16 и учитывает смещение окна, переполнение
 - Ручная проба `gc` не создаёт секундомер внутри измерения памяти: используются
   `Stopwatch.GetTimestamp()` и `Stopwatch.GetElapsedTime`. На строках и массивах
   контрольные замеры снизились на 40 Б за операцию. Сравнение приведено в
-  [описании стенда](../src/benchmarks/Anonymizer.Benchmarks/README.md#контрольная-проба-2026-12-27).
+  [описании стенда](../src/benchmarks/Anonymizer.Anonymization.Benchmarks/README.md#контрольная-проба-2026-12-27).
 
 T-0010 сохранил оконный путь: строки длиннее 250 000 единиц UTF-16
 обрабатываются с перекрытием, только если каждый детектор реализует
@@ -199,7 +199,7 @@ T-0010 сохранил оконный путь: строки длиннее 250
 Существующие стенды уже адаптированы к контракту T-0011, добавлен
 `ScanTextPipelineBenchmarks`. Долгие замеры T-0011 не запускались, новых
 чисел производительности нет; correctness-тесты стенда зелёные.
-[Отчёт и ограничения T-0010](../src/benchmarks/Anonymizer.Benchmarks/docs/T-0010-domain-performance.md),
+[Отчёт и ограничения T-0010](../src/benchmarks/Anonymizer.Anonymization.Benchmarks/docs/T-0010-domain-performance.md),
 [документация модуля и история замеров](../src/Modules/Anonymization/Anonymization/docs/TESTING.md).
 
 ### BuildingBlocks

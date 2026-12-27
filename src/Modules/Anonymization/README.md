@@ -216,7 +216,7 @@ HTTP-эндпоинта и `Presentation` пока нет. Сценарий ни
 
 Подробнее об ограничениях будущих окон и батчинга —
 [USE-CASES.md](Anonymization/docs/USE-CASES.md) и
-[отчёт T-0010](../../benchmarks/Anonymizer.Benchmarks/docs/T-0010-domain-performance.md).
+[отчёт T-0010](../../benchmarks/Anonymizer.Anonymization.Benchmarks/docs/T-0010-domain-performance.md).
 
 ## Регистрация в DI
 
@@ -339,12 +339,12 @@ dotnet test src/tests/Anonymizer.Anonymization.Tests --no-build -v:q
 ## Бенчмарки
 
 Стенд вынесен в отдельный проект
-[Anonymizer.Benchmarks](../../benchmarks/Anonymizer.Benchmarks/README.md).
+[Anonymizer.Anonymization.Benchmarks](../../benchmarks/Anonymizer.Anonymization.Benchmarks/README.md).
 Он не является продуктовым кодом и не входит в поставку. В нём есть
 микробенчмарки доменных значений, ручная GC-проба, синтетические замеры
 `ScanText`, кандидатов нормализации, очереди и окон. См.
-[README стенда](../../benchmarks/Anonymizer.Benchmarks/README.md) и
-[отчёт T-0010](../../benchmarks/Anonymizer.Benchmarks/docs/T-0010-domain-performance.md).
+[README стенда](../../benchmarks/Anonymizer.Anonymization.Benchmarks/README.md) и
+[отчёт T-0010](../../benchmarks/Anonymizer.Anonymization.Benchmarks/docs/T-0010-domain-performance.md).
 
 Числа T-0010 относятся к указанным в отчёте ревизиям и синтетическим данным:
 это не RPS продукта, не p99 реального сервиса и не доказательство поведения на
@@ -359,7 +359,7 @@ Ready/Creating. `ScanBatchWorker` во всех девяти профилях п
 сверхлимитного входа, границу, эквивалентность и повторное использование после
 ошибки; три факта R-04 сверяют входы и порядок с независимым эталоном.
 Методика и полная матрица — в
-[README стенда](../../benchmarks/Anonymizer.Benchmarks/README.md).
+[README стенда](../../benchmarks/Anonymizer.Anonymization.Benchmarks/README.md).
 
 Долгие BenchmarkDotNet-замеры не запускались, новых чисел производительности
 T-0011 нет; исторические результаты T-0010 не являются его измерениями.
@@ -392,4 +392,4 @@ Correctness-тесты стенда зелёные. Реальные оконн�
   0 B / 206 мкс.
 
 Полный исторический снимок T-0008 с таблицами находится в архивном разделе
-[README стенда](../../benchmarks/Anonymizer.Benchmarks/README.md#история-замеры-до-union-2026-12-21).
+[README стенда](../../benchmarks/Anonymizer.Anonymization.Benchmarks/README.md#история-замеры-до-union-2026-12-21).

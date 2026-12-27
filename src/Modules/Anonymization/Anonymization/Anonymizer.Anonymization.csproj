@@ -6,7 +6,7 @@
     <ProjectReference Include="..\..\..\BuildingBlocks\Anonymizer.BuildingBlocks\Anonymizer.BuildingBlocks.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <InternalsVisibleTo Include="Anonymizer.Benchmarks" />
+    <InternalsVisibleTo Include="Anonymizer.Anonymization.Benchmarks" />
     <InternalsVisibleTo Include="Anonymizer.Anonymization.Tests" />
   </ItemGroup>
 </Project>
