@@ -23,13 +23,14 @@
 |---|---|
 | Домен, прикладные сценарии, EF-конфигурации и миграции | реализовано |
 | Первичная настройка, самостоятельная регистрация, административное создание пользователя | реализовано; доступно через `IPipeline` и реальный PostgreSQL |
-| Системные разрешения Identity (`IdentityPermissions`, `RolePermissions`) и `PermissionChecker` | реализовано; 2 разрешения используются, 5 зарезервированы |
+| Системные разрешения Identity (`IdentityPermissions`, `RolePermissions`) и `PermissionChecker` | реализовано; 4 разрешения используются, 4 зарезервированы |
 | Атрибуты сценариев и `AuthorizationDecorator` в общем конвейере | реализовано: `Setup`/`Register`/`Login` анонимны, `GetCurrentUser` требует личность, `CreateUser` требует `Users.Create` и условно `Users.CreateAdmin` |
 | Вход, выпуск и проверка серверной сессии (с актуальной ролью) | реализовано в `Application` и `Infrastructure`; HTTP-входа нет |
 | Чтение профиля текущего пользователя | реализовано; личность и роль берутся из доверенных claims адаптера `CurrentUser` |
 | Регистрация модуля в DI (`AddIdentityModule`) | реализовано; `Web.Api` модуль пока не подключает |
 | HTTP-эндпоинты, `SessionAuthenticationHandler`, cookie, CSRF, JWT/Bearer, маппинг `PipelineError` в HTTP-статусы | не реализовано (целевая архитектура) |
-| SMTP, подтверждение email, смена и сброс пароля, `Logout`, `LogoutAll` | не реализовано |
+| Просмотр и завершение сессий | шесть команд и два запроса через `IPipeline`, без HTTP |
+| SMTP, подтверждение email, смена и сброс пароля | не реализовано |
 | Аудит, rate limiting, lockout, фоновая очистка сессий | не реализовано |
 | Сценарий смены системной роли (`ChangeRole`) | не реализовано; разрешение `Users.ChangeRole` зарезервировано |
 | Проектные и документные разрешения, `IProjectPermissionChecker`, `IDocumentPermissionChecker`, будущие атрибуты | не реализовано (только план в общем [AUTHORIZATION.md](../../../docs/AUTHORIZATION.md)) |
@@ -53,6 +54,25 @@
 бизнес-union в успешной ветке. Подробные последовательности, ошибки и данные
 каждого сценария — в [USE-CASES.md](docs/USE-CASES.md), системная
 авторизация — в [docs/AUTHORIZATION.md](docs/AUTHORIZATION.md).
+
+## Управление сессиями
+
+До запуска примените миграцию `AddSessionManagement`. Она добавляет пять необязательных полей.
+Администратор управляет своими устройствами на общих основаниях. Для другого пользователя
+выделены запрос и две команды с отдельными правами на чтение и отзыв.
+
+| Сценарий | Входные поля | Действие |
+|---|---|---|
+| `LogoutCommand` | — | Завершает текущую сессию |
+| `LogoutAllCommand` | — | Завершает все свои сессии |
+| `LogoutOtherSessionsCommand` | — | Завершает остальные свои сессии |
+| `RevokeSessionCommand` | `SessionId` | Завершает выбранную сессию владельца |
+| `RevokeUserSessionCommand` | `UserId`, `SessionId` | Завершает выбранную сессию другого пользователя |
+| `RevokeUserSessionsCommand` | `UserId` | Завершает все сессии другого пользователя |
+| `GetMySessionsQuery` | — | Возвращает активные сессии владельца |
+| `GetUserSessionsQuery` | `UserId` | Возвращает активные сессии другого пользователя |
+
+[Правила отзыва и конкуренция](docs/USE-CASES.md#управление-сессиями) · [Права доступа](docs/AUTHORIZATION.md) · [Модель данных](docs/DATA-MODEL.md)
 
 ## Одноразовый секрет первичной настройки
 
@@ -150,7 +170,7 @@ src/Modules/Identity/
 EF-хранилища, `AddHttpContextAccessor()`, `TimeProvider` через
 `TryAddSingleton(TimeProvider.System)`, реализации портов с необходимыми
 lifetime (`ICurrentUser → CurrentUser` и `IPermissionChecker → PermissionChecker`
-— scoped) и пять конвейеров через `BuildingBlocks.DependencyInjection`.
+— scoped) и тринадцать конвейеров через `BuildingBlocks.DependencyInjection`.
 Внутренние обработчики скрыты keyed-регистрацией. Состав регистраций,
 lifetime, политики и обоснование — в [ARCHITECTURE.md](docs/ARCHITECTURE.md),
 [AUTHENTICATION.md](docs/AUTHENTICATION.md) и
@@ -191,7 +211,7 @@ Unit-тесты `Anonymizer.Identity.Tests` не требуют PostgreSQL и Do
 | Документ | Что описывает |
 |---|---|
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | слои, зависимости, CQRS и `IPipeline`, системная авторизация, репозитории, UnitOfWork, транзакции, обработка результатов |
-| [USE-CASES.md](docs/USE-CASES.md) | пять реализованных сценариев с sequence-диаграммами, атрибутами, ошибками и тестами; запланированные сценарии и порядок смены пароля |
+| [USE-CASES.md](docs/USE-CASES.md) | тринадцать реализованных сценариев с диаграммами, атрибутами, ошибками и тестами; запланированные сценарии и порядок смены пароля |
 | [AUTHENTICATION.md](docs/AUTHENTICATION.md) | хеширование и проверка пароля, фиктивный хеш, выпуск и проверка серверной сессии с ролью, `CurrentUser`, целевая HTTP-интеграция |
 | [AUTHORIZATION.md](docs/AUTHORIZATION.md) | фактическая реализация системной авторизации Identity: permissions, `RolePermissions`, `PermissionChecker`, claims, `SessionValidator`, `AuthorizationDecorator`, `PipelineError`, порядок конвейера и тесты |
 | [DATA-MODEL.md](docs/DATA-MODEL.md) | таблицы, ключи, индексы, ограничения, `SecurityStamp` и `ConcurrencyStamp`, транзакционные гарантии и миграции |

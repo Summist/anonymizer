@@ -220,6 +220,8 @@ Anonymization; локальные `ScanTextResult`, `ValidationFailed` и `Field
 | Доменные сущности и правила Identity | `src/Modules/Identity/Identity/Domain/` |
 | Пользователи, правила email/username/ФИО, парольная политика | `src/Modules/Identity/Identity/Domain/Users/` |
 | Роли и точное сопоставление имён `Admin`/`User` | `src/Modules/Identity/Identity/Domain/Roles/` |
+| Команды и запросы управления сессиями | [Карта типов модуля](../src/Modules/Identity/docs/CLASS-MAP.md#управление-сессиями) |
+| Проверка владельца, чтение и атомарный отзыв | `src/Modules/Identity/Identity/Infrastructure/Sessions/SessionManagementService.cs` |
 | Доменная сессия (`Create`, `IsActiveAt`, `Revoke`) | `src/Modules/Identity/Identity/Domain/Sessions/Session.cs` |
 | Коды ошибок Identity, включая `InvalidSession` | `src/Modules/Identity/Identity/Domain/Errors/IdentityErrorCodes.cs` |
 | Системные permissions Identity и неизменяемая карта ролей | `src/Modules/Identity/Identity/Application/Authorization/` |

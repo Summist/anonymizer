@@ -1,7 +1,13 @@
 # Статус
 
 **Обновлено:** 2026-12-28
-**Ветка:** `feature/identity-one-time-setup-secret` от `main`.
+**Ветка:** `feat/T-0012-identity-session-management` от `main`.
+
+**T-0012. Управление сессиями.** Реализованы шесть команд и два запроса
+в Identity. Владельцы управляют своими устройствами, администраторы также
+могут просматривать и отзывать чужие сессии. До запуска требуется миграция
+`AddSessionManagement`. HTTP, удаление cookie и фоновая очистка остаются в плане.
+[Описание сценариев](../src/Modules/Identity/docs/USE-CASES.md#управление-сессиями).
 
 **Первичная настройка Identity.** Для создания первого администратора через
 `SetupCommand` нужен одноразовый секрет. Миграция `AddSetupCompletion`
@@ -286,14 +292,14 @@ T-0010 сохранил оконный путь: строки длиннее 250
 ### Identity: Application и системные разрешения
 
 - `Application/Authorization`:
-  - `IdentityPermissions` — семь констант: `Users.Read`
+  - `IdentityPermissions` — восемь констант: `Users.Read`
     (`identity.users.read`), `Users.Create` (`identity.users.create`),
     `Users.CreateAdmin` (`identity.users.create-admin`), `Users.Deactivate`
     (`identity.users.deactivate`), `Users.Activate`
     (`identity.users.activate`), `Users.ChangeRole`
-    (`identity.users.change-role`), `Sessions.RevokeOthers`
+    (`identity.users.change-role`), `Sessions.ReadOthers` (`identity.sessions.read-others`), `Sessions.RevokeOthers`
     (`identity.sessions.revoke-others`). Используются `Users.Create` и
-    условно `Users.CreateAdmin`; остальные пять зарезервированы и не
+    условно `Users.CreateAdmin`, а также оба права сессий. Остальные четыре зарезервированы и не
     проверяются.
   - `RolePermissions` — неизменяемая карта
     `FrozenDictionary<UserRole, FrozenSet<string>>` с ordinal-сравнением:
@@ -456,10 +462,10 @@ T-0010 сохранил оконный путь: строки длиннее 250
   `[RequireDocumentPermission]` и Worker-проверки — только план в
   [AUTHORIZATION.md](AUTHORIZATION.md). Миграций и таблиц ресурсной модели нет.
 - Нет производственных сценариев `Users.Read`, `Users.Deactivate`,
-  `Users.Activate`, `Users.ChangeRole`, `Sessions.RevokeOthers`: пять
+  `Users.Activate`, `Users.ChangeRole`. Четыре
   permissions зарезервированы, команд/атрибутов/проверок для них нет.
 - Нет смены и восстановления пароля, подтверждения email и SMTP-отправки,
-  выхода (`Logout`/`LogoutAll`) как сценария/эндпоинта, аудита, rate limiting
+  HTTP-эндпоинтов выхода, аудита, rate limiting
   и lockout, очистки истёкших/отозванных сессий, защиты последнего
   администратора. Хеширование новых паролей выполняет `UserManager`; вход
   проверяет пароль через `IPasswordVerifier`.
@@ -490,13 +496,12 @@ T-0010 сохранил оконный путь: строки длиннее 250
   относительно `SessionIssuer` (`FOR UPDATE` против `FOR SHARE`) описан в
   документации модуля и моделируется будущими тестами. Сейчас смена пароля
   не реализована.
-- `Logout`/`LogoutAll` как прикладные сценарии и эндпоинты; очистка
+- HTTP-эндпоинты для управления сессиями; очистка
   истёкших/отозванных сессий фоновой задачей.
 - Rate limiting/lockout входа, подтверждение email и SMTP, аудит действий
   Identity, защита последнего администратора.
-- Производственные сценарии для пяти зарезервированных permissions
-  (`Users.Read`, `Users.Deactivate`, `Users.Activate`, `Users.ChangeRole`,
-  `Sessions.RevokeOthers`): команды, атрибуты, проверки, тесты, аудит.
+- Производственные сценарии для четырёх зарезервированных permissions
+  (`Users.Read`, `Users.Deactivate`, `Users.Activate`, `Users.ChangeRole`): команды, атрибуты, проверки, тесты, аудит.
 - Реализация будущей ресурсной модели после отдельных продуктовых решений:
   проектные роли и матрица, несколько владельцев и защита последнего
   активного `Owner`, точечные проектные permissions и перечень делегируемых
@@ -517,7 +522,7 @@ T-0010 сохранил оконный путь: строки длиннее 250
   транзакции владельца (`LockAndCheckAdministratorAsync`). Для будущих
   критичных сценариев этот принцип обязателен; полагаться только на
   предварительную проверку нельзя.
-- **Пять permissions зарезервированы, но не используются.** Наличие их в
+- **Четыре разрешения зарезервированы и пока не используются.** Наличие их в
   карте `Admin` не означает реализованности операций; при добавлении команд
   нужны проверки, тесты и матрица.
 - **Пока нет HTTP-слоя,** вход, `/me`, административное создание и отклонения
@@ -570,13 +575,10 @@ T-0010 сохранил оконный путь: строки длиннее 250
 2. Реализовать смену и восстановление пароля: в одной транзакции блокировка
    строки пользователя `FOR UPDATE`, обновление хеша и `security_stamp`, отзыв
    всех сессий; покрыть гонки с `SessionIssuer` и добавить тесты.
-3. Реализовать `Logout`/`LogoutAll` через `ISessionRepository.FindByIdAsync`
-   (отслеживаемая сессия), доменный `Session.Revoke` и
-   `IIdentityUnitOfWork.SaveChangesAsync`; очистку истёкших/отозванных сессий
-   вынести в фоновую задачу.
+3. Подключить управление сессиями к HTTP и предусмотреть фоновую очистку
+   истёкших и отозванных записей с согласованным сроком хранения.
 4. Отдельно согласовать и реализовать сценарии для зарезервированных
-   permissions (`Users.Read`, `Deactivate`, `Activate`, `ChangeRole`,
-   `Sessions.RevokeOthers`), защиту последнего администратора, rate limiting
+   permissions (`Users.Read`, `Deactivate`, `Activate`, `ChangeRole`), защиту последнего администратора, rate limiting
    и lockout входа, подтверждение email/SMTP и аудит действий Identity.
 5. Отдельной задачей и после продуктовых решений спроектировать и
    реализовать ресурсную модель по [AUTHORIZATION.md](AUTHORIZATION.md):

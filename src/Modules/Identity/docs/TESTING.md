@@ -27,7 +27,7 @@
 | `Application/Users/Profiles/` | [UserDtoTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Users/Profiles/UserDtoTests.cs), [UserProfileTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Users/Profiles/UserProfileTests.cs), [UserProfileMapperTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Users/Profiles/UserProfileMapperTests.cs) |
 | `Application/Sessions/` | [SessionLifetimeTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Sessions/SessionLifetimeTests.cs), [SessionTokenFormatTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Sessions/SessionTokenFormatTests.cs) |
 | `Application/Abstractions/Authentication/` | [SessionIssueResultTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Abstractions/Authentication/SessionIssueResultTests.cs) — `Issued.ToString()` не содержит токен, `CredentialsChanged` не раскрывает причину |
-| `Application/Authorization/` | [IdentityPermissionsTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Authorization/IdentityPermissionsTests.cs) — точные значения семи констант и полнота набора; [RolePermissionsTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Authorization/RolePermissionsTests.cs) — `Admin`/`User`/неизвестные роли и имена, регистр, пробелы, заморозка карты и множеств |
+| `Application/Authorization/` | [IdentityPermissionsTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Authorization/IdentityPermissionsTests.cs) — точные значения восьми констант и полнота набора; [RolePermissionsTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Authorization/RolePermissionsTests.cs) — `Admin`/`User`/неизвестные роли и имена, регистр, пробелы, заморозка карты и множеств |
 | `Application/Fakes/` | фейки портов, перечисленные ниже; [FakePermissionCheckerTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Fakes/FakePermissionCheckerTests.cs) — поведение `FakePermissionChecker` |
 | `Infrastructure/Authentication/` | [CurrentUserTests.cs](../../../tests/Anonymizer.Identity.Tests/Infrastructure/Authentication/CurrentUserTests.cs) — claims `UserId`/`SessionId`/`Role`, `IsAuthenticated`, дубли/регистр/вторичные личности, отсутствие кеша и изоляция scope |
 | `Infrastructure/Authorization/` | [PermissionCheckerTests.cs](../../../tests/Anonymizer.Identity.Tests/Infrastructure/Authorization/PermissionCheckerTests.cs) — полный контекст, `Admin`/`User`, неизвестные имена и регистр, отсутствие кеша, параллельные запросы, разрешение из строгого контейнера |
@@ -262,7 +262,7 @@ SQL-командами (`UPDATE identity.users SET security_stamp = ...`,
   отслеживания, `UserProfileReader` — `UserProfile` без поля пароля,
   `SessionRepository.FindByIdAsync` — отслеживаемую сущность, отзыв которой
   виден только после `IIdentityUnitOfWork.SaveChangesAsync`.
-- `IdentityServiceCollectionExtensionsTests` разрешает все пять конвейеров и
+- `IdentityServiceCollectionExtensionsTests` проверяет пять исходных конвейеров и
   проверяет, что `ICommandHandler`/`IQueryHandler`, конкретные обработчики,
   адаптеры, `AuthorizationDecorator` и `ValidationDecorator` не доступны как
   обычные сервисы; реальные `Login`/`GetCurrentUser` с
@@ -287,7 +287,7 @@ SQL-командами (`UPDATE identity.users SET security_stamp = ...`,
   проверяет политики и границы бизнес-результатов, включая типы вариантов
   вложенных объединений и `Result`.
 - **Системная авторизация.** `IdentityPermissionsTests` и
-  `RolePermissionsTests` фиксируют семь констант, неизменяемую карту
+  `RolePermissionsTests` фиксируют восемь констант, неизменяемую карту
   `Admin` → все известные / `User` → пусто, отказ неизвестным, пустым,
   пробельным и набранным в другом регистре именам для всех ролей, включая
   `Admin`. `PermissionCheckerTests` проверяет однократное перечисление
@@ -402,7 +402,7 @@ dotnet run -c Release --project src/benchmarks/Anonymizer.Identity.Benchmarks/An
 | Репозитории и UnitOfWork | — (интерфейсы без unit-фейков для новой реализации) | `IdentityPersistenceTests`, `SessionIssuerTests`, `SessionValidatorTests` | `AddAsync` только tracked; `FindByIdAsync` tracked; `SaveChangesAsync` — единственное сохранение; отмена не меняет БД; чтения `AsNoTracking` и без служебных полей; роли как в БД | [IdentityPersistenceTests.cs](../../../tests/Anonymizer.Integration.Tests/Identity/IdentityPersistenceTests.cs) |
 | Миграции и схема | — | `IdentityDatabaseTests`, `IdentityInitialSetupTests`, `IdentityRegistrationTests`, все интеграционные тесты через `MigrateAsync` | схема `identity`, таблицы, `__EFMigrationsHistory`, seed ролей; легаси-пользователь получает пустые ФИО и `null`-отчество, маппер отклоняет; ограничения и внешние ключи работают (удаление роли снимает назначения, уникальность) | [IdentityDatabaseTests.cs](../../../tests/Anonymizer.Integration.Tests/Identity/IdentityDatabaseTests.cs) |
 | DI и конвейеры | `IdentityServiceCollectionExtensionsTests`, `IdentityAuthorizationPipelineTests`, `RegistrationPipelineTests`, `SetupValidationTests`, `LoginValidationTests` | все интеграционные сценарии, работающие через `IPipeline` | только `IPipeline<TRequest, Result<TResult, PipelineError>>` публичен; keyed handler скрыт; scoped/singleton, включая `IPermissionChecker`; `ValidateOnBuild`/`ValidateScopes`; порядок `Authorization → Validation → Adapter → Handler`; невалидный ввод и отказ авторизации не доходят до БД; реальные валидаторы; подмена портов в unit-тестах | [IdentityServiceCollectionExtensionsTests.cs](../../../tests/Anonymizer.Identity.Tests/Infrastructure/DependencyInjection/IdentityServiceCollectionExtensionsTests.cs), [IdentityAuthorizationPipelineTests.cs](../../../tests/Anonymizer.Identity.Tests/Infrastructure/DependencyInjection/IdentityAuthorizationPipelineTests.cs) |
-| Системные permissions и `PermissionChecker` | `IdentityPermissionsTests`, `RolePermissionsTests`, `PermissionCheckerTests`, `FakePermissionCheckerTests`, `IdentityAuthorizationPipelineTests`, `CreateUserCommandHandlerTests` | `IdentityAuthorizationTests`, `SessionValidatorTests`, `IdentityRegistrationEdgeCaseTests` | семь констант; `Admin` — все известные, `User` — пусто; неизвестные/пустые/неверный регистр — `false`; полный контекст `ICurrentUser`; отсутствие кеша и изоляция запросов; `Users.Create` в декораторе, `Users.CreateAdmin` условно в handler-е; реальная цепочка с ролью в БД; устаревшие claims против транзакции; пять permissions не используются сценариями и не проверяются | [IdentityPermissionsTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Authorization/IdentityPermissionsTests.cs), [RolePermissionsTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Authorization/RolePermissionsTests.cs), [PermissionCheckerTests.cs](../../../tests/Anonymizer.Identity.Tests/Infrastructure/Authorization/PermissionCheckerTests.cs), [IdentityAuthorizationTests.cs](../../../tests/Anonymizer.Integration.Tests/Identity/IdentityAuthorizationTests.cs) |
+| Системные permissions и `PermissionChecker` | `IdentityPermissionsTests`, `RolePermissionsTests`, `PermissionCheckerTests`, `FakePermissionCheckerTests`, `IdentityAuthorizationPipelineTests`, `CreateUserCommandHandlerTests` | `IdentityAuthorizationTests`, `SessionValidatorTests`, `IdentityRegistrationEdgeCaseTests` | восемь констант; `Admin` — все известные, `User` — пусто; неизвестные/пустые/неверный регистр — `false`; полный контекст `ICurrentUser`; отсутствие кеша и изоляция запросов; `Users.Create` в декораторе, `Users.CreateAdmin` условно в handler-е; реальная цепочка с ролью в БД; устаревшие claims против транзакции; четыре права зарезервированы | [IdentityPermissionsTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Authorization/IdentityPermissionsTests.cs), [RolePermissionsTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Authorization/RolePermissionsTests.cs), [PermissionCheckerTests.cs](../../../tests/Anonymizer.Identity.Tests/Infrastructure/Authorization/PermissionCheckerTests.cs), [IdentityAuthorizationTests.cs](../../../tests/Anonymizer.Integration.Tests/Identity/IdentityAuthorizationTests.cs) |
 | Отмена и откаты | часть обработчиков проверяет предотмену и проброс исключений с фейками | `IdentityRegistrationEdgeCaseTests`, `SessionIssuerTests`, `IdentityPersistenceTests` | `OperationCanceledException` до записи и после вставки; откат транзакции; `ChangeTracker.Clear()` у регистрации/setup; отсоединение только сессии у `SessionIssuer`; повтор в том же scope | [IdentityRegistrationEdgeCaseTests.cs](../../../tests/Anonymizer.Integration.Tests/Identity/IdentityRegistrationEdgeCaseTests.cs), [SessionIssuerTests.cs](../../../tests/Anonymizer.Integration.Tests/Identity/SessionIssuerTests.cs) |
 
 Матрица описывает состав проверок, а не процент покрытия; утверждение о
@@ -418,16 +418,16 @@ dotnet run -c Release --project src/benchmarks/Anonymizer.Identity.Benchmarks/An
   `ValidationFailed → 400`) не реализован и не тестируется; сквозные
   HTTP-сценарии авторизации отсутствуют.
 - Производственного сценария смены системной роли (`ChangeRole`) нет: в
-  `IdentityAuthorizationTests` роль меняется прямым SQL. Пять
+  `IdentityAuthorizationTests` роль меняется прямым SQL. Четыре
   зарезервированных permissions (`Users.Read`, `Users.Deactivate`,
-  `Users.Activate`, `Users.ChangeRole`, `Sessions.RevokeOthers`) не имеют
+  `Users.Activate`, `Users.ChangeRole`) не имеют
   команд и проверок и не тестируются сценариями.
 - Ресурсная модель (проектные роли, несколько владельцев, дополнительные
   проектные и индивидуальные документные permissions, будущие
   `IProjectPermissionChecker`/`IDocumentPermissionChecker`, таблицы
   `projects.*`, Worker-проверки) не реализована и не тестируется; её
   тесты появятся вместе с кодом после согласования продуктовых правил.
-- `Logout`, `LogoutAll`, `ChangePassword`, `ResetPassword`,
+- `ChangePassword`, `ResetPassword`,
   `RequestEmailConfirmation`, `ConfirmEmail`, `RequestPasswordReset` не
   реализованы; для них нет production-кода и отдельных тестов сценариев.
   Конкурентные тесты `SessionIssuerTests` моделируют только будущий порядок
@@ -444,3 +444,12 @@ dotnet run -c Release --project src/benchmarks/Anonymizer.Identity.Benchmarks/An
 - Бенчмарк `PersonNameNormalizeBenchmarks` не входит в `dotnet test`; его
   результаты не являются тестовым покрытием и в этом документе не
   приводятся.
+
+
+## Управление сессиями
+
+- `SessionTests` проверяет сохранение времени, основания и инициатора первого отзыва.
+- `IdentityPermissionsTests`, `RolePermissionsTests`, `PermissionCheckerTests` проверяют имена обоих прав, регистр, неизвестные права и обе роли.
+- `SessionManagementTests` проходит через восемь конвейеров. Проверяются точный выбор устройств, изоляция владельцев, повторный отзыв, смена роли, валидация после авторизации, отмена и ожидание параллельной выдачи.
+- `SessionValidatorTests` проверяет пятиминутный интервал, неизменность срока и отсутствие сведений об устройстве в запросе аутентификации.
+- `IdentityDatabaseTests` применяет миграции к ранее созданной сессии. `SessionIssuerTests` проверяет полный набор столбцов, включая отсутствие исходного токена.
