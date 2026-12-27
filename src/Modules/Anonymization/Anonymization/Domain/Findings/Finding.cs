@@ -72,8 +72,9 @@ public readonly record struct Finding
                 "Диапазон находки не инициализирован или имеет недопустимые координаты.");
         }
 
-        // Неизвестное значение enum могло появиться из приведения числа; такую находку нельзя корректно обработать.
-        if (!Enum.IsDefined(category))
+        // Неизвестное значение enum могло появиться из приведения числа; явное сопоставление объявленных членов
+        // эквивалентно Enum.IsDefined для этого перечисления и не обращается к обобщённой проверке во время вызова.
+        if (category is not (EntityCategory.Phone or EntityCategory.Email or EntityCategory.Inn))
         {
             return new OperationError(
                 AnonymizationErrorCodes.InvalidCategory,
