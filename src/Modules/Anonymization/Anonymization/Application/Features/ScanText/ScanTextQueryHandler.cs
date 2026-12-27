@@ -19,12 +19,13 @@ namespace Anonymizer.Anonymization.Application.Features.ScanText;
 /// Детекторы вызываются последовательно; сбой любого из них прерывает сценарий без частичного результата.<br/>
 /// Находки проверяются относительно переданного текста, дубликаты удаляются, пересечения сохраняются для ревью.<br/>
 /// Нарушение контракта детектора или домена после успешной валидации — техническая ошибка, а не бизнес-отказ.<br/>
-/// Окна и перекрытия для больших текстов появятся позже; порт уже принимает <see cref="SourceText"/> как окно.
+/// При ограниченном контексте всех детекторов длинная строка обрабатывается с перекрытием по границам частей.
 /// </remarks>
 public sealed class ScanTextQueryHandler : IQueryHandler<ScanTextQuery, ScanTextResult>
 {
     private readonly IValidator<ScanTextQuery> _validator;
     private readonly IEntityDetector[] _detectors;
+    private readonly WindowScanner? _scanner;
 
     /// <summary>
     /// Создаёт обработчик сканирования с заданным набором детекторов.
@@ -62,6 +63,12 @@ public sealed class ScanTextQueryHandler : IQueryHandler<ScanTextQuery, ScanText
         {
             throw new ArgumentException("Набор детекторов не должен содержать null.", nameof(detectors));
         }
+
+        // При неограниченном контексте хотя бы одного детектора сохраняем исходный сценарий целиком.
+        if (_detectors.All(static detector => detector is IWindowDetector))
+        {
+            _scanner = new WindowScanner(_detectors.OfType<IWindowDetector>().ToArray());
+        }
     }
 
     /// <summary>
@@ -86,7 +93,7 @@ public sealed class ScanTextQueryHandler : IQueryHandler<ScanTextQuery, ScanText
     /// <remarks>
     /// Правила входа задаёт <see cref="ScanTextQueryValidator"/> через FluentValidation: непустой текст и предел длины.<br/>
     /// Исключения детекторов не перехватываются и не превращаются в частичный результат.<br/>
-    /// Текст не нормализуется: детекторы получают исходную строку как окно с нулевым смещением.<br/>
+    /// Текст не нормализуется. Детекторы получают целую строку или срезы с контекстом.<br/>
     /// Ошибки валидации преобразуются в <see cref="ValidationFailed"/> с именами полей в camelCase.<br/>
     /// Доменные операции возвращают union-результаты; их отказы после успешной валидации означают<br/>
     /// нарушение внутреннего контракта и приводят к <see cref="InvalidOperationException"/> без исходного текста.
@@ -114,6 +121,12 @@ public sealed class ScanTextQueryHandler : IQueryHandler<ScanTextQuery, ScanText
         if (text is null)
         {
             throw new InvalidOperationException("Валидатор пропустил запрос без текста.");
+        }
+
+        // Делим только длинную строку после общей валидации. Малые запросы сохраняют прежний путь.
+        if (_scanner is not null && text.Length > WindowScanner.Step)
+        {
+            return _scanner.Scan(text, cancellationToken);
         }
 
         // Создаём окно над исходной строкой и явно разбираем оба варианта общего результата.

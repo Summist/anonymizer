@@ -87,14 +87,21 @@ internal sealed class FindingNormalizer
         }
     }
 
-    /// <summary>Завершает обработку и материализует независимую выдачу один раз в конце запроса.</summary>
+    /// <summary>Завершает нормализацию целого документа без смещения.</summary>
     internal ScannedTextDto Finish(CancellationToken cancellationToken)
+    {
+        // Полная строка начинается с нуля.
+        return Finish(0, cancellationToken);
+    }
+
+    /// <summary>Завершает обработку и материализует независимую выдачу один раз в конце запроса.</summary>
+    internal ScannedTextDto Finish(long offset, CancellationToken cancellationToken)
     {
         // Для обратного порядка достаточно разворота. Сортируем только смешанную выдачу.
         cancellationToken.ThrowIfCancellationRequested();
         if (_keys is not null)
         {
-            return CreateMixedResult(_keys, cancellationToken);
+            return CreateMixedResult(_keys, offset, cancellationToken);
         }
 
         if (!_ascending)
@@ -111,7 +118,7 @@ internal sealed class FindingNormalizer
             cancellationToken.ThrowIfCancellationRequested();
             Finding finding = _items[index];
             findingDtos[index] = new FindingDto(
-                finding.Range.Start,
+                checked(offset + finding.Range.Start),
                 finding.Range.Length,
                 finding.Category);
         }
@@ -135,7 +142,7 @@ internal sealed class FindingNormalizer
     }
 
     /// <summary>Сортирует точные ключи смешанной выдачи и восстанавливает все три поля результата.</summary>
-    private static ScannedTextDto CreateMixedResult(HashSet<ulong> uniqueKeys, CancellationToken cancellationToken)
+    private static ScannedTextDto CreateMixedResult(HashSet<ulong> uniqueKeys, long offset, CancellationToken cancellationToken)
     {
         // Порядок чисел совпадает с порядком начала, длины и категории.
         ulong[] keys = uniqueKeys.ToArray();
@@ -150,7 +157,7 @@ internal sealed class FindingNormalizer
             cancellationToken.ThrowIfCancellationRequested();
             ulong key = keys[i];
             output[i] = new FindingDto(
-                (long)(key >> _startShift),
+                checked(offset + (long)(key >> _startShift)),
                 (long)((key >> _categoryBits) & int.MaxValue),
                 (EntityCategory)(key & _categoryMask));
         }
