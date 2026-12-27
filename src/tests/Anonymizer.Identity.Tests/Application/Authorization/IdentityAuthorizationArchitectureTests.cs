@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 using Anonymizer.BuildingBlocks.Authorization;
 using Anonymizer.BuildingBlocks.CQRS;
@@ -194,25 +195,10 @@ public sealed class IdentityAuthorizationArchitectureTests
         Assert.Equal(buildingBlocks, typeof(Unauthenticated).Assembly);
         Assert.Equal(buildingBlocks, typeof(Forbidden).Assembly);
 
-        // Ни один TResult не равен технической ошибке конвейера; вложенный TError Result<T, TError> тоже проверяется.
-        Type[] requests = FindCqrsRequestTypes();
-        foreach (Type requestType in requests)
+        // Проверяем каждый обнаруженный бизнес-результат, включая обобщённые результаты.
+        foreach (Type requestType in FindCqrsRequestTypes())
         {
-            Type resultType = FindBusinessResultType(requestType);
-            Assert.NotEqual(typeof(ValidationFailed), resultType);
-            Assert.NotEqual(typeof(PipelineError), resultType);
-            Assert.NotEqual(typeof(Unauthenticated), resultType);
-            Assert.NotEqual(typeof(Forbidden), resultType);
-
-            // Если бизнес-результат сам является Result<T, TError>, технические ошибки конвейера недопустимы в TError.
-            if (resultType.IsGenericType && resultType.GetGenericTypeDefinition() == typeof(Result<,>))
-            {
-                Type errorType = resultType.GetGenericArguments()[1];
-                Assert.NotEqual(typeof(ValidationFailed), errorType);
-                Assert.NotEqual(typeof(PipelineError), errorType);
-                Assert.NotEqual(typeof(Unauthenticated), errorType);
-                Assert.NotEqual(typeof(Forbidden), errorType);
-            }
+            Assert.False(ContainsPipelineError(FindBusinessResultType(requestType)), requestType.Name);
         }
 
         // В production-сборке Identity нет собственной копии ValidationFailed или FieldError.
@@ -221,6 +207,60 @@ public sealed class IdentityAuthorizationArchitectureTests
             type => type.Namespace?.StartsWith("Anonymizer.Identity", StringComparison.Ordinal) == true
                 && type.Name is nameof(ValidationFailed) or "FieldError");
     }
+
+    /// <summary>
+    /// Проверяет обнаружение технической ошибки внутри обычного и вложенного объединений.
+    /// </summary>
+    [Fact]
+    public void BusinessResults_UnionWithTechnicalVariant_IsRejected()
+    {
+        // Отдельный отрицательный пример не зависит от состава действующих команд.
+        Assert.True(ContainsPipelineError(typeof(InvalidBusinessResult)));
+        Assert.True(ContainsPipelineError(typeof(Result<InvalidBusinessResult, OperationError>)));
+        Assert.True(ContainsPipelineError(typeof(Result<string, ValidationFailed>)));
+    }
+
+    /// <summary>
+    /// Проверяет присутствие технических ошибок в типе результата.
+    /// </summary>
+    /// <param name="type">Проверяемый тип.</param>
+    /// <returns>Признак присутствия ошибки конвейера.</returns>
+    private static bool ContainsPipelineError(Type type)
+    {
+        // Каждый вариант нативного объединения представлен конструктором с одним параметром.
+        // Обходим также вложенные объединения и оба варианта Result, не заходя в свойства обычных моделей.
+        var pending = new Stack<Type>();
+        var visited = new HashSet<Type>();
+        pending.Push(type);
+        while (pending.TryPop(out Type? current))
+        {
+            if (current == typeof(ValidationFailed) || current == typeof(PipelineError)
+                || current == typeof(Unauthenticated) || current == typeof(Forbidden))
+            {
+                return true;
+            }
+
+            if (!visited.Add(current) || !current.IsDefined(typeof(UnionAttribute), inherit: false))
+            {
+                continue;
+            }
+
+            foreach (ConstructorInfo constructor in current.GetConstructors())
+            {
+                if (constructor.GetParameters() is [ParameterInfo variant])
+                {
+                    pending.Push(variant.ParameterType);
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Заведомо недопустимый бизнес-результат для проверки архитектурного ограничения.
+    /// </summary>
+    private readonly union InvalidBusinessResult(string, ValidationFailed);
 
     /// <summary>
     /// Находит все конкретные классы production-сборки Identity, реализующие маркер команды или запроса.

@@ -35,162 +35,64 @@ internal sealed class CurrentUser : ICurrentUser
     }
 
     /// <inheritdoc />
-    public Guid? UserId => ReadIdentifier(IdentityClaimTypes.UserId);
+    public Guid? UserId => Snapshot.UserId;
 
     /// <inheritdoc />
-    public Guid? SessionId => ReadIdentifier(IdentityClaimTypes.SessionId);
+    public Guid? SessionId => Snapshot.SessionId;
 
     /// <inheritdoc />
-    public UserRole? Role
+    public UserRole? Role => Snapshot.Role;
+
+    /// <inheritdoc />
+    public bool IsAuthenticated => Snapshot.AuthenticatedRole.HasValue;
+
+    /// <inheritdoc />
+    public CurrentUserSnapshot Snapshot
     {
         get
         {
-            // Роль читаем только из основной аутентифицированной личности текущего запроса.
-            ClaimsIdentity? identity = GetAuthenticatedIdentity();
-            if (identity is null)
+            // Захватываем только основную личность текущего запроса на время одного чтения.
+            if (_httpContextAccessor.HttpContext?.User.Identity is not ClaimsIdentity { IsAuthenticated: true } identity)
             {
-                return null;
+                return default;
             }
 
-            // Неизвестное, числовое или набранное в другом регистре имя роли не принимается.
-            return TryReadRole(identity, out UserRole role) ? role : null;
-        }
-    }
-
-    /// <inheritdoc />
-    public bool IsAuthenticated
-    {
-        get
-        {
-            // Признак полного контекста строится по одному снимку основной личности запроса.
-            ClaimsIdentity? identity = GetAuthenticatedIdentity();
-            if (identity is null)
+            string? userId = null;
+            string? sessionId = null;
+            string? role = null;
+            foreach (Claim claim in identity.Claims)
             {
-                return false;
+                // Пустая строка сохраняет неоднозначность и при третьем повторении значения.
+                switch (claim.Type)
+                {
+                    case IdentityClaimTypes.UserId:
+                        userId = userId is null ? claim.Value : string.Empty;
+                        break;
+                    case IdentityClaimTypes.SessionId:
+                        sessionId = sessionId is null ? claim.Value : string.Empty;
+                        break;
+                    case IdentityClaimTypes.Role:
+                        role = role is null ? claim.Value : string.Empty;
+                        break;
+                }
             }
 
-            // Без валидного пользователя, сессии или известной роли запрос не считается аутентифицированным.
-            return TryReadIdentifier(identity, IdentityClaimTypes.UserId, out _)
-                && TryReadIdentifier(identity, IdentityClaimTypes.SessionId, out _)
-                && TryReadRole(identity, out _);
+            // Независимое чтение свойств сохраняет корректные значения даже при неполной личности.
+            return new CurrentUserSnapshot(
+                ParseIdentifier(userId),
+                ParseIdentifier(sessionId),
+                UserRoleExtensions.TryParseRoleName(role, out UserRole parsed) ? parsed : null);
         }
     }
 
     /// <summary>
-    /// Возвращает основную аутентифицированную личность текущего HTTP-контекста.
+    /// Разбирает идентификатор пользователя или сессии.
     /// </summary>
-    /// <returns>Основная <see cref="ClaimsIdentity"/> с признаком аутентификации либо <see langword="null"/>.</returns>
-    private ClaimsIdentity? GetAuthenticatedIdentity()
+    /// <param name="value">Единственное значение из основной личности.</param>
+    /// <returns>Непустой идентификатор либо отсутствие значения.</returns>
+    private static Guid? ParseIdentifier(string? value)
     {
-        // Вторичные личности не рассматриваются: значения читаются только из HttpContext.User.Identity.
-        return _httpContextAccessor.HttpContext?.User.Identity is ClaimsIdentity { IsAuthenticated: true } identity
-            ? identity
-            : null;
-    }
-
-    /// <summary>
-    /// Читает идентификатор из claim основной аутентифицированной личности текущего запроса.
-    /// </summary>
-    /// <param name="claimType">Имя доверенного claim с идентификатором.</param>
-    /// <returns>Корректный непустой GUID либо <see langword="null"/> при отсутствии или повреждении данных.</returns>
-    private Guid? ReadIdentifier(string claimType)
-    {
-        // Без активного HTTP-контекста или при анонимном пользователе идентификаторов нет.
-        ClaimsIdentity? identity = GetAuthenticatedIdentity();
-        if (identity is null)
-        {
-            return null;
-        }
-
-        // Идентификатор читается независимо от остальных claim, но только из основной личности.
-        return TryReadIdentifier(identity, claimType, out Guid identifier) ? identifier : null;
-    }
-
-    /// <summary>
-    /// Читает единственный claim заданного типа и преобразует его в непустой идентификатор.
-    /// </summary>
-    /// <param name="identity">Основная аутентифицированная личность запроса.</param>
-    /// <param name="claimType">Имя доверенного claim с идентификатором.</param>
-    /// <param name="identifier">Корректный непустой GUID либо <see cref="Guid.Empty"/> при отказе.</param>
-    /// <returns><see langword="true"/>, если найден ровно один корректный непустой GUID; иначе <see langword="false"/>.</returns>
-    private static bool TryReadIdentifier(ClaimsIdentity identity, string claimType, out Guid identifier)
-    {
-        // Инициализируем результат пустым значением, чтобы отказ никогда не выглядел валидным идентификатором.
-        identifier = Guid.Empty;
-
-        // Несколько одноимённых claims, повреждённый формат или Guid.Empty не дают доверенного значения.
-        if (!TryReadSingleClaim(identity, claimType, out string? claimValue)
-            || !Guid.TryParse(claimValue, out Guid parsed)
-            || parsed == Guid.Empty)
-        {
-            return false;
-        }
-
-        // Возвращаем разобранный непустой идентификатор.
-        identifier = parsed;
-        return true;
-    }
-
-    /// <summary>
-    /// Читает единственный claim роли и разбирает его точным доменным сопоставлением.
-    /// </summary>
-    /// <param name="identity">Основная аутентифицированная личность запроса.</param>
-    /// <param name="role">Известная системная роль либо значение по умолчанию при отказе.</param>
-    /// <returns>
-    /// <see langword="true"/>, если найден ровно один claim с известным каноническим именем роли; иначе <see langword="false"/>.
-    /// </returns>
-    private static bool TryReadRole(ClaimsIdentity identity, out UserRole role)
-    {
-        // Значение по умолчанию используется только при отказе и не подменяет неизвестную роль допустимой.
-        role = default;
-
-        // Разбор идёт только через явное сопоставление имён: числовые строки и другой регистр отклоняются.
-        if (!TryReadSingleClaim(identity, IdentityClaimTypes.Role, out string? claimValue)
-            || !UserRoleExtensions.TryParseRoleName(claimValue, out UserRole parsed))
-        {
-            return false;
-        }
-
-        // Возвращаем известную роль и признак успешного разбора.
-        role = parsed;
-        return true;
-    }
-
-    /// <summary>
-    /// Читает значение единственного claim заданного типа из переданной личности.
-    /// </summary>
-    /// <param name="identity">Личность, claims которой читаются.</param>
-    /// <param name="claimType">Точное ordinal-имя claim.</param>
-    /// <param name="value">Значение единственного claim либо <see langword="null"/> при отсутствии или дублировании.</param>
-    /// <returns>
-    /// <see langword="true"/>, если в личности найден ровно один claim указанного типа; иначе <see langword="false"/>.
-    /// </returns>
-    private static bool TryReadSingleClaim(ClaimsIdentity identity, string claimType, out string? value)
-    {
-        // Значение считается доверенным только при ровно одном совпадении типа.
-        value = null;
-        int count = 0;
-
-        // Перебираем claims только переданной личности и сравниваем тип точным ordinal-сравнением.
-        foreach (Claim claim in identity.Claims)
-        {
-            if (!string.Equals(claim.Type, claimType, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            count++;
-            if (count > 1)
-            {
-                // Несколько одноимённых claims неоднозначны: возвращаем отказ и не оставляем первое значение.
-                value = null;
-                return false;
-            }
-
-            value = claim.Value;
-        }
-
-        // При отсутствии claim значение тоже не определено.
-        return count == 1;
+        // Пустой идентификатор не представляет действительного пользователя или сессию.
+        return Guid.TryParse(value, out Guid identifier) && identifier != Guid.Empty ? identifier : null;
     }
 }

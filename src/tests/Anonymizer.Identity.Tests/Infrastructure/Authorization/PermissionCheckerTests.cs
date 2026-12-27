@@ -38,6 +38,68 @@ public sealed class PermissionCheckerTests
     ];
 
     /// <summary>
+    /// Проверяет однократное чтение основной личности для каждого решения без сохранения роли между вызовами.
+    /// </summary>
+    [Fact]
+    public void HasPermission_OneDecision_ReadsClaimsOnceAndObservesRoleChanges()
+    {
+        // Используем настоящий адаптер и считаем обращения к набору утверждений одной личности.
+        var services = new ServiceCollection();
+        services.AddIdentityModule(UnusedConnectionString);
+        using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        using IServiceScope scope = provider.CreateScope();
+        IPermissionChecker checker = scope.ServiceProvider.GetRequiredService<IPermissionChecker>();
+        IHttpContextAccessor accessor = provider.GetRequiredService<IHttpContextAccessor>();
+        var identity = new CountingIdentity();
+        identity.AddClaim(new Claim(IdentityClaimTypes.UserId, _userId.ToString()));
+        identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, _sessionId.ToString()));
+        var admin = new Claim(IdentityClaimTypes.Role, nameof(UserRole.Admin), ClaimValueTypes.String,
+            ClaimsIdentity.DefaultIssuer, ClaimsIdentity.DefaultIssuer, identity);
+        identity.AddClaim(admin);
+        accessor.HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(identity) };
+
+        try
+        {
+            // Следующая проверка в том же контексте должна увидеть изменившуюся роль.
+            int before = identity.Reads;
+            Assert.True(checker.HasPermission(IdentityPermissions.Users.Create));
+            Assert.Equal(before + 1, identity.Reads);
+            identity.RemoveClaim(admin);
+            identity.AddClaim(new Claim(IdentityClaimTypes.Role, nameof(UserRole.User)));
+            before = identity.Reads;
+            Assert.False(checker.HasPermission(IdentityPermissions.Users.Create));
+            Assert.Equal(before + 1, identity.Reads);
+        }
+        finally
+        {
+            // Не оставляем синтетическую личность в контексте выполнения.
+            accessor.HttpContext = null;
+        }
+    }
+
+    /// <summary>
+    /// Считает обращения к утверждениям аутентифицированной тестовой личности.
+    /// </summary>
+    private sealed class CountingIdentity() : ClaimsIdentity("TestSession")
+    {
+        /// <summary>
+        /// Возвращает число обращений к коллекции.
+        /// </summary>
+        public int Reads { get; private set; }
+
+        /// <inheritdoc />
+        public override IEnumerable<Claim> Claims
+        {
+            get
+            {
+                // Возвращаем настоящие данные личности, не меняя порядок и содержимое.
+                Reads++;
+                return base.Claims;
+            }
+        }
+    }
+
+    /// <summary>
     /// Проверяет, что полный валидный контекст администратора аутентифицирован и получает административные разрешения.
     /// </summary>
     [Fact]
