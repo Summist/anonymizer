@@ -63,4 +63,10 @@ public static class IdentityErrorCodes
     /// Отчество пользователя длиннее предела или содержит недопустимые символы.
     /// </summary>
     public const string InvalidPatronymic = "identity.invalid_patronymic";
+
+    /// <summary>Данные инициатора и основания отзыва не согласованы.</summary>
+    public const string InvalidRevocation = "identity.invalid_revocation";
+
+    /// <summary>Операция недоступна для указанной сессии или пользователя.</summary>
+    public const string SessionUnavailable = "identity.session_unavailable";
 }

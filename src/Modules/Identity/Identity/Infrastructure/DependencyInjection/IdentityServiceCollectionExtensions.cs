@@ -1,13 +1,23 @@
 using Anonymizer.BuildingBlocks.Authorization;
 using Anonymizer.BuildingBlocks.DependencyInjection;
+using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Abstractions.Authentication;
 using Anonymizer.Identity.Application.Abstractions.Persistence;
 using Anonymizer.Identity.Application.Abstractions.Services;
 using Anonymizer.Identity.Application.Features.CreateUser;
 using Anonymizer.Identity.Application.Features.GetCurrentUser;
+using Anonymizer.Identity.Application.Features.GetMySessions;
+using Anonymizer.Identity.Application.Features.GetUserSessions;
 using Anonymizer.Identity.Application.Features.Login;
+using Anonymizer.Identity.Application.Features.Logout;
+using Anonymizer.Identity.Application.Features.LogoutAll;
+using Anonymizer.Identity.Application.Features.LogoutOtherSessions;
 using Anonymizer.Identity.Application.Features.Register;
+using Anonymizer.Identity.Application.Features.RevokeSession;
+using Anonymizer.Identity.Application.Features.RevokeUserSession;
+using Anonymizer.Identity.Application.Features.RevokeUserSessions;
 using Anonymizer.Identity.Application.Features.Setup;
+using Anonymizer.Identity.Application.Sessions;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Domain.Users.Rules;
@@ -117,6 +127,26 @@ public static class IdentityServiceCollectionExtensions
             LoginCommand, LoginResult, LoginCommandHandler, LoginCommandValidator>();
         services.AddQueryPipeline<
             GetCurrentUserQuery, GetCurrentUserResult, GetCurrentUserQueryHandler>();
+
+        // Обе группы операций используют одинаковую проверку владельца и актуальной сессии.
+        services.AddScoped<ISessionReader, SessionManagementService>();
+        services.AddScoped<ISessionRevocationService, SessionManagementService>();
+        services.AddCommandPipeline<
+            LogoutCommand, Result<Unit, OperationError>, LogoutCommandHandler>();
+        services.AddCommandPipeline<
+            LogoutAllCommand, Result<Unit, OperationError>, LogoutAllCommandHandler>();
+        services.AddCommandPipeline<
+            LogoutOtherSessionsCommand, Result<Unit, OperationError>, LogoutOtherSessionsCommandHandler>();
+        services.AddValidatedCommandPipeline<
+            RevokeSessionCommand, Result<Unit, OperationError>, RevokeSessionCommandHandler, RevokeSessionCommandValidator>();
+        services.AddValidatedCommandPipeline<
+            RevokeUserSessionCommand, Result<Unit, OperationError>, RevokeUserSessionCommandHandler, RevokeUserSessionCommandValidator>();
+        services.AddValidatedCommandPipeline<
+            RevokeUserSessionsCommand, Result<Unit, OperationError>, RevokeUserSessionsCommandHandler, RevokeUserSessionsCommandValidator>();
+        services.AddQueryPipeline<
+            GetMySessionsQuery, Result<SessionDto[], OperationError>, GetMySessionsQueryHandler>();
+        services.AddValidatedQueryPipeline<
+            GetUserSessionsQuery, Result<SessionDto[], OperationError>, GetUserSessionsQueryHandler, GetUserSessionsQueryValidator>();
 
         // Возвращаем коллекцию для цепочки дальнейших регистраций в хосте.
         return services;

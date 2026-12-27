@@ -1,6 +1,6 @@
 # Системная авторизация в модуле Identity
 
-В T-0006 действуют пять конвейеров. HTTP-обработчик сессии, проектные роли
+После T-0012 действуют тринадцать конвейеров. HTTP-обработчик сессии, проектные роли
 и доступ к отдельным документам пока не реализованы. Описание будущих прав
 на ресурсы находится в [общей модели](../../../../docs/AUTHORIZATION.md).
 Назначение классов и ссылки на исходники собраны в [карте модуля](CLASS-MAP.md).
@@ -14,6 +14,14 @@
 | `Login` | команда | `[AllowAnonymous]` | `IPipeline<LoginCommand, Result<LoginResult, PipelineError>>` | `LoginCommandValidator` |
 | `CreateUser` | команда | `[RequirePermission(IdentityPermissions.Users.Create)]` | `IPipeline<CreateUserCommand, Result<CreateUserResult, PipelineError>>` | `CreateUserCommandValidator` |
 | `GetCurrentUser` | запрос | `[RequireAuthentication]` | `IPipeline<GetCurrentUserQuery, Result<GetCurrentUserResult, PipelineError>>` | нет, `ValidationDecorator` отсутствует |
+| `Logout` | команда | `[RequireAuthentication]` | `IPipeline<LogoutCommand, Result<Result<Unit, OperationError>, PipelineError>>` | нет |
+| `LogoutAll` | команда | `[RequireAuthentication]` | `IPipeline<LogoutAllCommand, Result<Result<Unit, OperationError>, PipelineError>>` | нет |
+| `LogoutOtherSessions` | команда | `[RequireAuthentication]` | `IPipeline<LogoutOtherSessionsCommand, Result<Result<Unit, OperationError>, PipelineError>>` | нет |
+| `RevokeSession` | команда | `[RequireAuthentication]` | `IPipeline<RevokeSessionCommand, Result<Result<Unit, OperationError>, PipelineError>>` | `RevokeSessionCommandValidator` |
+| `RevokeUserSession` | команда | `[RequirePermission(IdentityPermissions.Sessions.RevokeOthers)]` | `IPipeline<RevokeUserSessionCommand, Result<Result<Unit, OperationError>, PipelineError>>` | `RevokeUserSessionCommandValidator` |
+| `RevokeUserSessions` | команда | `[RequirePermission(IdentityPermissions.Sessions.RevokeOthers)]` | `IPipeline<RevokeUserSessionsCommand, Result<Result<Unit, OperationError>, PipelineError>>` | `RevokeUserSessionsCommandValidator` |
+| `GetMySessions` | запрос | `[RequireAuthentication]` | `IPipeline<GetMySessionsQuery, Result<Result<SessionDto[], OperationError>, PipelineError>>` | нет |
+| `GetUserSessions` | запрос | `[RequirePermission(IdentityPermissions.Sessions.ReadOthers)]` | `IPipeline<GetUserSessionsQuery, Result<Result<SessionDto[], OperationError>, PipelineError>>` | `GetUserSessionsQueryValidator` |
 
 Для `Setup` атрибут `[AllowAnonymous]` допускает вызов без сессии.
 `InitialSetupService` отдельно проверяет [одноразовый секрет](../README.md#одноразовый-секрет-первичной-настройки).
@@ -62,7 +70,7 @@ flowchart TB
     end
     HTTP -.-> SAH
     SAH -.->|"сырой токен"| SV
-    SV -->|"AsNoTracking, один запрос"| DB[("PostgreSQL<br/>identity.sessions, users, user_roles, roles")]
+    SV -->|"Чтение без отслеживания и условная отметка активности"| DB[("PostgreSQL<br/>identity.sessions, users, user_roles, roles")]
     SV --> VS
     VS -.->|"будущий обработчик"| CP
     CP -.-> CU
@@ -113,7 +121,14 @@ flowchart TB
 | `identity.users.deactivate` | Да (карта) | Нет | нет (зарезервировано) |
 | `identity.users.activate` | Да (карта) | Нет | нет (зарезервировано) |
 | `identity.users.change-role` | Да (карта) | Нет | нет (зарезервировано) |
-| `identity.sessions.revoke-others` | Да (карта) | Нет | нет (зарезервировано) |
+| `identity.sessions.read-others` | Да | Нет | `GetUserSessions` |
+| `identity.sessions.revoke-others` | Да | Нет | `RevokeUserSession`, `RevokeUserSessions` |
+
+Для своих сессий достаточно подтверждённой личности и проверки принадлежности.
+Административные операции принимают только другого владельца, включая другого
+администратора. Обе проверки прав на чужие сессии повторяются по данным базы
+в транзакции. При утрате права после допуска конвейера сервис возвращает
+`identity.session_unavailable`.
 
 Неизвестное, пустое, пробельное или набранное в другом регистре имя
 разрешения даёт `false` для обеих ролей. У неизвестной роли нет разрешений.

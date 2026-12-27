@@ -16,7 +16,7 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261223165421_AddUserProfileFields";
+    public override string LastMigrationId => "20261227220212_AddSessionManagement";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -90,9 +90,27 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamptz")
                     .HasColumnName("expires_at_utc");
 
+                b.Property<string>("IpAddress")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("ip_address");
+
+                b.Property<DateTimeOffset?>("LastActivityAtUtc")
+                    .HasColumnType("timestamptz")
+                    .HasColumnName("last_activity_at_utc");
+
+                b.Property<string>("RevocationReason")
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)")
+                    .HasColumnName("revocation_reason");
+
                 b.Property<DateTimeOffset?>("RevokedAtUtc")
                     .HasColumnType("timestamptz")
                     .HasColumnName("revoked_at_utc");
+
+                b.Property<Guid?>("RevokedByUserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("revoked_by_user_id");
 
                 b.Property<string>("TokenHash")
                     .IsRequired()
@@ -100,6 +118,11 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character(64)")
                     .HasColumnName("token_hash")
                     .IsFixedLength();
+
+                b.Property<string>("UserAgent")
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)")
+                    .HasColumnName("user_agent");
 
                 b.Property<Guid>("UserId")
                     .HasColumnType("uuid")

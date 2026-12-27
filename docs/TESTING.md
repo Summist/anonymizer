@@ -502,8 +502,8 @@ xUnit-коллекцию `PostgresWebApiCollectionDefinition` и делят од
   потому что его нет.
 - Производственный сценарий смены роли (`ChangeRole`) не реализован; в
   `IdentityAuthorizationTests` роль меняется прямым SQL. Зарезервированные
-  permissions (`Users.Read`, `Deactivate`, `Activate`, `ChangeRole`,
-  `Sessions.RevokeOthers`) не проверяются сценариями.
+  permissions (`Users.Read`, `Deactivate`, `Activate`, `ChangeRole`) не проверяются сценариями.
+- Права на чтение и отзыв чужих сессий проверяются в `SessionManagementTests` вместе с отзывом, сменой роли и конкурирующим входом.
 - Ресурсная модель (проектные/документные permissions, будущие контракты,
   Worker-проверки) не реализована и не тестируется.
 - Смена и восстановление пароля не реализованы: тесты `SessionIssuerTests`

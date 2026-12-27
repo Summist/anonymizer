@@ -50,6 +50,21 @@ public sealed class Session
     /// </summary>
     public DateTimeOffset? RevokedAtUtc { get; private set; }
 
+    /// <summary>Адрес подключения при входе, если он известен.</summary>
+    public string? IpAddress { get; private set; }
+
+    /// <summary>Описание клиента при входе без управляющих символов.</summary>
+    public string? UserAgent { get; private set; }
+
+    /// <summary>Последняя подтверждённая активность, у старых записей может отсутствовать.</summary>
+    public DateTimeOffset? LastActivityAtUtc { get; private set; }
+
+    /// <summary>Инициатор первого отзыва, если он известен.</summary>
+    public Guid? RevokedByUserId { get; private set; }
+
+    /// <summary>Основание первого отзыва, если оно известно.</summary>
+    public SessionRevocationReason? RevocationReason { get; private set; }
+
     /// <summary>
     /// Создаёт пустую сессию для материализации EF Core.
     /// </summary>
@@ -64,6 +79,8 @@ public sealed class Session
     /// <param name="userId">Идентификатор владельца сессии.</param>
     /// <param name="tokenHash">SHA-256 хеш токена в нижнем регистре hex длиной 64 символа.</param>
     /// <param name="createdAtUtc">Момент создания сессии в UTC.</param>
+    /// <param name="ipAddress">Адрес подключения при входе.</param>
+    /// <param name="userAgent">Необязательное описание клиента длиной до 512 символов.</param>
     /// <param name="lifetime">Положительный срок жизни сессии.</param>
     /// <returns>
     /// <c>Result&lt;Session, OperationError&gt;</c>: новая активная сессия с идентификатором версии 7<br/>
@@ -78,7 +95,9 @@ public sealed class Session
         Guid userId,
         string tokenHash,
         DateTimeOffset createdAtUtc,
-        TimeSpan lifetime)
+        TimeSpan lifetime,
+        System.Net.IPAddress? ipAddress = null,
+        string? userAgent = null)
     {
         // Проверяем владельца сессии до создания сущности.
         if (userId == Guid.Empty)
@@ -111,7 +130,10 @@ public sealed class Session
             UserId = userId,
             TokenHash = tokenHash,
             CreatedAtUtc = createdAtUtc,
-            ExpiresAtUtc = createdAtUtc + lifetime
+            ExpiresAtUtc = createdAtUtc + lifetime,
+            LastActivityAtUtc = createdAtUtc,
+            IpAddress = ipAddress?.ToString(),
+            UserAgent = userAgent is { Length: > 0 and <= 512 } && !userAgent.Any(char.IsControl) ? userAgent : null
         };
     }
 
@@ -132,6 +154,8 @@ public sealed class Session
     /// <summary>
     /// Отзывает сессию с указанного момента.
     /// </summary>
+    /// <param name="actorId">Инициатор отзыва, если известен.</param>
+    /// <param name="reason">Основание отзыва, если известно.</param>
     /// <param name="revokedAtUtc">Момент отзыва в UTC; не может быть раньше создания сессии.</param>
     /// <returns>
     /// <c>Result&lt;Session, OperationError&gt;</c>: эта же сессия после отзыва или <see cref="OperationError"/><br/>
@@ -141,7 +165,10 @@ public sealed class Session
     /// При успешном первом отзыве сохраняется переданный момент; при отказе состояние сессии не изменяется.<br/>
     /// Повторный отзыв идемпотентен, возвращает успешный вариант и сохраняет время первого отзыва.
     /// </remarks>
-    public Result<Session, OperationError> Revoke(DateTimeOffset revokedAtUtc)
+    public Result<Session, OperationError> Revoke(
+        DateTimeOffset revokedAtUtc,
+        Guid? actorId = null,
+        SessionRevocationReason? reason = null)
     {
         // Первый отзыв фиксирует время; повторные вызовы не должны переписывать историю.
         if (RevokedAtUtc is not null)
@@ -158,7 +185,15 @@ public sealed class Session
         }
 
         // Фиксируем корректный момент отзыва и возвращаем успешный вариант с этой же сессией.
+        if (actorId == Guid.Empty || actorId.HasValue != reason.HasValue
+            || (reason.HasValue && !Enum.IsDefined(reason.Value)))
+        {
+            return new OperationError(IdentityErrorCodes.InvalidRevocation, "Некорректные сведения об отзыве сессии.");
+        }
+
         RevokedAtUtc = revokedAtUtc;
+        RevokedByUserId = actorId;
+        RevocationReason = reason;
         return this;
     }
 

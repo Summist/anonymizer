@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Anonymizer.Identity.Infrastructure.Sessions;
 
 /// <summary>
-/// Проверяет серверную сессию по токену и актуальному состоянию PostgreSQL одним запросом.
+/// Проверяет серверную сессию по токену и актуальному состоянию PostgreSQL, отмечает активность.
 /// </summary>
 /// <remarks>
 /// Валидатор не хранит личность, не меняет <c>HttpContext</c> и не работает с cookie.<br/>
@@ -69,7 +69,11 @@ internal sealed class SessionValidator : ISessionValidator
                 _context.Users,
                 session => session.UserId,
                 user => user.Id,
-                (session, user) => new { Session = session, OwnerIsActive = user.IsActive })
+                (session, user) => new
+                {
+                    Session = new { session.Id, session.UserId, session.ExpiresAtUtc, session.RevokedAtUtc, session.LastActivityAtUtc },
+                    OwnerIsActive = user.IsActive
+                })
             .LeftJoin(
                 _context.UserRoles,
                 row => row.Session.UserId,
@@ -111,9 +115,22 @@ internal sealed class SessionValidator : ISessionValidator
         }
 
         // Действующей считается только существующая, не отозванная и не истёкшая сессия активного владельца.
-        if (!candidate.OwnerIsActive || !candidate.Session.IsActiveAt(_clock.GetUtcNow()))
+        DateTimeOffset now = _clock.GetUtcNow();
+        if (!candidate.OwnerIsActive || candidate.Session.RevokedAtUtc.HasValue || candidate.Session.ExpiresAtUtc <= now)
         {
             return InvalidSession();
+        }
+
+        // Обновляем отметку не чаще раза в пять минут. Условие в базе исключает откат времени
+        // при параллельных запросах, изменение срока и запись в уже отозванную сессию.
+        DateTimeOffset cutoff = now.AddMinutes(-5);
+        if (candidate.Session.LastActivityAtUtc is null || candidate.Session.LastActivityAtUtc <= cutoff)
+        {
+            await _context.Sessions
+                .Where(row => row.Id == candidate.Session.Id && row.RevokedAtUtc == null && row.ExpiresAtUtc > now
+                    && (row.LastActivityAtUtc == null || row.LastActivityAtUtc <= cutoff))
+                .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.LastActivityAtUtc, now), cancellationToken)
+                .ConfigureAwait(false);
         }
 
         // Возвращаем проверенные идентификаторы и актуальную системную роль; другие данные пользователя не нужны.
