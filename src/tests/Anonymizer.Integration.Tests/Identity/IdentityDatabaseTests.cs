@@ -68,13 +68,17 @@ public sealed class IdentityDatabaseTests : IClassFixture<PostgresDatabaseFixtur
             SELECT to_regclass('identity.users') IS NOT NULL
                AND to_regclass('identity.roles') IS NOT NULL
                AND to_regclass('identity.sessions') IS NOT NULL
+               AND to_regclass('identity.setup_completion') IS NOT NULL
                AND to_regclass('identity."__EFMigrationsHistory"') IS NOT NULL;
             """,
             connection);
         object? schemaExists = await command.ExecuteScalarAsync();
 
-        // Все четыре объекта должны существовать после применения миграции.
+        // На новой базе таблица отметок существует, а настройка ещё не завершена.
         Assert.True(Assert.IsType<bool>(schemaExists));
+        Assert.False(await dbContext.Database
+            .SqlQuery<bool>($"SELECT completed FROM identity.setup_completion")
+            .AnyAsync());
     }
 
     /// <summary>
@@ -85,7 +89,7 @@ public sealed class IdentityDatabaseTests : IClassFixture<PostgresDatabaseFixtur
     [Fact]
     public async Task Migrate_ExistingUserBeforeProfileFields_FailsClosedWithoutInventedNames()
     {
-        // Создаём изолированную базу, чтобы проверить именно последовательность двух миграций.
+        // Создаём изолированную базу, чтобы проверить последовательное обновление старой схемы.
         string connectionString = await CreateDatabaseAsync();
         DbContextOptions<IdentityDbContext> options = new DbContextOptionsBuilder<IdentityDbContext>()
             .UseNpgsql(
@@ -127,8 +131,11 @@ public sealed class IdentityDatabaseTests : IClassFixture<PostgresDatabaseFixtur
             await insertRole.ExecuteNonQueryAsync();
         }
 
-        // Применяем вторую миграцию, добавляющую NOT NULL поля профиля с пустыми значениями по умолчанию.
+        // Обновление базы с пользователем должно сразу закрыть первичную настройку.
         await dbContext.Database.MigrateAsync();
+        Assert.True(await dbContext.Database
+            .SqlQuery<bool>($"SELECT completed AS \"Value\" FROM identity.setup_completion")
+            .SingleAsync());
         User legacyUser = await dbContext.Users.AsNoTracking().SingleAsync(user => user.Id == legacyUserId);
 
         // Реальные ФИО не придумываются: миграция оставляет пустые строки и null-отчество.

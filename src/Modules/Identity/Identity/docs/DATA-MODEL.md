@@ -2,8 +2,7 @@
 
 Схема `identity` принадлежит модулю `Identity` и живёт в общей PostgreSQL.
 Документ составлен по EF-конфигурациям (`Infrastructure/Persistence/Configurations`),
-`IdentityDbContext` и двум миграциям. Миграции и конфигурации в рамках
-подготовки документации не изменялись. Слой Presentation и другие модули не
+`IdentityDbContext` и трём миграциям. Слой Presentation и другие модули не
 должны обращаться к таблицам `identity` напрямую.
 
 > **Актуализация T-0006 (2026-12-27).** Системная авторизация
@@ -92,6 +91,9 @@ erDiagram
         text name PK
         text value
     }
+    setup_completion {
+        boolean completed PK
+    }
     ef_migrations_history {
         varchar MigrationId PK
         varchar ProductVersion
@@ -113,6 +115,7 @@ erDiagram
 | Утверждения роли | `IdentityRoleClaim<Guid>` | `identity.role_claims` | стандартная таблица Identity; для permissions не используется: системные разрешения заданы кодом (`RolePermissions`), сценариями таблица не заполняется и не читается |
 | Внешние входы | `IdentityUserLogin<Guid>` | `identity.user_logins` | задел под внешние провайдеры; не используется |
 | Токены внешних провайдеров | `IdentityUserToken<Guid>` | `identity.user_tokens` | задел под внешние провайдеры и подтверждение email; не используется |
+| Завершение настройки | служебная таблица без сущности EF | `identity.setup_completion` | запрет повторной настройки |
 | История миграций | таблица EF Core | `identity."__EFMigrationsHistory"` | применённые миграции модуля |
 
 `UserProfile` ([UserProfile.cs](../Application/Users/Profiles/UserProfile.cs)) и
@@ -139,7 +142,15 @@ erDiagram
 | `identity.user_logins` | внешние входы; не используются | `PK_user_logins (login_provider, provider_key)` | `FK_user_logins_users_user_id` → `users` (CASCADE) | `IX_user_logins_user_id` |
 | `identity.user_tokens` | токены внешних провайдеров; не используются | `PK_user_tokens (user_id, login_provider, name)` | `FK_user_tokens_users_user_id` → `users` (CASCADE) | — |
 | `identity.sessions` | серверные сессии; хранят только хеш токена | `PK_sessions (id)` | `fk_sessions_users_user_id` → `users` (CASCADE) | `ux_sessions_token_hash` (UNIQUE), `IX_sessions_user_id`, `ck_sessions_expires_after_created`, `ck_sessions_revoked_after_created` |
+| `identity.setup_completion` | отметка завершения настройки | `completed` | — | `CHECK (completed)` допускает только `TRUE` |
 | `identity."__EFMigrationsHistory"` | история применённых миграций EF Core | ключ EF Core по идентификатору миграции | — | создаётся и ведётся EF Core |
+
+### `identity.setup_completion`
+
+Таблица содержит не более одной строки. Единственная колонка `completed`
+имеет тип `boolean`, первичный ключ запрещает `NULL` и повторы, ограничение
+проверки исключает `FALSE`. Таблица не связана с пользователями внешним ключом.
+При удалении пользователя отметка сохраняется. Секрет в БД не передаётся.
 
 ### `identity.users`
 
@@ -365,7 +376,7 @@ snake_case выполнено только для колонок и таблиц
 
 | Сценарий | Транзакция и блокировки | Условие фиксации | Откат и очистка контекста |
 |---|---|---|---|
-| `Setup` | `InitialSetupService`: явная EF-транзакция; `LOCK TABLE identity.users IN EXCLUSIVE MODE`; затем `AnyAsync`; `UserManager.CreateAsync`; поиск роли `Admin` по `normalized_name` с `FOR SHARE`; `AddToRoleAsync`; `SaveChangesAsync` | только после того, как `UserAccountWriter` вернул созданного пользователя (пользователь и роль записаны) | при выходе без commit транзакция освобождается с откатом; если запись уже началась (`ContinueSetupAsync`), `finally` при `!committed` вызывает `ChangeTracker.Clear()`. `SetupAlreadyInitialized` и доменный отказ профиля до записи контекст не меняют |
+| `Setup` | `InitialSetupService`: проверка секрета до транзакции, `LOCK TABLE identity.users IN EXCLUSIVE MODE`; условная вставка `identity.setup_completion`, `UserManager.CreateAsync`; поиск роли `Admin` по `normalized_name` с `FOR SHARE`; `AddToRoleAsync`; `SaveChangesAsync` | только после того, как `UserAccountWriter` вернул созданного пользователя (пользователь и роль записаны) | при выходе без commit транзакция освобождается с откатом; если запись уже началась (`ContinueSetupAsync`), `finally` при `!committed` вызывает `ChangeTracker.Clear()`. `SetupAlreadyInitialized` и доменный отказ профиля до записи контекст не меняют |
 | `Register` | `UserRegistrationService.RegisterAsync`: явная EF-транзакция; `AnyAsync` по `identity.users`; при наличии пользователей — `UserAccountWriter` с `FOR SHARE` на целевой роли; табличной блокировки нет | только после успешного `UserAccountWriter` (пользователь и роль) и `SaveChangesAsync` | при любом выходе без commit — откат; в `CreateAndCommitAsync` `finally` при `!committed` вызывает `ChangeTracker.Clear()`. `SetupRequired` возвращается до записи |
 | `CreateUser` | до транзакции: `AuthorizationDecorator` (личность + `Users.Create`), валидация и handler (при `Role == Admin` — `Users.CreateAdmin`, бизнес-`Forbidden` без вызова порта); затем `UserRegistrationService.CreateAsAdministratorAsync`: явная EF-транзакция; `SELECT is_active ... FROM identity.users WHERE id = @id FOR UPDATE`; затем `SELECT r.name ... user_roles JOIN roles ... FOR SHARE OF ur, r`; при успехе — тот же `UserAccountWriter` с `FOR SHARE` на целевой роли | только после успешной проверки полномочий, записи пользователя и роли | как в `Register`; бизнес-`Forbidden` транзакционной проверки возвращается до начала записи и контекст не очищает; отказы конвейера и условный `Forbidden` handler-а происходят до вызова порта и БД не затрагивают |
 | `Login` (выпуск сессии) | `SessionIssuer.IssueAsync`: токен, хеш и `Session.Create` до транзакции; затем явная EF-транзакция; `SELECT security_stamp ... WHERE id = @id AND is_active FOR SHARE`; `AddAsync`; `SaveChangesAsync`; `CommitAsync` | только после успешного `CommitAsync`; `Issued` возвращается после commit | при отказе/отмене/сбое до commit транзакция откатывается; `finally` при `!committed` вызывает `DetachPreparedSession(session)` и отсоединяет только эту сессию (`EntityState.Detached`), `ChangeTracker.Clear()` не вызывается |
@@ -420,7 +431,10 @@ snake_case выполнено только для колонок и таблиц
   строке вызывающего и `FOR SHARE OF ur, r` на его назначениях и ролях.
 - **Табличная блокировка `Setup`.** `LOCK TABLE identity.users IN EXCLUSIVE MODE`
   сериализует параллельные `Setup`: второй вызов ждёт завершения первого и
-  после освобождения блокировки видит созданного администратора. Обычные
+  после освобождения блокировки учитывает результат первой транзакции.
+  `INSERT … SELECT TRUE WHERE NOT EXISTS … ON CONFLICT DO NOTHING`
+  вставляет отметку только при отсутствии пользователей и предыдущей отметки.
+  Откат снимает отметку вместе с остальными изменениями. Обычные
   `SELECT` (включая проверку `AnyAsync` в `Register`) эта блокировка не
   блокирует, поэтому `Register`, увидев пустую таблицу, возвращает
   `SetupRequired`; создать первую запись он не может. `INSERT`/`UPDATE`/`DELETE`
@@ -432,8 +446,9 @@ snake_case выполнено только для колонок и таблиц
 |---|---|---|---|
 | `20261221204203_InitialIdentity` (`_20261221204203_InitialIdentity`) | [20261221204203_InitialIdentity.cs](../Infrastructure/Persistence/Migrations/20261221204203_InitialIdentity.cs) | создаёт схему `identity`; таблицы `roles`, `users`, `role_claims`, `sessions`, `user_claims`, `user_logins`, `user_roles`, `user_tokens`; первичные и внешние ключи, CHECK-ограничения сессий, уникальные индексы и `IX_*`; засевает роли `Admin` и `User` | `Down` удаляет таблицы в порядке зависимостей |
 | `20261223165421_AddUserProfileFields` (`_20261223165421_AddUserProfileFields`) | [20261223165421_AddUserProfileFields.cs](../Infrastructure/Persistence/Migrations/20261223165421_AddUserProfileFields.cs) | аддитивно добавляет в `identity.users` колонки `first_name` (`varchar(100) NOT NULL DEFAULT ''`), `last_name` (`varchar(100) NOT NULL DEFAULT ''`) и `patronymic` (`varchar(100) NULL`) | `Down` удаляет эти три колонки |
+| `20261227210000_AddSetupCompletion` | [20261227210000_AddSetupCompletion.cs](../Infrastructure/Persistence/Migrations/20261227210000_AddSetupCompletion.cs) | создаёт `identity.setup_completion`, добавляет отметку при наличии хотя бы одного пользователя | `Down` удаляет таблицу вместе с отметкой |
 
-- Обе миграции — EF Core; история хранится в
+- История миграций EF Core хранится в
   `identity."__EFMigrationsHistory"`. Применение выполняет
   `Database.MigrateAsync` (в интеграционных тестах — на отдельной базе на
   тест). `EnsureCreated` не используется.
@@ -449,5 +464,6 @@ snake_case выполнено только для колонок и таблиц
   [IdentityDbContextFactory.cs](../Infrastructure/Persistence/IdentityDbContextFactory.cs)
   с фиктивной строкой подключения, не содержащей реальных секретов; в
   runtime и DI фабрика не участвует.
-- Изменение схемы БД и миграций — отдельное архитектурное решение; в рамках
-  задачи документирования эти файлы не изменялись.
+- При обновлении остановите предыдущие экземпляры приложения до миграции.
+  После отката схемы или восстановления старой копии проверьте состояние
+  пользователей и не используйте ранее выданный секрет повторно.

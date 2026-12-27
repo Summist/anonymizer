@@ -1,8 +1,13 @@
 # Статус
 
-**Обновлено:** 2026-12-27
-**Ветка:** `refactor/T-0011-anonymization-architecture`, созданная от `main`
-после слияния T-0006 и T-0010; изменения T-0011 находятся в рабочем дереве.
+**Обновлено:** 2026-12-28
+**Ветка:** `feature/identity-one-time-setup-secret` от `main`.
+
+**Первичная настройка Identity.** Для создания первого администратора через
+`SetupCommand` нужен одноразовый секрет. Миграция `AddSetupCompletion`
+закрывает повторную настройку для баз с пользователями. В новой базе
+отметка фиксируется вместе с первым администратором.
+[Настройка секрета](../src/Modules/Identity/Identity/README.md#одноразовый-секрет-первичной-настройки).
 
 В решении 11 проектов, включая Identity и Anonymization. Хост пока
 предоставляет только проверки доступности. [Схема зависимостей](../README.md#архитектура).
@@ -41,6 +46,14 @@ HTTP-слой (эндпоинты, `SessionAuthenticationHandler`, cookie, CSRF,
 ## Что работает
 
 ### Платформа, сборка и тесты
+
+**Проверка одноразовой настройки Identity 28.12.2026**
+
+- `pwsh ./scripts/check.ps1 -Quick` — форматирование изменённых файлов,
+  сборка без предупреждений и ошибок, 1133 быстрых теста прошли.
+- `dotnet test src/Anonymizer.slnx --no-build -v:q` — 1251 тест прошёл
+  без пропусков. Из них 115 в BuildingBlocks, 620 в Identity,
+  398 в Anonymization и 118 интеграционных.
 
 **Проверка решения после T-0006, до T-0010**
 
@@ -380,16 +393,16 @@ T-0010 сохранил оконный путь: строки длиннее 250
     base64url; SHA-256 в нижнем hex.
 - `Infrastructure/Passwords`: `PasswordVerifier`,
   `DummyPasswordHash`/`DummyPasswordHashCache` — без изменений.
-- `Infrastructure/Persistence`: `IdentityDbContext`, конфигурации и обе
-  миграции без изменений; репозитории и тонкая `IdentityUnitOfWork` без
-  изменений.
+- `Infrastructure/Persistence` содержит миграцию `AddSetupCompletion`.
+  Служебная таблица принадлежит Identity и не требует отдельной сущности EF.
 - `Infrastructure/Registration`: `UserRegistrationService` —
   `RegisterAsync` и `CreateAsAdministratorAsync`. Транзакционная проверка
   `LockAndCheckAdministratorAsync` сохранена: `SELECT is_active ... FOR
   UPDATE` по вызывающему, затем `SELECT r.name ... JOIN ... FOR SHARE OF ur,
   r`; требуются активность и ровно одна роль с точным именем `Admin`, иначе
-  бизнес-`Forbidden` без записи. `UserAccountWriter`, `InitialSetupService`
-  без изменений.
+  бизнес-`Forbidden` без записи.
+- `Infrastructure/Setup/InitialSetupService` проверяет секрет до транзакции.
+  Под блокировкой `identity.users` он ставит отметку и вызывает `UserAccountWriter`.
 - `Infrastructure/DependencyInjection/AddIdentityModule`:
   - прежние регистрации `IdentityDbContext`, `AddIdentityCore<User>` с
     `PasswordPolicy`/`UsernameRules`, роли и EF stores, порты, hosted-сервисы
@@ -441,7 +454,7 @@ T-0010 сохранил оконный путь: строки длиннее 250
   таблицы `projects.*`, `IProjectPermissionChecker`,
   `IDocumentPermissionChecker`, `[RequireProjectPermission]`,
   `[RequireDocumentPermission]` и Worker-проверки — только план в
-  [AUTHORIZATION.md](AUTHORIZATION.md). Новых миграций и таблиц нет.
+  [AUTHORIZATION.md](AUTHORIZATION.md). Миграций и таблиц ресурсной модели нет.
 - Нет производственных сценариев `Users.Read`, `Users.Deactivate`,
   `Users.Activate`, `Users.ChangeRole`, `Sessions.RevokeOthers`: пять
   permissions зарезервированы, команд/атрибутов/проверок для них нет.
