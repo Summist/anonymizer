@@ -7,7 +7,7 @@
 `SetupCommand` нужен одноразовый секрет. Миграция `AddSetupCompletion`
 закрывает повторную настройку для баз с пользователями. В новой базе
 отметка фиксируется вместе с первым администратором.
-[Настройка секрета](../src/Modules/Identity/Identity/README.md#одноразовый-секрет-первичной-настройки).
+[Настройка секрета](../src/Modules/Identity/README.md#одноразовый-секрет-первичной-настройки).
 
 В решении 11 проектов, включая Identity и Anonymization. Хост пока
 предоставляет только проверки доступности. [Схема зависимостей](../README.md#архитектура).
@@ -132,7 +132,7 @@ DI-, авторизационные, сквозные оконные тесты,
 - В решении четыре тестовых проекта и два стенда замеров. Оба используют
   BenchmarkDotNet 0.16.0-preview.2 из `main` с поддержкой .NET 11.
 - Подробности по тестам — в [TESTING.md](TESTING.md),
-  [docs модуля Identity](../src/Modules/Identity/Identity/docs/TESTING.md) и
+  [docs модуля Identity](../src/Modules/Identity/docs/TESTING.md) и
   [docs/AUTHORIZATION.md](AUTHORIZATION.md).
 
 ### Обработка текста
@@ -353,7 +353,7 @@ T-0010 сохранил оконный путь: строки длиннее 250
 - `Register`, `CreateUser` и `Setup` используют общие правила
   (`UserAccountInput`, `UserCreationValidator<TCommand>`), общий
   `UserProfileMapper` и `IUserRegistrationService`. Подробности — в
-  [USE-CASES.md модуля](../src/Modules/Identity/Identity/docs/USE-CASES.md).
+  [USE-CASES.md модуля](../src/Modules/Identity/docs/USE-CASES.md).
 
 ### Identity: Infrastructure
 
@@ -421,13 +421,13 @@ T-0010 сохранил оконный путь: строки длиннее 250
   [общая модель](AUTHORIZATION.md) с матрицами прав, схемой хранения,
   порядком фоновых проверок и открытым вопросом о `Restore__Scope`,
   реализованную и будущую, — будущая ресурсная модель и `Restore__Scope`),
-  [Identity docs/AUTHORIZATION.md](../src/Modules/Identity/Identity/docs/AUTHORIZATION.md)
+  [Identity docs/AUTHORIZATION.md](../src/Modules/Identity/docs/AUTHORIZATION.md)
   (фактическая реализация Identity).
 - Актуализированы `AGENTS.md`, `docs/CONVENTIONS.md`,
   `docs/ARCHITECTURE.md`, `docs/TESTING.md`, `docs/CODE-MAP.md`,
   `docs/GLOSSARY.md`, `docs/README.md`, `docs/DEVOPS.md` (примечание о
   `Restore__Scope`), `src/BuildingBlocks/README.md`,
-  `src/Modules/Identity/Identity/README.md`, `src/tests/README.md` и
+  `src/Modules/Identity/README.md`, `src/tests/README.md` и
   документация Identity (`ARCHITECTURE`, `AUTHENTICATION`, `USE-CASES`,
   `DATA-MODEL`, `CLASS-MAP`, `TESTING`). В [ADR-0000](decisions/ADR-0000-current-solution.md),
   [ADR-0002](decisions/ADR-0002-identity-local-auth.md) и

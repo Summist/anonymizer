@@ -403,7 +403,7 @@ ADR.
 
 - [docs/AUTHORIZATION.md](../AUTHORIZATION.md) — общая модель, матрицы,
   будущая ресурсная модель, диаграммы и примеры.
-- [Identity docs/AUTHORIZATION.md](../../src/Modules/Identity/Identity/docs/AUTHORIZATION.md)
+- [Identity docs/AUTHORIZATION.md](../../src/Modules/Identity/docs/AUTHORIZATION.md)
   — фактическая реализация системной авторизации в Identity.
 - [ADR-0000](ADR-0000-current-solution.md),
   [ADR-0002](ADR-0002-identity-local-auth.md),

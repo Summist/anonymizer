@@ -1,7 +1,7 @@
 # Карта кода
 
 > Реализованы [Anonymization](../src/Modules/Anonymization/README.md)
-> и [Identity](../src/Modules/Identity/Identity/README.md). Общий конвейер
+> и [Identity](../src/Modules/Identity/README.md). Общий конвейер
 > авторизации и валидации подключён к Identity и `Anonymization.ScanText`;
 > для `ScanText` нужны зарегистрированные детекторы и `IPermissionChecker`.
 > Доступ к ресурсам описан в
@@ -14,8 +14,8 @@
 > [ADR-0006](decisions/ADR-0006-anonymization-application-pipeline.md).
 > Детали Anonymization — [README модуля](../src/Modules/Anonymization/README.md)
 > и [docs модуля](../src/Modules/Anonymization/Anonymization/docs/ARCHITECTURE.md);
-> детали Identity — [README модуля](../src/Modules/Identity/Identity/README.md)
-> и [docs модуля](../src/Modules/Identity/Identity/docs/ARCHITECTURE.md).
+> детали Identity — [README модуля](../src/Modules/Identity/README.md)
+> и [docs модуля](../src/Modules/Identity/docs/ARCHITECTURE.md).
 
 ## Текущее дерево
 
@@ -147,15 +147,15 @@ Anonymization; локальные `ScanTextResult`, `ValidationFailed` и `Field
 
 Для авторизации и управления пользователями используйте следующий маршрут.
 
-1. [README модуля Identity](../src/Modules/Identity/Identity/README.md) —
+1. [README модуля Identity](../src/Modules/Identity/README.md) —
    навигация по модулю, затем подробные документы:
-   [ARCHITECTURE](../src/Modules/Identity/Identity/docs/ARCHITECTURE.md),
-   [USE-CASES](../src/Modules/Identity/Identity/docs/USE-CASES.md),
-   [AUTHENTICATION](../src/Modules/Identity/Identity/docs/AUTHENTICATION.md),
-   [AUTHORIZATION](../src/Modules/Identity/Identity/docs/AUTHORIZATION.md),
-   [DATA-MODEL](../src/Modules/Identity/Identity/docs/DATA-MODEL.md),
-   [CLASS-MAP](../src/Modules/Identity/Identity/docs/CLASS-MAP.md),
-   [TESTING](../src/Modules/Identity/Identity/docs/TESTING.md).
+   [ARCHITECTURE](../src/Modules/Identity/docs/ARCHITECTURE.md),
+   [USE-CASES](../src/Modules/Identity/docs/USE-CASES.md),
+   [AUTHENTICATION](../src/Modules/Identity/docs/AUTHENTICATION.md),
+   [AUTHORIZATION](../src/Modules/Identity/docs/AUTHORIZATION.md),
+   [DATA-MODEL](../src/Modules/Identity/docs/DATA-MODEL.md),
+   [CLASS-MAP](../src/Modules/Identity/docs/CLASS-MAP.md),
+   [TESTING](../src/Modules/Identity/docs/TESTING.md).
 2. [AUTHORIZATION.md](AUTHORIZATION.md) — общая модель авторизации:
    системные роли/perms, будущая ресурсная модель, диаграммы, кеширование,
    `Restore__Scope`.
@@ -385,27 +385,27 @@ HTTP-маппинга `PipelineError` нет. `SessionIssuer`/`SessionValidator`
 | Какие DTO и доменные типы использует `ScanText`, есть ли БД? | [DATA-MODEL.md](../src/Modules/Anonymization/Anonymization/docs/DATA-MODEL.md), `Domain/`, `ScannedTextDto.cs`, `FindingDto.cs` |
 | Где находятся реализация окон T-0010 и оптимизации без упаковки? | `WindowScanner.cs`, `IWindowDetector.cs`, `WindowFindings.cs`, `FindingNormalizer.cs`, `SourceText.ValidateRangeCore`, `Finding.TryCreate`; [TESTING.md модуля](../src/Modules/Anonymization/Anonymization/docs/TESTING.md) |
 | Что проверяют тесты Anonymization и какие числа являются историческими? | [TESTING.md модуля](../src/Modules/Anonymization/Anonymization/docs/TESTING.md), [src/tests/README.md](../src/tests/README.md), [docs/TESTING.md](TESTING.md) |
-| Как устроен модуль Identity по слоям и зависимостям? | [docs/ARCHITECTURE.md](../src/Modules/Identity/Identity/docs/ARCHITECTURE.md), `Application/Abstractions/`, `Infrastructure/` |
-| Что реализовано и что вне рамок? | [STATUS.md](STATUS.md), [README модуля](../src/Modules/Identity/Identity/README.md), [docs/USE-CASES.md](../src/Modules/Identity/Identity/docs/USE-CASES.md) |
-| Как устроена системная авторизация и permissions? | [AUTHORIZATION.md](AUTHORIZATION.md), [Identity docs/AUTHORIZATION.md](../src/Modules/Identity/Identity/docs/AUTHORIZATION.md), [ADR-0005](decisions/ADR-0005-authorization-and-permissions.md) |
-| Где посмотреть системные роли и разрешения? | [Матрица Identity](../src/Modules/Identity/Identity/docs/AUTHORIZATION.md#разрешения), `IdentityPermissions.cs`, `RolePermissions.cs` |
-| Как добавить команду или запрос и объявить доступ? | [Добавление сценария](../src/Modules/Identity/Identity/docs/AUTHORIZATION.md#добавление-сценария), [конвейер](../src/BuildingBlocks/README.md) |
-| Где проверяется право на создание администратора? | [Создание пользователя](../src/Modules/Identity/Identity/docs/AUTHORIZATION.md#создание-пользователя), `CreateUserCommandHandler.cs` |
+| Как устроен модуль Identity по слоям и зависимостям? | [docs/ARCHITECTURE.md](../src/Modules/Identity/docs/ARCHITECTURE.md), `Application/Abstractions/`, `Infrastructure/` |
+| Что реализовано и что вне рамок? | [STATUS.md](STATUS.md), [README модуля](../src/Modules/Identity/README.md), [docs/USE-CASES.md](../src/Modules/Identity/docs/USE-CASES.md) |
+| Как устроена системная авторизация и permissions? | [AUTHORIZATION.md](AUTHORIZATION.md), [Identity docs/AUTHORIZATION.md](../src/Modules/Identity/docs/AUTHORIZATION.md), [ADR-0005](decisions/ADR-0005-authorization-and-permissions.md) |
+| Где посмотреть системные роли и разрешения? | [Матрица Identity](../src/Modules/Identity/docs/AUTHORIZATION.md#разрешения), `IdentityPermissions.cs`, `RolePermissions.cs` |
+| Как добавить команду или запрос и объявить доступ? | [Добавление сценария](../src/Modules/Identity/docs/AUTHORIZATION.md#добавление-сценария), [конвейер](../src/BuildingBlocks/README.md) |
+| Где проверяется право на создание администратора? | [Создание пользователя](../src/Modules/Identity/docs/AUTHORIZATION.md#создание-пользователя), `CreateUserCommandHandler.cs` |
 | Почему `ValidationFailed` не входит в `LoginResult`/`SetupResult`/`RegisterResult`/`CreateUserResult`, и где `Unauthenticated`/`Forbidden`? | [ADR-0004](decisions/ADR-0004-cqrs-validation-pipeline.md), [ADR-0005](decisions/ADR-0005-authorization-and-permissions.md), `BuildingBlocks/Pipeline/Decorators/`, `Results/PipelineError.cs` |
-| Как устроены правила email, username, ФИО и пароля? | `Domain/Users/`, [docs/USE-CASES.md](../src/Modules/Identity/Identity/docs/USE-CASES.md), тесты `UserRulesTests`, `PersonNameRulesTests` |
-| Почему создание и вход проверяют длину пароля по-разному? | `Domain/Users/PasswordPolicy.cs`, [AUTHENTICATION.md](../src/Modules/Identity/Identity/docs/AUTHENTICATION.md), актуализация в [ADR-0002](decisions/ADR-0002-identity-local-auth.md) |
+| Как устроены правила email, username, ФИО и пароля? | `Domain/Users/`, [docs/USE-CASES.md](../src/Modules/Identity/docs/USE-CASES.md), тесты `UserRulesTests`, `PersonNameRulesTests` |
+| Почему создание и вход проверяют длину пароля по-разному? | `Domain/Users/PasswordPolicy.cs`, [AUTHENTICATION.md](../src/Modules/Identity/docs/AUTHENTICATION.md), актуализация в [ADR-0002](decisions/ADR-0002-identity-local-auth.md) |
 | Почему сохранённый профиль проверяется в одном месте? | `Application/Users/Profiles/UserProfileMapper.cs` (`Map`, `MapCreated`) |
 | Где `IIdentityUnitOfWork` и как сохраняется сессия? | `Application/Abstractions/Persistence/IIdentityUnitOfWork.cs`, `Infrastructure/Sessions/SessionIssuer.cs`, `Infrastructure/Persistence/IdentityUnitOfWork.cs` |
-| Как выпускается, проверяется и отзывается сессия? | `Infrastructure/Sessions/` (`SessionIssuer`, `SessionValidator`, `SessionTokenService`), `Domain/Sessions/Session.cs`, `ISessionRepository`; [AUTHENTICATION.md](../src/Modules/Identity/Identity/docs/AUTHENTICATION.md) |
-| Откуда берётся текущий пользователь, роль и claims? | `Infrastructure/Authentication/CurrentUser.cs`, `IdentityClaimTypes.cs`, `Application/Abstractions/Authentication/ICurrentUser.cs`; [AUTHENTICATION.md](../src/Modules/Identity/Identity/docs/AUTHENTICATION.md), [AUTHORIZATION.md](../src/Modules/Identity/Identity/docs/AUTHORIZATION.md) |
-| Где реализован `IPermissionChecker` и как проверяются разрешения? | `Infrastructure/Authorization/PermissionChecker.cs`, `Application/Authorization/RolePermissions.cs`; [Identity docs/AUTHORIZATION.md](../src/Modules/Identity/Identity/docs/AUTHORIZATION.md) |
+| Как выпускается, проверяется и отзывается сессия? | `Infrastructure/Sessions/` (`SessionIssuer`, `SessionValidator`, `SessionTokenService`), `Domain/Sessions/Session.cs`, `ISessionRepository`; [AUTHENTICATION.md](../src/Modules/Identity/docs/AUTHENTICATION.md) |
+| Откуда берётся текущий пользователь, роль и claims? | `Infrastructure/Authentication/CurrentUser.cs`, `IdentityClaimTypes.cs`, `Application/Abstractions/Authentication/ICurrentUser.cs`; [AUTHENTICATION.md](../src/Modules/Identity/docs/AUTHENTICATION.md), [AUTHORIZATION.md](../src/Modules/Identity/docs/AUTHORIZATION.md) |
+| Где реализован `IPermissionChecker` и как проверяются разрешения? | `Infrastructure/Authorization/PermissionChecker.cs`, `Application/Authorization/RolePermissions.cs`; [Identity docs/AUTHORIZATION.md](../src/Modules/Identity/docs/AUTHORIZATION.md) |
 | Как работают регистрация, административное создание и проверка ролей? | `Application/Features/Register/`, `Application/Features/CreateUser/`, `Application/Abstractions/Services/IUserRegistrationService.cs`, `Infrastructure/Registration/`, `Domain/Roles/UserRoleExtensions.cs` |
 | Где выполняются первичная настройка, запись и откат? | `Infrastructure/Setup/InitialSetupService.cs`, `Infrastructure/Registration/UserAccountWriter.cs`, `src/tests/Anonymizer.Integration.Tests/Identity/` |
 | Где проверяют полномочия во время записи и повторные попытки после отката? | `Infrastructure/Registration/UserRegistrationService.cs` (`LockAndCheckAdministratorAsync`), `IdentityRegistrationEdgeCaseTests.cs`, `IdentityAuthorizationTests.cs` |
-| Как проверены авторизация, сессии, гонки и откаты на PostgreSQL? | `IdentityAuthorizationTests.cs`, `IdentityAuthenticationTests.cs`, `SessionIssuerTests.cs`, `SessionValidatorTests.cs`, `IdentityPersistenceTests.cs`; [docs/TESTING.md](../src/Modules/Identity/Identity/docs/TESTING.md) |
+| Как проверены авторизация, сессии, гонки и откаты на PostgreSQL? | `IdentityAuthorizationTests.cs`, `IdentityAuthenticationTests.cs`, `SessionIssuerTests.cs`, `SessionValidatorTests.cs`, `IdentityPersistenceTests.cs`; [docs/TESTING.md](../src/Modules/Identity/docs/TESTING.md) |
 | Почему реализации `PersonNameRules` выбраны именно такие и как их мерили? | `src/benchmarks/Anonymizer.Identity.Benchmarks/` и его [README](../src/benchmarks/Anonymizer.Identity.Benchmarks/README.md) |
-| Где таблицы, миграции и жизненный цикл сессии? | `Infrastructure/Persistence/`, [DATA-MODEL.md](../src/Modules/Identity/Identity/docs/DATA-MODEL.md) |
-| Где карта типов и соответствие портов реализациям? | [CLASS-MAP.md](../src/Modules/Identity/Identity/docs/CLASS-MAP.md) |
+| Где таблицы, миграции и жизненный цикл сессии? | `Infrastructure/Persistence/`, [DATA-MODEL.md](../src/Modules/Identity/docs/DATA-MODEL.md) |
+| Где карта типов и соответствие портов реализациям? | [CLASS-MAP.md](../src/Modules/Identity/docs/CLASS-MAP.md) |
 | Как запустить проверки? | `docs/TESTING.md`, `src/tests/README.md` |
 | Почему принято то или иное решение? | `docs/decisions/` (включая [ADR-0005](decisions/ADR-0005-authorization-and-permissions.md)) |
 | Что сейчас в работе и что изменилось? | [STATUS.md](STATUS.md) |

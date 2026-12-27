@@ -4,14 +4,14 @@
 слои и допустимые зависимости, CQRS-конвейер, работу с репозиториями и
 единицей работы, транзакционные границы и способ чтения типизированных
 результатов. Общие правила репозитория — в
-[CONVENTIONS.md](../../../../../docs/CONVENTIONS.md) и
-[ADR-0004](../../../../../docs/decisions/ADR-0004-cqrs-validation-pipeline.md);
+[CONVENTIONS.md](../../../../docs/CONVENTIONS.md) и
+[ADR-0004](../../../../docs/decisions/ADR-0004-cqrs-validation-pipeline.md);
 принятые решения по Identity — в
-[ADR-0002](../../../../../docs/decisions/ADR-0002-identity-local-auth.md) и
-[ADR-0005](../../../../../docs/decisions/ADR-0005-authorization-and-permissions.md);
+[ADR-0002](../../../../docs/decisions/ADR-0002-identity-local-auth.md) и
+[ADR-0005](../../../../docs/decisions/ADR-0005-authorization-and-permissions.md);
 системная авторизация Identity описана в [AUTHORIZATION.md](AUTHORIZATION.md),
 общая модель и будущая ресурсная модель — в
-[docs/AUTHORIZATION.md](../../../../../docs/AUTHORIZATION.md).
+[docs/AUTHORIZATION.md](../../../../docs/AUTHORIZATION.md).
 
 Модуль — набор каталогов внутри одного проекта `Anonymizer.Identity.csproj`.
 Отдельного проекта слоя `Presentation`, публичного `Anonymizer.Identity.Contracts`
@@ -497,7 +497,7 @@ sequenceDiagram
 
 Подробное фактическое описание — в [AUTHORIZATION.md](AUTHORIZATION.md);
 общая модель — в
-[docs/AUTHORIZATION.md](../../../../../docs/AUTHORIZATION.md). Кратко:
+[docs/AUTHORIZATION.md](../../../../docs/AUTHORIZATION.md). Кратко:
 
 - `Application/Authorization`: `IdentityPermissions` (7 констант: 2
   используются, 5 зарезервированы) и `RolePermissions` (неизменяемая карта

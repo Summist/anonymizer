@@ -312,7 +312,7 @@ keyed-сокрытии handler-ов и `Application` без FluentValidation с�
 production-реализаций, относятся к предыдущему срезу; ниже — фактическое
 состояние ветки T-0006. Полная картина — в
 [ADR-0002](ADR-0002-identity-local-auth.md) и
-[документации модуля Identity](../../src/Modules/Identity/Identity/README.md).
+[документации модуля Identity](../../src/Modules/Identity/README.md).
 
 ### Контракты и состав Application
 
@@ -402,7 +402,7 @@ production-реализаций, относятся к предыдущему с
   проверено тестом без PostgreSQL. Тестовая подмена портов после
   `AddIdentityModule` (последняя регистрация побеждает) работает и
   проверена сквозным тестом реального конвейера входа с фейками. Подробно —
-  в [TESTING.md](../../src/Modules/Identity/Identity/docs/TESTING.md).
+  в [TESTING.md](../../src/Modules/Identity/docs/TESTING.md).
 
 ### Последствия
 
@@ -418,7 +418,7 @@ production-реализаций, относятся к предыдущему с
   `Presentation` не реализованы; `Web.Api` модуль не подключает. План по
   http-границе и смене пароля — в
   [ADR-0002](ADR-0002-identity-local-auth.md) и
-  [AUTHENTICATION.md](../../src/Modules/Identity/Identity/docs/AUTHENTICATION.md).
+  [AUTHENTICATION.md](../../src/Modules/Identity/docs/AUTHENTICATION.md).
 
 ## Дополнение от 2026-12-27 (T-0006): `PipelineError` и `AuthorizationDecorator`
 

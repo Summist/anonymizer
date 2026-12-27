@@ -53,7 +53,7 @@
 завершения возвращает `SetupRequired`.
 
 **Входные данные.** `SetupCommand` (файл
-[SetupCommand.cs](../Application/Features/Setup/SetupCommand.cs)):
+[SetupCommand.cs](../Identity/Application/Features/Setup/SetupCommand.cs)):
 `SetupCommand(string? email, string? username, string? password, string? firstName, string? lastName, string? patronymic = null, string? setupSecret = null)`.
 Профиль нормализует `UserAccountInput`. Секрет передаётся без изменений,
 не входит в `ToString()` и требуется для успеха. Роль всегда `Admin`.
@@ -239,21 +239,21 @@ sequenceDiagram
 
 **Исходники и тесты.**
 
-- Исходники: [SetupCommand.cs](../Application/Features/Setup/SetupCommand.cs),
-  [SetupCommandHandler.cs](../Application/Features/Setup/SetupCommandHandler.cs),
-  [SetupCommandValidator.cs](../Application/Features/Setup/SetupCommandValidator.cs),
-  [IInitialSetupService.cs](../Application/Abstractions/Services/IInitialSetupService.cs),
-  [InitialSetupService.cs](../Infrastructure/Setup/InitialSetupService.cs),
-  [UserAccountWriter.cs](../Infrastructure/Registration/UserAccountWriter.cs),
-  [UserProfileMapper.cs](../Application/Users/Profiles/UserProfileMapper.cs).
-- Unit-тесты: [SetupCommandTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/Setup/SetupCommandTests.cs),
-  [SetupCommandValidatorTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/Setup/SetupCommandValidatorTests.cs),
-  [SetupValidationTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/Setup/SetupValidationTests.cs),
-  [SetupCommandHandlerTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/Setup/SetupCommandHandlerTests.cs),
-  [IdentityServiceCollectionExtensionsTests.cs](../../../../tests/Anonymizer.Identity.Tests/Infrastructure/DependencyInjection/IdentityServiceCollectionExtensionsTests.cs).
-- Интеграционные тесты: [IdentityInitialSetupTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/IdentityInitialSetupTests.cs)
+- Исходники: [SetupCommand.cs](../Identity/Application/Features/Setup/SetupCommand.cs),
+  [SetupCommandHandler.cs](../Identity/Application/Features/Setup/SetupCommandHandler.cs),
+  [SetupCommandValidator.cs](../Identity/Application/Features/Setup/SetupCommandValidator.cs),
+  [IInitialSetupService.cs](../Identity/Application/Abstractions/Services/IInitialSetupService.cs),
+  [InitialSetupService.cs](../Identity/Infrastructure/Setup/InitialSetupService.cs),
+  [UserAccountWriter.cs](../Identity/Infrastructure/Registration/UserAccountWriter.cs),
+  [UserProfileMapper.cs](../Identity/Application/Users/Profiles/UserProfileMapper.cs).
+- Unit-тесты: [SetupCommandTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Features/Setup/SetupCommandTests.cs),
+  [SetupCommandValidatorTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Features/Setup/SetupCommandValidatorTests.cs),
+  [SetupValidationTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Features/Setup/SetupValidationTests.cs),
+  [SetupCommandHandlerTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Features/Setup/SetupCommandHandlerTests.cs),
+  [IdentityServiceCollectionExtensionsTests.cs](../../../tests/Anonymizer.Identity.Tests/Infrastructure/DependencyInjection/IdentityServiceCollectionExtensionsTests.cs).
+- Интеграционные тесты: [IdentityInitialSetupTests.cs](../../../tests/Anonymizer.Integration.Tests/Identity/IdentityInitialSetupTests.cs)
   (создание, повтор, отсутствие и регистр роли, гонка, публичный конвейер),
-  [IdentityRegistrationEdgeCaseTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/IdentityRegistrationEdgeCaseTests.cs)
+  [IdentityRegistrationEdgeCaseTests.cs](../../../tests/Anonymizer.Integration.Tests/Identity/IdentityRegistrationEdgeCaseTests.cs)
   (отмена после вставки и повтор).
 
 ### Register — самостоятельная регистрация
@@ -264,7 +264,7 @@ sequenceDiagram
 `ICurrentUser` не используется. Сессия и автоматический вход не создаются.
 
 **Входные данные.** `RegisterCommand` (файл
-[RegisterCommand.cs](../Application/Features/Register/RegisterCommand.cs)):
+[RegisterCommand.cs](../Identity/Application/Features/Register/RegisterCommand.cs)):
 `RegisterCommand(string? email, string? username, string? password, string? firstName, string? lastName, string? patronymic = null)`.
 Нормализация — как в `Setup`; роль отсутствует.
 
@@ -419,18 +419,18 @@ sequenceDiagram
 
 **Исходники и тесты.**
 
-- Исходники: [RegisterCommand.cs](../Application/Features/Register/RegisterCommand.cs),
-  [RegisterCommandHandler.cs](../Application/Features/Register/RegisterCommandHandler.cs),
-  [RegisterCommandValidator.cs](../Application/Features/Register/RegisterCommandValidator.cs),
-  [IUserRegistrationService.cs](../Application/Abstractions/Services/IUserRegistrationService.cs),
-  [UserRegistrationService.cs](../Infrastructure/Registration/UserRegistrationService.cs),
-  [UserAccountWriter.cs](../Infrastructure/Registration/UserAccountWriter.cs).
-- Unit-тесты: [RegisterCommandTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/Register/RegisterCommandTests.cs),
-  [RegisterCommandHandlerTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/Register/RegisterCommandHandlerTests.cs),
-  [RegistrationPipelineTests.cs](../../../../tests/Anonymizer.Identity.Tests/Infrastructure/DependencyInjection/RegistrationPipelineTests.cs).
-- Интеграционные тесты: [IdentityRegistrationTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/IdentityRegistrationTests.cs)
+- Исходники: [RegisterCommand.cs](../Identity/Application/Features/Register/RegisterCommand.cs),
+  [RegisterCommandHandler.cs](../Identity/Application/Features/Register/RegisterCommandHandler.cs),
+  [RegisterCommandValidator.cs](../Identity/Application/Features/Register/RegisterCommandValidator.cs),
+  [IUserRegistrationService.cs](../Identity/Application/Abstractions/Services/IUserRegistrationService.cs),
+  [UserRegistrationService.cs](../Identity/Infrastructure/Registration/UserRegistrationService.cs),
+  [UserAccountWriter.cs](../Identity/Infrastructure/Registration/UserAccountWriter.cs).
+- Unit-тесты: [RegisterCommandTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Features/Register/RegisterCommandTests.cs),
+  [RegisterCommandHandlerTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Features/Register/RegisterCommandHandlerTests.cs),
+  [RegistrationPipelineTests.cs](../../../tests/Anonymizer.Identity.Tests/Infrastructure/DependencyInjection/RegistrationPipelineTests.cs).
+- Интеграционные тесты: [IdentityRegistrationTests.cs](../../../tests/Anonymizer.Integration.Tests/Identity/IdentityRegistrationTests.cs)
   (порядок setup, успех, дубли, гонки, отсутствие роли),
-  [IdentityRegistrationEdgeCaseTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/IdentityRegistrationEdgeCaseTests.cs)
+  [IdentityRegistrationEdgeCaseTests.cs](../../../tests/Anonymizer.Integration.Tests/Identity/IdentityRegistrationEdgeCaseTests.cs)
   (неверный регистр роли, гонки `Register+CreateUser`, отмена после вставки).
 
 ### CreateUser — административное создание пользователя
@@ -445,7 +445,7 @@ handler при роли `Admin` требует `Users.CreateAdmin`. Активн
 выполнять `CreateUser`, если ему назначена роль `Admin`.
 
 **Входные данные.** `CreateUserCommand` (файл
-[CreateUserCommand.cs](../Application/Features/CreateUser/CreateUserCommand.cs)):
+[CreateUserCommand.cs](../Identity/Application/Features/CreateUser/CreateUserCommand.cs)):
 `CreateUserCommand(string? email, string? username, string? password, string? firstName, string? lastName, UserRole role, string? patronymic = null)`.
 `role` — значение `UserRole.Admin` или `UserRole.User`; допустимость
 проверяет валидатор через `UserRoleExtensions.TryGetRoleName`.
@@ -663,27 +663,27 @@ sequenceDiagram
 
 **Исходники и тесты.**
 
-- Исходники: [CreateUserCommand.cs](../Application/Features/CreateUser/CreateUserCommand.cs),
-  [CreateUserCommandHandler.cs](../Application/Features/CreateUser/CreateUserCommandHandler.cs),
-  [CreateUserCommandValidator.cs](../Application/Features/CreateUser/CreateUserCommandValidator.cs),
-  [UserRegistrationService.cs](../Infrastructure/Registration/UserRegistrationService.cs),
-  [UserAccountWriter.cs](../Infrastructure/Registration/UserAccountWriter.cs),
-  [UserRoleExtensions.cs](../Domain/Roles/UserRoleExtensions.cs),
-  [IdentityPermissions.cs](../Application/Authorization/IdentityPermissions.cs),
-  [PermissionChecker.cs](../Infrastructure/Authorization/PermissionChecker.cs).
-- Unit-тесты: [CreateUserCommandTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/CreateUser/CreateUserCommandTests.cs),
-  [CreateUserCommandHandlerTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/CreateUser/CreateUserCommandHandlerTests.cs),
-  [RegistrationPipelineTests.cs](../../../../tests/Anonymizer.Identity.Tests/Infrastructure/DependencyInjection/RegistrationPipelineTests.cs),
-  [IdentityAuthorizationPipelineTests.cs](../../../../tests/Anonymizer.Identity.Tests/Infrastructure/DependencyInjection/IdentityAuthorizationPipelineTests.cs).
-- Интеграционные тесты: [IdentityRegistrationTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/IdentityRegistrationTests.cs)
+- Исходники: [CreateUserCommand.cs](../Identity/Application/Features/CreateUser/CreateUserCommand.cs),
+  [CreateUserCommandHandler.cs](../Identity/Application/Features/CreateUser/CreateUserCommandHandler.cs),
+  [CreateUserCommandValidator.cs](../Identity/Application/Features/CreateUser/CreateUserCommandValidator.cs),
+  [UserRegistrationService.cs](../Identity/Infrastructure/Registration/UserRegistrationService.cs),
+  [UserAccountWriter.cs](../Identity/Infrastructure/Registration/UserAccountWriter.cs),
+  [UserRoleExtensions.cs](../Identity/Domain/Roles/UserRoleExtensions.cs),
+  [IdentityPermissions.cs](../Identity/Application/Authorization/IdentityPermissions.cs),
+  [PermissionChecker.cs](../Identity/Infrastructure/Authorization/PermissionChecker.cs).
+- Unit-тесты: [CreateUserCommandTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Features/CreateUser/CreateUserCommandTests.cs),
+  [CreateUserCommandHandlerTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Features/CreateUser/CreateUserCommandHandlerTests.cs),
+  [RegistrationPipelineTests.cs](../../../tests/Anonymizer.Identity.Tests/Infrastructure/DependencyInjection/RegistrationPipelineTests.cs),
+  [IdentityAuthorizationPipelineTests.cs](../../../tests/Anonymizer.Identity.Tests/Infrastructure/DependencyInjection/IdentityAuthorizationPipelineTests.cs).
+- Интеграционные тесты: [IdentityRegistrationTests.cs](../../../tests/Anonymizer.Integration.Tests/Identity/IdentityRegistrationTests.cs)
   (роли `User`/`Admin`, новый администратор, анонимный и обычный
   пользователь, деактивированный администратор),
-  [IdentityRegistrationEdgeCaseTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/IdentityRegistrationEdgeCaseTests.cs)
+  [IdentityRegistrationEdgeCaseTests.cs](../../../tests/Anonymizer.Integration.Tests/Identity/IdentityRegistrationEdgeCaseTests.cs)
   (гонки, неверный регистр роли, отсутствие роли `Admin`, лишняя роль,
   удержание блокировок, сбой сохранения),
-  [IdentityAuthenticationTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/IdentityAuthenticationTests.cs)
+  [IdentityAuthenticationTests.cs](../../../tests/Anonymizer.Integration.Tests/Identity/IdentityAuthenticationTests.cs)
   (реальный `CurrentUser` с доверенными claims),
-  [IdentityAuthorizationTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/IdentityAuthorizationTests.cs)
+  [IdentityAuthorizationTests.cs](../../../tests/Anonymizer.Integration.Tests/Identity/IdentityAuthorizationTests.cs)
   (реальная цепочка `Admin`/`User`, смена и деактивация роли, устаревшие
   claims против транзакционной проверки, `PipelineError` до валидации).
 
@@ -696,7 +696,7 @@ sequenceDiagram
 слоя Presentation, которого сейчас нет.
 
 **Входные данные.** `LoginCommand` (файл
-[LoginCommand.cs](../Application/Features/Login/LoginCommand.cs)):
+[LoginCommand.cs](../Identity/Application/Features/Login/LoginCommand.cs)):
 `LoginCommand(string? email, string? password)`. Email обрезается по краям,
 пароль сохраняется без изменений; `null` превращается в пустую строку.
 `ToString()` возвращает только `LoginCommand`.
@@ -871,30 +871,30 @@ sequenceDiagram
 
 **Исходники и тесты.**
 
-- Исходники: [LoginCommand.cs](../Application/Features/Login/LoginCommand.cs),
-  [LoginCommandHandler.cs](../Application/Features/Login/LoginCommandHandler.cs),
-  [LoginCommandValidator.cs](../Application/Features/Login/LoginCommandValidator.cs),
-  [UserRepository.cs](../Infrastructure/Persistence/Repositories/UserRepository.cs),
-  [PasswordVerifier.cs](../Infrastructure/Passwords/PasswordVerifier.cs),
-  [SessionIssuer.cs](../Infrastructure/Sessions/SessionIssuer.cs),
-  [SessionTokenService.cs](../Infrastructure/Sessions/SessionTokenService.cs),
-  [Session.cs](../Domain/Sessions/Session.cs),
-  [SessionLifetime.cs](../Application/Sessions/SessionLifetime.cs).
-- Unit-тесты: [LoginCommandTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/Login/LoginCommandTests.cs),
-  [LoginCommandValidatorTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/Login/LoginCommandValidatorTests.cs),
-  [LoginValidationTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/Login/LoginValidationTests.cs),
-  [LoginCommandHandlerTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/Login/LoginCommandHandlerTests.cs),
-  [PasswordVerifierTests.cs](../../../../tests/Anonymizer.Identity.Tests/Infrastructure/Passwords/PasswordVerifierTests.cs),
-  [SessionTokenServiceTests.cs](../../../../tests/Anonymizer.Identity.Tests/Infrastructure/Sessions/SessionTokenServiceTests.cs),
-  [SessionLifetimeTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Sessions/SessionLifetimeTests.cs),
-  [SessionTokenFormatTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Sessions/SessionTokenFormatTests.cs),
-  [SessionIssueResultTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Abstractions/Authentication/SessionIssueResultTests.cs).
-- Интеграционные тесты: [IdentityAuthenticationTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/IdentityAuthenticationTests.cs)
+- Исходники: [LoginCommand.cs](../Identity/Application/Features/Login/LoginCommand.cs),
+  [LoginCommandHandler.cs](../Identity/Application/Features/Login/LoginCommandHandler.cs),
+  [LoginCommandValidator.cs](../Identity/Application/Features/Login/LoginCommandValidator.cs),
+  [UserRepository.cs](../Identity/Infrastructure/Persistence/Repositories/UserRepository.cs),
+  [PasswordVerifier.cs](../Identity/Infrastructure/Passwords/PasswordVerifier.cs),
+  [SessionIssuer.cs](../Identity/Infrastructure/Sessions/SessionIssuer.cs),
+  [SessionTokenService.cs](../Identity/Infrastructure/Sessions/SessionTokenService.cs),
+  [Session.cs](../Identity/Domain/Sessions/Session.cs),
+  [SessionLifetime.cs](../Identity/Application/Sessions/SessionLifetime.cs).
+- Unit-тесты: [LoginCommandTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Features/Login/LoginCommandTests.cs),
+  [LoginCommandValidatorTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Features/Login/LoginCommandValidatorTests.cs),
+  [LoginValidationTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Features/Login/LoginValidationTests.cs),
+  [LoginCommandHandlerTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Features/Login/LoginCommandHandlerTests.cs),
+  [PasswordVerifierTests.cs](../../../tests/Anonymizer.Identity.Tests/Infrastructure/Passwords/PasswordVerifierTests.cs),
+  [SessionTokenServiceTests.cs](../../../tests/Anonymizer.Identity.Tests/Infrastructure/Sessions/SessionTokenServiceTests.cs),
+  [SessionLifetimeTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Sessions/SessionLifetimeTests.cs),
+  [SessionTokenFormatTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Sessions/SessionTokenFormatTests.cs),
+  [SessionIssueResultTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Abstractions/Authentication/SessionIssueResultTests.cs).
+- Интеграционные тесты: [IdentityAuthenticationTests.cs](../../../tests/Anonymizer.Integration.Tests/Identity/IdentityAuthenticationTests.cs)
   (вход с реальными адаптерами, хранение только хеша, TTL 12 часов,
   отсутствие rehash, отказы без сессий),
-  [SessionIssuerTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/SessionIssuerTests.cs)
+  [SessionIssuerTests.cs](../../../tests/Anonymizer.Integration.Tests/Identity/SessionIssuerTests.cs)
   (выпуск, `CredentialsChanged`, отмена, сбой, откат, конкурентные сценарии),
-  [IdentityPersistenceTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/IdentityPersistenceTests.cs)
+  [IdentityPersistenceTests.cs](../../../tests/Anonymizer.Integration.Tests/Identity/IdentityPersistenceTests.cs)
   (репозитории и единица работы).
 
 ### GetCurrentUser — профиль текущего пользователя
@@ -908,7 +908,7 @@ claims. Запрос не принимает параметров: иденти�
 `ClaimsPrincipal`.
 
 **Входные данные.** `GetCurrentUserQuery` (файл
-[GetCurrentUserQuery.cs](../Application/Features/GetCurrentUser/GetCurrentUserQuery.cs)) —
+[GetCurrentUserQuery.cs](../Identity/Application/Features/GetCurrentUser/GetCurrentUserQuery.cs)) —
 пустая запись без свойств.
 
 **Предусловия.**
@@ -1040,27 +1040,27 @@ HTTP-слой должен логировать `ProfileUnavailable.Message` б�
 
 **Исходники и тесты.**
 
-- Исходники: [GetCurrentUserQuery.cs](../Application/Features/GetCurrentUser/GetCurrentUserQuery.cs),
-  [GetCurrentUserQueryHandler.cs](../Application/Features/GetCurrentUser/GetCurrentUserQueryHandler.cs),
-  [IUserProfileReader.cs](../Application/Abstractions/Persistence/IUserProfileReader.cs),
-  [UserProfileReader.cs](../Infrastructure/Persistence/Repositories/UserProfileReader.cs),
-  [UserProfile.cs](../Application/Users/Profiles/UserProfile.cs),
-  [CurrentUser.cs](../Infrastructure/Authentication/CurrentUser.cs),
-  [IdentityClaimTypes.cs](../Infrastructure/Authentication/IdentityClaimTypes.cs),
-  [PermissionChecker.cs](../Infrastructure/Authorization/PermissionChecker.cs),
-  [AuthorizationDecorator`2.cs](../../../../BuildingBlocks/Anonymizer.BuildingBlocks/Pipeline/Decorators/AuthorizationDecorator%602.cs).
-- Unit-тесты: [GetCurrentUserQueryHandlerTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Features/GetCurrentUser/GetCurrentUserQueryHandlerTests.cs),
-  [UserProfileMapperTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Users/Profiles/UserProfileMapperTests.cs),
-  [UserDtoTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Users/Profiles/UserDtoTests.cs),
-  [UserProfileTests.cs](../../../../tests/Anonymizer.Identity.Tests/Application/Users/Profiles/UserProfileTests.cs),
-  [CurrentUserTests.cs](../../../../tests/Anonymizer.Identity.Tests/Infrastructure/Authentication/CurrentUserTests.cs),
-  [IdentityServiceCollectionExtensionsTests.cs](../../../../tests/Anonymizer.Identity.Tests/Infrastructure/DependencyInjection/IdentityServiceCollectionExtensionsTests.cs),
-  [IdentityAuthorizationPipelineTests.cs](../../../../tests/Anonymizer.Identity.Tests/Infrastructure/DependencyInjection/IdentityAuthorizationPipelineTests.cs).
-- Интеграционные тесты: [IdentityAuthenticationTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/IdentityAuthenticationTests.cs)
+- Исходники: [GetCurrentUserQuery.cs](../Identity/Application/Features/GetCurrentUser/GetCurrentUserQuery.cs),
+  [GetCurrentUserQueryHandler.cs](../Identity/Application/Features/GetCurrentUser/GetCurrentUserQueryHandler.cs),
+  [IUserProfileReader.cs](../Identity/Application/Abstractions/Persistence/IUserProfileReader.cs),
+  [UserProfileReader.cs](../Identity/Infrastructure/Persistence/Repositories/UserProfileReader.cs),
+  [UserProfile.cs](../Identity/Application/Users/Profiles/UserProfile.cs),
+  [CurrentUser.cs](../Identity/Infrastructure/Authentication/CurrentUser.cs),
+  [IdentityClaimTypes.cs](../Identity/Infrastructure/Authentication/IdentityClaimTypes.cs),
+  [PermissionChecker.cs](../Identity/Infrastructure/Authorization/PermissionChecker.cs),
+  [AuthorizationDecorator`2.cs](../../../BuildingBlocks/Anonymizer.BuildingBlocks/Pipeline/Decorators/AuthorizationDecorator%602.cs).
+- Unit-тесты: [GetCurrentUserQueryHandlerTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Features/GetCurrentUser/GetCurrentUserQueryHandlerTests.cs),
+  [UserProfileMapperTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Users/Profiles/UserProfileMapperTests.cs),
+  [UserDtoTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Users/Profiles/UserDtoTests.cs),
+  [UserProfileTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Users/Profiles/UserProfileTests.cs),
+  [CurrentUserTests.cs](../../../tests/Anonymizer.Identity.Tests/Infrastructure/Authentication/CurrentUserTests.cs),
+  [IdentityServiceCollectionExtensionsTests.cs](../../../tests/Anonymizer.Identity.Tests/Infrastructure/DependencyInjection/IdentityServiceCollectionExtensionsTests.cs),
+  [IdentityAuthorizationPipelineTests.cs](../../../tests/Anonymizer.Identity.Tests/Infrastructure/DependencyInjection/IdentityAuthorizationPipelineTests.cs).
+- Интеграционные тесты: [IdentityAuthenticationTests.cs](../../../tests/Anonymizer.Integration.Tests/Identity/IdentityAuthenticationTests.cs)
   (`GetCurrentUser_WithTrustedClaims_ReturnsProfileDto`),
-  [IdentityPersistenceTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/IdentityPersistenceTests.cs)
+  [IdentityPersistenceTests.cs](../../../tests/Anonymizer.Integration.Tests/Identity/IdentityPersistenceTests.cs)
   (чтение профиля без хеша пароля и отслеживания),
-  [SessionValidatorTests.cs](../../../../tests/Anonymizer.Integration.Tests/Identity/SessionValidatorTests.cs)
+  [SessionValidatorTests.cs](../../../tests/Anonymizer.Integration.Tests/Identity/SessionValidatorTests.cs)
   (валидатор сессии не заполняет `ICurrentUser`).
 
 ## Запланированные сценарии

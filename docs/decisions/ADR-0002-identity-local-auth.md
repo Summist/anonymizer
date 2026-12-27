@@ -519,7 +519,7 @@ xunit 2.9.3, Test SDK 18.13.0.
 раздел. Общая структура и правила конвейера — в
 [ADR-0004](ADR-0004-cqrs-validation-pipeline.md), снимок решения — в
 [ADR-0000](ADR-0000-current-solution.md), подробности — в
-[документации модуля](../../src/Modules/Identity/Identity/README.md).
+[документации модуля](../../src/Modules/Identity/README.md).
 
 ### Что реализовано, а что остаётся целевой архитектурой
 
@@ -764,8 +764,8 @@ xunit 2.9.3, Test SDK 18.13.0.
   Порядок смоделирован интеграционными тестами `SessionIssuerTests` (в них
   конкурентная ротация выполняется вручную, поскольку production-сценария
   смены пароля пока нет) и описан в
-  [AUTHENTICATION.md](../../src/Modules/Identity/Identity/docs/AUTHENTICATION.md)
-  и [DATA-MODEL.md](../../src/Modules/Identity/Identity/docs/DATA-MODEL.md).
+  [AUTHENTICATION.md](../../src/Modules/Identity/docs/AUTHENTICATION.md)
+  и [DATA-MODEL.md](../../src/Modules/Identity/docs/DATA-MODEL.md).
 
 ### `PersonNameRules` и бенчмарки
 
@@ -796,7 +796,7 @@ xunit 2.9.3, Test SDK 18.13.0.
   скрыты keyed-регистрацией; `ValidateOnBuild=true` и `ValidateScopes=true`
   проходят без подмен, тестовая подмена портов работает. Подробности —
   в [ADR-0004](ADR-0004-cqrs-validation-pipeline.md) и
-  [ARCHITECTURE.md](../../src/Modules/Identity/Identity/docs/ARCHITECTURE.md).
+  [ARCHITECTURE.md](../../src/Modules/Identity/docs/ARCHITECTURE.md).
 - Тестами покрыты доменные правила и `PersonNameRulesTests`, маппер,
   валидаторы, обработчики с фейками, `CurrentUser`, `PasswordVerifier` и
   кеш фиктивного хеша, `SessionTokenService`, форматы и результаты сессий,
@@ -806,7 +806,7 @@ xunit 2.9.3, Test SDK 18.13.0.
   `SessionValidator` (граница срока, отзыв, деактивация, единый отказ,
   отсутствие отслеживания), репозитории и `IIdentityUnitOfWork`, а также
   сквозные `Login`/`GetCurrentUser`/`CreateUser`. См.
-  [TESTING.md](../../src/Modules/Identity/Identity/docs/TESTING.md).
+  [TESTING.md](../../src/Modules/Identity/docs/TESTING.md).
 - Границы этапа: HTTP-эндпоинты, `SessionAuthenticationHandler`, cookie,
   CSRF, смена/восстановление пароля, `Logout`/`LogoutAll`, аудит, rate
   limiting и очистка сессий не реализованы. Планы разделов 5, 8 и 9 выше
@@ -853,7 +853,7 @@ Commit 4–5. Где исторические разделы выше проти
   `ValidationDecorator` как `PipelineError.ValidationFailed`. Старые
   диаграммы/описания порядка в документации модуля заменены
   ([docs/AUTHORIZATION.md](../AUTHORIZATION.md),
-  [Identity docs/AUTHORIZATION.md](../../src/Modules/Identity/Identity/docs/AUTHORIZATION.md)).
+  [Identity docs/AUTHORIZATION.md](../../src/Modules/Identity/docs/AUTHORIZATION.md)).
 - **`ValidatedSession` без `Role` заменён.** `ValidatedSession(UserId,
   SessionId, Role)`. `SessionValidator` одним EF LINQ-запросом
   `AsNoTracking` (`INNER JOIN users`, `LEFT JOIN user_roles/roles`) требует

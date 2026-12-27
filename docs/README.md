@@ -26,8 +26,8 @@
 | [ADR-0005](decisions/ADR-0005-authorization-and-permissions.md) | Системная авторизация, `Result<TResult, PipelineError>`, permissions и будущая ресурсная модель |
 | [ADR-0006](decisions/ADR-0006-anonymization-application-pipeline.md) | Перевод `ScanText` Anonymization на общий CQRS-конвейер: `[RequireAuthentication]`, удаление локальных типов, DI и ответственность потребителя |
 
-Документация реализованных модулей: [Identity](../src/Modules/Identity/Identity/README.md)
-с [подробными документами](../src/Modules/Identity/Identity/docs/ARCHITECTURE.md)
+Документация реализованных модулей: [Identity](../src/Modules/Identity/README.md)
+с [подробными документами](../src/Modules/Identity/docs/ARCHITECTURE.md)
 и [Anonymization](../src/Modules/Anonymization/README.md) с
 [архитектурой](../src/Modules/Anonymization/Anonymization/docs/ARCHITECTURE.md),
 [сценариями](../src/Modules/Anonymization/Anonymization/docs/USE-CASES.md),

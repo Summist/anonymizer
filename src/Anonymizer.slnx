@@ -18,7 +18,17 @@
     <Project Path="Modules/Anonymization/Anonymization/Anonymizer.Anonymization.csproj" />
   </Folder>
   <Folder Name="/Modules/Identity/">
+    <File Path="Modules/Identity/README.md" />
     <Project Path="Modules/Identity/Identity/Anonymizer.Identity.csproj" />
+  </Folder>
+  <Folder Name="/Modules/Identity/docs/">
+    <File Path="Modules/Identity/docs/ARCHITECTURE.md" />
+    <File Path="Modules/Identity/docs/AUTHENTICATION.md" />
+    <File Path="Modules/Identity/docs/AUTHORIZATION.md" />
+    <File Path="Modules/Identity/docs/CLASS-MAP.md" />
+    <File Path="Modules/Identity/docs/DATA-MODEL.md" />
+    <File Path="Modules/Identity/docs/TESTING.md" />
+    <File Path="Modules/Identity/docs/USE-CASES.md" />
   </Folder>
   <Folder Name="/tests/">
     <File Path="tests/README.md" />

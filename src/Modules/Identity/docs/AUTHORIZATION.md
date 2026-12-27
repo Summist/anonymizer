@@ -2,7 +2,7 @@
 
 В T-0006 действуют пять конвейеров. HTTP-обработчик сессии, проектные роли
 и доступ к отдельным документам пока не реализованы. Описание будущих прав
-на ресурсы находится в [общей модели](../../../../../docs/AUTHORIZATION.md).
+на ресурсы находится в [общей модели](../../../../docs/AUTHORIZATION.md).
 Назначение классов и ссылки на исходники собраны в [карте модуля](CLASS-MAP.md).
 
 ## Политики сценариев
@@ -20,7 +20,7 @@
 Это условие создания первого администратора. При отказе возвращается
 `InitialSetupFailed(InvalidSetupSecret)` в бизнес-результате.
 
-[Регистрация модуля](../Infrastructure/DependencyInjection/IdentityServiceCollectionExtensions.cs)
+[Регистрация модуля](../Identity/Infrastructure/DependencyInjection/IdentityServiceCollectionExtensions.cs)
 использует `AddValidatedCommandPipeline` для команд и `AddQueryPipeline` для
 чтения профиля. При добавлении сценария задайте атрибут на самом типе.
 Несколько `RequirePermission` требуют выполнения всех условий.
@@ -81,7 +81,7 @@ flowchart TB
     class HTTP,SAH,CP,RES planned;
 ```
 
-1. [SessionValidator](../Infrastructure/Sessions/SessionValidator.cs) после
+1. [SessionValidator](../Identity/Infrastructure/Sessions/SessionValidator.cs) после
    проверки формата токена ищет сессию по хешу. Один запрос без отслеживания
    получает сессию, активность владельца и имя роли. Два левых соединения
    сохраняют строку при отсутствии назначения или роли. `Take(2)` позволяет
@@ -91,13 +91,13 @@ flowchart TB
    `ClaimsIdentity` из `ValidatedSession`. Сейчас в интеграционных тестах
    эту границу заменяет тестовая подготовка. Подробности в
    [описании аутентификации](AUTHENTICATION.md).
-3. [CurrentUser](../Infrastructure/Authentication/CurrentUser.cs) за один
+3. [CurrentUser](../Identity/Infrastructure/Authentication/CurrentUser.cs) за один
    проход по утверждениям основной личности собирает
-   [CurrentUserSnapshot](../Application/Abstractions/Authentication/ICurrentUser.cs).
+   [CurrentUserSnapshot](../Identity/Application/Abstractions/Authentication/ICurrentUser.cs).
    Нужны два непустых идентификатора и известная роль. Пропущенное,
    повторное или недопустимое значение делает контекст неполным.
    Дополнительные личности не дополняют его.
-4. [PermissionChecker](../Infrastructure/Authorization/PermissionChecker.cs)
+4. [PermissionChecker](../Identity/Infrastructure/Authorization/PermissionChecker.cs)
    запрашивает новый снимок при каждом обращении к `IsAuthenticated` или
    `HasPermission`. Это две самостоятельные проверки. Между ними снимок
    не хранится. Для полного контекста `HasPermission` сверяет роль с картой
@@ -268,7 +268,7 @@ sequenceDiagram
    и `RolePermissionsTests`. Условные проверки, зависящие от данных
    команды, оставьте обработчику.
 2. Зарегистрируйте обработчик и при необходимости валидаторы по
-   [правилам конвейера](../../../../BuildingBlocks/README.md).
+   [правилам конвейера](../../../BuildingBlocks/README.md).
    Пример вызова первичной настройки через `IPipeline` приведён ниже.
 
 ```csharp
@@ -281,5 +281,5 @@ Result<SetupResult, PipelineError> result = await pipeline.ExecuteAsync(command,
    изменении полномочий, если сценарий меняет защищённые данные.
 
 [Карта тестов](TESTING.md) описывает проверки политик, чтения личности и
-запросов к PostgreSQL. [Итог прогона](../../../../../docs/STATUS.md) ведётся
+запросов к PostgreSQL. [Итог прогона](../../../../docs/STATUS.md) ведётся
 в одном месте.

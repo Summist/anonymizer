@@ -230,7 +230,7 @@ extension-методов преобразования ошибок. `IJobQueue` 
   классов и тесты. README `BuildingBlocks` фиксирует допустимое содержимое.
   README слоёв по умолчанию не ведутся; только для нетривиальных внутренних
   узлов вроде `Formats` или `PostgresQueue`. Для Identity созданы
-  `src/Modules/Identity/Identity/README.md` и `docs/*.md`; они обновляются в
+  `src/Modules/Identity/README.md` и `docs/*.md`; они обновляются в
   том же изменении, что архитектура, зависимости или поведение модуля.
 
 ### Хосты, CQRS-lite и результаты
@@ -509,13 +509,13 @@ extension-методов преобразования ошибок. `IJobQueue` 
 Решения по регистрации и административному созданию сохранены; подробности —
 в [ADR-0002](ADR-0002-identity-local-auth.md),
 [ADR-0004](ADR-0004-cqrs-validation-pipeline.md) и документации модуля:
-[README](../../src/Modules/Identity/Identity/README.md),
-[ARCHITECTURE](../../src/Modules/Identity/Identity/docs/ARCHITECTURE.md),
-[USE-CASES](../../src/Modules/Identity/Identity/docs/USE-CASES.md),
-[AUTHENTICATION](../../src/Modules/Identity/Identity/docs/AUTHENTICATION.md),
-[DATA-MODEL](../../src/Modules/Identity/Identity/docs/DATA-MODEL.md),
-[CLASS-MAP](../../src/Modules/Identity/Identity/docs/CLASS-MAP.md),
-[TESTING](../../src/Modules/Identity/Identity/docs/TESTING.md).
+[README](../../src/Modules/Identity/README.md),
+[ARCHITECTURE](../../src/Modules/Identity/docs/ARCHITECTURE.md),
+[USE-CASES](../../src/Modules/Identity/docs/USE-CASES.md),
+[AUTHENTICATION](../../src/Modules/Identity/docs/AUTHENTICATION.md),
+[DATA-MODEL](../../src/Modules/Identity/docs/DATA-MODEL.md),
+[CLASS-MAP](../../src/Modules/Identity/docs/CLASS-MAP.md),
+[TESTING](../../src/Modules/Identity/docs/TESTING.md).
 
 ### Структура Identity и направление зависимостей
 
@@ -596,7 +596,7 @@ extension-методов преобразования ошибок. `IJobQueue` 
   бизнес-union. `ValidatedSession` содержит только `UserId` и `SessionId`.
   Полный перечень union и кодов — в
   [CONVENTIONS.md](../CONVENTIONS.md#результаты-операций-и-union) и
-  [CLASS-MAP](../../src/Modules/Identity/Identity/docs/CLASS-MAP.md).
+  [CLASS-MAP](../../src/Modules/Identity/docs/CLASS-MAP.md).
 
 ### Единица работы, репозитории и сохранение
 
@@ -675,7 +675,7 @@ extension-методов преобразования ошибок. `IJobQueue` 
   той же транзакции. Сценарий пока не реализован; модель проверена
   интеграционными тестами и описана в
   [ADR-0002](ADR-0002-identity-local-auth.md) и
-  [AUTHENTICATION.md](../../src/Modules/Identity/Identity/docs/AUTHENTICATION.md).
+  [AUTHENTICATION.md](../../src/Modules/Identity/docs/AUTHENTICATION.md).
 
 ### DI и активности
 
@@ -721,7 +721,7 @@ extension-методов преобразования ошибок. `IJobQueue` 
   `IdentityAuthenticationTests` — 5 и 39 новых случаев
   `SessionIssuerTests`/`SessionValidatorTests`/`IdentityPersistenceTests`).
   Детали — в [TESTING.md](../TESTING.md) и
-  [TESTING модуля](../../src/Modules/Identity/Identity/docs/TESTING.md).
+  [TESTING модуля](../../src/Modules/Identity/docs/TESTING.md).
 - У модуля Identity есть README с навигацией и подробные документы
   `docs/ARCHITECTURE.md`, `USE-CASES.md`, `AUTHENTICATION.md`,
   `DATA-MODEL.md`, `CLASS-MAP.md`, `TESTING.md`. Общие документы
@@ -821,7 +821,7 @@ extension-методов преобразования ошибок. `IJobQueue` 
   Commit 4–5). Последний прогон описан в [статусе проекта](../STATUS.md).
 - **Новый канон документации.** Актуальная общая модель —
   [docs/AUTHORIZATION.md](../AUTHORIZATION.md), фактическая реализация
-  Identity — [Identity docs/AUTHORIZATION.md](../../src/Modules/Identity/Identity/docs/AUTHORIZATION.md),
+  Identity — [Identity docs/AUTHORIZATION.md](../../src/Modules/Identity/docs/AUTHORIZATION.md),
   решение — [ADR-0005](ADR-0005-authorization-and-permissions.md).
   Ресурсная модель, будущие таблицы `projects.*`, будущие контракты
   `IProjectPermissionChecker`/`IDocumentPermissionChecker` и будущие

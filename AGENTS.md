@@ -380,8 +380,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Quick
 - `src/BuildingBlocks/` — общий технический проект с контрактами CQRS, единым
   `IPipeline`, `Authorization`, адаптерами, декораторами и `Results`;
   `README.md` описывает его назначение и границы.
-- `src/Modules/Identity/Identity/README.md` — навигация по модулю Identity;
-  `src/Modules/Identity/Identity/docs/` — подробная документация модуля:
+- `src/Modules/Identity/README.md` — навигация по модулю Identity;
+  `src/Modules/Identity/docs/` — подробная документация модуля:
   `ARCHITECTURE.md`, `USE-CASES.md`, `AUTHENTICATION.md`,
   `AUTHORIZATION.md`, `DATA-MODEL.md`, `CLASS-MAP.md`, `TESTING.md`.
 - `src/benchmarks/Anonymizer.Identity.Benchmarks/README.md` — бенчмарки

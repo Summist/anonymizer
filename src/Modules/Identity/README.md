@@ -13,7 +13,7 @@
 Доступ к проектам и документам определяет будущая ресурсная модель
 модулей-владельцев, а не `Identity`: проектные роли, дополнительные и
 документные permissions — **план**, описанный в
-[docs/AUTHORIZATION.md](../../../../docs/AUTHORIZATION.md). Системная
+[docs/AUTHORIZATION.md](../../../docs/AUTHORIZATION.md). Системная
 авторизация Identity реализована и описана в
 [docs/AUTHORIZATION.md](docs/AUTHORIZATION.md).
 
@@ -32,7 +32,7 @@
 | SMTP, подтверждение email, смена и сброс пароля, `Logout`, `LogoutAll` | не реализовано |
 | Аудит, rate limiting, lockout, фоновая очистка сессий | не реализовано |
 | Сценарий смены системной роли (`ChangeRole`) | не реализовано; разрешение `Users.ChangeRole` зарезервировано |
-| Проектные и документные разрешения, `IProjectPermissionChecker`, `IDocumentPermissionChecker`, будущие атрибуты | не реализовано (только план в общем [AUTHORIZATION.md](../../../../docs/AUTHORIZATION.md)) |
+| Проектные и документные разрешения, `IProjectPermissionChecker`, `IDocumentPermissionChecker`, будущие атрибуты | не реализовано (только план в общем [AUTHORIZATION.md](../../../docs/AUTHORIZATION.md)) |
 | Слой `Presentation`, проект `Anonymizer.Identity.Contracts` | отсутствуют |
 
 ## Реализованные сценарии
@@ -91,59 +91,60 @@
 ## Структура каталогов
 
 ```text
-src/Modules/Identity/Identity/
+src/Modules/Identity/
 ├── README.md
 ├── docs/                         подробная документация модуля:
 │                                 ARCHITECTURE.md, USE-CASES.md, AUTHENTICATION.md,
 │                                 AUTHORIZATION.md, DATA-MODEL.md, CLASS-MAP.md, TESTING.md
-├── Domain/
-│   ├── Errors/                   IdentityErrorCodes
-│   ├── Roles/                    Role, UserRole, UserRoleExtensions
-│   ├── Sessions/                 Session
-│   └── Users/                    User, EmailRules, UsernameRules,
-│                                 PersonNameRules, PasswordPolicy
-├── Application/
-│   ├── Abstractions/
-│   │   ├── Authentication/       ICurrentUser, IPasswordVerifier,
-│   │   │                         ISessionTokenService, ISessionIssuer,
-│   │   │                         ISessionValidator (+ ValidatedSession)
-│   │   ├── Persistence/          IUserRepository, IUserProfileReader,
-│   │   │                         ISessionRepository, IIdentityUnitOfWork
-│   │   └── Services/             IInitialSetupService,
-│   │                             IUserRegistrationService
-│   ├── Authorization/            IdentityPermissions, RolePermissions
-│   ├── Features/                 Setup, Register, CreateUser, Login,
-│   │                             GetCurrentUser
-│   ├── Sessions/                 SessionLifetime, SessionTokenFormat
-│   └── Users/
-│       ├── Creation/             UserAccountInput, UserCreationValidator<T>,
-│       │                         RegistrationConflict, RegistrationRoleUnavailable
-│       └── Profiles/             UserDto, UserProfile, UserProfileMapper,
-│                                 UserProfileViolation
-└── Infrastructure/
-    ├── Authentication/           CurrentUser, IdentityClaimTypes
-    ├── Authorization/            PermissionChecker (реализация IPermissionChecker)
-    ├── Passwords/                PasswordVerifier, DummyPasswordHash,
-    │                             DummyPasswordHashCache
-    ├── Sessions/                 SessionIssuer, SessionValidator,
-    │                             SessionTokenService
-    ├── Registration/             UserRegistrationService, UserAccountWriter,
-    │                             UserAccountWriteResult
-    ├── Setup/                    InitialSetupService
-    ├── Persistence/              IdentityDbContext, IdentityDbContextFactory,
-    │   │                         IdentityUnitOfWork
-    │   ├── Repositories/         UserRepository, UserProfileReader,
-    │   │                         SessionRepository
-    │   ├── Configurations/       UserConfiguration, RoleConfiguration,
-    │   │                         SessionConfiguration
-    │   └── Migrations/           InitialIdentity, AddUserProfileFields, AddSetupCompletion
-    └── DependencyInjection/      AddIdentityModule
+└── Identity/
+    ├── Domain/
+    │   ├── Errors/                   IdentityErrorCodes
+    │   ├── Roles/                    Role, UserRole, UserRoleExtensions
+    │   ├── Sessions/                 Session
+    │   └── Users/                    User, EmailRules, UsernameRules,
+    │                                 PersonNameRules, PasswordPolicy
+    ├── Application/
+    │   ├── Abstractions/
+    │   │   ├── Authentication/       ICurrentUser, IPasswordVerifier,
+    │   │   │                         ISessionTokenService, ISessionIssuer,
+    │   │   │                         ISessionValidator (+ ValidatedSession)
+    │   │   ├── Persistence/          IUserRepository, IUserProfileReader,
+    │   │   │                         ISessionRepository, IIdentityUnitOfWork
+    │   │   └── Services/             IInitialSetupService,
+    │   │                             IUserRegistrationService
+    │   ├── Authorization/            IdentityPermissions, RolePermissions
+    │   ├── Features/                 Setup, Register, CreateUser, Login,
+    │   │                             GetCurrentUser
+    │   ├── Sessions/                 SessionLifetime, SessionTokenFormat
+    │   └── Users/
+    │       ├── Creation/             UserAccountInput, UserCreationValidator<T>,
+    │       │                         RegistrationConflict, RegistrationRoleUnavailable
+    │       └── Profiles/             UserDto, UserProfile, UserProfileMapper,
+    │                                 UserProfileViolation
+    └── Infrastructure/
+        ├── Authentication/           CurrentUser, IdentityClaimTypes
+        ├── Authorization/            PermissionChecker (реализация IPermissionChecker)
+        ├── Passwords/                PasswordVerifier, DummyPasswordHash,
+        │                             DummyPasswordHashCache
+        ├── Sessions/                 SessionIssuer, SessionValidator,
+        │                             SessionTokenService
+        ├── Registration/             UserRegistrationService, UserAccountWriter,
+        │                             UserAccountWriteResult
+        ├── Setup/                    InitialSetupService
+        ├── Persistence/              IdentityDbContext, IdentityDbContextFactory,
+        │   │                         IdentityUnitOfWork
+        │   ├── Repositories/         UserRepository, UserProfileReader,
+        │   │                         SessionRepository
+        │   ├── Configurations/       UserConfiguration, RoleConfiguration,
+        │   │                         SessionConfiguration
+        │   └── Migrations/           InitialIdentity, AddUserProfileFields, AddSetupCompletion
+        └── DependencyInjection/      AddIdentityModule
 ```
 
 ## Регистрация в DI
 
 Точка входа — расширение
-[`AddIdentityModule(IServiceCollection, string connectionString)`](Infrastructure/DependencyInjection/IdentityServiceCollectionExtensions.cs).
+[`AddIdentityModule(IServiceCollection, string connectionString)`](Identity/Infrastructure/DependencyInjection/IdentityServiceCollectionExtensions.cs).
 Оно регистрирует `IdentityDbContext` с историей миграций в схеме `identity`,
 `AddIdentityCore<User>` с политикой пароля и алфавитом username, роли и
 EF-хранилища, `AddHttpContextAccessor()`, `TimeProvider` через
@@ -181,8 +182,8 @@ Unit-тесты `Anonymizer.Identity.Tests` не требуют PostgreSQL и Do
 Интеграционные тесты `Anonymizer.Integration.Tests` поднимают `postgres:18`
 через Testcontainers и создают отдельную базу на тест; без Docker они падают,
 а не пропускаются. Итоговые числа полного прогона ветки ведутся в
-[docs/STATUS.md](../../../../docs/STATUS.md) и
-[docs/TESTING.md](../../../../docs/TESTING.md); состав тестов, двойники и
+[docs/STATUS.md](../../../docs/STATUS.md) и
+[docs/TESTING.md](../../../docs/TESTING.md); состав тестов, двойники и
 матрица покрытия — в [TESTING.md](docs/TESTING.md).
 
 ## Документация модуля
@@ -198,11 +199,11 @@ Unit-тесты `Anonymizer.Identity.Tests` не требуют PostgreSQL и Do
 | [TESTING.md](docs/TESTING.md) | проекты и уровни тестов, тестовые двойники, Testcontainers, конкурентные сценарии, команды и матрица покрытия |
 
 Архитектурные решения и общие правила репозитория:
-[ADR-0002 «Локальный вход Identity и серверные сессии»](../../../../docs/decisions/ADR-0002-identity-local-auth.md),
-[ADR-0004 «Единый IPipeline, типизированные адаптеры и декораторы CQRS»](../../../../docs/decisions/ADR-0004-cqrs-validation-pipeline.md),
-[ADR-0005 «Системная авторизация, permissions и будущая ресурсная модель»](../../../../docs/decisions/ADR-0005-authorization-and-permissions.md),
-[CONVENTIONS.md](../../../../docs/CONVENTIONS.md) и общая
-[AUTHORIZATION.md](../../../../docs/AUTHORIZATION.md).
+[ADR-0002 «Локальный вход Identity и серверные сессии»](../../../docs/decisions/ADR-0002-identity-local-auth.md),
+[ADR-0004 «Единый IPipeline, типизированные адаптеры и декораторы CQRS»](../../../docs/decisions/ADR-0004-cqrs-validation-pipeline.md),
+[ADR-0005 «Системная авторизация, permissions и будущая ресурсная модель»](../../../docs/decisions/ADR-0005-authorization-and-permissions.md),
+[CONVENTIONS.md](../../../docs/CONVENTIONS.md) и общая
+[AUTHORIZATION.md](../../../docs/AUTHORIZATION.md).
 Документы модуля описывают фактическое состояние кода ветки; ADR фиксируют
 принятые решения и историю, поэтому в части «что уже реализовано» могут
 отставать от кода.

@@ -1,7 +1,7 @@
 # Архитектура
 
 **Статус:** живой контракт. Документ описывает целевую архитектуру и фактическое
-состояние решения. Реализованы [Identity](../src/Modules/Identity/Identity/README.md)
+состояние решения. Реализованы [Identity](../src/Modules/Identity/README.md)
 с локальной аутентификацией и системными разрешениями, а также
 [Anonymization](../src/Modules/Anonymization/README.md) с доменным ядром
 и прикладным сценарием `ScanText` в общем CQRS-конвейере. Общие компоненты — `BuildingBlocks`
@@ -101,7 +101,7 @@ flowchart LR
 применяет политику точного типа запроса до валидации. Identity проверяет
 личность и системные разрешения. При создании пользователя модуль повторно
 проверяет актуальные полномочия инициатора внутри транзакции.
-[Сценарии, диаграммы и отказы](../src/Modules/Identity/Identity/docs/AUTHORIZATION.md)
+[Сценарии, диаграммы и отказы](../src/Modules/Identity/docs/AUTHORIZATION.md)
 показывают, где выполняется каждая проверка.
 
 Для проектов и документов запланирован отдельный уровень. Модуль, владеющий
@@ -293,14 +293,14 @@ extension-методы `ToValidationFailed` для ошибок FluentValidation
 HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CSRF в ветке
 нет. Подробности по слоям, сценариям, модели данных и классам — в
 документации модуля:
-[README](../src/Modules/Identity/Identity/README.md),
-[ARCHITECTURE](../src/Modules/Identity/Identity/docs/ARCHITECTURE.md),
-[USE-CASES](../src/Modules/Identity/Identity/docs/USE-CASES.md),
-[AUTHENTICATION](../src/Modules/Identity/Identity/docs/AUTHENTICATION.md),
-[AUTHORIZATION](../src/Modules/Identity/Identity/docs/AUTHORIZATION.md),
-[DATA-MODEL](../src/Modules/Identity/Identity/docs/DATA-MODEL.md),
-[CLASS-MAP](../src/Modules/Identity/Identity/docs/CLASS-MAP.md),
-[TESTING](../src/Modules/Identity/Identity/docs/TESTING.md). Решения —
+[README](../src/Modules/Identity/README.md),
+[ARCHITECTURE](../src/Modules/Identity/docs/ARCHITECTURE.md),
+[USE-CASES](../src/Modules/Identity/docs/USE-CASES.md),
+[AUTHENTICATION](../src/Modules/Identity/docs/AUTHENTICATION.md),
+[AUTHORIZATION](../src/Modules/Identity/docs/AUTHORIZATION.md),
+[DATA-MODEL](../src/Modules/Identity/docs/DATA-MODEL.md),
+[CLASS-MAP](../src/Modules/Identity/docs/CLASS-MAP.md),
+[TESTING](../src/Modules/Identity/docs/TESTING.md). Решения —
 [ADR-0002](decisions/ADR-0002-identity-local-auth.md) с актуализацией от
 2026-12-26, [ADR-0004](decisions/ADR-0004-cqrs-validation-pipeline.md) и
 [ADR-0005](decisions/ADR-0005-authorization-and-permissions.md); общая
@@ -465,7 +465,7 @@ HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CS
 есть) → `CommandHandlerAdapter`/`QueryHandlerAdapter` → keyed handler.
 Отказ авторизации (`PipelineError.Unauthenticated`/`Forbidden`) происходит
 до валидации и handler-а. Подробная фактическая цепочка Identity — в
-[Identity docs/AUTHORIZATION.md](../src/Modules/Identity/Identity/docs/AUTHORIZATION.md).
+[Identity docs/AUTHORIZATION.md](../src/Modules/Identity/docs/AUTHORIZATION.md).
 
 - `Register` не принимает роль и не обращается к `ICurrentUser`: сервис
   `UserRegistrationService.RegisterAsync` в явной EF-транзакции проверяет
@@ -840,7 +840,7 @@ sequenceDiagram
 - Оптимизация — только после BenchmarkDotNet, нагрузочных замеров и
   сравнения с базовой линией. См. [TESTING.md](TESTING.md),
   [README бенчмарков](../src/benchmarks/Anonymizer.Identity.Benchmarks/README.md)
-  и [TESTING модуля Identity](../src/Modules/Identity/Identity/docs/TESTING.md).
+  и [TESTING модуля Identity](../src/Modules/Identity/docs/TESTING.md).
 
 ## Решения
 

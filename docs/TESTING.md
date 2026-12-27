@@ -462,7 +462,7 @@ Microsoft.AspNetCore.App` только ради DI-контейнера; product
 - `Identity/IdentityDatabaseTests`: миграции, seed ролей, дефектные данные.
 
 Подробный каталог тестовых файлов и матрица покрытия — в
-[docs модуля Identity](../src/Modules/Identity/Identity/docs/TESTING.md).
+[docs модуля Identity](../src/Modules/Identity/docs/TESTING.md).
 
 ### Интеграционные тесты Web.Api
 

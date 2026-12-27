@@ -5,7 +5,7 @@
 [docs/TESTING.md](../../docs/TESTING.md); этот файл — краткая карта каталога
 и практические команды запуска. Авторизация и её тесты описаны в
 [docs/AUTHORIZATION.md](../../docs/AUTHORIZATION.md) и
-[docs/Identity/AUTHORIZATION.md](../Modules/Identity/Identity/docs/AUTHORIZATION.md).
+[docs/Identity/AUTHORIZATION.md](../Modules/Identity/docs/AUTHORIZATION.md).
 
 ## Проекты
 

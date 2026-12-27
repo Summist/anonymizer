@@ -12,7 +12,7 @@
 > permissions не используются. Будущие таблицы `projects.*`
 > (`projects`, `documents`, `project_members`, `project_member_permissions`,
 > `document_permissions`) — только предварительный план из
-> [docs/AUTHORIZATION.md](../../../../../docs/AUTHORIZATION.md); в этой
+> [docs/AUTHORIZATION.md](../../../../docs/AUTHORIZATION.md); в этой
 > схеме и в T-0006 их нет. `SessionValidator` теперь в том же одном запросе
 > читает и роли (см. [AUTHENTICATION.md](AUTHENTICATION.md#проверка-сессии-sessionvalidator)).
 
@@ -107,9 +107,9 @@ erDiagram
 
 | Сущность | Тип в коде | Таблица | Назначение |
 |---|---|---|---|
-| Пользователь | `User : IdentityUser<Guid>` ([User.cs](../Domain/Users/User.cs)) | `identity.users` | учётная запись, профиль, активность, учётные данные Identity |
-| Роль | `Role : IdentityRole<Guid>` ([Role.cs](../Domain/Roles/Role.cs)) | `identity.roles` | фиксированные системные роли `Admin`, `User` |
-| Сессия | `Session` ([Session.cs](../Domain/Sessions/Session.cs)) | `identity.sessions` | непрозрачная серверная сессия; хранит только хеш токена |
+| Пользователь | `User : IdentityUser<Guid>` ([User.cs](../Identity/Domain/Users/User.cs)) | `identity.users` | учётная запись, профиль, активность, учётные данные Identity |
+| Роль | `Role : IdentityRole<Guid>` ([Role.cs](../Identity/Domain/Roles/Role.cs)) | `identity.roles` | фиксированные системные роли `Admin`, `User` |
+| Сессия | `Session` ([Session.cs](../Identity/Domain/Sessions/Session.cs)) | `identity.sessions` | непрозрачная серверная сессия; хранит только хеш токена |
 | Назначение роли | `IdentityUserRole<Guid>` (тип Identity) | `identity.user_roles` | связь пользователя и роли; в срезе ровно одна роль на пользователя |
 | Утверждения пользователя | `IdentityUserClaim<Guid>` | `identity.user_claims` | стандартная таблица Identity; сценариями не используется |
 | Утверждения роли | `IdentityRoleClaim<Guid>` | `identity.role_claims` | стандартная таблица Identity; для permissions не используется: системные разрешения заданы кодом (`RolePermissions`), сценариями таблица не заполняется и не читается |
@@ -118,8 +118,8 @@ erDiagram
 | Завершение настройки | служебная таблица без сущности EF | `identity.setup_completion` | запрет повторной настройки |
 | История миграций | таблица EF Core | `identity."__EFMigrationsHistory"` | применённые миграции модуля |
 
-`UserProfile` ([UserProfile.cs](../Application/Users/Profiles/UserProfile.cs)) и
-`UserDto` ([UserDto.cs](../Application/Users/Profiles/UserDto.cs)) — не
+`UserProfile` ([UserProfile.cs](../Identity/Application/Users/Profiles/UserProfile.cs)) и
+`UserDto` ([UserDto.cs](../Identity/Application/Users/Profiles/UserDto.cs)) — не
 таблицы: первая является лёгкой read-моделью одного запроса, второй —
 безопасным снимком для Application. Хеш пароля и служебные поля Identity в
 них не входят.
@@ -444,9 +444,9 @@ snake_case выполнено только для колонок и таблиц
 
 | Миграция | Файл | Что делает | Обратимость |
 |---|---|---|---|
-| `20261221204203_InitialIdentity` (`_20261221204203_InitialIdentity`) | [20261221204203_InitialIdentity.cs](../Infrastructure/Persistence/Migrations/20261221204203_InitialIdentity.cs) | создаёт схему `identity`; таблицы `roles`, `users`, `role_claims`, `sessions`, `user_claims`, `user_logins`, `user_roles`, `user_tokens`; первичные и внешние ключи, CHECK-ограничения сессий, уникальные индексы и `IX_*`; засевает роли `Admin` и `User` | `Down` удаляет таблицы в порядке зависимостей |
-| `20261223165421_AddUserProfileFields` (`_20261223165421_AddUserProfileFields`) | [20261223165421_AddUserProfileFields.cs](../Infrastructure/Persistence/Migrations/20261223165421_AddUserProfileFields.cs) | аддитивно добавляет в `identity.users` колонки `first_name` (`varchar(100) NOT NULL DEFAULT ''`), `last_name` (`varchar(100) NOT NULL DEFAULT ''`) и `patronymic` (`varchar(100) NULL`) | `Down` удаляет эти три колонки |
-| `20261227210000_AddSetupCompletion` | [20261227210000_AddSetupCompletion.cs](../Infrastructure/Persistence/Migrations/20261227210000_AddSetupCompletion.cs) | создаёт `identity.setup_completion`, добавляет отметку при наличии хотя бы одного пользователя | `Down` удаляет таблицу вместе с отметкой |
+| `20261221204203_InitialIdentity` (`_20261221204203_InitialIdentity`) | [20261221204203_InitialIdentity.cs](../Identity/Infrastructure/Persistence/Migrations/20261221204203_InitialIdentity.cs) | создаёт схему `identity`; таблицы `roles`, `users`, `role_claims`, `sessions`, `user_claims`, `user_logins`, `user_roles`, `user_tokens`; первичные и внешние ключи, CHECK-ограничения сессий, уникальные индексы и `IX_*`; засевает роли `Admin` и `User` | `Down` удаляет таблицы в порядке зависимостей |
+| `20261223165421_AddUserProfileFields` (`_20261223165421_AddUserProfileFields`) | [20261223165421_AddUserProfileFields.cs](../Identity/Infrastructure/Persistence/Migrations/20261223165421_AddUserProfileFields.cs) | аддитивно добавляет в `identity.users` колонки `first_name` (`varchar(100) NOT NULL DEFAULT ''`), `last_name` (`varchar(100) NOT NULL DEFAULT ''`) и `patronymic` (`varchar(100) NULL`) | `Down` удаляет эти три колонки |
+| `20261227210000_AddSetupCompletion` | [20261227210000_AddSetupCompletion.cs](../Identity/Infrastructure/Persistence/Migrations/20261227210000_AddSetupCompletion.cs) | создаёт `identity.setup_completion`, добавляет отметку при наличии хотя бы одного пользователя | `Down` удаляет таблицу вместе с отметкой |
 
 - История миграций EF Core хранится в
   `identity."__EFMigrationsHistory"`. Применение выполняет
@@ -461,7 +461,7 @@ snake_case выполнено только для колонок и таблиц
   отказом. Это проверяет интеграционный тест
   `IdentityDatabaseTests.Migrate_ExistingUserBeforeProfileFields_FailsClosedWithoutInventedNames`.
 - Дизайновый контекст для `dotnet-ef` создаёт
-  [IdentityDbContextFactory.cs](../Infrastructure/Persistence/IdentityDbContextFactory.cs)
+  [IdentityDbContextFactory.cs](../Identity/Infrastructure/Persistence/IdentityDbContextFactory.cs)
   с фиктивной строкой подключения, не содержащей реальных секретов; в
   runtime и DI фабрика не участвует.
 - При обновлении остановите предыдущие экземпляры приложения до миграции.

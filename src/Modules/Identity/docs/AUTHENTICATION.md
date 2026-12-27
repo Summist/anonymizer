@@ -8,7 +8,7 @@ HTTP-слой. Фактическое состояние: пароли, выпу
 `IsAuthenticated`) реализованы в `Domain`, `Application` и `Infrastructure`;
 системная авторизация конвейера и `PermissionChecker` описаны в
 [AUTHORIZATION.md](AUTHORIZATION.md) и общей
-[docs/AUTHORIZATION.md](../../../../../docs/AUTHORIZATION.md).
+[docs/AUTHORIZATION.md](../../../../docs/AUTHORIZATION.md).
 HTTP-обработчик аутентификации, cookie, middleware и эндпоинты
 **не реализованы**. Все пароли, токены и идентификаторы ниже — синтетические
 плейсхолдеры.

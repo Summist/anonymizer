@@ -6,7 +6,7 @@
 авторизации и валидации, контракты системной авторизации и типы результатов
 операций. Доменных типов, кодов, правил и permissions модулей здесь нет.
 
-В [Identity](../Modules/Identity/Identity/README.md) через конвейер проходят
+В [Identity](../Modules/Identity/README.md) через конвейер проходят
 все пять операций. В [Anonymization](../Modules/Anonymization/README.md#сценарий-scantext)
 через него проходит `ScanText`: `[RequireAuthentication]`, общий
 `ValidationDecorator` и `Result<ScannedTextDto, PipelineError>`. Локальные
@@ -100,7 +100,7 @@
 - `IPermissionChecker` реализует модуль (в Identity — scoped
   `PermissionChecker` поверх `ICurrentUser` и неизменяемой карты ролей);
   `BuildingBlocks` не знает, откуда берутся роль и permissions;
-- [правила добавления сценариев Identity](../Modules/Identity/Identity/docs/AUTHORIZATION.md)
+- [правила добавления сценариев Identity](../Modules/Identity/docs/AUTHORIZATION.md)
   и [модель доступа к ресурсам](../../docs/AUTHORIZATION.md).
 
 ## IPipeline, адаптеры и декораторы

@@ -6,7 +6,7 @@
 права участника и доступ к отдельному документу описаны здесь как **план**.
 Таблиц, миграций и проверок для этих ресурсов пока нет.
 
-- [Системная авторизация в Identity](../src/Modules/Identity/Identity/docs/AUTHORIZATION.md) — действующие политики, диаграммы и типы отказов.
+- [Системная авторизация в Identity](../src/Modules/Identity/docs/AUTHORIZATION.md) — действующие политики, диаграммы и типы отказов.
 - [Авторизация Anonymization](../src/Modules/Anonymization/Anonymization/docs/AUTHORIZATION.md) — реализованный `ScanText` с `[RequireAuthentication]` и границы плана ресурсной модели.
 - [Общий конвейер](../src/BuildingBlocks/README.md) — как зарегистрировать операцию.
 - [ADR-0005](decisions/ADR-0005-authorization-and-permissions.md) — решения и их обоснование.
@@ -35,7 +35,7 @@
 | Уровень | Что определяет | Где искать |
 |---|---|---|
 | Общий конвейер | Требования конкретного типа команды или запроса | [Политики](../src/BuildingBlocks/Anonymizer.BuildingBlocks/Authorization), [декоратор](../src/BuildingBlocks/Anonymizer.BuildingBlocks/Pipeline/Decorators/AuthorizationDecorator%602.cs) |
-| Identity | Действительность сессии, текущую роль и её системные права | [Карта классов](../src/Modules/Identity/Identity/docs/CLASS-MAP.md) |
+| Identity | Действительность сессии, текущую роль и её системные права | [Карта классов](../src/Modules/Identity/docs/CLASS-MAP.md) |
 | Anonymization (реализовано) | `ScanText` требует только подтверждённой личности; собственных permissions и ресурсных проверок нет | [Авторизация модуля](../src/Modules/Anonymization/Anonymization/docs/AUTHORIZATION.md), [ADR-0006](decisions/ADR-0006-anonymization-application-pipeline.md) |
 | Владелец ресурса (план) | Доступ субъекта к проекту, документу или результату задания | [Алгоритм проверки](#10-будущий-алгоритм-проверки-доступа-к-документу-план) |
 
@@ -49,7 +49,7 @@
 Для создания пользователя конвейер проверяет `Users.Create`, а обработчик
 при назначении администратора дополнительно требует `Users.CreateAdmin`.
 Перед записью Identity повторно проверяет полномочия инициатора в транзакции.
-[Разбор CreateUser](../src/Modules/Identity/Identity/docs/AUTHORIZATION.md#создание-пользователя)
+[Разбор CreateUser](../src/Modules/Identity/docs/AUTHORIZATION.md#создание-пользователя)
 показывает, как меняется результат при отказе на разных этапах.
 
 ### Реализованное исключение только для личности: `Anonymization.ScanText`
@@ -361,7 +361,7 @@ EffectiveProjectPermissions(user, project)
 `identity` уже содержит таблицы `identity.users`, `identity.roles`,
 `identity.user_roles`, `identity.sessions` (а также стандартные
 `user_claims`, `role_claims`, `user_logins`, `user_tokens` и историю
-миграций; подробно — [Identity DATA-MODEL.md](../src/Modules/Identity/Identity/docs/DATA-MODEL.md)).
+миграций; подробно — [Identity DATA-MODEL.md](../src/Modules/Identity/docs/DATA-MODEL.md)).
 Системные разрешения хранятся **в коде** (`IdentityPermissions`,
 `RolePermissions`), а не в таблицах `role_claims`/`user_claims`. Новых
 таблиц, миграций, сущностей и репозиториев для проектов и документов нет.
@@ -773,7 +773,7 @@ public sealed record RestoreDocumentCommand : IDocumentRequest;
 
 - [ADR-0005: Системная авторизация, permissions и будущая ресурсная модель](decisions/ADR-0005-authorization-and-permissions.md)
 - [ADR-0006: `ScanText` Anonymization в общем конвейере](decisions/ADR-0006-anonymization-application-pipeline.md)
-- [Identity docs/AUTHORIZATION.md](../src/Modules/Identity/Identity/docs/AUTHORIZATION.md) — фактическая реализация Identity
+- [Identity docs/AUTHORIZATION.md](../src/Modules/Identity/docs/AUTHORIZATION.md) — фактическая реализация Identity
 - [Anonymization docs/AUTHORIZATION.md](../src/Modules/Anonymization/Anonymization/docs/AUTHORIZATION.md) — фактическая системная политика `ScanText` и границы плана
 - [ADR-0000](decisions/ADR-0000-current-solution.md), [ADR-0002](decisions/ADR-0002-identity-local-auth.md), [ADR-0004](decisions/ADR-0004-cqrs-validation-pipeline.md)
 - [ARCHITECTURE.md](ARCHITECTURE.md), [CONVENTIONS.md](CONVENTIONS.md), [TESTING.md](TESTING.md), [STATUS.md](STATUS.md)
