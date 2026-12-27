@@ -7,8 +7,8 @@ namespace Anonymizer.Identity.Application.Authorization;
 /// Разрешения задаются в коде и назначаются ролям через неизменяемую карту <see cref="RolePermissions"/>.<br/>
 /// Строковые значения являются внешним контрактом и не локализуются. Сравнение выполняется точно,<br/>
 /// с учётом регистра (ordinal). Разрешения <see cref="Users.Create"/> и <see cref="Users.CreateAdmin"/><br/>
-/// используются текущим сценарием административного создания пользователя; остальные константы<br/>
-/// зарезервированы для будущих сценариев и сейчас не проверяются.
+/// используются при создании пользователя. Права группы <see cref="Sessions"/> действуют при<br/>
+/// просмотре и отзыве чужих сессий.
 /// </remarks>
 public static class IdentityPermissions
 {
@@ -80,12 +80,10 @@ public static class IdentityPermissions
     /// </remarks>
     public static class Sessions
     {
-        /// <summary>
-        /// Разрешение на отзыв всех сессий других пользователей.
-        /// </summary>
-        /// <remarks>
-        /// Зарезервировано для будущего сценария <c>RevokeOthers</c>; сейчас не проверяется.
-        /// </remarks>
+        /// <summary>Просмотр активных сессий других пользователей.</summary>
+        public const string ReadOthers = "identity.sessions.read-others";
+
+        /// <summary>Отзыв одной или всех сессий других пользователей.</summary>
         public const string RevokeOthers = "identity.sessions.revoke-others";
     }
 }

@@ -34,6 +34,7 @@ public sealed class PermissionCheckerTests
         IdentityPermissions.Users.Deactivate,
         IdentityPermissions.Users.Activate,
         IdentityPermissions.Users.ChangeRole,
+        IdentityPermissions.Sessions.ReadOthers,
         IdentityPermissions.Sessions.RevokeOthers
     ];
 
@@ -142,6 +143,7 @@ public sealed class PermissionCheckerTests
     [InlineData("identity.users.deactivate")]
     [InlineData("identity.users.activate")]
     [InlineData("identity.users.change-role")]
+    [InlineData("identity.sessions.read-others")]
     [InlineData("identity.sessions.revoke-others")]
     public void HasPermission_Admin_KnownPermission_ReturnsTrue(string permission)
     {
@@ -164,6 +166,7 @@ public sealed class PermissionCheckerTests
     [InlineData("identity.users.deactivate")]
     [InlineData("identity.users.activate")]
     [InlineData("identity.users.change-role")]
+    [InlineData("identity.sessions.read-others")]
     [InlineData("identity.sessions.revoke-others")]
     public void HasPermission_User_KnownPermission_ReturnsFalse(string permission)
     {

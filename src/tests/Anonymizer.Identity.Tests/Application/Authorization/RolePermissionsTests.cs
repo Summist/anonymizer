@@ -21,6 +21,7 @@ public sealed class RolePermissionsTests
         IdentityPermissions.Users.Deactivate,
         IdentityPermissions.Users.Activate,
         IdentityPermissions.Users.ChangeRole,
+        IdentityPermissions.Sessions.ReadOthers,
         IdentityPermissions.Sessions.RevokeOthers
     ];
 
@@ -33,8 +34,8 @@ public sealed class RolePermissionsTests
         // Реестр должен включать все объявленные разрешения и не содержать посторонних значений.
         FrozenSet<string> known = RolePermissions.KnownPermissions;
 
-        Assert.Equal(7, known.Count);
-        Assert.Equal(7, _expectedPermissions.Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(8, known.Count);
+        Assert.Equal(8, _expectedPermissions.Distinct(StringComparer.Ordinal).Count());
         Assert.True(_expectedPermissions.ToHashSet(StringComparer.Ordinal).SetEquals(known));
         Assert.True(GetDeclaredIdentityPermissions().SetEquals(known));
     }
@@ -49,7 +50,7 @@ public sealed class RolePermissionsTests
         FrozenSet<string> admin = RolePermissions.GetPermissions(UserRole.Admin);
 
         Assert.True(admin.SetEquals(RolePermissions.KnownPermissions));
-        Assert.Equal(7, admin.Count);
+        Assert.Equal(8, admin.Count);
         Assert.All(
             _expectedPermissions,
             permission => Assert.Contains(permission, (IEnumerable<string>)admin));
@@ -105,6 +106,7 @@ public sealed class RolePermissionsTests
     [InlineData("identity.users.deactivate")]
     [InlineData("identity.users.activate")]
     [InlineData("identity.users.change-role")]
+    [InlineData("identity.sessions.read-others")]
     [InlineData("identity.sessions.revoke-others")]
     public void HasPermission_Admin_KnownPermission_ReturnsTrue(string permission)
     {
@@ -126,6 +128,7 @@ public sealed class RolePermissionsTests
     [InlineData("identity.users.deactivate")]
     [InlineData("identity.users.activate")]
     [InlineData("identity.users.change-role")]
+    [InlineData("identity.sessions.read-others")]
     [InlineData("identity.sessions.revoke-others")]
     public void HasPermission_User_KnownPermission_ReturnsFalse(string permission)
     {
@@ -228,7 +231,7 @@ public sealed class RolePermissionsTests
         Assert.Throws<NotSupportedException>(() => collection.Add("identity.users.delete"));
         Assert.Throws<NotSupportedException>(() => collection.Remove(IdentityPermissions.Users.Read));
         Assert.Throws<NotSupportedException>(() => collection.Clear());
-        Assert.Equal(7, known.Count);
+        Assert.Equal(8, known.Count);
         Assert.DoesNotContain("identity.users.delete", (IEnumerable<string>)known);
         Assert.False(RolePermissions.HasPermission(UserRole.Admin, "identity.users.delete"));
     }
@@ -247,7 +250,7 @@ public sealed class RolePermissionsTests
         Assert.Throws<NotSupportedException>(() => collection.Add("identity.users.delete"));
         Assert.DoesNotContain("identity.users.delete", (IEnumerable<string>)admin);
         Assert.False(RolePermissions.HasPermission(UserRole.Admin, "identity.users.delete"));
-        Assert.Equal(7, RolePermissions.GetPermissions(UserRole.Admin).Count);
+        Assert.Equal(8, RolePermissions.GetPermissions(UserRole.Admin).Count);
     }
 
     /// <summary>

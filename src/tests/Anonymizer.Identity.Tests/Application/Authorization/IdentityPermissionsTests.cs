@@ -14,7 +14,7 @@ public sealed class IdentityPermissionsTests
     private static readonly string[] _expectedUsersConstantNames =
         ["Activate", "ChangeRole", "Create", "CreateAdmin", "Deactivate", "Read"];
 
-    private static readonly string[] _expectedSessionsConstantNames = ["RevokeOthers"];
+    private static readonly string[] _expectedSessionsConstantNames = ["ReadOthers", "RevokeOthers"];
 
     /// <summary>
     /// Проверяет, что разрешения пользователей имеют согласованные стабильные строковые значения.
@@ -37,7 +37,8 @@ public sealed class IdentityPermissionsTests
     [Fact]
     public void Sessions_Constants_HaveExactValues()
     {
-        // Пока зарезервировано одно разрешение на отзыв чужих сессий.
+        // Чтение и отзыв имеют отдельные имена.
+        Assert.Equal("identity.sessions.read-others", IdentityPermissions.Sessions.ReadOthers);
         Assert.Equal("identity.sessions.revoke-others", IdentityPermissions.Sessions.RevokeOthers);
     }
 
