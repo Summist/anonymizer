@@ -126,10 +126,8 @@ public sealed class ScanTextQueryHandler : IQueryHandler<ScanTextQuery, ScanText
                 $"Домен отклонил текст после успешной валидации: {sourceError.Code}.")
         };
 
-        // Точные дубликаты убираем по значению доменной находки; пересекающиеся гипотезы сохраняем.
-        var uniqueFindings = new HashSet<Finding>();
-        var normalizedFindings = new List<Finding>();
-
+        // Один накопитель отслеживает порядок и удаляет повторы на границах детекторов.
+        var normalizer = new FindingNormalizer();
         foreach (IEntityDetector detector in _detectors)
         {
             // Не запускаем следующую проверку после отмены при обходе предыдущего списка.
@@ -149,76 +147,10 @@ public sealed class ScanTextQueryHandler : IQueryHandler<ScanTextQuery, ScanText
                 throw new InvalidOperationException("Детектор вернул отсутствующий список находок.");
             }
 
-            foreach (Finding finding in findings)
-            {
-                // Один детектор может вернуть большой список, проверяем отмену и внутри обхода.
-                cancellationToken.ThrowIfCancellationRequested();
-
-                // Внутренний потребитель проверяет общее правило напрямую без упаковки подтверждённого диапазона в Result.
-                OperationError? rangeError = sourceText.ValidateRangeCore(finding.Range);
-                if (rangeError is not null)
-                {
-                    // Некорректный диапазон детектора — техническая ошибка; в диагностике остаётся только код причины.
-                    throw new InvalidOperationException(
-                        $"Детектор вернул некорректный диапазон находки: {rangeError.Code}.");
-                }
-
-                // В нормализованный результат попадает только первое вхождение точной пары «диапазон + категория».
-                if (uniqueFindings.Add(finding))
-                {
-                    normalizedFindings.Add(finding);
-                }
-            }
+            // Все координаты запроса локальны для исходной строки.
+            normalizer.Append(text, findings, cancellationToken);
         }
 
-        // Сортировка не принимает токен. Проверяем отмену до неё и перед выделением массива.
-        cancellationToken.ThrowIfCancellationRequested();
-        normalizedFindings.Sort(CompareFindings);
-        cancellationToken.ThrowIfCancellationRequested();
-
-        // Преобразуем доменные находки в безопасные DTO без исходного текста и сниппетов.
-        var findingDtos = new FindingDto[normalizedFindings.Count];
-        for (int index = 0; index < normalizedFindings.Count; index++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            Finding finding = normalizedFindings[index];
-            findingDtos[index] = new FindingDto(
-                finding.Range.Start,
-                finding.Range.Length,
-                finding.Category);
-        }
-
-        // Не возвращаем результат при отмене во время создания последней записи.
-        cancellationToken.ThrowIfCancellationRequested();
-        return new ScannedTextDto(findingDtos);
-    }
-
-    /// <summary>
-    /// Сравнивает находки для детерминированного порядка результата.
-    /// </summary>
-    /// <param name="left">Первая сравниваемая находка.</param>
-    /// <param name="right">Вторая сравниваемая находка.</param>
-    /// <returns>
-    /// Отрицательное число, если <paramref name="left"/> идёт раньше <paramref name="right"/>;<br/>
-    /// ноль при равенстве; положительное число, если <paramref name="left"/> идёт позже.
-    /// </returns>
-    private static int CompareFindings(Finding left, Finding right)
-    {
-        // Сначала упорядочиваем по началу диапазона.
-        int byStart = left.Range.Start.CompareTo(right.Range.Start);
-        if (byStart != 0)
-        {
-            return byStart;
-        }
-
-        // При одинаковом начале более короткая находка идёт раньше.
-        int byLength = left.Range.Length.CompareTo(right.Range.Length);
-        if (byLength != 0)
-        {
-            return byLength;
-        }
-
-        // При совпадении диапазона порядок задаёт категория, чтобы результат был стабильным.
-        return left.Category.CompareTo(right.Category);
+        return normalizer.Finish(cancellationToken);
     }
 }
