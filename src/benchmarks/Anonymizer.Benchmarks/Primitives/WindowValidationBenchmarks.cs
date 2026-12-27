@@ -19,6 +19,7 @@ namespace Anonymizer.Benchmarks.Primitives;
 [SuppressMessage("Performance", "CA1852:Seal internal types", Justification = "BenchmarkDotNet требует незапечатанный класс для генерации обёртки.")]
 public class WindowValidationBenchmarks
 {
+    private const int _step = 64;
     private const int _documentLength = 131_072;
     private const int _streamWindowCount = 257;
     private const long _streamStride = 8_388_608L;
@@ -41,6 +42,9 @@ public class WindowValidationBenchmarks
     [Params(64, 4_096, 65_536)]
     public int WindowSize { get; set; }
 
+    /// <summary>Координаты контрольной выборки для проверки равенства нагрузки.</summary>
+    internal ReadOnlySpan<TextRange> FragmentRanges => _fragmentRanges;
+
     /// <summary>
     /// Готовит смешанный текст, подготовленные окна и виртуальный поток с большими смещениями.
     /// </summary>
@@ -56,27 +60,40 @@ public class WindowValidationBenchmarks
 
         // Границы окон выравниваются по границам символов, чтобы окно не начиналось и не заканчивалось половиной пары.
         var windows = new List<SourceText>();
-        var ranges = new List<TextRange>();
+        _fragmentRanges = new TextRange[_documentLength / _step];
         var starts = new List<int>();
         var lengths = new List<int>();
         int windowStart = 0;
-        while (windowStart < _rawSource.Length)
+        for (int boundary = WindowSize; windowStart < _rawSource.Length; boundary += WindowSize)
         {
-            int windowEnd = FindWindowEnd(_rawSource, windowStart, windowStart + WindowSize);
+            int windowEnd = FindWindowEnd(_rawSource, windowStart, boundary);
             int windowLength = windowEnd - windowStart;
             string windowText = _rawSource.Substring(windowStart, windowLength);
             windows.Add(CreateSourceText(windowText, windowStart));
             starts.Add(windowStart);
             lengths.Add(windowLength);
 
-            // Читаемый фрагмент начинается с границы окна и также не разрезает суррогатную пару.
-            int fragmentLength = FindFragmentEnd(windowText, Math.Min(8, windowText.Length));
-            ranges.Add(PrimitiveInputs.CreateRange(windowStart, fragmentLength));
             windowStart = windowEnd;
         }
 
+        // Фиксированная сетка сохраняет координаты и число чтений при любой ширине окна.
+        for (int i = 0; i < _fragmentRanges.Length; i++)
+        {
+            int start = i * _step;
+            if (char.IsLowSurrogate(_rawSource[start]))
+            {
+                start++;
+            }
+
+            int end = start + 8;
+            if (char.IsHighSurrogate(_rawSource[end - 1]))
+            {
+                end--;
+            }
+            _fragmentRanges[i] = PrimitiveInputs.CreateRange(start, end - start);
+        }
+
         _windows = windows.ToArray();
-        _fragmentRanges = ranges.ToArray();
         _windowStarts = starts.ToArray();
         _windowLengths = lengths.ToArray();
 
@@ -95,26 +112,31 @@ public class WindowValidationBenchmarks
     }
 
     /// <summary>
-    /// Читает по одному фрагменту из каждого заранее подготовленного окна.
+    /// Читает одну и ту же выборку из заранее подготовленных окон.
     /// </summary>
     /// <returns>Контрольная сумма длин и граничных символов прочитанных фрагментов.</returns>
     [Benchmark(Baseline = true)]
     public long Read_PreparedWindows()
     {
         // Подготовленные окна уже существуют; измеряется только проверка диапазона и копирование строки.
+        int fragmentsPerWindow = WindowSize / _step;
         long checksum = 0;
         for (int i = 0; i < _windows.Length; i++)
         {
-            string fragment = _windows[i].GetText(_fragmentRanges[i]) switch
+            int limit = (i + 1) * fragmentsPerWindow;
+            for (int index = i * fragmentsPerWindow; index < limit; index++)
             {
-                string value => value,
-                OperationError error => throw new InvalidOperationException(
-                    $"Невозможный отказ GetText в подготовленном окне: {error.Code}.")
-            };
-            checksum += fragment.Length + fragment[0] + fragment[^1];
+                string fragment = _windows[i].GetText(_fragmentRanges[index]) switch
+                {
+                    string value => value,
+                    OperationError error => throw new InvalidOperationException(
+                        $"Невозможный отказ GetText в подготовленном окне: {error.Code}.")
+                };
+                checksum += fragment.Length + fragment[0] + fragment[^1];
+            }
         }
 
-        return checksum + _windows.Length;
+        return checksum + _fragmentRanges.Length;
     }
 
     /// <summary>
@@ -165,13 +187,14 @@ public class WindowValidationBenchmarks
     }
 
     /// <summary>
-    /// Строит каждое окно из исходной строки и читает из него фрагмент.
+    /// Строит каждое окно из исходной строки и читает из него все фрагменты.
     /// </summary>
     /// <returns>Контрольная сумма результатов чтения.</returns>
     [Benchmark]
     public long BuildAndReadWindows()
     {
-        // В этой цене объединены построение окна, его проверка и чтение одного фрагмента.
+        // В этой цене объединены построение окна, его проверка и чтение всех фрагментов.
+        int fragmentsPerWindow = WindowSize / _step;
         long checksum = 0;
         for (int i = 0; i < _windowStarts.Length; i++)
         {
@@ -182,16 +205,20 @@ public class WindowValidationBenchmarks
                 OperationError error => throw new InvalidOperationException(
                     $"Невозможный отказ SourceText.Create при построении окна: {error.Code}.")
             };
-            string fragment = window.GetText(_fragmentRanges[i]) switch
+            int limit = (i + 1) * fragmentsPerWindow;
+            for (int index = i * fragmentsPerWindow; index < limit; index++)
             {
-                string value => value,
-                OperationError error => throw new InvalidOperationException(
-                    $"Невозможный отказ GetText в построенном окне: {error.Code}.")
-            };
-            checksum += fragment.Length + fragment[0] + fragment[^1];
+                string fragment = window.GetText(_fragmentRanges[index]) switch
+                {
+                    string value => value,
+                    OperationError error => throw new InvalidOperationException(
+                        $"Невозможный отказ GetText в построенном окне: {error.Code}.")
+                };
+                checksum += fragment.Length + fragment[0] + fragment[^1];
+            }
         }
 
-        return checksum + _windowStarts.Length;
+        return checksum + _fragmentRanges.Length;
     }
 
     /// <summary>
@@ -261,26 +288,6 @@ public class WindowValidationBenchmarks
         }
 
         return end;
-    }
-
-    /// <summary>
-    /// Вычисляет длину читаемого фрагмента в начале окна без разреза суррогатной пары.
-    /// </summary>
-    /// <param name="windowText">Текст окна.</param>
-    /// <param name="desiredLength">Желаемая длина фрагмента.</param>
-    /// <returns>Допустимая длина фрагмента.</returns>
-    private static int FindFragmentEnd(string windowText, int desiredLength)
-    {
-        // Начало окна уже выровнено, поэтому достаточно проверить только его конец.
-        int length = Math.Min(desiredLength, windowText.Length);
-        if (length > 0 && length < windowText.Length
-            && char.IsHighSurrogate(windowText[length - 1]) && char.IsLowSurrogate(windowText[length]))
-        {
-            // Расширение на одну единицу сохраняет суррогатную пару целиком.
-            length++;
-        }
-
-        return length;
     }
 
     /// <summary>

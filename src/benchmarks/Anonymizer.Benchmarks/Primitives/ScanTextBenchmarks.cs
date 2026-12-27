@@ -81,214 +81,191 @@ public class ScanTextBenchmarks
     /// <summary>
     /// Сканирует текст с готовым пустым списком находок.
     /// </summary>
-    /// <returns>Контрольная сумма выданных DTO.</returns>
-    [Benchmark(Baseline = true)]
-    public long Scan_Ready_Empty()
+    /// <returns>Результат сканирования без повторного обхода.</returns>
+    [Benchmark]
+    public ScannedTextDto Scan_Ready_Empty()
     {
         // В готовом режиме пустой список и задача уже созданы вне измерения.
-        return Run(_empty.ReadyHandler, _empty.Query);
+        return Execute(_empty.ReadyHandler, _empty.Query);
     }
 
     /// <summary>
     /// Сканирует текст с созданием пустого списка находок в детекторе.
     /// </summary>
-    /// <returns>Контрольная сумма выданных DTO.</returns>
+    /// <returns>Результат сканирования без повторного обхода.</returns>
     [Benchmark]
-    public long Scan_Creating_Empty()
+    public ScannedTextDto Scan_Creating_Empty()
     {
         // В режиме создания детектор также проходит свою ветку вызова, но не создаёт находок.
-        return Run(_empty.CreatingHandler, _empty.Query);
+        return Execute(_empty.CreatingHandler, _empty.Query);
     }
 
     /// <summary>
     /// Сканирует текст с одной готовой находкой.
     /// </summary>
-    /// <returns>Контрольная сумма выданных DTO.</returns>
+    /// <returns>Результат сканирования без повторного обхода.</returns>
     [Benchmark]
-    public long Scan_Ready_Single()
+    public ScannedTextDto Scan_Ready_Single()
     {
         // Единственная находка проходит все стадии валидации, дедупликации и преобразования в DTO.
-        return Run(_single.ReadyHandler, _single.Query);
+        return Execute(_single.ReadyHandler, _single.Query);
     }
 
     /// <summary>
     /// Сканирует текст с созданием одной находки в детекторе.
     /// </summary>
-    /// <returns>Контрольная сумма выданных DTO.</returns>
+    /// <returns>Результат сканирования без повторного обхода.</returns>
     [Benchmark]
-    public long Scan_Creating_Single()
+    public ScannedTextDto Scan_Creating_Single()
     {
         // К обработчику добавляется стоимость двух доменных фабрик внутри измеряемого вызова.
-        return Run(_single.CreatingHandler, _single.Query);
+        return Execute(_single.CreatingHandler, _single.Query);
     }
 
     /// <summary>
     /// Сканирует плотный набор готовых находок одного детектора.
     /// </summary>
     /// <param name="count">Число находок: 1 000, 16 384 или 100 000.</param>
-    /// <returns>Контрольная сумма выданных DTO.</returns>
+    /// <returns>Результат сканирования без повторного обхода.</returns>
     [Benchmark]
     [Arguments(1_000)]
     [Arguments(16_384)]
     [Arguments(100_000)]
-    public long Scan_Ready_Dense(int count)
+    public ScannedTextDto Scan_Ready_Dense(int count)
     {
         // Подготовленный список не создаёт находки внутри измерения.
-        return Run(_dense[count].ReadyHandler, _dense[count].Query);
+        return Execute(_dense[count].ReadyHandler, _dense[count].Query);
     }
 
     /// <summary>
     /// Сканирует плотный набор находок, создаваемых в детекторе при каждом вызове.
     /// </summary>
     /// <param name="count">Число находок: 1 000, 16 384 или 100 000.</param>
-    /// <returns>Контрольная сумма выданных DTO.</returns>
+    /// <returns>Результат сканирования без повторного обхода.</returns>
     [Benchmark]
     [Arguments(1_000)]
     [Arguments(16_384)]
     [Arguments(100_000)]
-    public long Scan_Creating_Dense(int count)
+    public ScannedTextDto Scan_Creating_Dense(int count)
     {
         // Детектор заново создаёт каждую пару TextRange и Finding, а обработчик обрабатывает готовый список.
-        return Run(_dense[count].CreatingHandler, _dense[count].Query);
+        return Execute(_dense[count].CreatingHandler, _dense[count].Query);
     }
 
     /// <summary>
     /// Сканирует набор, в котором половина входных находок является точными повторами.
     /// </summary>
-    /// <returns>Контрольная сумма выданных DTO.</returns>
+    /// <returns>Результат сканирования без повторного обхода.</returns>
     [Benchmark]
-    public long Scan_Ready_Duplicates50()
+    public ScannedTextDto Scan_Ready_Duplicates50()
     {
         // Во входе 16 384 находки, из которых 8 192 являются повторами.
-        return Run(_duplicates.ReadyHandler, _duplicates.Query);
+        return Execute(_duplicates.ReadyHandler, _duplicates.Query);
     }
 
     /// <summary>
     /// Сканирует набор с повторами, создаваемыми детектором заново.
     /// </summary>
-    /// <returns>Контрольная сумма выданных DTO.</returns>
+    /// <returns>Результат сканирования без повторного обхода.</returns>
     [Benchmark]
-    public long Scan_Creating_Duplicates50()
+    public ScannedTextDto Scan_Creating_Duplicates50()
     {
         // Создаются все 16 384 входа, после чего обработчик оставляет 8 192 уникальных.
-        return Run(_duplicates.CreatingHandler, _duplicates.Query);
+        return Execute(_duplicates.CreatingHandler, _duplicates.Query);
     }
 
     /// <summary>
     /// Сканирует готовые находки с одинаковым началом, разными длинами и категориями.
     /// </summary>
-    /// <returns>Контрольная сумма выданных DTO.</returns>
+    /// <returns>Результат сканирования без повторного обхода.</returns>
     [Benchmark]
-    public long Scan_Ready_SameStartAndCategories()
+    public ScannedTextDto Scan_Ready_SameStartAndCategories()
     {
         // Дедупликация не должна удалять разные категории или длины на общем диапазоне.
-        return Run(_sameStart.ReadyHandler, _sameStart.Query);
+        return Execute(_sameStart.ReadyHandler, _sameStart.Query);
     }
 
     /// <summary>
     /// Сканирует создаваемые находки с одинаковым началом и разными категориями.
     /// </summary>
-    /// <returns>Контрольная сумма выданных DTO.</returns>
+    /// <returns>Результат сканирования без повторного обхода.</returns>
     [Benchmark]
-    public long Scan_Creating_SameStartAndCategories()
+    public ScannedTextDto Scan_Creating_SameStartAndCategories()
     {
         // Все 16 384 различные тройки создаются заново и остаются в выдаче.
-        return Run(_sameStart.CreatingHandler, _sameStart.Query);
+        return Execute(_sameStart.CreatingHandler, _sameStart.Query);
     }
 
     /// <summary>
     /// Сканирует готовые пересекающиеся находки.
     /// </summary>
-    /// <returns>Контрольная сумма выданных DTO.</returns>
+    /// <returns>Результат сканирования без повторного обхода.</returns>
     [Benchmark]
-    public long Scan_Ready_Overlaps()
+    public ScannedTextDto Scan_Ready_Overlaps()
     {
         // Пересечения сохраняются как отдельные гипотезы и сортируются без слияния.
-        return Run(_overlaps.ReadyHandler, _overlaps.Query);
+        return Execute(_overlaps.ReadyHandler, _overlaps.Query);
     }
 
     /// <summary>
     /// Сканирует пересекающиеся находки, создаваемые детектором заново.
     /// </summary>
-    /// <returns>Контрольная сумма выданных DTO.</returns>
+    /// <returns>Результат сканирования без повторного обхода.</returns>
     [Benchmark]
-    public long Scan_Creating_Overlaps()
+    public ScannedTextDto Scan_Creating_Overlaps()
     {
         // Создание 16 384 пересекающихся входов входит в измеряемую стоимость.
-        return Run(_overlaps.CreatingHandler, _overlaps.Query);
+        return Execute(_overlaps.CreatingHandler, _overlaps.Query);
     }
 
     /// <summary>
     /// Сканирует готовые находки в обратном порядке.
     /// </summary>
-    /// <returns>Контрольная сумма выданных DTO.</returns>
+    /// <returns>Результат сканирования без повторного обхода.</returns>
     [Benchmark]
-    public long Scan_Ready_ReverseOrder()
+    public ScannedTextDto Scan_Ready_ReverseOrder()
     {
         // Обратный вход проверяет детерминированную сортировку по началу, длине и категории.
-        return Run(_reverse.ReadyHandler, _reverse.Query);
+        return Execute(_reverse.ReadyHandler, _reverse.Query);
     }
 
     /// <summary>
     /// Сканирует создаваемые находки в обратном порядке.
     /// </summary>
-    /// <returns>Контрольная сумма выданных DTO.</returns>
+    /// <returns>Результат сканирования без повторного обхода.</returns>
     [Benchmark]
-    public long Scan_Creating_ReverseOrder()
+    public ScannedTextDto Scan_Creating_ReverseOrder()
     {
         // Создание находок в обратном порядке не должно менять итоговый список DTO.
-        return Run(_reverse.CreatingHandler, _reverse.Query);
+        return Execute(_reverse.CreatingHandler, _reverse.Query);
     }
 
     /// <summary>
     /// Сканирует готовые находки трёх последовательных детекторов.
     /// </summary>
     /// <param name="count">Число находок каждого детектора: 1 000 или 16 384.</param>
-    /// <returns>Контрольная сумма выданных DTO.</returns>
+    /// <returns>Результат сканирования без повторного обхода.</returns>
     [Benchmark]
     [Arguments(1_000)]
     [Arguments(16_384)]
-    public long Scan_Ready_ThreeDetectors(int count)
+    public ScannedTextDto Scan_Ready_ThreeDetectors(int count)
     {
         // Все три готовых списка созданы вне измерения, а обработчик обходит их последовательно.
-        return Run(_threeDetectors[count].ReadyHandler, _threeDetectors[count].Query);
+        return Execute(_threeDetectors[count].ReadyHandler, _threeDetectors[count].Query);
     }
 
     /// <summary>
     /// Сканирует находки, создаваемые тремя последовательными детекторами.
     /// </summary>
     /// <param name="count">Число находок каждого детектора: 1 000 или 16 384.</param>
-    /// <returns>Контрольная сумма выданных DTO.</returns>
+    /// <returns>Результат сканирования без повторного обхода.</returns>
     [Benchmark]
     [Arguments(1_000)]
     [Arguments(16_384)]
-    public long Scan_Creating_ThreeDetectors(int count)
+    public ScannedTextDto Scan_Creating_ThreeDetectors(int count)
     {
         // Каждый из трёх вызовов DetectAsync заново создаёт свой список находок.
-        return Run(_threeDetectors[count].CreatingHandler, _threeDetectors[count].Query);
-    }
-
-    /// <summary>
-    /// Выполняет реальный сценарий и возвращает контрольную сумму всех полей выданных DTO.
-    /// </summary>
-    /// <param name="handler">Подготовленный обработчик сканирования.</param>
-    /// <param name="query">Подготовленный запрос с синтетическим текстом.</param>
-    /// <returns>Контрольная сумма координат, категорий и числа находок.</returns>
-    /// <exception cref="InvalidOperationException">Обработчик вернул отказ валидации на синтетических данных.</exception>
-    private static long Run(ScanTextQueryHandler handler, ScanTextQuery query)
-    {
-        // Реальный HandleAsync завершается до использования результата, без собственного async-состояния бенчмарка.
-        ScannedTextDto dto = Execute(handler, query);
-        long checksum = 0;
-        IReadOnlyList<FindingDto> findings = dto.Findings;
-        for (int i = 0; i < findings.Count; i++)
-        {
-            // Суммируются все поля DTO, чтобы вычисление нельзя было удалить как неиспользуемое.
-            FindingDto finding = findings[i];
-            checksum += finding.Start + finding.Length + (int)finding.Category;
-        }
-
-        return checksum + findings.Count;
+        return Execute(_threeDetectors[count].CreatingHandler, _threeDetectors[count].Query);
     }
 
     /// <summary>
@@ -296,12 +273,13 @@ public class ScanTextBenchmarks
     /// </summary>
     /// <param name="handler">Подготовленный обработчик сканирования.</param>
     /// <param name="query">Подготовленный запрос.</param>
+    /// <param name="token">Сигнал отмены операции.</param>
     /// <returns>Успешный DTO сканирования.</returns>
     /// <exception cref="InvalidOperationException">Получен неожиданный отказ валидации.</exception>
-    private static ScannedTextDto Execute(ScanTextQueryHandler handler, ScanTextQuery query)
+    internal static ScannedTextDto Execute(ScanTextQueryHandler handler, ScanTextQuery query, CancellationToken token = default)
     {
         // Ожидание завершения обязательно: иначе измерялась бы только постановка задачи.
-        ScanTextResult result = handler.HandleAsync(query, CancellationToken.None).GetAwaiter().GetResult();
+        ScanTextResult result = handler.HandleAsync(query, token).GetAwaiter().GetResult();
         return result switch
         {
             ScannedTextDto dto => dto,
@@ -317,7 +295,7 @@ public class ScanTextBenchmarks
     /// <param name="readyFindings">Подготовленные находки в порядке входного списка.</param>
     /// <param name="expectedCount">Ожидаемое число уникальных находок после обработки.</param>
     /// <returns>Пара обработчиков и общий запрос.</returns>
-    private static PreparedScan PreparePair(
+    internal static PreparedScan PreparePair(
         string caseName,
         IReadOnlyList<Finding> readyFindings,
         int expectedCount)
@@ -339,7 +317,7 @@ public class ScanTextBenchmarks
         ScannedTextDto creatingOutput = Execute(creatingHandler, query);
         EnsureOutput(caseName, readyOutput, expectedCount);
         EnsureOutput($"{caseName}-creating", creatingOutput, expectedCount);
-        EnsureSameOutput(caseName, readyOutput, creatingOutput);
+        ScanTextReference.Verify(caseName, readyFindings, readyOutput, creatingOutput);
         return new PreparedScan(readyHandler, creatingHandler, query);
     }
 
@@ -351,6 +329,7 @@ public class ScanTextBenchmarks
     private static PreparedScan PrepareThreeDetectors(int count)
     {
         // Каждый детектор получает собственные координаты, чтобы результаты не совпадали как дубликаты.
+        var combined = new List<Finding>(count * 3);
         var readyDetectors = new IEntityDetector[3];
         var creatingDetectors = new IEntityDetector[3];
         for (int detectorIndex = 0; detectorIndex < 3; detectorIndex++)
@@ -370,6 +349,7 @@ public class ScanTextBenchmarks
             }
 
             // Для режима создания извлекаются заранее вычисленные координаты этого же списка.
+            combined.AddRange(findings);
             ExtractCoordinates(findings, out long[] starts, out long[] lengths, out EntityCategory[] categories);
             readyDetectors[detectorIndex] = SyntheticEntityDetector.FromReadyFindings(findings);
             creatingDetectors[detectorIndex] = SyntheticEntityDetector.FromCoordinates(starts, lengths, categories, count);
@@ -385,7 +365,7 @@ public class ScanTextBenchmarks
         int expectedCount = count * 3;
         EnsureOutput(caseName, readyOutput, expectedCount);
         EnsureOutput($"{caseName}-creating", creatingOutput, expectedCount);
-        EnsureSameOutput(caseName, readyOutput, creatingOutput);
+        ScanTextReference.Verify(caseName, combined, readyOutput, creatingOutput);
         return new PreparedScan(readyHandler, creatingHandler, query);
     }
 
@@ -396,7 +376,7 @@ public class ScanTextBenchmarks
     /// <param name="starts">Полученные начала диапазонов.</param>
     /// <param name="lengths">Полученные длины диапазонов.</param>
     /// <param name="categories">Полученные категории.</param>
-    private static void ExtractCoordinates(
+    internal static void ExtractCoordinates(
         IReadOnlyList<Finding> findings,
         out long[] starts,
         out long[] lengths,
@@ -429,46 +409,6 @@ public class ScanTextBenchmarks
         {
             throw new InvalidOperationException(
                 $"Сценарий {caseName} подготовлен неверно: ожидалось находок {expectedCount}, получено {output.Findings.Count}.");
-        }
-    }
-
-    /// <summary>
-    /// Проверяет полное совпадение списков DTO двух режимов вне измерения.
-    /// </summary>
-    /// <param name="caseName">Безопасное имя сценария.</param>
-    /// <param name="expected">Выдача режима готовых находок.</param>
-    /// <param name="actual">Выдача режима создания находок.</param>
-    /// <exception cref="InvalidOperationException">Обнаружено отличие хотя бы в одном элементе или порядке.</exception>
-    private static void EnsureSameOutput(string caseName, ScannedTextDto expected, ScannedTextDto actual)
-    {
-        // Сравниваются длина списка и каждая тройка Start, Length, Category в порядке выдачи.
-        if (expected.Findings.Count != actual.Findings.Count)
-        {
-            throw new InvalidOperationException(
-                $"Режимы сценария {caseName} вернули разное число находок: {expected.Findings.Count} и {actual.Findings.Count}.");
-        }
-
-        for (int i = 0; i < expected.Findings.Count; i++)
-        {
-            FindingDto left = expected.Findings[i];
-            FindingDto right = actual.Findings[i];
-            if (left.Start != right.Start)
-            {
-                throw new InvalidOperationException(
-                    $"Режимы сценария {caseName} разошлись в элементе {i}: поле Start.");
-            }
-
-            if (left.Length != right.Length)
-            {
-                throw new InvalidOperationException(
-                    $"Режимы сценария {caseName} разошлись в элементе {i}: поле Length.");
-            }
-
-            if (left.Category != right.Category)
-            {
-                throw new InvalidOperationException(
-                    $"Режимы сценария {caseName} разошлись в элементе {i}: поле Category.");
-            }
         }
     }
 
@@ -566,7 +506,7 @@ public class ScanTextBenchmarks
     /// <param name="readyHandler">Обработчик с готовыми находками.</param>
     /// <param name="creatingHandler">Обработчик с созданием находок.</param>
     /// <param name="query">Запрос с синтетическим текстом.</param>
-    private sealed class PreparedScan(
+    internal sealed class PreparedScan(
         ScanTextQueryHandler readyHandler,
         ScanTextQueryHandler creatingHandler,
         ScanTextQuery query)

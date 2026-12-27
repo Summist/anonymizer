@@ -260,11 +260,8 @@ internal static class PrimitiveInputs
         var ranges = new TextRange[count];
         for (int i = 0; i < count; i++)
         {
-            // Сгруппированный режим помещает все отказы в начало, а перемешанный распределяет их по серии.
-            bool fail = grouped
-                ? i < failureCount
-                : failureCount > 0 && (long)i * failureCount % count < failureCount;
-            if (!fail)
+            // Сначала формируем общий набор, включая одинаковые координаты успешных диапазонов.
+            if (i >= failureCount)
             {
                 // Успешный диапазон лежит в ASCII-продолжении и не разрезает суррогатную пару.
                 ranges[i] = CreateRange(
@@ -277,6 +274,12 @@ internal static class PrimitiveInputs
             ranges[i] = i % 2 == 0
                 ? default
                 : CreateRange(0L, 1L);
+        }
+
+        // Меняем только порядок уже готовых значений вне измеряемого вызова.
+        if (!grouped)
+        {
+            new Random(Seed).Shuffle(ranges);
         }
 
         return ranges;

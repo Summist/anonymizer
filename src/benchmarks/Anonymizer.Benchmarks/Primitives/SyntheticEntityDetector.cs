@@ -114,9 +114,6 @@ internal sealed class SyntheticEntityDetector : IEntityDetector
         }
 
         // Готовые массивы гарантированно присутствуют во втором режиме.
-        long[] starts = _starts!;
-        long[] lengths = _lengths!;
-        EntityCategory[] categories = _categories!;
         if (_count == 0)
         {
             // Пустой результат не требует нового массива или задачи.
@@ -125,8 +122,46 @@ internal sealed class SyntheticEntityDetector : IEntityDetector
 
         // Массив результата создаётся в каждом вызове, как и сами доменные значения.
         var created = new Finding[_count];
+        Fill(created, false, cancellationToken);
+        // Создание завершённой задачи входит в стоимость режима создания находок.
+        IReadOnlyList<Finding> result = created;
+        return Task.FromResult(result);
+    }
+
+    /// <summary>Создаёт всю выдачу с общими правилами и выбранным способом передачи результата.</summary>
+    internal void Fill(Span<Finding> created, bool publicFactories, CancellationToken cancellationToken)
+    {
+        // Контрольный вариант сохраняет исходные публичные вызовы для парного сравнения.
+        long[] starts = _starts!;
+        long[] lengths = _lengths!;
+        EntityCategory[] categories = _categories!;
+        ArgumentOutOfRangeException.ThrowIfNotEqual(created.Length, _count);
+        if (publicFactories)
+        {
+            FillPublic(created, starts, lengths, categories, cancellationToken);
+            return;
+        }
+
+        // В цикле передаём обе структуры напрямую. Ошибки сохраняют исходный код отказа.
         for (int i = 0; i < created.Length; i++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!TextRange.TryCreate(starts[i] + _coordinateOffset, lengths[i], out TextRange range, out OperationError? error)
+                || !Finding.TryCreate(range, categories[i], out created[i], out error))
+            {
+                throw new InvalidOperationException($"Некорректная синтетическая находка: {error.Code}.");
+            }
+        }
+    }
+
+    /// <summary>Воспроизводит исходный путь через публичные фабрики на том же массиве координат.</summary>
+    private void FillPublic(Span<Finding> created, long[] starts, long[] lengths,
+        EntityCategory[] categories, CancellationToken cancellationToken)
+    {
+        // Оба успешных результата содержат структуры, поэтому измеряется и стоимость их упаковки.
+        for (int i = 0; i < created.Length; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             // Фабрики диапазона и находки вызываются заново; невозможный отказ содержит только безопасный код.
             TextRange range = TextRange.Create(starts[i] + _coordinateOffset, lengths[i]) switch
             {
@@ -141,9 +176,5 @@ internal sealed class SyntheticEntityDetector : IEntityDetector
                     $"Невозможный отказ Finding.Create на синтетических данных: {error.Code}.")
             };
         }
-
-        // Завершённая задача создаётся здесь же и входит в стоимость режима создания находок.
-        IReadOnlyList<Finding> result = created;
-        return Task.FromResult(result);
     }
 }

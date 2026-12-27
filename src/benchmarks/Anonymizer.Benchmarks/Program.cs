@@ -1,8 +1,21 @@
 using Anonymizer.Benchmarks.Gc;
+using Anonymizer.Benchmarks.Primitives;
 
 using BenchmarkDotNet.Running;
 
-// Ручная GC-проба запускается только явной командой `gc`; это единственное исключение из стандартного запуска.
+// Нагрузочные пробы запускаются только отдельными командами.
+if (args.Length > 0 && args[0] == "batch")
+{
+    await ScanTextBatchStress.PrintAsync(args).ConfigureAwait(false);
+    return;
+}
+
+if (args.Length > 0 && args[0] == "throughput")
+{
+    ScanTextThroughputProbe.Run(args);
+    return;
+}
+
 if (args.Length == 1 && string.Equals(args[0], "gc", StringComparison.OrdinalIgnoreCase))
 {
     GcPressureProbe.Run();

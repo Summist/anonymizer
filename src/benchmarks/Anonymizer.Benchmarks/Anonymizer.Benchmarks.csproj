@@ -9,4 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\Modules\Anonymization\Anonymization\Anonymizer.Anonymization.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Anonymizer.Anonymization.Tests" />
+  </ItemGroup>
 </Project>
