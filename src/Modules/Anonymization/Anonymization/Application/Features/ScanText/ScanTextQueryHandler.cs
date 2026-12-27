@@ -154,15 +154,14 @@ public sealed class ScanTextQueryHandler : IQueryHandler<ScanTextQuery, ScanText
                 // Один детектор может вернуть большой список, проверяем отмену и внутри обхода.
                 cancellationToken.ThrowIfCancellationRequested();
 
-                // Проверяем диапазон относительно окна и границ суррогатных пар, не создавая строку с текстом.
-                _ = sourceText.ValidateRange(finding.Range) switch
+                // Внутренний потребитель проверяет общее правило напрямую без упаковки подтверждённого диапазона в Result.
+                OperationError? rangeError = sourceText.ValidateRangeCore(finding.Range);
+                if (rangeError is not null)
                 {
-                    // Подтверждённый доменом диапазон не меняется: в нормализованный результат идёт исходная находка.
-                    TextRange validatedRange => validatedRange,
                     // Некорректный диапазон детектора — техническая ошибка; в диагностике остаётся только код причины.
-                    OperationError rangeError => throw new InvalidOperationException(
-                        $"Детектор вернул некорректный диапазон находки: {rangeError.Code}.")
-                };
+                    throw new InvalidOperationException(
+                        $"Детектор вернул некорректный диапазон находки: {rangeError.Code}.");
+                }
 
                 // В нормализованный результат попадает только первое вхождение точной пары «диапазон + категория».
                 if (uniqueFindings.Add(finding))

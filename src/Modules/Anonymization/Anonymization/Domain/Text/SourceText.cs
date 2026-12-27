@@ -169,11 +169,11 @@ public sealed class SourceText
     /// <see langword="null"/>, если диапазон прошёл проверку.
     /// </returns>
     /// <remarks>
-    /// Приватный помощник используется и для проверки без выделения памяти, и для чтения фрагмента.<br/>
+    /// Общий помощник используется для публичной проверки, внутреннего потребителя и чтения фрагмента.<br/>
     /// Сначала отклоняется невалидный диапазон, затем проверяются границы окна и суррогатные пары.<br/>
-    /// Возвращаемый <see langword="null"/> означает успех только внутри этого класса и не выходит в публичный API.
+    /// Возвращаемый <see langword="null"/> означает успех только внутри модуля и не выходит в публичный API.
     /// </remarks>
-    private OperationError? ValidateRangeCore(TextRange range)
+    internal OperationError? ValidateRangeCore(TextRange range)
     {
         // default(TextRange) имеет нулевую длину; отклоняем его до проверки границ, чтобы не вернуть пустую строку.
         if (range.Start < 0 || range.Length <= 0 || range.Length > long.MaxValue - range.Start)
