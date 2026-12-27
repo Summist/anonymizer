@@ -33,7 +33,8 @@ public sealed class SessionIssuerTests : IdentityDatabaseTestBase
 {
     private static readonly DateTimeOffset _initialTimeUtc = new(2026, 12, 26, 9, 0, 0, TimeSpan.Zero);
     private static readonly string[] _sessionColumns =
-        ["id", "user_id", "token_hash", "created_at_utc", "expires_at_utc", "revoked_at_utc"];
+        ["id", "user_id", "token_hash", "created_at_utc", "expires_at_utc", "revoked_at_utc",
+            "ip_address", "last_activity_at_utc", "revocation_reason", "revoked_by_user_id", "user_agent"];
 
     private readonly AdjustableTimeProvider _clock;
 

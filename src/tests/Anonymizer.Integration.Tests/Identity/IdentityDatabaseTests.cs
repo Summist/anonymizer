@@ -1,6 +1,7 @@
 using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Users.Profiles;
 using Anonymizer.Identity.Domain.Roles;
+using Anonymizer.Identity.Domain.Sessions;
 using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Infrastructure.Persistence;
 
@@ -131,11 +132,26 @@ public sealed class IdentityDatabaseTests : IClassFixture<PostgresDatabaseFixtur
             await insertRole.ExecuteNonQueryAsync();
         }
 
+        // Обновление должно сохранить существующую сессию без выдуманных данных устройства.
+        await dbContext.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO identity.sessions (id, user_id, token_hash, created_at_utc, expires_at_utc)
+            VALUES ({Guid.NewGuid()}, {legacyUserId}, repeat('a', 64), now(), now() + interval '1 hour')
+            """);
+
         // Обновление базы с пользователем должно сразу закрыть первичную настройку.
         await dbContext.Database.MigrateAsync();
         Assert.True(await dbContext.Database
             .SqlQuery<bool>($"SELECT completed AS \"Value\" FROM identity.setup_completion")
             .SingleAsync());
+        Session session = await dbContext.Sessions.AsNoTracking().SingleAsync();
+        Assert.Equal(legacyUserId, session.UserId);
+        Assert.Null(session.LastActivityAtUtc);
+        Assert.Null(session.IpAddress);
+        Assert.Null(session.UserAgent);
+        Assert.Null(session.RevokedAtUtc);
+        Assert.Null(session.RevocationReason);
+        Assert.Null(session.RevokedByUserId);
         User legacyUser = await dbContext.Users.AsNoTracking().SingleAsync(user => user.Id == legacyUserId);
 
         // Реальные ФИО не придумываются: миграция оставляет пустые строки и null-отчество.

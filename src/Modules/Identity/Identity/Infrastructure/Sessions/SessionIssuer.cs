@@ -6,6 +6,7 @@ using Anonymizer.Identity.Domain.Sessions;
 using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Infrastructure.Persistence;
 
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -31,6 +32,7 @@ internal sealed class SessionIssuer : ISessionIssuer
     private readonly ISessionRepository _sessions;
     private readonly IIdentityUnitOfWork _unitOfWork;
     private readonly TimeProvider _clock;
+    private readonly IHttpContextAccessor _http;
 
     /// <summary>
     /// Создаёт выпуск сессий с общим контекстом, портами и источником времени.
@@ -39,6 +41,7 @@ internal sealed class SessionIssuer : ISessionIssuer
     /// <param name="tokens">Сервис выпуска непрозрачных токенов и вычисления хеша.</param>
     /// <param name="sessions">Репозиторий, подготавливающий новую сессию в контексте.</param>
     /// <param name="unitOfWork">Единица работы для сохранения подготовленной сессии.</param>
+    /// <param name="http">Источник сведений о подключении при входе через веб-приложение.</param>
     /// <param name="clock">Источник текущего момента времени для срока жизни сессии.</param>
     /// <exception cref="ArgumentNullException">Хотя бы одна зависимость равна <see langword="null"/>.</exception>
     public SessionIssuer(
@@ -46,7 +49,8 @@ internal sealed class SessionIssuer : ISessionIssuer
         ISessionTokenService tokens,
         ISessionRepository sessions,
         IIdentityUnitOfWork unitOfWork,
-        TimeProvider clock)
+        TimeProvider clock,
+        IHttpContextAccessor http)
     {
         // Проверяем зависимости до сохранения, чтобы ошибка конфигурации была явной.
         ArgumentNullException.ThrowIfNull(context);
@@ -61,6 +65,7 @@ internal sealed class SessionIssuer : ISessionIssuer
         _sessions = sessions;
         _unitOfWork = unitOfWork;
         _clock = clock;
+        _http = http ?? throw new ArgumentNullException(nameof(http));
     }
 
     /// <inheritdoc />
@@ -83,11 +88,15 @@ internal sealed class SessionIssuer : ISessionIssuer
         // Выпускаем сырой токен и сохраняем в БД только его хеш.
         string rawToken = _tokens.Issue();
         string tokenHash = _tokens.Hash(rawToken);
+        // Берём адрес соединения из контекста, заголовки пересылки самостоятельно не разбираем.
+        HttpContext? http = _http.HttpContext;
         Result<Session, OperationError> creationResult = Session.Create(
             user.Id,
             tokenHash,
             createdAtUtc,
-            SessionLifetime.Default);
+            SessionLifetime.Default,
+            http?.Connection.RemoteIpAddress,
+            http?.Request.Headers.UserAgent.ToString());
 
         // Отказ доменной фабрики на валидных данных портов — нарушение контракта, а не отказ входа.
         Session session = creationResult switch
