@@ -2,8 +2,8 @@
 
 **Обновлено:** 2026-12-27
 **Этап:** 0 — каркас и правила игры
-**Ветка:** feat/T-0009-anonymization-application-scan-text (локально, не смержена; в ней шесть локальных коммитов поверх `main` `bdb412a`)
-**Общее состояние:** в `main` (`bdb412a`) есть `BuildingBlocks` только с контрактами CQRS, `Anonymizer.Infrastructure` с регистрацией `NpgsqlDataSource`, минимальный хост `Anonymizer.Web.Api` с health-check, `Anonymizer.Anonymization` с доменным ядром текста и находок, `Anonymizer.Anonymization.Tests` и `Anonymizer.Benchmarks`. В ветке T-0009 в `BuildingBlocks` перенесены из T-0006 общие `Result<TValue, TError>` и `OperationError`, а домен `Anonymization` переведён на `Result<TValue, OperationError>` со строковыми `AnonymizationErrorCodes`; доменные исключения удалены. Добавлен срез `Application` — `ScanText` на FluentValidation и с портом `IEntityDetector`; в `Anonymizer.Anonymization.Tests` 145 тестов: 105 доменных и 40 прикладных. Слоёв `Infrastructure` и `Presentation` у `Anonymization`, остальных модулей, `Worker`, `Migrator` и фронтенда пока нет
+**Ветка:** `perf/T-0010-anonymization-domain-performance` (локальная, не опубликована и не смержена; коммиты поверх `origin/main` `b4ddf532`). T-0009 вошла в `origin/main` слиянием PR #8.
+**Общее состояние:** в `origin/main` (`b4ddf532`, слияние PR #8 с T-0009) есть `BuildingBlocks` с общими `Result<TValue, TError>` и `OperationError`, `Anonymizer.Infrastructure` с регистрацией `NpgsqlDataSource`, минимальный хост `Anonymizer.Web.Api` с health-check, `Anonymizer.Anonymization` с доменным ядром текста и находок, срез `Application/ScanText` на FluentValidation и с портом `IEntityDetector`, `Anonymizer.Anonymization.Tests` и `Anonymizer.Benchmarks`. В локальной ветке T-0010 расширены тесты до 244 (192 доменных и 52 прикладных), добавлен стенд примитивов/цепочек/`ScanText`/окон и две оптимизированные точки: внутренний путь проверки находки без упаковки в `Result` и явная проверка категории в `Finding.Create`. Публичный API и коды отказов не менялись. Слоёв `Infrastructure` и `Presentation` у `Anonymization`, остальных модулей, `Worker`, `Migrator` и фронтенда пока нет
 
 ## Что работает
 
@@ -31,7 +31,9 @@
   `EntityCategory`), историческое решение T-0008 об исключениях и датированная
   поправка T-0009 от 2026-12-26: общие `Result<TValue, OperationError>`,
   строковые `AnonymizationErrorCodes`, замеры упаковки структур в union и
-  ограничения стенда BenchmarkDotNet.
+  ограничения стенда BenchmarkDotNet. Датированная поправка T-0010 от
+  2026-12-27 фиксирует внутренний путь проверки без упаковки и проверку
+  категории без `Enum.IsDefined`.
 - [ARCHITECTURE.md](../docs/ARCHITECTURE.md) описывает module-first монолит:
   `Identity`, `Projects`, `Anonymization`, `Jobs`, `Audit`,
   `BuildingBlocks`; хосты `Web.Api`, `Worker`, `Migrator`.
@@ -246,6 +248,18 @@
   `Stopwatch.GetTimestamp()` и `Stopwatch.GetElapsedTime`. На строках и массивах
   контрольные замеры снизились на 40 Б за операцию. Сравнение приведено в
   [описании стенда](../src/benchmarks/Anonymizer.Benchmarks/README.md#контрольная-проба-2026-12-27).
+- T-0010: исследование и оптимизация примитивов `Anonymization` оформлены в
+  [отчёте стенда](../src/benchmarks/Anonymizer.Benchmarks/docs/T-0010-domain-performance.md).
+  Тесты: 244 зелёных, включая дифференциальную эквивалентность моделей и
+  окна с координатами больше `int.MaxValue`. `ScanTextQueryHandler` вызывает
+  внутреннее общее правило `SourceText.ValidateRangeCore` напрямую и не
+  упаковывает `TextRange` в `Result` на успешной находке; `Finding.Create`
+  проверяет три объявленные категории явным сопоставлением. На 100 000
+  находок `ScanText` аллокация снизилась на 3,2 МБ (−32 Б на находку), время
+  плотного сценария — примерно на 16% в режиме создания находок; на малых
+  сценариях время в пределах шума. Публичные контракты, `GetText`, пулы,
+  батчинг и новые API не менялись; `GetText`-вариант с локальными границами
+  отклонён по повторным замерам. Сырые артефакты и `REVIEW.md` — вне Git.
 
 ## В процессе и ещё не сделано
 
@@ -255,9 +269,10 @@
   `Anonymizer.Anonymization.Tests` и `Anonymizer.Benchmarks`. Слоёв
   `Infrastructure`, `Presentation` и контрактов `Anonymization`, остальных
   модулей, `Anonymizer.Worker`, `Anonymizer.Migrator`, фронтенда и README
-  остальных модулей пока нет. Ветка T-0009 локальная: домен, `ScanText`,
-  тесты, стенд и документация зафиксированы локальными коммитами и ждут ревью.
-  Merge и push выполняет мейнтейнер.
+  остальных модулей пока нет. T-0009 вошла в `origin/main` через PR #8
+  (`b4ddf532`). Ветка T-0010 локальная: тесты, стенд, оптимизации и
+  документация зафиксированы коммитами поверх этой базы и ждут ревью
+  мейнтейнера; merge и push агент не выполняет.
 - Установленная Visual Studio 18.10.12224.181 содержит MSBuild 18.10.1, а
   .NET SDK 11.0.101 требует MSBuild не ниже 18.11.0. Поэтому Visual Studio
   не может разрешить `Microsoft.NET.Sdk` для `net11.0` (`MSB4236`, `MSB4276`)
@@ -284,11 +299,11 @@
 
 ## Дальше
 
-1. Проверить и согласовать T-0009: перенос `Result`/`OperationError`, перевод
-   домена `Anonymization` на `Result<..., OperationError>`, строковые коды
-   отказов, срез `ScanText` с FluentValidation и 40 тестами, ручную `gc`-пробу,
-   тесты, стенд и документацию. Merge и push выполняет мейнтейнер по отдельной
-   команде.
+1. Проверить и согласовать локальную T-0010: 244 теста, стенд `Primitives/`,
+   внутренний путь проверки находки в `ScanText`, явную проверку категории
+   `Finding.Create`, результаты замеров и внешний `REVIEW.md`. Ветка не
+   опубликована; push, PR, merge и закрытие issue #9 выполняет мейнтейнер по
+   отдельной команде. T-0009 уже смержена в `origin/main` через PR #8.
 2. Проверить и согласовать T-0002; влить сначала
    `chore/T-0003-using-directive-groups`, затем
    `feat/T-0002-postgres-transactions` (merge и push выполняет мейнтейнер по
@@ -342,6 +357,6 @@
 - Production-реализации сейчас есть у общей инфраструктуры (регистрация
   `NpgsqlDataSource` в `Anonymizer.Infrastructure`), health-check/хоста
   `Anonymizer.Web.Api`, доменного ядра `Anonymization` с общими
-  `Result`/`OperationError` и среза `Application/ScanText` в ветке T-0009.
-  Остальные модули, хосты, обработчики CQRS и README модулей ещё предстоит
-  создать по целевому дереву.
+  `Result`/`OperationError` и среза `Application/ScanText` в `origin/main`;
+  локальные оптимизации T-0010 ждут ревью. Остальные модули, хосты,
+  обработчики CQRS и README модулей ещё предстоит создать по целевому дереву.

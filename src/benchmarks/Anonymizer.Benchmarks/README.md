@@ -32,6 +32,17 @@ Anonymizer.Benchmarks/
     GcPressureProbe.cs
   Shared/
     SyntheticData.cs
+  Primitives/
+    RangeFactoryBenchmarks.cs
+    FindingFactoryBenchmarks.cs
+    SourceTextBenchmarks.cs
+    RangeValidationBenchmarks.cs
+    PrimitiveSequenceBenchmarks.cs
+    ScanTextBenchmarks.cs
+    WindowValidationBenchmarks.cs
+    ...                     модели кандидатов A1/B/C и синтетический детектор
+  docs/
+    T-0010-domain-performance.md
 ```
 
 - **Папка = тема замера.** `Values/` — стоимость `TextRange`/`Finding`,
@@ -42,10 +53,16 @@ Anonymizer.Benchmarks/
   арены только для замера), в `Serialization/` — DTO и JSON-контекст.
   Отдельных папок `Cases`, `Baselines`, `Probes`, `Support` больше нет.
 - **Пространства имён совпадают с папками:** `Anonymizer.Benchmarks.Values`,
-  `.Text`, `.Serialization`, `.Gc`, `.Shared`. Поэтому фильтры групп —
-  просто `*Values*`, `*Text*`, `*Serialization*`.
+  `.Text`, `.Serialization`, `.Gc`, `.Shared`, `.Primitives`. Поэтому фильтры
+  групп — просто `*Values*`, `*Text*`, `*Serialization*`, `*Primitives*`.
 - **`Shared/`** — общие синтетические данные: только вымышленные значения,
   зарезервированный домен `.test`, придуманные телефон и ИНН.
+- **`Primitives/`** — исследование T-0010: изолированные модели A1/B/C,
+  эквивалентность кандидатов домену вне измерения, реальные фабрики,
+  `SourceText`, цепочка проверки, синтетический `IEntityDetector` двух
+  режимов, реальный `ScanTextQueryHandler` и виртуальные окна с координатами
+  больше `int.MaxValue`. Подробные условия, таблицы и ограничения —
+  в [T-0010-domain-performance.md](docs/T-0010-domain-performance.md).
 - **`Program.cs` максимально короткий.** Если передан ровно один аргумент
   `gc`, запускается ручная GC-проба. Во всех остальных случаях вызывается
   штатный `BenchmarkSwitcher.Run(args)` из BenchmarkDotNet: он сам находит
@@ -79,6 +96,17 @@ dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- --filter
 # Конкретный класс или метод
 dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- --filter "*FindingCreationBenchmarks*"
 dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- --filter "*CreateFindings_ArrayPool*"
+
+# T-0010: микробенчмарки примитивов, цепочки, ScanText и окон (артефакты — вне Git)
+dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release --no-build -- --filter '*RangeFactoryBenchmarks*' '*FindingFactoryBenchmarks*' --artifacts <каталог>
+dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release --no-build -- --filter '*SourceTextBenchmarks*' --artifacts <каталог>
+dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release --no-build -- --filter '*RangeValidationBenchmarks*' --artifacts <каталог>
+dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release --no-build -- --filter '*PrimitiveSequenceBenchmarks*' --artifacts <каталог>
+dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release --no-build -- --filter '*ScanTextBenchmarks*' --artifacts <каталог>
+dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release --no-build -- --filter '*WindowValidationBenchmarks*' --artifacts <каталог>
+
+# Отдельная проверка категории Finding.Create: MediumRun добавляется к атрибуту ShortRun
+dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release --no-build -- --filter '*FindingFactoryBenchmarks.Create_Valid_Result*' --job Medium --artifacts <каталог>
 
 # Справка самого BenchmarkDotNet
 dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- --help
@@ -388,6 +416,37 @@ dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release --no-build 
 `SourceText` счётчик показал 32 Б для всех четырёх длин строки, а прирост
 живой памяти составил от 8 до 56 Б. Показания BenchmarkDotNet получены
 независимо от этой пробы.
+
+## T-0010: примитивы, внутренний путь проверки и окна (2026-12-27)
+
+Исследование [#9](https://github.com/Summist/anonymizer/issues/9) на базе
+`b4ddf532` добавило тесты границ/эквивалентности (244 теста Anonymization:
+192 доменных и 52 прикладных) и отдельную папку `Primitives/`.
+Контрольный SHA стенда с неизменённым продуктом —
+`fc7afa63feed5cd407e021b6b041d56967bb323f`; итоговый продукт —
+`61fa088e7e4bd1b5117778f3b8fccde58fc9332d`.
+
+Полный отчёт с условиями, идентификаторами прогонов, таблицами и
+ограничениями — [docs/T-0010-domain-performance.md](docs/T-0010-domain-performance.md).
+Коротко:
+
+- публичный `ValidateRange` по-прежнему стоит 32 Б на каждом вызове, а
+  внутренний `ValidateRangeCore` в `ScanText` — 0 Б на успехе; на 262 144
+  проверках это 8 388 608 → 0 Б и примерно вдвое меньше времени;
+- успешная `Finding.Create` стоит 40 Б, но явное сопоставление трёх
+  категорий вместо `Enum.IsDefined` снизило `MediumRun` с 5,85/5,77 до
+  3,10/3,11 нс без роста аллокаций (два чередующихся прогона на ревизию);
+- реальный `ScanText` в режиме готовых находок на 100 000 находок:
+  аллокация 25 159 968 → 21 959 851 Б (−3,2 МБ, −32 Б на находку);
+  в режиме создания находок — 34 760 407 → 31 560 038 Б (−9,2%);
+  время Creating Dense 100000: 15,00 → 12,63 мс в среднем двух прогонов,
+  Ready Dense 100000: F1/F2 8,34/7,96 мс против B1 11,12 мс (B2 содержит
+  выброс 15,44 мс). На части малых сценариев время в пределах шума;
+- окна: чтение заранее подготовленных строк-окон стоит столько же, сколько
+  полного текста, а построение строк доминирует и на 65 536 даёт Gen2;
+  поток из 257 переиспользуемых строк-окон стоит 10 280 Б без Gen2.
+- однократное вычисление локальных границ в `GetText` не дало устойчивого
+  выигрыша и отклонено; публичный API, коды и сообщения отказов не менялись.
 
 ## История: замеры до union (2026-12-21)
 

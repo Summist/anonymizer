@@ -102,7 +102,7 @@ docs/                                   документация и ADR
 12. `src/benchmarks/Anonymizer.Benchmarks/` — стенд BenchmarkDotNet: README с
     таблицами и ограничениями, `Program.cs` (штатный `BenchmarkSwitcher` и
     команда `gc`), папки `Values/`, `Text/`, `Serialization/`, `Gc/`,
-    `Shared/`.
+    `Shared/`, `Primitives/` и отчёт `docs/T-0010-domain-performance.md`.
 
 ## Области кода
 
@@ -117,7 +117,7 @@ docs/                                   документация и ADR
 | Интеграционные тесты PostgreSQL и Web.Api | `src/tests/Anonymizer.Integration.Tests/` |
 | Текст, диапазоны, окно `SourceText`, кандидаты-находки, строковые коды отказов | `src/Modules/Anonymization/Anonymization/Domain/` |
 | Доменные и прикладные тесты `Anonymization` | `src/tests/Anonymizer.Anonymization.Tests/` |
-| Замеры значений, текста, JSON и GC-проба | `src/benchmarks/Anonymizer.Benchmarks/` |
+| Замеры значений, текста, JSON, примитивов, `ScanText`, окон и GC-проба | `src/benchmarks/Anonymizer.Benchmarks/`, `Primitives/`, `docs/T-0010-domain-performance.md` |
 | Вход, сессии, роли | `src/Modules/Identity/` |
 | Проекты, документы, ревизии | `src/Modules/Projects/Domain/`, `Application/` |
 | MinIO, KMS/Vault, ClamAV, карантин | `src/Modules/Projects/Infrastructure/` |
@@ -177,6 +177,7 @@ Web.Api → WebSocket/SignalR → браузер
 | Почему так решили? | [docs/decisions/](decisions/) |
 | Как устроены `TextRange`, `SourceText`, `Finding`, `Result` и почему структуры? | `src/Modules/Anonymization/README.md`, `src/BuildingBlocks/README.md`, [ADR-0003](decisions/ADR-0003-anonymization-domain.md) |
 | Как запустить замеры и `gc`-пробу? | `src/benchmarks/Anonymizer.Benchmarks/README.md` |
+| Как устроены проверки примитивов, окна и почему `ScanText` не упаковывает успех? | `src/Modules/Anonymization/README.md`, [T-0010](../src/benchmarks/Anonymizer.Benchmarks/docs/T-0010-domain-performance.md), ADR-0003 |
 | Что сейчас в работе? | [STATUS.md](STATUS.md) |
 
 ## Правило

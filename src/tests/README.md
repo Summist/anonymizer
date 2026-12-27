@@ -47,25 +47,36 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Full
 
 ## Доменные тесты Anonymization
 
-`Anonymizer.Anonymization.Tests/Domain` содержит 105 тестов:
+`Anonymizer.Anonymization.Tests/Domain` содержит 192 теста:
 
 - `Domain/Text/TextRangeTests.cs` — `Result<TextRange, OperationError>`,
   точный код `anonymization.invalid_range`, инварианты и координаты `long`,
   граница `long.MaxValue`, равенство, вложенность, касание, пересечение и
-  `false` для невалидного `default`;
+  `false` для невалидного `default`, а также исчерпывающие проверки точных
+  сообщений и приоритетов отказов;
 - `Domain/Text/SourceTextTests.cs` — окно над строкой, глобальные координаты,
   пробелы, переводы строк, пустое окно, суррогатные пары при нулевом и
   ненулевом смещении, комбинируемые символы, `ValidateRange` и `GetText` с
   одинаковыми причинами отказа, точные строковые коды и отсутствие исходного
-  текста в ошибках и строковых представлениях;
+  текста в ошибках и строковых представлениях, CRLF, ZWJ, селектор варианта,
+  одиночные и перевёрнутые суррогаты, смещения больше `int.MaxValue`;
 - `Domain/Findings/FindingTests.cs` — `Finding` только из диапазона и
   категории, значения enum `Phone=1`/`Email=2`/`Inn=3`,
   `Result<Finding, OperationError>`, приоритет `InvalidRange` при двух
-  дефектах и безопасный `ToString`.
+  дефектах, неизвестные категории, включая границы `int`, и безопасный
+  `ToString`;
+- `Domain/Findings/PrimitiveEquivalenceTests.cs` — дифференциальная проверка
+  домена с независимым оракулом на фиксированном seed 10010: все границы
+  коротких строк, смещения до `long.MaxValue`, фабрики, `ValidateRange` и
+  `GetText`; диагностика содержит только координаты и номер случая;
+- `Domain/Text/WindowEquivalenceTests.cs` — полный текст против согласованных
+  окон, все разрезы коротких Unicode-примеров, уже обрезанное окно с
+  одиночным суррогатом, модель правого контекста `L-1` и отказ при `L-2`,
+  ленивый поток окон с логическим размахом больше `int.MaxValue`.
 
 ## Тесты Application
 
-`Anonymizer.Anonymization.Tests/Application` содержит 40 прикладных тестов:
+`Anonymizer.Anonymization.Tests/Application` содержит 52 прикладных теста:
 
 - `Application/Features/ScanText/ScanTextQueryValidatorTests.cs` — правила
   FluentValidation: обязательность и предел длины текста в UTF-16-единицах,
@@ -76,17 +87,25 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/check.ps1 -Full
 - `Application/Features/ScanText/ScanTextQueryHandlerTests.cs` — успешный путь,
   сохранение исходного текста без нормализации, объединение находок
   нескольких детекторов, удаление точных дубликатов, сохранение пересечений,
+  одинаковых начал с разными длинами/категориями, обратного порядка,
   сортировка, валидация входа, технические ошибки при сбоях и некорректных
-  находках с точными новыми кодами
+  находках с точными кодами
   `anonymization.range_out_of_bounds`/`anonymization.invalid_range`,
-  отмена при валидации, вызове детектора и чтении находок,
+  отмена при валидации, вызове детектора и чтении находок, приоритет отмены
+  после асинхронного ожидания и на последнем элементе,
   безопасный `ToString` запроса;
 - `Application/Fakes/FakeEntityDetector.cs` — управляемый фейк порта
   `IEntityDetector`.
 
-В ветке T-0009 — 145 тестов, из них 105 доменных и 40 прикладных. Слоёв
+В ветке T-0010 — 244 теста, из них 192 доменных и 52 прикладных. Слоёв
 `Infrastructure` и `Presentation` у модуля пока нет. Новые сценарии
 `Application` получат тесты в этом же проекте.
+
+Исследование T-0010 также подтвердило эквивалентность публичных примитивов
+оракулу и зафиксировало ограничения будущих окон: уже обрезанное окно не
+видит отсутствующую половину суррогатной пары, а правый контекст `L-1`
+достаточен только для находок ограниченной длины. Подробности, сырые
+результаты и ограничения — в [отчёте стенда](../../benchmarks/Anonymizer.Benchmarks/docs/T-0010-domain-performance.md).
 
 ## Интеграционные тесты PostgreSQL
 

@@ -29,12 +29,16 @@
 используется для микробенчмарков; нагрузочные тесты API и очереди идут
 отдельно и не смешиваются с unit-тестами.
 
-Сейчас в ветке T-0009 работают 145 тестов `Anonymizer.Anonymization.Tests`
-(105 доменных и 40 прикладных) и 12 интеграционных тестов
-`Anonymizer.Integration.Tests`. Стенд `Anonymizer.Benchmarks` содержит 16
-методов BenchmarkDotNet (75 случаев с учётом `Params`) и ручную `gc`-пробу;
-утверждённый фильтр текущего цикла запускает 13 методов и 66 случаев без
-`Serialization`. Замеры не входят в unit-тесты и не требуют Docker.
+Сейчас в локальной ветке T-0010 работают 244 теста
+`Anonymizer.Anonymization.Tests` (192 доменных и 52 прикладных) и 12
+интеграционных тестов `Anonymizer.Integration.Tests`. Стенд
+`Anonymizer.Benchmarks` содержит 118 методов BenchmarkDotNet (241 случай с
+учётом `Params`): прежние 16 методов (75 случаев) и 102 новых метода
+T-0010 в `Primitives/` (166 случаев), включая модели кандидатов, реальный
+`ScanText` и окна. Исторический утверждённый фильтр T-0008/T-0009 по-прежнему
+запускает 13 методов и 66 случаев без `Serialization`; ручная `gc`-проба
+остаётся отдельной командой. Замеры не входят в unit-тесты и не требуют
+Docker.
 
 ## Команды
 
@@ -61,6 +65,10 @@ dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- --list f
 dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- --filter "*Values*"
 dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- --filter "*FindingCreationBenchmarks*"
 dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- gc
+
+# T-0010: примитивы, ScanText, окна и MediumRun категории
+dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release --no-build -- --filter '*ScanTextBenchmarks*' --artifacts <каталог>
+dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release --no-build -- --filter '*FindingFactoryBenchmarks.Create_Valid_Result*' --job Medium --artifacts <каталог>
 ```
 
 `check.ps1 -Quick` исключает тесты с `Category=Integration` и `Category=E2E`,
@@ -69,7 +77,7 @@ dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- gc
 
 ## Доменные тесты Anonymization
 
-`src/tests/Anonymizer.Anonymization.Tests/Domain` содержит 105 тестов:
+`src/tests/Anonymizer.Anonymization.Tests/Domain` содержит 192 теста:
 
 - `Text/TextRangeTests.cs` — `Result<TextRange, OperationError>`, точный
   строковый код `anonymization.invalid_range`, инварианты непустого
@@ -81,24 +89,36 @@ dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- gc
   ненулевом смещении, комбинируемые символы, одинаковые причины
   `ValidateRange`/`GetText`, точные строковые коды, непустые безопасные
   сообщения и отсутствие исходного текста в ошибках и строковых
-  представлениях;
+  представлениях, границы координат и смещения больше `int.MaxValue`;
 - `Findings/FindingTests.cs` — `Finding` только с диапазоном и категорией,
   значения enum `Phone=1`/`Email=2`/`Inn=3`, `Result<Finding, OperationError>`,
   точные коды, приоритет `InvalidRange` при двух дефектах и безопасный
-  `ToString`.
+  `ToString`, неизвестные категории, включая границы `int`;
+- `Findings/PrimitiveEquivalenceTests.cs` — дифференциальная эквивалентность
+  домена независимому оракулу на seed 10010, все границы коротких строк,
+  смещения до `long.MaxValue`, фабрики и обе операции чтения/проверки;
+- `Text/WindowEquivalenceTests.cs` — полный текст против согласованных окон,
+  все разрезы Unicode-примеров, уже обрезанное окно с одиночным суррогатом,
+  модель правого контекста `L-1`/`L-2`, ленивый поток окон с координатами
+  больше `int.MaxValue`.
 
-`src/tests/Anonymizer.Anonymization.Tests/Application` содержит 40 тестов
+`src/tests/Anonymizer.Anonymization.Tests/Application` содержит 52 теста
 первого среза `Application`: `ScanTextQueryValidator` (FluentValidation),
 `ValidationFailed.From` и `ScanTextQueryHandler`. Обработчик разбирает
-`Result` исчерпывающим `switch`, сохраняет `ValidationFailed` для ошибок
-входа и технические `InvalidOperationException` с точными новыми кодами
+`Result` исчерпывающим `switch` при создании `SourceText`, сохраняет
+`ValidationFailed` для ошибок входа и технические `InvalidOperationException`
+с точными новыми кодами
 `anonymization.invalid_range`/`anonymization.range_out_of_bounds` при
-нарушении контракта детектора. Тесты отмены проверяют последнее правило
-валидатора с ошибкой и без неё, а также остановку при чтении первой находки.
+нарушении контракта детектора; находки проверяются внутренним
+`ValidateRangeCore` без `Result`-упаковки успеха. Тесты отмены проверяют
+последнее правило валидатора с ошибкой и без неё, отмену после асинхронного
+ожидания и на последнем элементе, остановку при чтении находок, а также
+дубли, пересечения, одинаковые начала и разные категории.
 Слоёв `Infrastructure` и `Presentation` у
 `Anonymization` пока нет; продуктовые `ArrayPool`-буферы, арена и JSON-writer
 не добавлялись.
-Замеры и обоснования решений — в `src/benchmarks/Anonymizer.Benchmarks/README.md`
+Замеры и обоснования решений — в `src/benchmarks/Anonymizer.Benchmarks/README.md`,
+[отчёте T-0010](../src/benchmarks/Anonymizer.Benchmarks/docs/T-0010-domain-performance.md)
 и [ADR-0003](decisions/ADR-0003-anonymization-domain.md).
 
 Повторные замеры 2026-12-26 (13 методов, 66 случаев, `ShortRun`) и
@@ -109,6 +129,18 @@ dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- gc
 исправления таймера подтверждает удержание и освобождение памяти. Время
 шумное, выводы об ускорении не делаются. Подробности и ограничения — в README
 стенда.
+
+Повторные замеры T-0010 (2026-12-27) с `SimpleJob` на 12 итераций и
+чередующимися прогонами ревизий показали: внутренний путь `ScanText` без
+упаковки `TextRange` в `Result` экономит 32 Б на проверенной находке
+(на 100 000 находок — 3,2 МБ, Ready Dense 25 159 968 → 21 959 851 Б;
+Creating Dense 34 760 407 → 31 560 038 Б). Время Creating Dense 100000
+снизилось примерно с 15,00 до 12,63 мс, Ready Dense — с 11,12 мс (B1) до
+8,0–8,3 мс у финалиста; на части малых сценариев разница в шуме. Явная
+проверка категории в `Finding.Create` в `MediumRun` снизила время с 5,85/5,77
+до 3,10/3,11 нс при тех же 40 Б. Все 244 теста зелёные; подробные таблицы,
+`Error`/`StdDev`, Server GC-контроль и отклонённые варианты — в
+[отчёте T-0010](../src/benchmarks/Anonymizer.Benchmarks/docs/T-0010-domain-performance.md).
 
 ## Интеграционные тесты PostgreSQL и Web.Api
 
