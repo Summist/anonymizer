@@ -79,6 +79,7 @@ public static class RolePermissions
             IdentityPermissions.Users.Deactivate,
             IdentityPermissions.Users.Activate,
             IdentityPermissions.Users.ChangeRole,
+            IdentityPermissions.Sessions.ReadOthers,
             IdentityPermissions.Sessions.RevokeOthers
         ];
 

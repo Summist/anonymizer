@@ -62,6 +62,11 @@ erDiagram
         timestamptz created_at_utc
         timestamptz expires_at_utc
         timestamptz revoked_at_utc
+        varchar ip_address
+        varchar user_agent
+        timestamptz last_activity_at_utc
+        uuid revoked_by_user_id
+        varchar revocation_reason
     }
     user_roles {
         uuid user_id PK
@@ -209,6 +214,11 @@ erDiagram
 | `token_hash` | `character(64)` | нет | SHA-256 сырого токена в нижнем регистре hex; уникальный индекс `ux_sessions_token_hash`; сырого токена в схеме нет |
 | `created_at_utc` | `timestamptz` | нет | момент выпуска из `TimeProvider` |
 | `expires_at_utc` | `timestamptz` | нет | абсолютный момент истечения `created_at_utc + 12 часов` |
+| `ip_address` | `varchar(64)` | да | адрес подключения при входе |
+| `user_agent` | `varchar(512)` | да | описание клиента при входе |
+| `last_activity_at_utc` | `timestamptz` | да | последняя зафиксированная активность |
+| `revoked_by_user_id` | `uuid` | да | инициатор первого отзыва, без внешнего ключа |
+| `revocation_reason` | `varchar(32)` | да | имя значения `SessionRevocationReason` |
 | `revoked_at_utc` | `timestamptz` | да | момент первого отзыва; `NULL`, пока сессия не отозвана |
 
 Ограничения таблицы:
@@ -220,8 +230,9 @@ erDiagram
 - `UNIQUE (token_hash)` — индекс `ux_sessions_token_hash`.
 - индекс `IX_sessions_user_id` по `user_id` (создан миграцией `InitialIdentity`).
 
-Строка сессии не содержит IP-адрес, user agent, устройство или иные
-персональные данные. `SessionValidator` не изменяет строку при проверке.
+Сведения об устройстве относятся к персональным данным. Они не попадают в сообщения
+ошибок и журналы. У старых сессий новые поля остаются пустыми до соответствующего
+действия. Фоновая очистка пока отсутствует. Срок хранения нужно определить до запуска.
 
 ### Стандартные таблицы Identity
 
@@ -342,7 +353,7 @@ snake_case выполнено только для колонок и таблиц
   Срок абсолютный, 12 часов; продление активностью не предусмотрено.
 - Истечение: при `now >= ExpiresAtUtc` сессия недействительна, но строка
   остаётся в таблице. Фоновой очистки истёкших и отозванных строк нет.
-- Отзыв: `Session.Revoke(revokedAtUtc)` фиксирует первый момент не раньше
+- Отзыв через `Session.Revoke(revokedAtUtc, actorId, reason)` сохраняет инициатора, основание и первый момент не раньше
   `CreatedAtUtc`; повторный вызов идемпотентен и не перезаписывает время;
   момент раньше создания отклоняется `OperationError` с кодом
   `identity.invalid_revocation_time`. На уровне БД те же инварианты заданы
@@ -355,12 +366,11 @@ snake_case выполнено только для колонок и таблиц
   для обнаружения неоднозначности. Допускается только владелец ровно с одной
   известной ролью `Admin`/`User` с точным именем. Отсутствие роли,
   несколько ролей, неизвестное или набранное в другом регистре имя дают
-  единый `invalid_session`. `ValidatedSession` содержит `Role`; строка
-  сессии при этом не меняется, а изменения ролей видны со следующей
+  единый `invalid_session`. `ValidatedSession` содержит `Role`; изменения ролей видны со следующей
   проверки без кеша.
 - Удаление владельца: `fk_sessions_users_user_id` с `ON DELETE CASCADE`
   удаляет его сессии.
-- `Logout`, `LogoutAll`, `ChangePassword`, `ResetPassword`, ограничение числа
+- `ChangePassword`, `ResetPassword`, ограничение числа
   активных сессий и очистка не реализованы.
 
 Подробности проверки и конкурентной выдачи — в
@@ -379,6 +389,7 @@ snake_case выполнено только для колонок и таблиц
 | `Setup` | `InitialSetupService`: проверка секрета до транзакции, `LOCK TABLE identity.users IN EXCLUSIVE MODE`; условная вставка `identity.setup_completion`, `UserManager.CreateAsync`; поиск роли `Admin` по `normalized_name` с `FOR SHARE`; `AddToRoleAsync`; `SaveChangesAsync` | только после того, как `UserAccountWriter` вернул созданного пользователя (пользователь и роль записаны) | при выходе без commit транзакция освобождается с откатом; если запись уже началась (`ContinueSetupAsync`), `finally` при `!committed` вызывает `ChangeTracker.Clear()`. `SetupAlreadyInitialized` и доменный отказ профиля до записи контекст не меняют |
 | `Register` | `UserRegistrationService.RegisterAsync`: явная EF-транзакция; `AnyAsync` по `identity.users`; при наличии пользователей — `UserAccountWriter` с `FOR SHARE` на целевой роли; табличной блокировки нет | только после успешного `UserAccountWriter` (пользователь и роль) и `SaveChangesAsync` | при любом выходе без commit — откат; в `CreateAndCommitAsync` `finally` при `!committed` вызывает `ChangeTracker.Clear()`. `SetupRequired` возвращается до записи |
 | `CreateUser` | до транзакции: `AuthorizationDecorator` (личность + `Users.Create`), валидация и handler (при `Role == Admin` — `Users.CreateAdmin`, бизнес-`Forbidden` без вызова порта); затем `UserRegistrationService.CreateAsAdministratorAsync`: явная EF-транзакция; `SELECT is_active ... FROM identity.users WHERE id = @id FOR UPDATE`; затем `SELECT r.name ... user_roles JOIN roles ... FOR SHARE OF ur, r`; при успехе — тот же `UserAccountWriter` с `FOR SHARE` на целевой роли | только после успешной проверки полномочий, записи пользователя и роли | как в `Register`; бизнес-`Forbidden` транзакционной проверки возвращается до начала записи и контекст не очищает; отказы конвейера и условный `Forbidden` handler-а происходят до вызова порта и БД не затрагивают |
+| Управление сессиями | `SessionManagementService` блокирует владельцев в порядке идентификаторов через `FOR UPDATE`, проверяет роли под `FOR SHARE` и текущую сессию. Вход ждёт завершения отзыва либо фиксируется до выборки. |
 | `Login` (выпуск сессии) | `SessionIssuer.IssueAsync`: токен, хеш и `Session.Create` до транзакции; затем явная EF-транзакция; `SELECT security_stamp ... WHERE id = @id AND is_active FOR SHARE`; `AddAsync`; `SaveChangesAsync`; `CommitAsync` | только после успешного `CommitAsync`; `Issued` возвращается после commit | при отказе/отмене/сбое до commit транзакция откатывается; `finally` при `!committed` вызывает `DetachPreparedSession(session)` и отсоединяет только эту сессию (`EntityState.Detached`), `ChangeTracker.Clear()` не вызывается |
 | `GetCurrentUser` | транзакции нет, только `AsNoTracking`-чтение | — | — |
 
@@ -447,6 +458,7 @@ snake_case выполнено только для колонок и таблиц
 | `20261221204203_InitialIdentity` (`_20261221204203_InitialIdentity`) | [20261221204203_InitialIdentity.cs](../Identity/Infrastructure/Persistence/Migrations/20261221204203_InitialIdentity.cs) | создаёт схему `identity`; таблицы `roles`, `users`, `role_claims`, `sessions`, `user_claims`, `user_logins`, `user_roles`, `user_tokens`; первичные и внешние ключи, CHECK-ограничения сессий, уникальные индексы и `IX_*`; засевает роли `Admin` и `User` | `Down` удаляет таблицы в порядке зависимостей |
 | `20261223165421_AddUserProfileFields` (`_20261223165421_AddUserProfileFields`) | [20261223165421_AddUserProfileFields.cs](../Identity/Infrastructure/Persistence/Migrations/20261223165421_AddUserProfileFields.cs) | аддитивно добавляет в `identity.users` колонки `first_name` (`varchar(100) NOT NULL DEFAULT ''`), `last_name` (`varchar(100) NOT NULL DEFAULT ''`) и `patronymic` (`varchar(100) NULL`) | `Down` удаляет эти три колонки |
 | `20261227210000_AddSetupCompletion` | [20261227210000_AddSetupCompletion.cs](../Identity/Infrastructure/Persistence/Migrations/20261227210000_AddSetupCompletion.cs) | создаёт `identity.setup_completion`, добавляет отметку при наличии хотя бы одного пользователя | `Down` удаляет таблицу вместе с отметкой |
+| `20261227220212_AddSessionManagement` | [Миграция](../Identity/Infrastructure/Persistence/Migrations/20261227220212_AddSessionManagement.cs) | добавляет пять необязательных полей сессии | откат удаляет поля и их данные |
 
 - История миграций EF Core хранится в
   `identity."__EFMigrationsHistory"`. Применение выполняет

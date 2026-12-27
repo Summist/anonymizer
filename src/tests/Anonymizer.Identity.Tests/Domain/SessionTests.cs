@@ -16,6 +16,47 @@ public sealed class SessionTests
 
     private const string ValidTokenHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
+    /// <summary>Недопустимое описание клиента отбрасывается без отказа во входе.</summary>
+    [Fact]
+    public void Create_UntrustedClientDescription_DiscardsInvalidData()
+    {
+        // Управляющие символы и слишком длинные строки нельзя сохранять.
+        foreach (string value in new[] { "Test\r\nInvalid", new string('a', 513) })
+        {
+            Result<Session, OperationError> result = Session.Create(
+                Guid.NewGuid(), ValidTokenHash, _createdAtUtc, TimeSpan.FromHours(1), userAgent: value);
+            Assert.Null(Assert.IsType<Session>(result.Value).UserAgent);
+        }
+    }
+
+    /// <summary>Неполная причина отзыва не изменяет состояние.</summary>
+    [Fact]
+    public void Revoke_MissingActor_LeavesSessionActive()
+    {
+        // Явная причина должна сопровождаться инициатором.
+        Session session = CreateSession();
+        Result<Session, OperationError> result = session.Revoke(_createdAtUtc, null, SessionRevocationReason.Administrator);
+        Assert.Equal(IdentityErrorCodes.InvalidRevocation, Assert.IsType<OperationError>(result.Value).Code);
+        Assert.True(session.IsActiveAt(_createdAtUtc));
+    }
+
+    /// <summary>Повторный отзыв сохраняет сведения о первом решении.</summary>
+    [Fact]
+    public void Revoke_TwoActors_PreservesFirstDecision()
+    {
+        // Владелец повторяет отзыв после администратора.
+        Session session = CreateSession();
+        var administrator = Guid.NewGuid();
+        DateTimeOffset first = _createdAtUtc.AddHours(1);
+        Assert.Same(session, session.Revoke(first, administrator, SessionRevocationReason.Administrator).Value);
+        Assert.Same(session, session.Revoke(first.AddHours(1), session.UserId, SessionRevocationReason.Logout).Value);
+
+        // Должны сохраниться все три исходных значения.
+        Assert.Equal(first, session.RevokedAtUtc);
+        Assert.Equal(administrator, session.RevokedByUserId);
+        Assert.Equal(SessionRevocationReason.Administrator, session.RevocationReason);
+    }
+
     /// <summary>
     /// Проверяет, что создание сессии с корректными аргументами возвращает сессию с идентификатором, хешем и сроком жизни.
     /// </summary>

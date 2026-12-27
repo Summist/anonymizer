@@ -325,8 +325,8 @@ HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CS
     `IPasswordVerifier`, `ISessionTokenService`, `ISessionIssuer` (с
     `SessionIssueResult`) и `ISessionValidator` (с `ValidatedSession(UserId,
     SessionId, Role)`);
-  - `Application/Authorization`: `IdentityPermissions` (7 констант; 2
-    используются, 5 зарезервированы) и `RolePermissions` (неизменяемая
+  - `Application/Authorization`: `IdentityPermissions` (8 констант, 4
+    используются, 4 зарезервированы) и `RolePermissions` (неизменяемая
     `FrozenDictionary`/`FrozenSet`, ordinal);
   - `Application/Abstractions/Persistence`: `IUserRepository`,
     `ISessionRepository`, `IIdentityUnitOfWork`, `IUserProfileReader`;

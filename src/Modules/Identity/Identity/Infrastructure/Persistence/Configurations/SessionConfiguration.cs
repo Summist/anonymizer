@@ -61,6 +61,12 @@ public sealed class SessionConfiguration : IEntityTypeConfiguration<Session>
             .HasColumnName("expires_at_utc")
             .HasColumnType("timestamptz")
             .IsRequired();
+        // Дополнительные поля допускают отсутствие данных при обновлении существующих баз.
+        builder.Property(session => session.IpAddress).HasColumnName("ip_address").HasMaxLength(64);
+        builder.Property(session => session.UserAgent).HasColumnName("user_agent").HasMaxLength(512);
+        builder.Property(session => session.LastActivityAtUtc).HasColumnName("last_activity_at_utc").HasColumnType("timestamptz");
+        builder.Property(session => session.RevokedByUserId).HasColumnName("revoked_by_user_id");
+        builder.Property(session => session.RevocationReason).HasColumnName("revocation_reason").HasConversion<string>().HasMaxLength(32);
         builder.Property(session => session.RevokedAtUtc)
             .HasColumnName("revoked_at_utc")
             .HasColumnType("timestamptz");

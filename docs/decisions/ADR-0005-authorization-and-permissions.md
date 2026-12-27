@@ -168,14 +168,18 @@ ADR не переписываются; что именно заменено — 
 
 ### 4. Системные разрешения и роли Identity (реализовано)
 
-- `IdentityPermissions` объявляет семь стабильных строковых констант:
+- `IdentityPermissions` после T-0012 объявляет восемь стабильных строковых констант.
   `identity.users.read`, `identity.users.create`,
   `identity.users.create-admin`, `identity.users.deactivate`,
   `identity.users.activate`, `identity.users.change-role`,
-  `identity.sessions.revoke-others`. Сейчас используются
+  `identity.sessions.read-others`, `identity.sessions.revoke-others`. Используются
   `Users.Create` (обязательное разрешение команды `CreateUser`) и
   `Users.CreateAdmin` (дополнительное условие при запросе роли `Admin`).
-  Остальные пять зарезервированы для будущих сценариев и не проверяются.
+  В T-0012 добавлено чтение чужих сессий (`Sessions.ReadOthers`), а ранее
+  зарезервированное `Sessions.RevokeOthers` используется для отзыва одной
+  или всех чужих сессий. Оба права есть только у `Admin`. Они повторно
+  проверяются в транзакции по актуальной роли вызывающего.
+  Четыре оставшихся разрешения зарезервированы.
 - `RolePermissions` — неизменяемая кодовая карта
   `FrozenDictionary<UserRole, FrozenSet<string>>` с `StringComparer.Ordinal`
   и реестром известных разрешений. `Admin` получает все известные
