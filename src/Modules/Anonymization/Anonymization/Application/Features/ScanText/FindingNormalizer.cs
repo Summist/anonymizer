@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 using Anonymizer.Anonymization.Domain.Categories;
 using Anonymizer.Anonymization.Domain.Findings;
 using Anonymizer.Anonymization.Domain.Text;
@@ -13,7 +15,7 @@ internal sealed class FindingNormalizer
     private const int _startShift = 31 + _categoryBits;
     private const uint _categoryMask = (1u << _categoryBits) - 1;
 
-    private readonly List<Finding> _items = [];
+    private readonly List<ulong> _items = [];
     private HashSet<ulong>? _keys;
     private bool _ascending = true;
     private bool _descending = true;
@@ -41,10 +43,13 @@ internal sealed class FindingNormalizer
                     $"Детектор вернул некорректный диапазон находки: {rangeError.Code}.");
             }
 
+            // Числовой порядок ключей совпадает с порядком трёх полей находки.
+            ulong key = GetKey(finding);
+
             // После первого нарушения порядка достаточно сохранить только уникальные ключи.
             if (_keys is not null)
             {
-                _keys.Add(GetKey(finding));
+                _keys.Add(key);
                 continue;
             }
 
@@ -58,32 +63,32 @@ internal sealed class FindingNormalizer
             // Проверяем направление и на стыках детекторов. Точные повторы не задают направления.
             if (_items.Count > 0)
             {
-                int order = CompareFindings(_items[^1], finding);
-                if (order == 0)
+                ulong previousKey = _items[^1];
+                if (previousKey == key)
                 {
                     continue;
                 }
 
-                _ascending &= order < 0;
-                _descending &= order > 0;
+                _ascending &= previousKey < key;
+                _descending &= previousKey > key;
                 if (!_ascending && !_descending)
                 {
                     // При смене направления ранее собранная часть уже уникальна.
                     // Резервируем десятую часть входа для частых повторов, множество при необходимости вырастет.
                     int estimate = Math.Min(findings.Count, capacityLimit) / 10;
                     _keys = new HashSet<ulong>(Math.Max(_items.Count, estimate));
-                    foreach (Finding previous in _items)
+                    foreach (ulong previous in _items)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
-                        _keys.Add(GetKey(previous));
+                        _keys.Add(previous);
                     }
 
-                    _keys.Add(GetKey(finding));
+                    _keys.Add(key);
                     continue;
                 }
             }
 
-            _items.Add(finding);
+            _items.Add(key);
         }
     }
 
@@ -111,21 +116,8 @@ internal sealed class FindingNormalizer
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        // Преобразуем доменные находки в безопасные DTO без исходного текста и сниппетов.
-        var findingDtos = new FindingDto[_items.Count];
-        for (int index = 0; index < _items.Count; index++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            Finding finding = _items[index];
-            findingDtos[index] = new FindingDto(
-                checked(offset + finding.Range.Start),
-                finding.Range.Length,
-                finding.Category);
-        }
-
-        // Не возвращаем результат при отмене во время создания последней записи.
-        cancellationToken.ThrowIfCancellationRequested();
-        return new ScannedTextDto(findingDtos);
+        // Список больше не меняется. Читаем его без промежуточного копирования ключей.
+        return CreateResult(CollectionsMarshal.AsSpan(_items), offset, cancellationToken);
     }
 
     /// <summary>Формирует упорядоченный ключ уже проверенной находки в пределах одной строки.</summary>
@@ -151,6 +143,13 @@ internal sealed class FindingNormalizer
         cancellationToken.ThrowIfCancellationRequested();
 
         // Исходный текст и коллекции детекторов в результат не попадают.
+        return CreateResult(keys, offset, cancellationToken);
+    }
+
+    /// <summary>Восстанавливает итоговые глобальные координаты из упорядоченных локальных ключей.</summary>
+    private static ScannedTextDto CreateResult(ReadOnlySpan<ulong> keys, long offset, CancellationToken cancellationToken)
+    {
+        // Смещение не входит в ключ, поэтому начало документа может выходить за диапазон индекса строки.
         var output = new FindingDto[keys.Length];
         for (int i = 0; i < keys.Length; i++)
         {
@@ -164,34 +163,5 @@ internal sealed class FindingNormalizer
 
         cancellationToken.ThrowIfCancellationRequested();
         return new ScannedTextDto(output);
-    }
-
-    /// <summary>
-    /// Сравнивает находки для детерминированного порядка результата.
-    /// </summary>
-    /// <param name="left">Первая сравниваемая находка.</param>
-    /// <param name="right">Вторая сравниваемая находка.</param>
-    /// <returns>
-    /// Отрицательное число, если <paramref name="left"/> идёт раньше <paramref name="right"/>;<br/>
-    /// ноль при равенстве; положительное число, если <paramref name="left"/> идёт позже.
-    /// </returns>
-    private static int CompareFindings(Finding left, Finding right)
-    {
-        // Сначала упорядочиваем по началу диапазона.
-        int byStart = left.Range.Start.CompareTo(right.Range.Start);
-        if (byStart != 0)
-        {
-            return byStart;
-        }
-
-        // При одинаковом начале более короткая находка идёт раньше.
-        int byLength = left.Range.Length.CompareTo(right.Range.Length);
-        if (byLength != 0)
-        {
-            return byLength;
-        }
-
-        // При совпадении диапазона порядок задаёт категория, чтобы результат был стабильным.
-        return ((int)left.Category).CompareTo((int)right.Category);
     }
 }
