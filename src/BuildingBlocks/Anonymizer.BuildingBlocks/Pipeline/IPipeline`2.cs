@@ -6,10 +6,10 @@ namespace Anonymizer.BuildingBlocks.Pipeline;
 /// <typeparam name="TRequest">Тип команды или запроса.</typeparam>
 /// <typeparam name="TResponse">Тип внешнего результата конвейера.</typeparam>
 /// <remarks>
-/// Контравариантность по <typeparamref name="TRequest"/> позволяет использовать общие декораторы<br/>
-/// для любых команд и запросов. Декораторы реализуют этот же интерфейс и вызывают следующий этап<br/>
-/// с тем же запросом и токеном отмены. Для всех команд и запросов BuildingBlocks <typeparamref name="TResponse"/><br/>
-/// равен <c>Result&lt;TResult, PipelineError&gt;</c>, где <c>TResult</c> — бизнес-результат обработчика:<br/>
+/// Контравариантность по <typeparamref name="TRequest"/> позволяет использовать общие декораторы
+/// для любых команд и запросов.<br/> Декораторы реализуют этот же интерфейс и вызывают следующий этап
+/// с тем же запросом и токеном отмены.<br/> Для всех команд и запросов BuildingBlocks <typeparamref name="TResponse"/>
+/// равен <c>Result&lt;TResult, PipelineError&gt;</c>, где <c>TResult</c> — бизнес-результат обработчика:
 /// успешный вариант содержит бизнес-результат, а ошибка выражается <see cref="Results.PipelineError"/>.<br/>
 /// Цепочка включает авторизацию, при необходимости валидацию, адаптер и бизнес-обработчик.
 /// </remarks>

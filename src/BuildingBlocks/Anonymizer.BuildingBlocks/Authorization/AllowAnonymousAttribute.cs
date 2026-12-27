@@ -5,7 +5,7 @@ namespace Anonymizer.BuildingBlocks.Authorization;
 /// </summary>
 /// <remarks>
 /// Атрибут применяется только к классу команды или запроса и не наследуется производными типами.<br/>
-/// Его нельзя сочетать с <see cref="RequireAuthenticationAttribute"/> и <see cref="RequirePermissionAttribute"/>:<br/>
+/// Его нельзя сочетать с <see cref="RequireAuthenticationAttribute"/> и <see cref="RequirePermissionAttribute"/>:
 /// такая комбинация является ошибкой конфигурации и отклоняется <see cref="AuthorizationPolicyResolver"/>.<br/>
 /// Если на типе нет атрибута авторизации, доступ запрещается по умолчанию.
 /// </remarks>

@@ -123,7 +123,7 @@ public static class PipelineServiceCollectionExtensions
             typeof(IQueryHandler<TQuery, TResult>));
 
         // Публикуем единственный внешний контракт: keyed handler → адаптер → авторизация → внешние декораторы.
-        services.AddScoped<IPipeline<TQuery, Result<TResult, PipelineError>>>(provider =>
+        services.AddScoped(provider =>
         {
             // Получаем keyed-обработчик, не выставляя его как обычную зависимость контейнера.
             THandler handler = provider.GetRequiredKeyedService<THandler>(handlerKey);
@@ -189,7 +189,7 @@ public static class PipelineServiceCollectionExtensions
         AddCommandValidator<TCommand, TValidator>(services);
 
         // Публикуем единственный внешний контракт: keyed handler → адаптер → валидация → авторизация → внешние декораторы.
-        services.AddScoped<IPipeline<TCommand, Result<TResult, PipelineError>>>(provider =>
+        services.AddScoped(provider =>
         {
             // Получаем keyed-обработчик, не выставляя его как обычную зависимость контейнера.
             THandler handler = provider.GetRequiredKeyedService<THandler>(handlerKey);
@@ -259,7 +259,7 @@ public static class PipelineServiceCollectionExtensions
         AddQueryValidator<TQuery, TValidator>(services);
 
         // Публикуем единственный внешний контракт: keyed handler → адаптер → валидация → авторизация → внешние декораторы.
-        services.AddScoped<IPipeline<TQuery, Result<TResult, PipelineError>>>(provider =>
+        services.AddScoped(provider =>
         {
             // Получаем keyed-обработчик, не выставляя его как обычную зависимость контейнера.
             THandler handler = provider.GetRequiredKeyedService<THandler>(handlerKey);

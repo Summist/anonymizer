@@ -10,7 +10,7 @@ namespace Anonymizer.BuildingBlocks.Pipeline.Adapters;
 /// <typeparam name="TResult">Тип бизнес-результата команды.</typeparam>
 /// <remarks>
 /// Адаптер — единственное место, где бизнес-результат обработчика становится успешным вариантом внешнего<br/>
-/// <c>Result&lt;TResult, PipelineError&gt;</c>. Ошибки валидации и авторизации создают декораторы;<br/>
+/// <c>Result&lt;TResult, PipelineError&gt;</c>.<br/> Ошибки валидации и авторизации создают декораторы;<br/>
 /// бизнес-отказы внутри <typeparamref name="TResult"/> остаются частью успешного внешнего результата.<br/>
 /// Технические исключения обработчика не перехватываются и не превращаются в <see cref="PipelineError"/>.
 /// </remarks>
