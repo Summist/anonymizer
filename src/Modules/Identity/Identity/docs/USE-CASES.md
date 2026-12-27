@@ -47,25 +47,23 @@
 
 ### Setup — первичная настройка первого администратора
 
-**Назначение.** Создать первого администратора с ролью `Admin`, только пока
-в таблице `identity.users` нет ни одного пользователя. Сценарий является
+**Назначение.** Однократно создать первого администратора с ролью `Admin`
+по [секрету настройки](../README.md#одноразовый-секрет-первичной-настройки). Сценарий является
 единственным способом создать первую учётную запись; `Register` до его
 завершения возвращает `SetupRequired`.
 
 **Входные данные.** `SetupCommand` (файл
 [SetupCommand.cs](../Application/Features/Setup/SetupCommand.cs)):
-`SetupCommand(string? email, string? username, string? password, string? firstName, string? lastName, string? patronymic = null)`.
-Поля нормализуются базовым `UserAccountInput`; роль не передаётся — она
-всегда `Admin`.
+`SetupCommand(string? email, string? username, string? password, string? firstName, string? lastName, string? patronymic = null, string? setupSecret = null)`.
+Профиль нормализует `UserAccountInput`. Секрет передаётся без изменений,
+не входит в `ToString()` и требуется для успеха. Роль всегда `Admin`.
 
 **Предусловия.**
 
 - Применены миграции модуля; роли `Admin` и `User` существуют, причём
   исходное имя роли `Admin` записано именно как `Admin`.
-- В `identity.users` нет пользователей. Проверка выполняется внутри
-  транзакции после получения табличной блокировки, а не до неё.
-- Аутентификация не требуется: HTTP-слоя в срезе нет, а сам сценарий по
-  замыслу доступен анонимно до создания первого администратора.
+- Сессия не требуется. Секрет совпадает с `Identity:SetupSecret` в конфигурации хоста.
+- В `identity.users` нет пользователей, в `identity.setup_completion` нет отметки.
 
 **Контракт конвейера.**
 `IPipeline<SetupCommand, Result<SetupResult, PipelineError>>` →
@@ -85,20 +83,20 @@ checker не требуется и не вызывается) →
 2. `SetupCommandHandler.HandleAsync` проверяет `command` на `null`, затем
    проверяет отмену и фиксирует `createdAtUtc = TimeProvider.GetUtcNow()`.
 3. Обработчик вызывает
-   `IInitialSetupService.TryCreateAdministratorAsync(email, username, password, firstName, lastName, patronymic, createdAtUtc, ct)`.
-4. `InitialSetupService` проверяет отмену, открывает явную EF-транзакцию и
+   `IInitialSetupService.TryCreateAdministratorAsync(email, username, password, firstName, lastName, patronymic, setupSecret, createdAtUtc, ct)`.
+4. `InitialSetupService` проверяет отмену и секрет. При отказе к БД не обращается.
+   При успехе открывает явную EF-транзакцию и
    выполняет `LOCK TABLE identity.users IN EXCLUSIVE MODE`. Параллельные
-   вызовы setup ждут освобождения блокировки, после чего видят уже
-   созданного администратора.
-5. Сервис проверяет `AnyAsync` по `identity.users`. Если пользователи есть,
-   возвращается `SetupAlreadyInitialized`; транзакция закрывается без commit,
-   блокировка освобождается.
+   вызовы ждут освобождения блокировки. После успешной настройки они увидят
+   отметку, после отката смогут повторить попытку.
+5. Сервис вставляет в `identity.setup_completion` строку с ключом `TRUE`,
+   только если пользователей нет. Если пользователи или отметка уже есть,
+   вставка затрагивает ноль строк и сервис возвращает `SetupAlreadyInitialized`.
 6. Иначе сервис ещё раз проверяет отмену и вызывает доменную фабрику
    `User.Create(email, username, firstName, lastName, patronymic, createdAtUtc)`.
    Отказ домена (`OperationError` с кодом профиля) переводится в
    `InitialSetupFailed` с причиной `InvalidEmail`, `InvalidUsername`,
-   `InvalidFirstName`, `InvalidLastName` или `InvalidPatronymic`; запись не
-   начинается.
+   `InvalidFirstName`, `InvalidLastName` или `InvalidPatronymic`. Отметка откатывается.
 7. Для валидного `User` вызывается `UserAccountWriter.CreateAsync(user, password, UserRole.Admin, ct)`:
    `UserManager<User>.CreateAsync(user, password)` хеширует пароль и назначает
    Identity-поля; затем читается роль по `normalized_name` канонического
@@ -138,15 +136,20 @@ sequenceDiagram
         Validator->>Handler: HandleAsync
         Handler->>Handler: null, отмена, TimeProvider.GetUtcNow
         Handler->>Service: TryCreateAdministratorAsync
+        break секрет не подтверждён
+            Service-->>Handler: InitialSetupFailed(InvalidSetupSecret)
+            Handler-->>Caller: InitialSetupFailed
+        end
         Service->>DB: BEGIN
         Service->>DB: LOCK TABLE identity.users IN EXCLUSIVE MODE
-        Service->>DB: есть ли пользователи?
-        alt пользователи уже есть
+        Service->>DB: вставить отметку при отсутствии пользователей
+        alt уже есть пользователь или отметка
             Service-->>Handler: SetupAlreadyInitialized
             Handler-->>Caller: SetupAlreadyInitialized
-        else таблица пуста
+        else отметка вставлена
             Service->>Service: User.Create
             alt профиль отклонён доменом
+                Service->>DB: откат отметки
                 Service-->>Handler: InitialSetupFailed с причиной
                 Handler-->>Caller: InitialSetupFailed
             else профиль валиден
@@ -191,7 +194,8 @@ sequenceDiagram
 | Вариант | Когда возвращается |
 |---|---|
 | `UserDto` | администратор создан, роль `Admin` назначена и транзакция зафиксирована |
-| `SetupAlreadyInitialized` | в `identity.users` уже есть хотя бы один пользователь |
+| `SetupAlreadyInitialized` | после подтверждения секрета обнаружены пользователи или отметка завершения |
+| `InitialSetupFailed(InvalidSetupSecret)` | конфигурация или предъявленный секрет отсутствует, имеет неверный формат либо значения не совпадают |
 | `InitialSetupFailed(InitialSetupFailureReason)` | `UserCreationFailed` — `UserManager.CreateAsync` вернул неуспешный `IdentityResult`; `RoleAssignmentFailed` — роль `Admin` отсутствует, её исходное имя не совпадает с `Admin` или `AddToRoleAsync` не сработал; `InvalidEmail`, `InvalidUsername`, `InvalidFirstName`, `InvalidLastName`, `InvalidPatronymic` — доменный отказ профиля или нарушение, найденное маппером после создания |
 
 **Ошибки валидации.** Валидатор — `SetupCommandValidator`, наследует все
@@ -224,13 +228,13 @@ sequenceDiagram
 
 **Транзакционная граница и изменяемые данные.** Границей владеет
 `InitialSetupService`: явная EF-транзакция, `LOCK TABLE identity.users IN EXCLUSIVE MODE`,
-проверка пустоты, запись через `UserAccountWriter`, commit только после
-успеха. В одной транзакции меняются `identity.users` (новая строка) и
+условная вставка отметки, запись через `UserAccountWriter`, фиксация только после
+успеха. В одной транзакции меняются `identity.setup_completion`, `identity.users` и
 `identity.user_roles` (назначение `Admin`); строка роли читается с
 `FOR SHARE`. `identity.sessions` не затрагивается. При выходе без commit
 транзакция откатывается; если запись уже началась, `ChangeTracker.Clear()`
 выполняется в `finally`. `SetupAlreadyInitialized` и доменный отказ профиля
-возвращаются до записи. Подробнее — в
+возвращаются до записи пользователя. Подробнее — в
 [DATA-MODEL.md](DATA-MODEL.md#транзакционные-гарантии).
 
 **Исходники и тесты.**

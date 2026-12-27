@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+
 using Anonymizer.BuildingBlocks.CQRS;
 using Anonymizer.BuildingBlocks.Pipeline;
 using Anonymizer.BuildingBlocks.Results;
@@ -8,6 +10,7 @@ using Anonymizer.Identity.Infrastructure.DependencyInjection;
 using Anonymizer.Identity.Infrastructure.Persistence;
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 using Npgsql;
@@ -26,6 +29,9 @@ public abstract class IdentityDatabaseTestBase : IClassFixture<PostgresDatabaseF
 
     /// <summary>Синтетический пароль первичной настройки.</summary>
     protected const string OwnerPassword = "owner-test-password";
+
+    /// <summary>Отдельный секрет для первичной настройки изолированной базы теста.</summary>
+    protected string SetupSecret { get; } = RandomNumberGenerator.GetHexString(64);
 
     /// <summary>Максимальная длительность операции с базой.</summary>
     protected static readonly TimeSpan OperationTimeout = TimeSpan.FromSeconds(45);
@@ -53,6 +59,7 @@ public abstract class IdentityDatabaseTestBase : IClassFixture<PostgresDatabaseF
         var connection = new NpgsqlConnectionStringBuilder(fixture.ConnectionString) { Database = _databaseName };
         var services = new ServiceCollection();
         ConnectionString = connection.ConnectionString;
+        services.AddSingleton<IConfiguration>(_ => new ConfigurationManager { ["Identity:SetupSecret"] = SetupSecret });
         services.AddIdentityModule(ConnectionString);
         configure?.Invoke(services);
         Services = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
@@ -111,7 +118,7 @@ public abstract class IdentityDatabaseTestBase : IClassFixture<PostgresDatabaseF
     {
         // Отдельная область исключает чтение данных из отслеживаемых сущностей.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        var command = new SetupCommand(OwnerEmail, "owner", OwnerPassword, "Иван", "Тестов");
+        var command = new SetupCommand(OwnerEmail, "owner", OwnerPassword, "Иван", "Тестов", setupSecret: SetupSecret);
         SetupResult result = await SendAsync<SetupCommand, SetupResult>(scope.ServiceProvider, command);
         return Assert.IsType<UserDto>(result.Value);
     }

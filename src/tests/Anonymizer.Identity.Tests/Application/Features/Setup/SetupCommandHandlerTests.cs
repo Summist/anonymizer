@@ -45,7 +45,8 @@ public sealed class SetupCommandHandlerTests
             "  correct-horse-battery  ",
             "  Иван  ",
             "  Иванов  ",
-            "  Иванович  ");
+            "  Иванович  ",
+            setupSecret: "  setup-value  ");
         using var cancellation = new CancellationTokenSource();
 
         // Выполняем команду с отдельным токеном, чтобы проверить его передачу в сервис.
@@ -69,6 +70,7 @@ public sealed class SetupCommandHandlerTests
         Assert.Equal(ValidFirstName, setup.RequestedFirstName);
         Assert.Equal(ValidLastName, setup.RequestedLastName);
         Assert.Equal(ValidPatronymic, setup.RequestedPatronymic);
+        Assert.Equal("  setup-value  ", setup.RequestedSetupSecret);
         Assert.Equal(_createdAtUtc, setup.RequestedCreatedAtUtc);
         Assert.Equal(cancellation.Token, setup.RequestedCancellationToken);
     }

@@ -79,6 +79,9 @@ public sealed class FakeInitialSetupService : IInitialSetupService
     /// </summary>
     public DateTimeOffset? RequestedCreatedAtUtc { get; private set; }
 
+    /// <summary>Секрет настройки, переданный обработчиком без нормализации.</summary>
+    public string? RequestedSetupSecret { get; private set; }
+
     /// <summary>
     /// Возвращает токен отмены из последнего вызова.
     /// </summary>
@@ -93,6 +96,7 @@ public sealed class FakeInitialSetupService : IInitialSetupService
     /// <param name="firstName">Имя будущего администратора.</param>
     /// <param name="lastName">Фамилия будущего администратора.</param>
     /// <param name="patronymic">Отчество будущего администратора или <see langword="null"/>.</param>
+    /// <param name="setupSecret">Предъявленный секрет первичной настройки.</param>
     /// <param name="createdAtUtc">Момент создания учётной записи в UTC.</param>
     /// <param name="cancellationToken">Токен отмены операции.</param>
     /// <returns>Задача с заранее заданным вариантом <see cref="InitialSetupResult"/>.</returns>
@@ -103,6 +107,7 @@ public sealed class FakeInitialSetupService : IInitialSetupService
         string firstName,
         string lastName,
         string? patronymic,
+        string? setupSecret,
         DateTimeOffset createdAtUtc,
         CancellationToken cancellationToken)
     {
@@ -117,6 +122,7 @@ public sealed class FakeInitialSetupService : IInitialSetupService
         RequestedFirstName = firstName;
         RequestedLastName = lastName;
         RequestedPatronymic = patronymic;
+        RequestedSetupSecret = setupSecret;
         RequestedCreatedAtUtc = createdAtUtc;
         RequestedCancellationToken = cancellationToken;
 

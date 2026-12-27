@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+
 using Anonymizer.BuildingBlocks.Pipeline;
 using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Abstractions.Services;
@@ -10,6 +12,7 @@ using Anonymizer.Identity.Infrastructure.Persistence;
 
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 using Npgsql;
@@ -29,6 +32,7 @@ namespace Anonymizer.Integration.Tests.Identity;
 public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFixture>
 {
     private static readonly DateTimeOffset _createdAtUtc = new(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
+    private static readonly string _setupSecret = RandomNumberGenerator.GetHexString(64);
 
     private const string AdminEmail = "admin@example.test";
     private const string AdminUsername = "admin";
@@ -49,6 +53,78 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         // Сохраняем фикстуру, из которой тесты берут строку подключения и административный источник данных.
         ArgumentNullException.ThrowIfNull(fixture);
         _fixture = fixture;
+    }
+
+    /// <summary>
+    /// Проверяет, что корректного профиля без секрета недостаточно для создания первого администратора.
+    /// </summary>
+    /// <returns>Задача проверки отказа и отсутствия записей в базе.</returns>
+    [Fact]
+    public async Task SetupPipeline_MissingSecret_RejectsWithoutCreatingAdministrator()
+    {
+        // Запускаем настоящий конвейер с корректным профилем на новой базе.
+        string connectionString = await CreateDatabaseAsync();
+        await using ServiceProvider provider = CreateProvider(connectionString);
+        await MigrateAsync(provider);
+        await using AsyncServiceScope scope = provider.CreateAsyncScope();
+        IPipeline<SetupCommand, Result<SetupResult, PipelineError>> pipeline =
+            scope.ServiceProvider.GetRequiredService<IPipeline<SetupCommand, Result<SetupResult, PipelineError>>>();
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        Result<SetupResult, PipelineError> outer = await pipeline.ExecuteAsync(
+            new SetupCommand(AdminEmail, AdminUsername, AdminPassword, AdminFirstName, AdminLastName),
+            limit.Token);
+
+        // Отказ должен остаться бизнес-результатом без пользователя и назначения роли.
+        SetupResult result = Assert.IsType<SetupResult>(outer.Value);
+        InitialSetupFailed failure = Assert.IsType<InitialSetupFailed>(result.Value);
+        Assert.Equal(InitialSetupFailureReason.InvalidSetupSecret, failure.Reason);
+        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.False(await context.Users.AnyAsync(limit.Token));
+        Assert.False(await context.UserRoles.AnyAsync(limit.Token));
+
+        // Прямой вызов порта с другим секретом также не должен создать администратора.
+        IInitialSetupService setup = scope.ServiceProvider.GetRequiredService<IInitialSetupService>();
+        string wrongSecret = _setupSecret[..63] + (_setupSecret[63] == '0' ? '1' : '0');
+        InitialSetupResult rejected = await setup.TryCreateAdministratorAsync(
+            AdminEmail, AdminUsername, AdminPassword, AdminFirstName, AdminLastName, AdminPatronymic,
+            wrongSecret, _createdAtUtc, limit.Token);
+        Assert.Equal(InitialSetupFailureReason.InvalidSetupSecret, Assert.IsType<InitialSetupFailed>(rejected.Value).Reason);
+
+        // Отказ не расходует секрет, первый авторизованный вызов по-прежнему возможен.
+        InitialSetupResult retry = await RunSetupAsync(
+            provider, AdminEmail, AdminUsername, AdminPassword, cancellationToken: limit.Token);
+        Assert.IsType<User>(retry.Value);
+    }
+
+    /// <summary>
+    /// Проверяет, что после успешной настройки удаление всех пользователей и перезапуск не открывают её повторно.
+    /// </summary>
+    /// <returns>Задача проверки постоянной отметки в отдельной базе теста.</returns>
+    [Fact]
+    public async Task TryCreateAdministratorAsync_AfterUsersDeletedAndProviderRecreated_RejectsReplay()
+    {
+        // Создаём администратора и удаляем его из изолированной базы вместе с назначениями ролей.
+        string connectionString = await CreateDatabaseAsync();
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        await using (ServiceProvider provider = CreateProvider(connectionString))
+        {
+            await MigrateAsync(provider);
+            InitialSetupResult first = await RunSetupAsync(
+                provider, AdminEmail, AdminUsername, AdminPassword, cancellationToken: limit.Token);
+            Assert.IsType<User>(first.Value);
+            await using AsyncServiceScope scope = provider.CreateAsyncScope();
+            IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            Assert.Equal(1, await context.Users.ExecuteDeleteAsync(limit.Token));
+        }
+
+        // Новый экземпляр модуля с тем же верным секретом обязан увидеть завершённую настройку.
+        await using ServiceProvider restarted = CreateProvider(connectionString);
+        InitialSetupResult replay = await RunSetupAsync(
+            restarted, AdminEmail, AdminUsername, AdminPassword, cancellationToken: limit.Token);
+        Assert.IsType<SetupAlreadyInitialized>(replay.Value);
+        await using AsyncServiceScope verification = restarted.CreateAsyncScope();
+        IdentityDbContext database = verification.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.False(await database.Users.AnyAsync(limit.Token));
     }
 
     /// <summary>
@@ -540,7 +616,8 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
                     AdminPassword,
                     AdminFirstName,
                     AdminLastName,
-                    AdminPatronymic),
+                    AdminPatronymic,
+                    setupSecret: _setupSecret),
                 CancellationToken.None);
             SetupResult business = Assert.IsType<SetupResult>(validOuter.Value);
             UserDto dto = Assert.IsType<UserDto>(business.Value);
@@ -606,6 +683,7 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
                 firstName,
                 lastName,
                 patronymic,
+                _setupSecret,
                 _createdAtUtc,
                 cancellationToken)
             .ConfigureAwait(false);
@@ -638,6 +716,7 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
                 AdminFirstName,
                 AdminLastName,
                 AdminPatronymic,
+                _setupSecret,
                 _createdAtUtc,
                 attemptTimeout.Token)
             .ConfigureAwait(false);
@@ -697,6 +776,7 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
     {
         // Регистрируем модуль тем же публичным методом, который будет использовать хост.
         var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(_ => new ConfigurationManager { ["Identity:SetupSecret"] = _setupSecret });
         services.AddIdentityModule(connectionString);
 
         // Собираем провайдер; освобождение выполнит вызывающий тест через await using.

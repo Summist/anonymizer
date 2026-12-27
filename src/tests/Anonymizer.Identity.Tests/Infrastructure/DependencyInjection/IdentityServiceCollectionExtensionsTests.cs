@@ -21,6 +21,7 @@ using Anonymizer.Identity.Tests.Application.Fakes;
 using FluentValidation;
 
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 using Xunit;
@@ -35,6 +36,48 @@ public sealed class IdentityServiceCollectionExtensionsTests
 {
     private const string UnusedConnectionString =
         "Host=127.0.0.1;Port=1;Database=anonymizer_identity_registration_tests;Username=unused;Password=unused;Timeout=1";
+
+    /// <summary>
+    /// Проверяет единый отказ до открытия соединения для отсутствующего или неверного секрета с обеих сторон.
+    /// </summary>
+    /// <returns>Задача проверки настоящего конвейера первичной настройки без доступной базы.</returns>
+    [Fact]
+    public async Task SetupPipeline_UnverifiedSecret_RejectsBeforeDatabaseAccess()
+    {
+        // Используем только синтетические значения. Даже совпадающий некорректный секрет не даёт доступ.
+        string secret = new string('A', 64);
+        (string? Configured, string? Provided)[] cases =
+        [
+            (null, secret), ("", ""), ("   ", "   "), ("short", "short"),
+            (new string('Z', 64), new string('Z', 64)),
+            (secret, null), (secret, ""), (secret, "   "), (secret, secret + " "),
+            (secret, new string('a', 64)), (secret, secret[..63] + "B")
+        ];
+
+        foreach ((string? configured, string? provided) in cases)
+        {
+            // При отсутствии конфигурации модуль должен разрешаться, но первичная настройка закрыта.
+            var services = new ServiceCollection();
+            if (configured is not null)
+            {
+                services.AddSingleton<IConfiguration>(_ => new ConfigurationManager { ["Identity:SetupSecret"] = configured });
+            }
+
+            services.AddIdentityModule(UnusedConnectionString);
+            await using ServiceProvider provider = services.BuildServiceProvider(CreateProviderOptions());
+            await using AsyncServiceScope scope = provider.CreateAsyncScope();
+            IPipeline<SetupCommand, Result<SetupResult, PipelineError>> pipeline =
+                scope.ServiceProvider.GetRequiredService<IPipeline<SetupCommand, Result<SetupResult, PipelineError>>>();
+            var command = new SetupCommand(
+                "owner@example.test", "owner", "owner-test-password", "Иван", "Тестов", setupSecret: provided);
+
+            // Попытка открыть транзакцию приведёт к ошибке подключения вместо ожидаемого отказа.
+            Result<SetupResult, PipelineError> outer = await pipeline.ExecuteAsync(command, CancellationToken.None);
+            SetupResult result = Assert.IsType<SetupResult>(outer.Value);
+            InitialSetupFailed failure = Assert.IsType<InitialSetupFailed>(result.Value);
+            Assert.Equal(InitialSetupFailureReason.InvalidSetupSecret, failure.Reason);
+        }
+    }
 
     /// <summary>
     /// Проверяет, что реальная регистрация модуля подключает Setup к валидируемому конвейеру и скрывает внутренние компоненты.

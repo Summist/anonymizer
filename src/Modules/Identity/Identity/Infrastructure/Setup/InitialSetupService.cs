@@ -1,3 +1,6 @@
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+
 using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Abstractions.Services;
 using Anonymizer.Identity.Domain.Errors;
@@ -9,6 +12,7 @@ using Anonymizer.Identity.Infrastructure.Registration;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Configuration;
 
 namespace Anonymizer.Identity.Infrastructure.Setup;
 
@@ -18,12 +22,16 @@ namespace Anonymizer.Identity.Infrastructure.Setup;
 /// <remarks>
 /// Сервис сам открывает EF-транзакцию и владеет её границей. Исключительная блокировка таблицы<br/>
 /// <c>identity.users</c> сериализует одновременные вызовы setup: второй вызов ждёт завершения первого<br/>
-/// и после снятия блокировки видит уже созданного администратора. Ожидаемые исходы возвращаются<br/>
+/// и после снятия блокировки видит отметку настройки. Ожидаемые исходы возвращаются<br/>
 /// вариантами <see cref="InitialSetupResult"/>; ошибки <c>UserManager</c> и доменный отказ профиля<br/>
 /// откатывают транзакцию и не выражаются исключениями или <see langword="null"/>.
 /// </remarks>
 public sealed class InitialSetupService : IInitialSetupService
 {
+    private const int SetupSecretLength = 64;
+
+    private readonly IConfiguration? _configuration;
+
     /// <summary>
     /// Контекст EF Core, в котором открывается транзакция, берётся блокировка и очищается отслеживание.
     /// </summary>
@@ -39,8 +47,12 @@ public sealed class InitialSetupService : IInitialSetupService
     /// </summary>
     /// <param name="dbContext">Контекст EF Core, в котором открывается транзакция и берётся блокировка.</param>
     /// <param name="userManager">Менеджер Identity для создания пользователя, хеширования пароля и назначения роли.</param>
-    /// <exception cref="ArgumentNullException">Хотя бы одна зависимость равна <see langword="null"/>.</exception>
-    public InitialSetupService(IdentityDbContext dbContext, UserManager<User> userManager)
+    /// <param name="configuration">Конфигурация хоста. Без неё первичная настройка закрыта.</param>
+    /// <exception cref="ArgumentNullException">Контекст или менеджер равен <see langword="null"/>.</exception>
+    public InitialSetupService(
+        IdentityDbContext dbContext,
+        UserManager<User> userManager,
+        IConfiguration? configuration = null)
     {
         // Проверяем зависимости до сохранения, чтобы ошибка конфигурации была явной.
         ArgumentNullException.ThrowIfNull(dbContext);
@@ -49,6 +61,7 @@ public sealed class InitialSetupService : IInitialSetupService
         // Хеширование пароля и назначение роли выполняем в том же контексте.
         _dbContext = dbContext;
         _accountWriter = new UserAccountWriter(dbContext, userManager);
+        _configuration = configuration;
     }
 
     /// <inheritdoc />
@@ -59,11 +72,18 @@ public sealed class InitialSetupService : IInitialSetupService
         string firstName,
         string lastName,
         string? patronymic,
+        string? setupSecret,
         DateTimeOffset createdAtUtc,
         CancellationToken cancellationToken)
     {
         // Заранее отменённый вызов не открывает транзакцию и не берёт блокировку.
         cancellationToken.ThrowIfCancellationRequested();
+
+        // Без подтверждения секрета не обращаемся к базе и не раскрываем состояние настройки.
+        if (!IsSetupSecretValid(setupSecret))
+        {
+            return new InitialSetupFailed(InitialSetupFailureReason.InvalidSetupSecret);
+        }
 
         // Начинаем явную транзакцию: блокировка и все изменения до коммита должны быть в одной области.
         await using IDbContextTransaction transaction = await _dbContext.Database
@@ -76,14 +96,21 @@ public sealed class InitialSetupService : IInitialSetupService
             .ExecuteSqlRawAsync("LOCK TABLE identity.users IN EXCLUSIVE MODE", cancellationToken)
             .ConfigureAwait(false);
 
-        // После получения блокировки проверяем, не создал ли администратора предыдущий вызов.
-        if (await _dbContext.Users.AnyAsync(cancellationToken).ConfigureAwait(false))
+        // Единственную отметку можно вставить только в пустой системе. Откат отменит и её, и создание пользователя.
+        int inserted = await _dbContext.Database.ExecuteSqlRawAsync(
+            """
+            INSERT INTO identity.setup_completion (completed)
+            SELECT TRUE WHERE NOT EXISTS (SELECT 1 FROM identity.users)
+            ON CONFLICT (completed) DO NOTHING
+            """,
+            cancellationToken).ConfigureAwait(false);
+        if (inserted != 1)
         {
-            // При выходе без записи транзакция освободит блокировку.
+            // Существующие пользователи или отметка после их удаления закрывают повторную настройку.
             return new SetupAlreadyInitialized();
         }
 
-        // Между проверкой и созданием отмена должна остановить операцию до записи в БД.
+        // Между установкой отметки и созданием пользователя ещё можно отменить всю транзакцию.
         cancellationToken.ThrowIfCancellationRequested();
 
         // Создаём доменную учётную запись с профилем; невалидный профиль возвращается вариантом отказа.
@@ -95,7 +122,7 @@ public sealed class InitialSetupService : IInitialSetupService
             patronymic,
             createdAtUtc);
 
-        // При отказе домена завершаем транзакцию до обращения к хранилищу.
+        // При отказе домена освобождение транзакции откатит предварительную отметку.
         return userCreateResult switch
         {
             User administrator => await ContinueSetupAsync(
@@ -106,6 +133,27 @@ public sealed class InitialSetupService : IInitialSetupService
                 .ConfigureAwait(false),
             OperationError error => new InitialSetupFailed(MapValidationFailure(error.Code))
         };
+    }
+
+    /// <summary>
+    /// Сравнивает предъявленный секрет с настроенным значением без изменения регистра и пробелов.
+    /// </summary>
+    /// <param name="provided">Предъявленный секрет или <see langword="null"/>.</param>
+    /// <returns>Истина только при точном совпадении с настроенной строкой из 64 шестнадцатеричных цифр.</returns>
+    private bool IsSetupSecretValid(string? provided)
+    {
+        // Формат фиксирован для 32 случайных байтов. Пустая или ошибочная конфигурация закрывает настройку.
+        string? expected = _configuration?["Identity:SetupSecret"];
+        if (expected is not { Length: SetupSecretLength } || provided is not { Length: SetupSecretLength }
+            || !expected.All(char.IsAsciiHexDigit))
+        {
+            return false;
+        }
+
+        // Сравниваем байты равной длины без создания копий секрета и раннего выхода по первому отличию.
+        return CryptographicOperations.FixedTimeEquals(
+            MemoryMarshal.AsBytes(expected.AsSpan()),
+            MemoryMarshal.AsBytes(provided.AsSpan()));
     }
 
     /// <summary>

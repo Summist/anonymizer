@@ -328,7 +328,7 @@ public sealed class IdentityRegistrationEdgeCaseTests : IdentityRegistrationTest
     {
         // Начинаем с пустой базы, чтобы повторное создание прошло через ту же проверку первичной настройки.
         await using AsyncServiceScope scope = CreateScope(CallerAccount.Anonymous);
-        var command = new SetupCommand(Email, Username, Password, FirstName, LastName);
+        var command = new SetupCommand(Email, Username, Password, FirstName, LastName, setupSecret: SetupSecret);
         await AssertCancellationAndRetryAsync<SetupCommand, SetupResult>(
             scope.ServiceProvider,
             command,

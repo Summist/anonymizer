@@ -54,13 +54,34 @@
 каждого сценария — в [USE-CASES.md](docs/USE-CASES.md), системная
 авторизация — в [docs/AUTHORIZATION.md](docs/AUTHORIZATION.md).
 
+## Одноразовый секрет первичной настройки
+
+1. До запуска новой версии примените миграцию `AddSetupCompletion`.
+   Для базы с пользователями она сразу закрывает первичную настройку.
+2. Для новой базы сгенерируйте отдельное случайное значение
+   (`RandomNumberGenerator.GetHexString(64)` в .NET) и задайте его через
+   защищённый источник конфигурации хоста по ключу `Identity:SetupSecret`.
+   Имя переменной окружения при стандартной конфигурации .NET — `Identity__SetupSecret`.
+   Во всех экземплярах одной установки используйте одно значение.
+3. Передайте секрет будущему администратору по защищённому каналу. При вызове
+   `SetupCommand` передайте его именованным аргументом `setupSecret`.
+   Требуются ровно 64 шестнадцатеричные цифры с сохранением регистра.
+   Пароль администратора задаётся отдельно. Без настроенного секрета
+   создание первого администратора запрещено.
+4. После успеха удалите секрет из конфигурации всех экземпляров.
+   В базе остаётся только отметка `identity.setup_completion`.
+   Перезапуск, смена секрета или удаление пользователей не открывают
+   настройку повторно. При откате транзакции попытку можно повторить.
+
+Сейчас сценарий вызывается через `IPipeline`. В `Web.Api` маршрута настройки пока нет.
+
 ## Технологии
 
 - .NET 11, C# 15, nullable-контекст и предупреждения как ошибки.
 - ASP.NET Core Identity Core: `AddIdentityCore<User>()`, `AddRoles<Role>()`,
   EF-хранилища; без cookie-аутентификации Identity, `SignInManager` и UI.
 - EF Core 11 и Npgsql 11, PostgreSQL, схема `identity`, миграции
-  `InitialIdentity` и `AddUserProfileFields`; в T-0006 схема не менялась.
+  `InitialIdentity`, `AddUserProfileFields`, `AddSetupCompletion`.
 - FluentValidation для входных правил; общий конвейер `IPipeline`,
   `AuthorizationDecorator`, `ValidationDecorator` и результаты
   `Result<TValue, TError>`, `PipelineError` из `Anonymizer.BuildingBlocks`.
@@ -115,7 +136,7 @@ src/Modules/Identity/Identity/
     │   │                         SessionRepository
     │   ├── Configurations/       UserConfiguration, RoleConfiguration,
     │   │                         SessionConfiguration
-    │   └── Migrations/           InitialIdentity, AddUserProfileFields
+    │   └── Migrations/           InitialIdentity, AddUserProfileFields, AddSetupCompletion
     └── DependencyInjection/      AddIdentityModule
 ```
 
