@@ -169,11 +169,18 @@ public sealed class SourceText
     /// <see langword="null"/>, если диапазон прошёл проверку.
     /// </returns>
     /// <remarks>
-    /// Приватный помощник используется и для проверки без выделения памяти, и для чтения фрагмента.<br/>
+    /// Общий помощник используется для публичной проверки, внутреннего потребителя и чтения фрагмента.<br/>
     /// Сначала отклоняется невалидный диапазон, затем проверяются границы окна и суррогатные пары.<br/>
-    /// Возвращаемый <see langword="null"/> означает успех только внутри этого класса и не выходит в публичный API.
+    /// Возвращаемый <see langword="null"/> означает успех только внутри модуля и не выходит в публичный API.
     /// </remarks>
-    private OperationError? ValidateRangeCore(TextRange range)
+    internal OperationError? ValidateRangeCore(TextRange range)
+    {
+        // Строка гарантирует срок жизни среза на всё время проверки.
+        return ValidateRangeCore(_value, Offset, range);
+    }
+
+    /// <summary>Проверяет диапазон в пределах окна с уже проверенным смещением без сохранения ссылки на текст.</summary>
+    internal static OperationError? ValidateRangeCore(ReadOnlySpan<char> text, long offset, TextRange range)
     {
         // default(TextRange) имеет нулевую длину; отклоняем его до проверки границ, чтобы не вернуть пустую строку.
         if (range.Start < 0 || range.Length <= 0 || range.Length > long.MaxValue - range.Start)
@@ -184,7 +191,7 @@ public sealed class SourceText
         }
 
         // Диапазон должен целиком принадлежать окну [Offset, End), иначе текст по нему прочитать нельзя.
-        if (range.Start < Offset || range.End > End)
+        if (range.Start < offset || range.End > offset + text.Length)
         {
             return new OperationError(
                 AnonymizationErrorCodes.RangeOutOfBounds,
@@ -192,11 +199,11 @@ public sealed class SourceText
         }
 
         // Переводим глобальные координаты в локальные индексы строки; после проверки границ они помещаются в int.
-        int localStart = checked((int)(range.Start - Offset));
-        int localEnd = checked((int)(range.End - Offset));
+        int localStart = checked((int)(range.Start - offset));
+        int localEnd = checked((int)(range.End - offset));
 
         // Суррогатная пара неделима: диапазон не может начинаться или заканчиваться между её половинами.
-        if (!IsCodePointBoundary(localStart) || !IsCodePointBoundary(localEnd))
+        if (!IsCodePointBoundary(text, localStart) || !IsCodePointBoundary(text, localEnd))
         {
             return new OperationError(
                 AnonymizationErrorCodes.InvalidRange,
@@ -210,20 +217,21 @@ public sealed class SourceText
     /// <summary>
     /// Проверяет, проходит ли граница по границе символа Unicode и не разрезает ли суррогатную пару.
     /// </summary>
+    /// <param name="text">Проверяемое окно.</param>
     /// <param name="index">Локальный индекс границы в строке окна от 0 до длины строки включительно.</param>
     /// <returns>
     /// <see langword="true"/>, если граница допустима; <see langword="false"/>, если она находится между<br/>
     /// высоким и низким суррогатами одной пары.
     /// </returns>
-    private bool IsCodePointBoundary(int index)
+    private static bool IsCodePointBoundary(ReadOnlySpan<char> text, int index)
     {
         // Начало и конец строки всегда являются допустимыми границами, даже для пустого текста.
-        if (index <= 0 || index >= _value.Length)
+        if (index <= 0 || index >= text.Length)
         {
             return true;
         }
 
         // Граница внутри пары — единственный случай, когда соседние code units образуют один символ Unicode.
-        return !char.IsSurrogatePair(_value[index - 1], _value[index]);
+        return !char.IsSurrogatePair(text[index - 1], text[index]);
     }
 }

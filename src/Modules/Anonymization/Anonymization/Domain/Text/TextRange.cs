@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 using Anonymizer.Anonymization.Domain.Errors;
 using Anonymizer.Anonymization.Domain.Findings;
 using Anonymizer.BuildingBlocks.Results;
@@ -64,32 +66,54 @@ public readonly record struct TextRange
     /// </remarks>
     public static Result<TextRange, OperationError> Create(long start, long length)
     {
+        // Обе точки входа используют одни правила. Только публичный метод упаковывает успех.
+        if (TryCreate(start, length, out TextRange value, out OperationError? error))
+        {
+            return value;
+        }
+
+        return error;
+    }
+
+    /// <summary>Проверяет вход и возвращает значение без упаковки для массового создания.</summary>
+    /// <returns>При успехе заполнено значение, иначе возвращается причина отказа.</returns>
+    internal static bool TryCreate(long start, long length,
+        out TextRange value, [NotNullWhen(false)] out OperationError? error)
+    {
         // Отрицательное начало не может указывать на позицию в тексте документа.
         if (start < 0)
         {
-            return new OperationError(
+            value = default;
+            error = new OperationError(
                 AnonymizationErrorCodes.InvalidRange,
                 "Начало диапазона текста не может быть отрицательным.");
+            return false;
         }
 
         // Пустой диапазон не может обозначать находку или заменяемый фрагмент.
         if (length <= 0)
         {
-            return new OperationError(
+            value = default;
+            error = new OperationError(
                 AnonymizationErrorCodes.InvalidRange,
                 "Длина диапазона текста должна быть положительной.");
+            return false;
         }
 
         // Проверяем переполнение до сложения, чтобы конец диапазона не стал отрицательным.
         if (length > long.MaxValue - start)
         {
-            return new OperationError(
+            value = default;
+            error = new OperationError(
                 AnonymizationErrorCodes.InvalidRange,
                 "Конец диапазона текста выходит за допустимый предел координат.");
+            return false;
         }
 
         // Возвращаем значение, для которого все числовые инварианты уже выполнены.
-        return new TextRange(start, length);
+        error = null;
+        value = new TextRange(start, length);
+        return true;
     }
 
     /// <summary>

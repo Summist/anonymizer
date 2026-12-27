@@ -51,6 +51,13 @@ internal sealed class BenchmarkArena<T>
     /// <exception cref="InvalidOperationException">В арене недостаточно зарезервированной ёмкости.</exception>
     public Span<T> Allocate(int length)
     {
+        // Оба вида представления используют один счётчик выдачи.
+        return AllocateSegment(length).AsSpan();
+    }
+
+    /// <summary>Предоставляет точные границы для потребителей, принимающих список.</summary>
+    internal ArraySegment<T> AllocateSegment(int length)
+    {
         // Отрицательная длина не имеет смысла; ноль допустим и даёт пустой участок.
         ArgumentOutOfRangeException.ThrowIfNegative(length);
         if (!_inUse)
@@ -67,7 +74,7 @@ internal sealed class BenchmarkArena<T>
         // Bump-allocator: просто сдвигаем счётчик и отдаём срез уже выделенного буфера.
         int start = _count;
         _count += length;
-        return _buffer.AsSpan(start, length);
+        return new ArraySegment<T>(_buffer, start, length);
     }
 
     /// <summary>

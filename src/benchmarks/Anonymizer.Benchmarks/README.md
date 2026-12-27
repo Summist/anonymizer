@@ -9,6 +9,144 @@
 аллокации, связанные с упаковкой структур в union. Это не продуктовый код: в
 модуль и приложение проект не подключается.
 
+## Создание находок и память окна
+
+[Результаты сравнения девяти профилей и ограничения](docs/T-0010-domain-performance.md#память-и-время-обработки-части).
+
+Во всех профилях массивы координат готовятся один раз на исполнителя.
+На каждой части заново создаются доменные находки, выполняется нормализация
+и материализуется независимая выдача. Использованные участки рабочих
+массивов очищаются при выходе, в том числе при исключении. Время очистки входит
+в измерение. Передача среза действует только до завершения синхронного вызова.
+Выданные объекты не ссылаются на рабочую память.
+
+| Профиль | Создание и хранение находок | Текст и граница замера |
+|---|---|---|
+| `public` | Публичные фабрики, новый массив | Строка, полный обработчик |
+| `new` | Внутренние фабрики, новый массив | Строка, полный обработчик |
+| `pool` | Внутренние фабрики, `ArrayPool` | Строка, полный обработчик |
+| `arena` | Внутренние фабрики, экспериментальная арена | Строка, полный обработчик |
+| `worker` | Внутренние фабрики, массив исполнителя | Строка, полный обработчик |
+| `window-string` | Массив исполнителя | Строка, синхронная нормализация |
+| `window-worker` | Массив исполнителя | Массив символов исполнителя, синхронная нормализация |
+| `window-pool` | `ArrayPool` | Массив символов из пула, синхронная нормализация |
+| `window-arena` | Экспериментальная арена | Массив символов из второй арены, синхронная нормализация |
+
+`BatchMemoryBenchmarks` измеряет один вызов на подготовленных байтах без
+очереди и чтения файла, с проверкой эталона до замера. В `batch` включены
+чтение, очередь и сверка каждой части. Для выделения цены упаковки сравнивать
+`public` и `new`, для цены строки — `window-string` и `window-worker`.
+Профили окон не проходят через внешний запрос и валидатор. Они проверяют
+локальные диапазоны общим кодом `FindingNormalizer`. За пределами стенда
+детекторы по-прежнему получают неизменяемый `SourceText`.
+
+```powershell
+$project = 'src/benchmarks/Anonymizer.Benchmarks'
+dotnet build $project -c Release --nologo -v:m
+dotnet run --project $project -c Release --no-build -- --filter '*BatchMemoryBenchmarks*' --warmupCount 2 --iterationCount 3 --iterationTime 60 --launchCount 1
+dotnet run --project $project -c Release --no-build -- batch 1000 100 250000 8 arena
+dotnet run --project $project -c Release --no-build -- batch 1000 100 250000 8 window-pool
+```
+
+## Нагрузка на очередь частей
+
+Два дополнительных профиля команды `batch` вызывают `WindowScanner.ScanPart`
+из модуля. Профиль `product` проверяет глобальные координаты случайных
+находок при 90% повторов. В `edges` на каждом внутреннем стыке добавлен
+маркер из четырёх символов. Детектор ищет его в тексте и дважды выдаёт
+каждое совпадение. Стенд требует один результат на стык и сверяет все
+диапазоны и категории с эталоном. Любое расхождение прерывает прогон.
+
+```powershell
+$project = 'src/benchmarks/Anonymizer.Benchmarks'
+dotnet build $project -c Release --nologo -v:m
+dotnet run --project $project -c Release --no-build -- batch 1000 100 250000 8 product
+dotnet run --project $project -c Release --no-build -- batch 1000 100 250000 8 edges
+dotnet run --project $project -c Release --no-build -- batch 8 1024 250000 8 edges
+```
+
+[Результаты и ограничения](docs/T-0010-domain-performance.md#проверка-границ-под-нагрузкой).
+
+[Сравнение случайного порядка и результаты волн](docs/T-0010-domain-performance.md#случайный-порядок-и-нагрузка-на-очередь).
+
+Из корня репозитория в PowerShell после сборки стенда в Release:
+
+```powershell
+dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release --no-build -- batch 1000 8 250000 8
+```
+
+Команда `batch` принимает число клиентов (1–1 000), размер файла в десятичных
+МБ (1–1 024), размер части в байтах (100 000, 250 000, 500 000 или 1 000 000)
+и число исполнителей (1–32). Последний необязательный аргумент — профиль
+из таблицы выше. По умолчанию выбран `arena` по среднему результату двух
+волн по 100 ГБ с полным обработчиком. Для самого быстрого в тех же волнах
+синхронного варианта укажите `window-pool` явно. Общий объём ограничен 100 000 МБ и тремя минутами.
+До начала замера создаётся **один** временный файл указанного размера
+из однобайтовых символов. Он удаляется при закрытии. Все клиенты читают
+его независимо от нулевого смещения. Данные могут находиться в файловом кеше.
+
+На клиента разрешена одна незавершённая часть. Очередь вмещает две позиции
+на исполнителя. В ней ждут только смещения и уведомления о завершении.
+Исполнители читают части в собственные буферы, декодируют текст и сверяют
+результат выбранного профиля с эталоном.
+Локальные находки не накапливаются. На каждые 100 байт приходится одна
+входная находка, 90% — повторы в случайном порядке. Время клиентов считается
+от начала общей волны до завершения последней части с учётом очереди.
+
+```csv
+clients,size,chunk,workers,server,files,chunks,unique,maxActive,seconds,mbps,p50,p95,p99,peak,allocated,gen2,profile
+```
+
+`mbps` — десятичные МБ/с по сумме логических чтений. Процентили даны в мс
+для полных файлов, `peak` — пик рабочего набора процесса в байтах, включая
+подготовку, `allocated` — выделенные байты за волну, `gen2` — сборки второго
+поколения. Это локальная проба механизма ограничения нагрузки. Сетевой приём
+файлов, сохранение, поиск сущностей и объединение пограничных интервалов
+на стенде отсутствуют.
+
+## Пропускная способность ScanText
+
+[Результаты повторной проверки T-0010 и условия сравнения](docs/T-0010-domain-performance.md#повторная-проверка-обработчика).
+
+Из корня репозитория в PowerShell:
+
+```powershell
+$project = 'src/benchmarks/Anonymizer.Benchmarks'
+dotnet build $project -c Release --nologo -v:m
+dotnet run --project $project -c Release --no-build -- throughput 10000 0 sorted ready 4 1500
+dotnet run --project $project -c Release --no-build -- --filter '*ScanTextCandidateBenchmarks*' --warmupCount 2 --iterationCount 4 --iterationTime 120 --launchCount 1
+```
+
+Команда `throughput` принимает число находок (0–100 000), долю повторов
+(0–99%, число повторов округляется вниз), порядок (`sorted`, `reverse`, `random`),
+режим детектора (`ready` или `creating`), число потоков (1–32) и длительность
+(100–60 000 мс). Каждый поток сразу после ответа начинает следующий запрос.
+Выделенные потоки запускаются вместе, прогрев 750 мс исключён. Проба рассчитана
+на синхронное завершение синтетических детекторов. Ограничение запуска 90 с.
+Каждая строка вывода имеет следующие поля:
+
+```csv
+count,dup,order,mode,workers,server,calls,seconds,ops,bytes,p50,p95,p99,cpu,g0,g1,g2,peak
+```
+
+`ops` — завершённые вызовы в секунду с учётом времени завершения последних
+запросов, `bytes` — выделенные байты процесса на вызов. Процентили длительности
+вызова даны в мкс по нижней границе интервала (шаг 1 мкс до 100 мс, далее 100 мкс,
+всё от 1,1 с в последней корзине). `cpu` — среднее число занятых логических
+процессоров, далее сборки поколений 0–2 и пик рабочего набора процесса в байтах
+за весь запуск, включая подготовку. Находок в секунду на входе — `count × ops`.
+Это измерение обработчика без транспорта, распознавания и сериализации.
+
+В `Primitives/` независимый эталон `ScanTextReference` проверяет полную выдачу
+обоих режимов вне измеряемого вызова. `ScanTextCandidateBenchmarks` сравнивает
+способы нормализации, `FindingSortingBenchmarks` и `FindingDeduplicationBenchmarks`
+изолируют сортировку и удаление повторов. Кандидаты служат для отбора гипотез.
+Выводы по продукту делаются по реальному обработчику.
+В `WindowValidationBenchmarks` на документ приходится 2 048 чтений с шагом 64
+для каждого размера окна. Построение без чтения и виртуальный поток измеряют
+другие операции. В `PrimitiveSequenceBenchmarks` исходный набор и перестановка
+отличаются только порядком, зерно 10010.
+
 ## Структура
 
 ```text
@@ -32,6 +170,17 @@ Anonymizer.Benchmarks/
     GcPressureProbe.cs
   Shared/
     SyntheticData.cs
+  Primitives/
+    RangeFactoryBenchmarks.cs
+    FindingFactoryBenchmarks.cs
+    SourceTextBenchmarks.cs
+    RangeValidationBenchmarks.cs
+    PrimitiveSequenceBenchmarks.cs
+    ScanTextBenchmarks.cs
+    WindowValidationBenchmarks.cs
+    ...                     модели кандидатов A1/B/C и синтетический детектор
+  docs/
+    T-0010-domain-performance.md
 ```
 
 - **Папка = тема замера.** `Values/` — стоимость `TextRange`/`Finding`,
@@ -42,10 +191,16 @@ Anonymizer.Benchmarks/
   арены только для замера), в `Serialization/` — DTO и JSON-контекст.
   Отдельных папок `Cases`, `Baselines`, `Probes`, `Support` больше нет.
 - **Пространства имён совпадают с папками:** `Anonymizer.Benchmarks.Values`,
-  `.Text`, `.Serialization`, `.Gc`, `.Shared`. Поэтому фильтры групп —
-  просто `*Values*`, `*Text*`, `*Serialization*`.
+  `.Text`, `.Serialization`, `.Gc`, `.Shared`, `.Primitives`. Поэтому фильтры
+  групп — просто `*Values*`, `*Text*`, `*Serialization*`, `*Primitives*`.
 - **`Shared/`** — общие синтетические данные: только вымышленные значения,
   зарезервированный домен `.test`, придуманные телефон и ИНН.
+- **`Primitives/`** — исследование T-0010: изолированные модели A1/B/C,
+  эквивалентность кандидатов домену вне измерения, реальные фабрики,
+  `SourceText`, цепочка проверки, синтетический `IEntityDetector` двух
+  режимов, реальный `ScanTextQueryHandler` и виртуальные окна с координатами
+  больше `int.MaxValue`. Подробные условия, таблицы и ограничения —
+  в [T-0010-domain-performance.md](docs/T-0010-domain-performance.md).
 - **`Program.cs` максимально короткий.** Если передан ровно один аргумент
   `gc`, запускается ручная GC-проба. Во всех остальных случаях вызывается
   штатный `BenchmarkSwitcher.Run(args)` из BenchmarkDotNet: он сам находит
@@ -79,6 +234,17 @@ dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- --filter
 # Конкретный класс или метод
 dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- --filter "*FindingCreationBenchmarks*"
 dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- --filter "*CreateFindings_ArrayPool*"
+
+# T-0010: микробенчмарки примитивов, цепочки, ScanText и окон (артефакты — вне Git)
+dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release --no-build -- --filter '*RangeFactoryBenchmarks*' '*FindingFactoryBenchmarks*' --artifacts <каталог>
+dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release --no-build -- --filter '*SourceTextBenchmarks*' --artifacts <каталог>
+dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release --no-build -- --filter '*RangeValidationBenchmarks*' --artifacts <каталог>
+dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release --no-build -- --filter '*PrimitiveSequenceBenchmarks*' --artifacts <каталог>
+dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release --no-build -- --filter '*ScanTextBenchmarks*' --artifacts <каталог>
+dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release --no-build -- --filter '*WindowValidationBenchmarks*' --artifacts <каталог>
+
+# Отдельная проверка категории Finding.Create: MediumRun добавляется к атрибуту ShortRun
+dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release --no-build -- --filter '*FindingFactoryBenchmarks.Create_Valid_Result*' --job Medium --artifacts <каталог>
 
 # Справка самого BenchmarkDotNet
 dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release -- --help
@@ -389,6 +555,37 @@ dotnet run --project src/benchmarks/Anonymizer.Benchmarks -c Release --no-build 
 живой памяти составил от 8 до 56 Б. Показания BenchmarkDotNet получены
 независимо от этой пробы.
 
+## T-0010: примитивы, внутренний путь проверки и окна (2026-12-27)
+
+Исследование [#9](https://github.com/Summist/anonymizer/issues/9) на базе
+`b4ddf532` добавило тесты границ/эквивалентности (244 теста Anonymization:
+192 доменных и 52 прикладных) и отдельную папку `Primitives/`.
+Контрольный SHA стенда с неизменённым продуктом —
+`fc7afa63feed5cd407e021b6b041d56967bb323f`; итоговый продукт —
+`61fa088e7e4bd1b5117778f3b8fccde58fc9332d`.
+
+Полный отчёт с условиями, идентификаторами прогонов, таблицами и
+ограничениями — [docs/T-0010-domain-performance.md](docs/T-0010-domain-performance.md).
+Коротко:
+
+- публичный `ValidateRange` по-прежнему стоит 32 Б на каждом вызове, а
+  внутренний `ValidateRangeCore` в `ScanText` — 0 Б на успехе; на 262 144
+  проверках это 8 388 608 → 0 Б и примерно вдвое меньше времени;
+- успешная `Finding.Create` стоит 40 Б, но явное сопоставление трёх
+  категорий вместо `Enum.IsDefined` снизило `MediumRun` с 5,85/5,77 до
+  3,10/3,11 нс без роста аллокаций (два прогона на ревизию);
+- реальный `ScanText` в режиме готовых находок на 100 000 находок:
+  аллокация 25 159 968 → 21 959 851 Б (−3,2 МБ, −32 Б на находку);
+  в режиме создания находок — 34 760 407 → 31 560 038 Б (−9,2%);
+  время Creating Dense 100000: 15,00 → 12,63 мс в среднем двух прогонов,
+  Ready Dense 100000: F1/F2 8,34/7,96 мс против B1 11,12 мс (B2 содержит
+  выброс 15,44 мс). На части малых сценариев время в пределах шума;
+- окна: чтение заранее подготовленных строк-окон стоит столько же, сколько
+  полного текста, а построение строк доминирует и на 65 536 даёт Gen2;
+  поток из 257 переиспользуемых строк-окон стоит 10 280 Б без Gen2.
+- однократное вычисление локальных границ в `GetText` не дало устойчивого
+  выигрыша и отклонено; публичный API, коды и сообщения отказов не менялись.
+
 ## История: замеры до union (2026-12-21)
 
 > Числа и выводы в этом разделе сохранены как исторический снимок T-0008 до
@@ -575,8 +772,8 @@ Source generation примерно в 1.9 раза быстрее reflection и 
 `LayerConverter.cs`, `Init.cs`, `Program.cs`, `Benchmarks.cs`,
 `Maximum-speed.md` в репозитории
 [AlexanderZhelnin/CSharp-test](https://github.com/AlexanderZhelnin/CSharp-test).
-Лицензии в репозитории нет, поэтому код оттуда не копировался; идеи
-проверены независимыми прототипами и замерами.
+Код из внешнего репозитория не копировался. Идеи проверены независимыми
+прототипами и замерами.
 
 Брать:
 

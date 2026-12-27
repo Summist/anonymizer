@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 using Anonymizer.Anonymization.Domain.Categories;
 using Anonymizer.Anonymization.Domain.Errors;
 using Anonymizer.Anonymization.Domain.Text;
@@ -64,23 +66,44 @@ public readonly record struct Finding
     /// </remarks>
     public static Result<Finding, OperationError> Create(TextRange range, EntityCategory category)
     {
+        // Обе точки входа используют одни правила. Только публичный метод упаковывает успех.
+        if (TryCreate(range, category, out Finding value, out OperationError? error))
+        {
+            return value;
+        }
+
+        return error;
+    }
+
+    /// <summary>Проверяет вход и возвращает значение без упаковки для массового создания.</summary>
+    /// <returns>При успехе заполнено значение, иначе возвращается причина отказа.</returns>
+    internal static bool TryCreate(TextRange range, EntityCategory category,
+        out Finding value, [NotNullWhen(false)] out OperationError? error)
+    {
         // default(TextRange) и иное пустое значение дают Length <= 0; такая находка не указывает на место в тексте.
         if (range.Start < 0 || range.Length <= 0)
         {
-            return new OperationError(
+            value = default;
+            error = new OperationError(
                 AnonymizationErrorCodes.InvalidRange,
                 "Диапазон находки не инициализирован или имеет недопустимые координаты.");
+            return false;
         }
 
-        // Неизвестное значение enum могло появиться из приведения числа; такую находку нельзя корректно обработать.
-        if (!Enum.IsDefined(category))
+        // Неизвестное значение enum могло появиться из приведения числа; явное сопоставление объявленных членов
+        // эквивалентно Enum.IsDefined для этого перечисления и не обращается к обобщённой проверке во время вызова.
+        if (category is not (EntityCategory.Phone or EntityCategory.Email or EntityCategory.Inn))
         {
-            return new OperationError(
+            value = default;
+            error = new OperationError(
                 AnonymizationErrorCodes.InvalidCategory,
                 "Категория находки не входит в поддерживаемый набор категорий.");
+            return false;
         }
 
         // Оба значения проверены, поэтому создаём неизменяемую находку-значение.
-        return new Finding(range, category);
+        error = null;
+        value = new Finding(range, category);
+        return true;
     }
 }

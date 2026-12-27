@@ -84,7 +84,7 @@ src/
 │                                         PersonNameSamples, PersonNameNormalizationVariants,
 │                                         PersonNameNormalizationGuard
 └── tests/
-    ├── Anonymizer.Anonymization.Tests/   Domain/, Application/
+    ├── Anonymizer.Anonymization.Tests/   Domain/, Application/, Benchmarks/
     ├── README.md
     ├── Anonymizer.BuildingBlocks.Tests/  Authorization/ (атрибуты, политика, resolver),
     │                                     Pipeline/ (адаптеры, ValidationDecorator,
@@ -109,6 +109,11 @@ src/
 Для обработки текста начните с [описания ScanText](../src/Modules/Anonymization/README.md#сценарий-scantext)
 и [ADR-0003](decisions/ADR-0003-anonymization-domain.md). В
 `Application/Features/ScanText/` находятся запрос, валидатор и обработчик.
+`WindowScanner` обрабатывает перекрывающиеся части для `IWindowDetector`,
+`WindowFindings` отбирает находки по началу, а `FindingNormalizer` устраняет
+повторы и восстанавливает глобальные координаты.
+[Стенд T-0010](../src/benchmarks/Anonymizer.Benchmarks/README.md#нагрузка-на-очередь-частей)
+проверяет стыки при обработке очереди.
 Проверка диапазонов и находок лежит в `Domain/Text/` и `Domain/Findings/`.
 [Стенд замеров](../src/benchmarks/Anonymizer.Benchmarks/README.md) запускается отдельно.
 

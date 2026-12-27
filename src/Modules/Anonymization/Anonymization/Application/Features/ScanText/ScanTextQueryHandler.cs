@@ -20,12 +20,13 @@ namespace Anonymizer.Anonymization.Application.Features.ScanText;
 /// Детекторы вызываются последовательно; сбой любого из них прерывает сценарий без частичного результата.<br/>
 /// Находки проверяются относительно переданного текста, дубликаты удаляются, пересечения сохраняются для ревью.<br/>
 /// Нарушение контракта детектора или домена после успешной валидации — техническая ошибка, а не бизнес-отказ.<br/>
-/// Окна и перекрытия для больших текстов появятся позже; порт уже принимает <see cref="SourceText"/> как окно.
+/// При ограниченном контексте всех детекторов длинная строка обрабатывается с перекрытием по границам частей.
 /// </remarks>
 public sealed class ScanTextQueryHandler : IQueryHandler<ScanTextQuery, ScanTextResult>
 {
     private readonly IValidator<ScanTextQuery> _validator;
     private readonly IEntityDetector[] _detectors;
+    private readonly WindowScanner? _scanner;
 
     /// <summary>
     /// Создаёт обработчик сканирования с заданным набором детекторов.
@@ -63,6 +64,12 @@ public sealed class ScanTextQueryHandler : IQueryHandler<ScanTextQuery, ScanText
         {
             throw new ArgumentException("Набор детекторов не должен содержать null.", nameof(detectors));
         }
+
+        // При неограниченном контексте хотя бы одного детектора сохраняем исходный сценарий целиком.
+        if (_detectors.All(static detector => detector is IWindowDetector))
+        {
+            _scanner = new WindowScanner(_detectors.OfType<IWindowDetector>().ToArray());
+        }
     }
 
     /// <summary>
@@ -87,7 +94,7 @@ public sealed class ScanTextQueryHandler : IQueryHandler<ScanTextQuery, ScanText
     /// <remarks>
     /// Правила входа задаёт <see cref="ScanTextQueryValidator"/> через FluentValidation: непустой текст и предел длины.<br/>
     /// Исключения детекторов не перехватываются и не превращаются в частичный результат.<br/>
-    /// Текст не нормализуется: детекторы получают исходную строку как окно с нулевым смещением.<br/>
+    /// Текст не нормализуется. Детекторы получают целую строку или срезы с контекстом.<br/>
     /// Ошибки валидации преобразуются в <see cref="ValidationFailed"/> с именами полей в camelCase.<br/>
     /// Доменные операции возвращают union-результаты; их отказы после успешной валидации означают<br/>
     /// нарушение внутреннего контракта и приводят к <see cref="InvalidOperationException"/> без исходного текста.
@@ -117,6 +124,12 @@ public sealed class ScanTextQueryHandler : IQueryHandler<ScanTextQuery, ScanText
             throw new InvalidOperationException("Валидатор пропустил запрос без текста.");
         }
 
+        // Делим только длинную строку после общей валидации. Малые запросы сохраняют прежний путь.
+        if (_scanner is not null && text.Length > WindowScanner.Step)
+        {
+            return _scanner.Scan(text, cancellationToken);
+        }
+
         // Создаём окно над исходной строкой и явно разбираем оба варианта общего результата.
         SourceText sourceText = SourceText.Create(text) switch
         {
@@ -127,10 +140,8 @@ public sealed class ScanTextQueryHandler : IQueryHandler<ScanTextQuery, ScanText
                 $"Домен отклонил текст после успешной валидации: {sourceError.Code}.")
         };
 
-        // Точные дубликаты убираем по значению доменной находки; пересекающиеся гипотезы сохраняем.
-        var uniqueFindings = new HashSet<Finding>();
-        var normalizedFindings = new List<Finding>();
-
+        // Один накопитель отслеживает порядок и удаляет повторы на границах детекторов.
+        var normalizer = new FindingNormalizer();
         foreach (IEntityDetector detector in _detectors)
         {
             // Не запускаем следующую проверку после отмены при обходе предыдущего списка.
@@ -150,77 +161,10 @@ public sealed class ScanTextQueryHandler : IQueryHandler<ScanTextQuery, ScanText
                 throw new InvalidOperationException("Детектор вернул отсутствующий список находок.");
             }
 
-            foreach (Finding finding in findings)
-            {
-                // Один детектор может вернуть большой список, проверяем отмену и внутри обхода.
-                cancellationToken.ThrowIfCancellationRequested();
-
-                // Проверяем диапазон относительно окна и границ суррогатных пар, не создавая строку с текстом.
-                _ = sourceText.ValidateRange(finding.Range) switch
-                {
-                    // Подтверждённый доменом диапазон не меняется: в нормализованный результат идёт исходная находка.
-                    TextRange validatedRange => validatedRange,
-                    // Некорректный диапазон детектора — техническая ошибка; в диагностике остаётся только код причины.
-                    OperationError rangeError => throw new InvalidOperationException(
-                        $"Детектор вернул некорректный диапазон находки: {rangeError.Code}.")
-                };
-
-                // В нормализованный результат попадает только первое вхождение точной пары «диапазон + категория».
-                if (uniqueFindings.Add(finding))
-                {
-                    normalizedFindings.Add(finding);
-                }
-            }
+            // Все координаты запроса локальны для исходной строки.
+            normalizer.Append(text, findings, cancellationToken);
         }
 
-        // Сортировка не принимает токен. Проверяем отмену до неё и перед выделением массива.
-        cancellationToken.ThrowIfCancellationRequested();
-        normalizedFindings.Sort(CompareFindings);
-        cancellationToken.ThrowIfCancellationRequested();
-
-        // Преобразуем доменные находки в безопасные DTO без исходного текста и сниппетов.
-        var findingDtos = new FindingDto[normalizedFindings.Count];
-        for (int index = 0; index < normalizedFindings.Count; index++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            Finding finding = normalizedFindings[index];
-            findingDtos[index] = new FindingDto(
-                finding.Range.Start,
-                finding.Range.Length,
-                finding.Category);
-        }
-
-        // Не возвращаем результат при отмене во время создания последней записи.
-        cancellationToken.ThrowIfCancellationRequested();
-        return new ScannedTextDto(findingDtos);
-    }
-
-    /// <summary>
-    /// Сравнивает находки для детерминированного порядка результата.
-    /// </summary>
-    /// <param name="left">Первая сравниваемая находка.</param>
-    /// <param name="right">Вторая сравниваемая находка.</param>
-    /// <returns>
-    /// Отрицательное число, если <paramref name="left"/> идёт раньше <paramref name="right"/>;<br/>
-    /// ноль при равенстве; положительное число, если <paramref name="left"/> идёт позже.
-    /// </returns>
-    private static int CompareFindings(Finding left, Finding right)
-    {
-        // Сначала упорядочиваем по началу диапазона.
-        int byStart = left.Range.Start.CompareTo(right.Range.Start);
-        if (byStart != 0)
-        {
-            return byStart;
-        }
-
-        // При одинаковом начале более короткая находка идёт раньше.
-        int byLength = left.Range.Length.CompareTo(right.Range.Length);
-        if (byLength != 0)
-        {
-            return byLength;
-        }
-
-        // При совпадении диапазона порядок задаёт категория, чтобы результат был стабильным.
-        return left.Category.CompareTo(right.Category);
+        return normalizer.Finish(cancellationToken);
     }
 }
