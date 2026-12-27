@@ -3,6 +3,9 @@
     <File Path="BuildingBlocks/README.md" />
     <Project Path="BuildingBlocks/Anonymizer.BuildingBlocks/Anonymizer.BuildingBlocks.csproj" />
   </Folder>
+  <Folder Name="/BuildingBlocks/docs/">
+    <File Path="BuildingBlocks/docs/CLASS-MAP.md" />
+  </Folder>
   <Folder Name="/Hosts/">
     <Project Path="Hosts/Anonymizer.Web.Api/Anonymizer.Web.Api.csproj" />
   </Folder>
