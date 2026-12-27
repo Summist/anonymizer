@@ -55,7 +55,8 @@ src/
 │           │                             AUTHORIZATION.md, DATA-MODEL.md, CLASS-MAP.md,
 │           │                             TESTING.md
 │           ├── Domain/
-│           │   ├── Users/                User, EmailRules, UsernameRules, PersonNameRules, PasswordPolicy
+│           │   ├── Users/                User
+│           │   │   └── Rules/           EmailRules, UsernameRules, PersonNameRules, PasswordPolicy
 │           │   ├── Roles/                Role, UserRole, UserRoleExtensions
 │           │   ├── Sessions/             Session
 │           │   └── Errors/               IdentityErrorCodes
@@ -168,7 +169,7 @@ Anonymization; локальные `ScanTextResult`, `ValidationFailed` и `Field
    ролей и проверка разрешений; `Infrastructure/Authentication/CurrentUser.cs`
    и `IdentityClaimTypes.cs` — доверенные claims; `Infrastructure/Sessions/SessionValidator.cs`
    — актуальная роль в `ValidatedSession`.
-5. `src/Modules/Identity/Identity/Domain/Users/` — `User`, `EmailRules`,
+5. `src/Modules/Identity/Identity/Domain/Users/` — `User`; `Domain/Users/Rules/` — `EmailRules`,
    `UsernameRules`, `PersonNameRules`, `PasswordPolicy`; `Domain/Roles/` —
    `Role`, `UserRole`, `UserRoleExtensions`; `Domain/Sessions/Session.cs`;
    `Domain/Errors/IdentityErrorCodes.cs`.
@@ -218,7 +219,7 @@ Anonymization; локальные `ScanTextResult`, `ValidationFailed` и `Field
 | Оконный путь, нормализация и внутренние оптимизации T-0010 | `WindowScanner.cs`, `IWindowDetector.cs`, `WindowFindings.cs`, `FindingNormalizer.cs` |
 | Регистрация `Anonymization` в DI (`AddAnonymizationModule`) | `src/Modules/Anonymization/Anonymization/Infrastructure/DependencyInjection/AnonymizationServiceCollectionExtensions.cs` |
 | Доменные сущности и правила Identity | `src/Modules/Identity/Identity/Domain/` |
-| Пользователи, правила email/username/ФИО, парольная политика | `src/Modules/Identity/Identity/Domain/Users/` |
+| Пользователи и доменные правила email/username/ФИО, парольная политика | `src/Modules/Identity/Identity/Domain/Users/`, `Domain/Users/Rules/` |
 | Роли и точное сопоставление имён `Admin`/`User` | `src/Modules/Identity/Identity/Domain/Roles/` |
 | Доменная сессия (`Create`, `IsActiveAt`, `Revoke`) | `src/Modules/Identity/Identity/Domain/Sessions/Session.cs` |
 | Коды ошибок Identity, включая `InvalidSession` | `src/Modules/Identity/Identity/Domain/Errors/IdentityErrorCodes.cs` |
@@ -392,8 +393,8 @@ HTTP-маппинга `PipelineError` нет. `SessionIssuer`/`SessionValidator`
 | Как добавить команду или запрос и объявить доступ? | [Добавление сценария](../src/Modules/Identity/docs/AUTHORIZATION.md#добавление-сценария), [конвейер](../src/BuildingBlocks/README.md) |
 | Где проверяется право на создание администратора? | [Создание пользователя](../src/Modules/Identity/docs/AUTHORIZATION.md#создание-пользователя), `CreateUserCommandHandler.cs` |
 | Почему `ValidationFailed` не входит в `LoginResult`/`SetupResult`/`RegisterResult`/`CreateUserResult`, и где `Unauthenticated`/`Forbidden`? | [ADR-0004](decisions/ADR-0004-cqrs-validation-pipeline.md), [ADR-0005](decisions/ADR-0005-authorization-and-permissions.md), `BuildingBlocks/Pipeline/Decorators/`, `Results/PipelineError.cs` |
-| Как устроены правила email, username, ФИО и пароля? | `Domain/Users/`, [docs/USE-CASES.md](../src/Modules/Identity/docs/USE-CASES.md), тесты `UserRulesTests`, `PersonNameRulesTests` |
-| Почему создание и вход проверяют длину пароля по-разному? | `Domain/Users/PasswordPolicy.cs`, [AUTHENTICATION.md](../src/Modules/Identity/docs/AUTHENTICATION.md), актуализация в [ADR-0002](decisions/ADR-0002-identity-local-auth.md) |
+| Как устроены правила email, username, ФИО и пароля? | `Domain/Users/Rules/`, [docs/USE-CASES.md](../src/Modules/Identity/docs/USE-CASES.md), тесты `UserRulesTests`, `PersonNameRulesTests` |
+| Почему создание и вход проверяют длину пароля по-разному? | `Domain/Users/Rules/PasswordPolicy.cs`, [AUTHENTICATION.md](../src/Modules/Identity/docs/AUTHENTICATION.md), актуализация в [ADR-0002](decisions/ADR-0002-identity-local-auth.md) |
 | Почему сохранённый профиль проверяется в одном месте? | `Application/Users/Profiles/UserProfileMapper.cs` (`Map`, `MapCreated`) |
 | Где `IIdentityUnitOfWork` и как сохраняется сессия? | `Application/Abstractions/Persistence/IIdentityUnitOfWork.cs`, `Infrastructure/Sessions/SessionIssuer.cs`, `Infrastructure/Persistence/IdentityUnitOfWork.cs` |
 | Как выпускается, проверяется и отзывается сессия? | `Infrastructure/Sessions/` (`SessionIssuer`, `SessionValidator`, `SessionTokenService`), `Domain/Sessions/Session.cs`, `ISessionRepository`; [AUTHENTICATION.md](../src/Modules/Identity/docs/AUTHENTICATION.md) |

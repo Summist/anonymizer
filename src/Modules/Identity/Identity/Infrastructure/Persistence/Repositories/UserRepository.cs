@@ -1,5 +1,6 @@
 using Anonymizer.Identity.Application.Abstractions.Persistence;
 using Anonymizer.Identity.Domain.Users;
+using Anonymizer.Identity.Domain.Users.Rules;
 
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;

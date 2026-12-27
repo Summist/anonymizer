@@ -1,7 +1,7 @@
 using Anonymizer.BuildingBlocks.Authorization;
 using Anonymizer.BuildingBlocks.CQRS;
 using Anonymizer.Identity.Application.Users.Profiles;
-using Anonymizer.Identity.Domain.Users;
+using Anonymizer.Identity.Domain.Users.Rules;
 
 namespace Anonymizer.Identity.Application.Features.Login;
 

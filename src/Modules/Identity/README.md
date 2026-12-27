@@ -101,7 +101,8 @@ src/Modules/Identity/
     │   ├── Errors/                   IdentityErrorCodes
     │   ├── Roles/                    Role, UserRole, UserRoleExtensions
     │   ├── Sessions/                 Session
-    │   └── Users/                    User, EmailRules, UsernameRules,
+    │   └── Users/                    User
+    │       └── Rules/                EmailRules, UsernameRules,
     │                                 PersonNameRules, PasswordPolicy
     ├── Application/
     │   ├── Abstractions/

@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Anonymizer.Identity.Domain.Users;
+namespace Anonymizer.Identity.Domain.Users.Rules;
 
 /// <summary>
 /// Содержит единые правила нормализации и проверки имени, фамилии и отчества.

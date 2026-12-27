@@ -4,7 +4,7 @@ namespace Anonymizer.Identity.Domain.Errors;
 /// Содержит стабильные коды ожидаемых отказов доменных правил модуля Identity.
 /// </summary>
 /// <remarks>
-/// Коды входят в <see cref="Anonymizer.BuildingBlocks.Results.OperationError.Code"/> и не являются исключениями.<br/>
+/// Коды входят в <see cref="BuildingBlocks.Results.OperationError.Code"/> и не являются исключениями.<br/>
 /// Строковые значения стабильны; переименование или изменение кода требует проверки consumers.
 /// </remarks>
 public static class IdentityErrorCodes

@@ -1,4 +1,4 @@
-namespace Anonymizer.Identity.Domain.Users;
+namespace Anonymizer.Identity.Domain.Users.Rules;
 
 /// <summary>
 /// Содержит единые границы парольной политики для создания учётной записи и попытки входа.

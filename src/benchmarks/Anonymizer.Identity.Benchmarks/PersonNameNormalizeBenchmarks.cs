@@ -1,6 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 
-using Anonymizer.Identity.Domain.Users;
+using Anonymizer.Identity.Domain.Users.Rules;
 
 using BenchmarkDotNet.Attributes;
 

@@ -266,7 +266,7 @@ T-0010 сохранил оконный путь: строки длиннее 250
 
 ### Identity: домен и общие правила
 
-- `Domain/Users`: `User`, `EmailRules`, `UsernameRules`, `PersonNameRules`,
+- `Domain/Users`: `User`; `Domain/Users/Rules`: `EmailRules`, `UsernameRules`, `PersonNameRules`,
   `PasswordPolicy`; `Domain/Roles`: `Role`, `UserRole`,
   `UserRoleExtensions` (`TryGetRoleName` и `TryParseRoleName` без
   `Enum.ToString()`/`Enum.Parse()`); `Domain/Sessions`: `Session` с

@@ -1,4 +1,4 @@
-namespace Anonymizer.Identity.Domain.Users;
+namespace Anonymizer.Identity.Domain.Users.Rules;
 
 /// <summary>
 /// Содержит единые правила нормализации, длины и алфавита username.

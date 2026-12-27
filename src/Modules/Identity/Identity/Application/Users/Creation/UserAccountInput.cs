@@ -1,4 +1,4 @@
-using Anonymizer.Identity.Domain.Users;
+using Anonymizer.Identity.Domain.Users.Rules;
 
 namespace Anonymizer.Identity.Application.Users.Creation;
 

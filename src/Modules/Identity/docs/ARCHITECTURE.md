@@ -75,8 +75,8 @@ flowchart BT
   обращается к `HttpContext` и БД. `AddHttpContextAccessor()` вызывается в
   `Infrastructure/DependencyInjection`, но сам доступ к `HttpContext` из
   прикладного кода и других инфраструктурных компонентов не выполняется.
-- **Доменные правила не дублируются в валидаторах.** `EmailRules`,
-  `UsernameRules`, `PersonNameRules` и `PasswordPolicy` используются и
+- **Доменные правила не дублируются в валидаторах.** В каталоге `Domain/Users/Rules/` расположены `EmailRules`,
+  `UsernameRules`, `PersonNameRules` и `PasswordPolicy`. Они используются и
   доменом, и FluentValidation-валидаторами; `UsernameRules` и
   `PasswordPolicy` дополнительно настраивают `AddIdentityCore<User>`.
   `UserProfileMapper` применяет те же правила к сохранённым данным.

@@ -1,6 +1,7 @@
 using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
+using Anonymizer.Identity.Domain.Users.Rules;
 
 namespace Anonymizer.Identity.Application.Users.Profiles;
 

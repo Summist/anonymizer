@@ -1,5 +1,6 @@
 using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Domain.Errors;
+using Anonymizer.Identity.Domain.Users.Rules;
 
 using Microsoft.AspNetCore.Identity;
 
