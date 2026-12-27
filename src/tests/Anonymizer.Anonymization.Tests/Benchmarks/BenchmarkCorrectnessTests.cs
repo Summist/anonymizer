@@ -343,4 +343,17 @@ public sealed class BenchmarkCorrectnessTests
         normalizer.Append("😀", [whole], CancellationToken.None);
         Assert.Equal(2, Assert.Single(normalizer.Finish(CancellationToken.None).Findings).Length);
     }
+
+    /// <summary>Проверяет число уникальных маркеров, пересекающих границы файловых частей.</summary>
+    [Theory]
+    [InlineData("product", 3000)]
+    [InlineData("edges", 3009)]
+    public async Task ProductWindows_OverlappingParts_EmitEachMarkerOnce(string profile, int expected)
+    {
+        // Три документа, у каждого три внутренних стыка. На последнем крае дополнительного совпадения нет.
+        ScanTextBatchStress.BatchResult result = await ScanTextBatchStress.RunAsync(
+            3, 1, 250_000, 2, profile, CancellationToken.None);
+        Assert.Equal(expected, result.Findings);
+        Assert.Equal(12, result.Chunks);
+    }
 }

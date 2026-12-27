@@ -64,11 +64,30 @@ internal static class ScanTextBatchStress
         string path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
         using var input = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
             1, FileOptions.DeleteOnClose | FileOptions.RandomAccess);
+        bool product = profile is "product" or "edges";
+        bool edges = profile == "edges";
         byte[] block = new byte[_megabyte];
         for (int i = 0; i < size; i++)
         {
             token.ThrowIfCancellationRequested();
             Array.Fill(block, (byte)('A' + (i % 26)));
+            if (edges)
+            {
+                // Каждый внутренний стык разрывает маркер посередине, включая границы мегабайтов.
+                for (int position = 0; position < block.Length; position += chunk)
+                {
+                    if (i > 0 || position > 0)
+                    {
+                        "y}"u8.CopyTo(block.AsSpan(position));
+                    }
+
+                    if (i < size - 1 || position + chunk < block.Length)
+                    {
+                        "{x"u8.CopyTo(block.AsSpan(position + chunk - 2));
+                    }
+                }
+            }
+
             input.Write(block);
         }
 
@@ -76,8 +95,13 @@ internal static class ScanTextBatchStress
         Finding[] findings = ScanTextReference.CreateInput(chunk / 100, 90, "random");
         FindingDto[] expected = ScanTextReference.Normalize(findings);
         // Проверяем выбранный путь и прогреваем его до начала учёта.
-        using (var warmup = new ScanBatchWorker(findings, chunk, profile))
+        if (product)
         {
+            _ = new ProductWindowProbe(input, chunk, findings, edges).Check(0, expected, token);
+        }
+        else
+        {
+            using var warmup = new ScanBatchWorker(findings, chunk, profile);
             if (!expected.SequenceEqual(warmup.Scan(block.AsSpan(0, chunk), token).Findings))
             {
                 throw new InvalidOperationException("Выдача при прогреве не совпала с эталоном.");
@@ -114,8 +138,9 @@ internal static class ScanTextBatchStress
         {
             try
             {
-                using var worker = new ScanBatchWorker(findings, chunk, profile);
-                byte[] buffer = new byte[chunk];
+                using ScanBatchWorker? worker = product ? null : new ScanBatchWorker(findings, chunk, profile);
+                ProductWindowProbe? probe = product ? new ProductWindowProbe(input, chunk, findings, edges) : null;
+                byte[] buffer = product ? [] : new byte[chunk];
                 await foreach ((int offset, TaskCompletionSource<int> done) in queue.Reader.ReadAllAsync(token).ConfigureAwait(false))
                 {
                     int current = Interlocked.Increment(ref active);
@@ -124,7 +149,9 @@ internal static class ScanTextBatchStress
                         maximum = Math.Max(maximum, current);
                     }
 
-                    int count = ReadAndScan(input, offset, buffer, worker, expected, token);
+                    int count = probe is null
+                        ? ReadAndScan(input, offset, buffer, worker!, expected, token)
+                        : probe.Check(offset, expected, token);
                     Interlocked.Decrement(ref active);
                     done.SetResult(count);
                 }
@@ -149,7 +176,8 @@ internal static class ScanTextBatchStress
         // Проверяем объём и считаем время полного файла от общей точки прихода, включая очередь.
         double seconds = Stopwatch.GetElapsedTime(begin).TotalSeconds;
         allocated = GC.GetTotalAllocatedBytes(precise: true) - allocated;
-        if (completed != (long)clients * size * _megabyte / chunk || total != completed * expected.Length)
+        long boundaries = edges ? completed - clients : 0;
+        if (completed != (long)clients * size * _megabyte / chunk || total != completed * expected.Length + boundaries)
         {
             throw new InvalidOperationException("Объём завершённой работы расходится с ожидаемым.");
         }

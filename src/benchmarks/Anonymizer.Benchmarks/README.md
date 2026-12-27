@@ -50,6 +50,23 @@ dotnet run --project $project -c Release --no-build -- batch 1000 100 250000 8 w
 
 ## Нагрузка на очередь частей
 
+Два дополнительных профиля команды `batch` вызывают `WindowScanner.ScanPart`
+из модуля. Профиль `product` проверяет глобальные координаты случайных
+находок при 90% повторов. В `edges` на каждом внутреннем стыке добавлен
+маркер из четырёх символов. Детектор ищет его в тексте и дважды выдаёт
+каждое совпадение. Стенд требует один результат на стык и сверяет все
+диапазоны и категории с эталоном. Любое расхождение прерывает прогон.
+
+```powershell
+$project = 'src/benchmarks/Anonymizer.Benchmarks'
+dotnet build $project -c Release --nologo -v:m
+dotnet run --project $project -c Release --no-build -- batch 1000 100 250000 8 product
+dotnet run --project $project -c Release --no-build -- batch 1000 100 250000 8 edges
+dotnet run --project $project -c Release --no-build -- batch 8 1024 250000 8 edges
+```
+
+[Результаты и ограничения](docs/T-0010-domain-performance.md#проверка-границ-под-нагрузкой).
+
 [Сравнение случайного порядка и результаты волн](docs/T-0010-domain-performance.md#случайный-порядок-и-нагрузка-на-очередь).
 
 Из корня репозитория в PowerShell после сборки стенда в Release:
