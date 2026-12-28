@@ -1,3 +1,5 @@
+using System.Net;
+
 using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Domain.Errors;
 
@@ -50,19 +52,29 @@ public sealed class Session
     /// </summary>
     public DateTimeOffset? RevokedAtUtc { get; private set; }
 
-    /// <summary>Адрес подключения при входе, если он известен.</summary>
+    /// <summary>
+    /// Адрес подключения при входе, если он известен.
+    /// </summary>
     public string? IpAddress { get; private set; }
 
-    /// <summary>Описание клиента при входе без управляющих символов.</summary>
+    /// <summary>
+    /// Описание клиента при входе без управляющих символов.
+    /// </summary>
     public string? UserAgent { get; private set; }
 
-    /// <summary>Последняя подтверждённая активность, у старых записей может отсутствовать.</summary>
+    /// <summary>
+    /// Последняя подтверждённая активность, у старых записей может отсутствовать.
+    /// </summary>
     public DateTimeOffset? LastActivityAtUtc { get; private set; }
 
-    /// <summary>Инициатор первого отзыва, если он известен.</summary>
+    /// <summary>
+    /// Инициатор первого отзыва, если он известен.
+    /// </summary>
     public Guid? RevokedByUserId { get; private set; }
 
-    /// <summary>Основание первого отзыва, если оно известно.</summary>
+    /// <summary>
+    /// Основание первого отзыва, если оно известно.
+    /// </summary>
     public SessionRevocationReason? RevocationReason { get; private set; }
 
     /// <summary>
@@ -96,7 +108,7 @@ public sealed class Session
         string tokenHash,
         DateTimeOffset createdAtUtc,
         TimeSpan lifetime,
-        System.Net.IPAddress? ipAddress = null,
+        IPAddress? ipAddress = null,
         string? userAgent = null)
     {
         // Проверяем владельца сессии до создания сущности.

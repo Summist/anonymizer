@@ -222,5 +222,4 @@ public sealed class User : IdentityUser<Guid>
         // Значение прошло все проверки, поэтому отказа нет.
         return null;
     }
-
 }
