@@ -1,5 +1,6 @@
 using Anonymizer.BuildingBlocks.Authorization;
 using Anonymizer.BuildingBlocks.CQRS;
+using Anonymizer.BuildingBlocks.Extensions;
 using Anonymizer.Identity.Application.Abstractions.Authentication;
 using Anonymizer.Identity.Application.Abstractions.Services;
 using Anonymizer.Identity.Application.Authorization;
@@ -103,7 +104,7 @@ public sealed class CreateUserCommandHandler : ICommandHandler<CreateUserCommand
         cancellationToken.ThrowIfCancellationRequested();
 
         // Без непустого идентификатора вызывающего команда не обращается к порту; SessionId здесь не участвует.
-        if (_currentUser.UserId is not Guid administratorId || administratorId == Guid.Empty)
+        if (!_currentUser.UserId.TryGetNonEmpty(out Guid administratorId))
         {
             return new CreateUserResult.Unauthenticated();
         }

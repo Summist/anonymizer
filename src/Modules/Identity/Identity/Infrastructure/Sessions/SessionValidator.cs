@@ -22,26 +22,37 @@ namespace Anonymizer.Identity.Infrastructure.Sessions;
 /// </remarks>
 internal sealed class SessionValidator : ISessionValidator
 {
+    /// <summary>
+    /// Контекст EF Core для проверки сессии и её владельца.
+    /// </summary>
     private readonly IdentityDbContext _context;
+
+    /// <summary>
+    /// Сервис вычисления хеша предъявленного токена сессии.
+    /// </summary>
     private readonly ISessionTokenService _tokens;
-    private readonly TimeProvider _clock;
+
+    /// <summary>
+    /// Источник текущего момента времени для проверки срока действия сессии.
+    /// </summary>
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>
     /// Создаёт валидатор с контекстом чтения, сервисом хеширования и источником времени.
     /// </summary>
     /// <param name="context">Контекст модуля для чтения сессии, активности владельца и его ролей.</param>
     /// <param name="tokens">Сервис вычисления хеша предъявленного токена.</param>
-    /// <param name="clock">Источник текущего момента времени для проверки абсолютного срока.</param>
+    /// <param name="timeProvider">Источник текущего момента времени для проверки абсолютного срока.</param>
     /// <exception cref="ArgumentNullException">Хотя бы одна зависимость равна <see langword="null"/>.</exception>
-    public SessionValidator(IdentityDbContext context, ISessionTokenService tokens, TimeProvider clock)
+    public SessionValidator(IdentityDbContext context, ISessionTokenService tokens, TimeProvider timeProvider)
     {
         // Проверяем зависимости до сохранения, чтобы ошибка конфигурации была явной.
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(tokens);
-        ArgumentNullException.ThrowIfNull(clock);
+        ArgumentNullException.ThrowIfNull(timeProvider);
         _context = context;
         _tokens = tokens;
-        _clock = clock;
+        _timeProvider = timeProvider;
     }
 
     /// <inheritdoc />
@@ -109,13 +120,13 @@ internal sealed class SessionValidator : ISessionValidator
 
         // Исходное имя роли из БД должно точно, с учётом регистра, совпадать с каноническим именем известной роли.
         // Отсутствующая роль, неизвестное имя, числовая строка и другой регистр дают единый безопасный отказ.
-        if (!UserRoleExtensions.TryParseRoleName(candidate.RoleName, out UserRole role))
+        if (!candidate.RoleName.TryParseRoleName(out UserRole role))
         {
             return InvalidSession();
         }
 
         // Действующей считается только существующая, не отозванная и не истёкшая сессия активного владельца.
-        DateTimeOffset now = _clock.GetUtcNow();
+        DateTimeOffset now = _timeProvider.GetUtcNow();
         if (!candidate.OwnerIsActive || candidate.Session.RevokedAtUtc.HasValue || candidate.Session.ExpiresAtUtc <= now)
         {
             return InvalidSession();

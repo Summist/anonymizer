@@ -1,3 +1,4 @@
+using Anonymizer.BuildingBlocks.Extensions;
 using Anonymizer.Identity.Domain.Roles;
 
 namespace Anonymizer.Identity.Application.Abstractions.Authentication;
@@ -71,10 +72,29 @@ internal readonly record struct CurrentUserSnapshot(Guid? UserId, Guid? SessionI
     /// <summary>
     /// Возвращает роль только при наличии всех обязательных данных.
     /// </summary>
-    public UserRole? AuthenticatedRole =>
-        UserId is Guid userId && userId != Guid.Empty
-        && SessionId is Guid sessionId && sessionId != Guid.Empty
-        && Role is UserRole role && UserRoleExtensions.TryGetRoleName(role, out _)
-            ? role
-            : null;
+    public UserRole? AuthenticatedRole
+    {
+        get
+        {
+            // Для проверки доступа необходим непустой идентификатор пользователя.
+            if (!UserId.TryGetNonEmpty(out _))
+            {
+                return null;
+            }
+
+            // Идентификатор сессии также должен быть задан и не быть пустым.
+            if (!SessionId.TryGetNonEmpty(out _))
+            {
+                return null;
+            }
+
+            // Отсутствующая или неизвестная системная роль не даёт доступа.
+            if (!Role.TryGetKnownRole(out UserRole role))
+            {
+                return null;
+            }
+
+            return role;
+        }
+    }
 }

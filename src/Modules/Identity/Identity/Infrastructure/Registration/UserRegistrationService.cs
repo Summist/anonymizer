@@ -22,10 +22,24 @@ namespace Anonymizer.Identity.Infrastructure.Registration;
 /// </remarks>
 public sealed class UserRegistrationService : IUserRegistrationService
 {
+    /// <summary>
+    /// Имя уникального ограничения нормализованного email.
+    /// </summary>
     private const string DuplicateEmailConstraint = "ux_users_normalized_email";
+
+    /// <summary>
+    /// Имя уникального ограничения нормализованного имени пользователя.
+    /// </summary>
     private const string DuplicateUserNameConstraint = "ux_users_normalized_user_name";
 
+    /// <summary>
+    /// Контекст EF Core для транзакции регистрации.
+    /// </summary>
     private readonly IdentityDbContext _dbContext;
+
+    /// <summary>
+    /// Компонент записи учётной записи и назначения роли.
+    /// </summary>
     private readonly UserAccountWriter _accountWriter;
 
     /// <summary>
@@ -90,7 +104,7 @@ public sealed class UserRegistrationService : IUserRegistrationService
             throw new ArgumentException("Идентификатор администратора не может быть пустым.", nameof(administratorId));
         }
 
-        if (!UserRoleExtensions.TryGetRoleName(role, out _))
+        if (!role.IsKnown())
         {
             throw new ArgumentException("Роль не входит в фиксированный набор системных ролей.", nameof(role));
         }
@@ -155,8 +169,7 @@ public sealed class UserRegistrationService : IUserRegistrationService
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        return names.Count == 1
-            && UserRoleExtensions.TryParseRoleName(names[0], out UserRole role)
+        return names.TryGetSingleRole(out UserRole role)
             && role == UserRole.Admin;
     }
 

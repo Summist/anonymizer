@@ -99,7 +99,7 @@ internal sealed class UserAccountWriter
         }
 
         // Получаем точное каноническое имя запрошенной роли без Enum.ToString и зависимости от культуры.
-        if (!UserRoleExtensions.TryGetRoleName(role, out string canonicalRoleName))
+        if (!role.TryGetRoleName(out string canonicalRoleName))
         {
             // Неизвестная роль не может быть назначена, поэтому считаем её недоступной.
             return new UserAccountWriteResult.RoleUnavailable();
@@ -116,7 +116,7 @@ internal sealed class UserAccountWriter
                 """)
             .SingleOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
-        if (!UserRoleExtensions.TryParseRoleName(storedRoleName, out UserRole parsedRole) || parsedRole != role)
+        if (!storedRoleName.TryParseRoleName(out UserRole parsedRole) || parsedRole != role)
         {
             // Исходное имя роли обязано точно совпадать с каноническим именем запрошенной роли.
             return new UserAccountWriteResult.RoleUnavailable();
