@@ -49,11 +49,7 @@ public sealed class InboxMessage
     public static InboxMessage Create(Guid eventId, string consumerId, DateTimeOffset processedAtUtc)
     {
         // Не допускаем неоднозначных ключей и отсутствующего момента обработки.
-        if (eventId == Guid.Empty)
-        {
-            throw new ArgumentException("Идентификатор события не может быть пустым.", nameof(eventId));
-        }
-
+        ValidateEventId(eventId);
         ValidateConsumerId(consumerId);
 
         if (processedAtUtc == default)
@@ -70,6 +66,20 @@ public sealed class InboxMessage
     }
 
     /// <summary>
+    /// Проверяет идентификатор события до подключения к базе и при создании квитанции.
+    /// </summary>
+    /// <param name="eventId">Идентификатор исходного события.</param>
+    /// <exception cref="ArgumentException">Идентификатор события пуст.</exception>
+    internal static void ValidateEventId(Guid eventId)
+    {
+        // Пустой ключ объединял бы разные события одного получателя.
+        if (eventId == Guid.Empty)
+        {
+            throw new ArgumentException("Идентификатор события не может быть пустым.", nameof(eventId));
+        }
+    }
+
+    /// <summary>
     /// Проверяет стабильный идентификатор получателя при регистрации и создании квитанции.
     /// </summary>
     /// <param name="consumerId">Логическое имя получателя.</param>
@@ -77,6 +87,7 @@ public sealed class InboxMessage
     /// <exception cref="ArgumentOutOfRangeException">Превышено ограничение длины имени.</exception>
     internal static void ValidateConsumerId(string consumerId)
     {
+        // Ограничиваем длину и алфавит стабильного имени получателя.
         ArgumentException.ThrowIfNullOrWhiteSpace(consumerId);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(consumerId.Length, MaxConsumerIdLength, nameof(consumerId));
 

@@ -58,6 +58,7 @@ public sealed class PostgresInboxEventHandler<TEvent> : IIntegrationEventHandler
         string consumerId,
         Func<TEvent, NpgsqlTransaction, CancellationToken, Task> process)
     {
+        // Проверяем конфигурацию получателя до первой доставки.
         ArgumentNullException.ThrowIfNull(dataSource);
         ArgumentNullException.ThrowIfNull(processor);
         ArgumentNullException.ThrowIfNull(process);
@@ -70,16 +71,22 @@ public sealed class PostgresInboxEventHandler<TEvent> : IIntegrationEventHandler
     }
 
     /// <inheritdoc />
+    /// <exception cref="ArgumentNullException">Событие отсутствует.</exception>
+    /// <exception cref="ArgumentException">Идентификатор события пуст.</exception>
     public async Task HandleAsync(TEvent integrationEvent, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
         cancellationToken.ThrowIfCancellationRequested();
 
+        // Некорректное событие отклоняем до обращения к базе получателя.
+        Guid eventId = integrationEvent.Id;
+        InboxMessage.ValidateEventId(eventId);
+
         // Для каждой попытки получатель открывает собственное соединение, независимо от транзакции Outbox.
         await using NpgsqlConnection connection = await _dataSource.OpenConnectionAsync(cancellationToken);
 
         // Дубль ранее подтверждённого события считается успешной доставкой без повторного вызова получателя.
-        await _processor.ProcessAsync(connection, integrationEvent.Id, _consumerId,
+        await _processor.ProcessAsync(connection, eventId, _consumerId,
             (transaction, token) => _process(integrationEvent, transaction, token), cancellationToken);
     }
 }
