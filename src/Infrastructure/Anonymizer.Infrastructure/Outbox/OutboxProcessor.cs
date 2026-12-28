@@ -90,6 +90,13 @@ public sealed class OutboxProcessor
         {
             integrationEvent = _serializer.Deserialize(message.EventType, message.Payload);
         }
+        catch (InvalidOperationException) when (_serializer is JsonIntegrationEventSerializer json && !json.IsRegistered(message.EventType))
+        {
+            // При поэтапном обновлении приложения издатель может опередить воркер.
+            cancellationToken.ThrowIfCancellationRequested();
+            RegisterFailure(message, "outbox.unknown_event_type");
+            return;
+        }
         catch (Exception exception) when (exception is JsonException or InvalidOperationException or ArgumentException or NotSupportedException)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -115,17 +122,29 @@ public sealed class OutboxProcessor
         {
             // Отмена хоста требует отката, а таймаут доставки или ошибка требуют повтора.
             cancellationToken.ThrowIfCancellationRequested();
-            DateTimeOffset failedAtUtc = _timeProvider.GetUtcNow();
-            DateTimeOffset? nextAttemptAtUtc = message.AttemptCount + 1 >= _options.MaxAttempts
-                ? null
-                : failedAtUtc.Add(OutboxRetryPolicy.GetDelay(message.AttemptCount + 1, _options));
-
-            message.RegisterFailure("outbox.dispatch_failed", failedAtUtc, nextAttemptAtUtc);
+            RegisterFailure(message, "outbox.dispatch_failed");
             return;
         }
 
         // Отметка успеха сохраняется только после завершения всех получателей.
         cancellationToken.ThrowIfCancellationRequested();
         message.MarkAsProcessed(_timeProvider.GetUtcNow());
+    }
+
+    /// <summary>
+    /// Планирует повтор либо завершает доставку при исчерпании попыток.
+    /// </summary>
+    /// <param name="message">Захваченное сообщение.</param>
+    /// <param name="errorCode">Безопасный код причины отказа.</param>
+    private void RegisterFailure(OutboxMessage message, string errorCode)
+    {
+        // Считаем задержку от конца попытки, чтобы время обработки её не сокращало.
+        DateTimeOffset failedAtUtc = _timeProvider.GetUtcNow();
+        int attempt = message.AttemptCount + 1;
+        DateTimeOffset? nextAttemptAtUtc = attempt >= _options.MaxAttempts
+            ? null
+            : failedAtUtc.Add(OutboxRetryPolicy.GetDelay(attempt, _options));
+
+        message.RegisterFailure(errorCode, failedAtUtc, nextAttemptAtUtc);
     }
 }

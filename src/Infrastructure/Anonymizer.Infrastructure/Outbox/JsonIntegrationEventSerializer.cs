@@ -81,6 +81,17 @@ public sealed class JsonIntegrationEventSerializer : IIntegrationEventSerializer
         return new SerializedIntegrationEvent(name, payload);
     }
 
+    /// <summary>
+    /// Проверяет, известно ли имя события текущей версии реестра.
+    /// </summary>
+    /// <param name="eventType">Логическое имя события из очереди.</param>
+    /// <returns>Признак регистрации имени.</returns>
+    internal bool IsRegistered(string eventType)
+    {
+        // Отделяем отсутствие версии события от ошибки восстановления зарегистрированного типа.
+        return _eventTypes.ContainsKey(eventType);
+    }
+
     /// <inheritdoc />
     public IIntegrationEvent Deserialize(string eventType, string payload)
     {
