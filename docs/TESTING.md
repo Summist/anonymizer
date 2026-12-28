@@ -25,7 +25,7 @@
 | Contract | Адаптеры документов, провайдеры входа, порты хранилища | Тестовые проекты модулей | Каждое изменение |
 | Golden | Round-trip DOCX/XLSX, HTML-проекция, отчёты об остатках | `Anonymizer.Anonymization.Tests` и `fixtures/corpus/` | Каждое изменение |
 | Architecture | Целевые границы модулей, контрактов, слоёв и владения схемами; в T-0011 архитектурные проверки Anonymization выполняются в `Anonymizer.Anonymization.Tests`, отдельный `Anonymizer.Architecture.Tests` пока не создан | `src/tests/Anonymizer.Anonymization.Tests/Application/Authorization/`, будущий `src/tests/Anonymizer.Architecture.Tests` | Каждое изменение |
-| Integration | HTTP API, PostgreSQL, MinIO, ClamAV, WebSocket/SignalR, задания Worker; в текущей ветке — PostgreSQL и `Web.Api`, включая вход, выпуск и проверку сессий, репозитории и единицу работы Identity, системную авторизацию | `src/tests/Anonymizer.Integration.Tests` | Перед merge |
+| Integration | HTTP API, PostgreSQL, MinIO, ClamAV, WebSocket/SignalR, задания Worker; в текущем решении — PostgreSQL и `Web.Api`, включая вход, выпуск и проверку сессий, репозитории и единицу работы Identity, системную авторизацию, Outbox/Inbox | `src/tests/Anonymizer.Integration.Tests` | Перед merge |
 | Security | Остатки, PII в логах, fail-closed, инъекции, path traversal, права восстановления | `src/tests/Anonymizer.Security.Tests` | Перед merge |
 | E2E | Критические пользовательские сценарии в браузере | `frontend/e2e` | Перед merge |
 | Performance | Горячие пути, API, очередь, память NER; сейчас — `PersonNameRules.Normalize`, микробенчмарки доменных примитивов Anonymization и синтетические замеры `ScanText`/окон | `src/benchmarks/Anonymizer.Identity.Benchmarks` и существующий общий `src/benchmarks/Anonymizer.Anonymization.Benchmarks` (BenchmarkDotNet и ручные пробы) | По расписанию и перед оптимизацией |
@@ -34,6 +34,15 @@
 В решении четыре тестовых проекта и два отдельных стенда замеров.
 Интеграционные тесты поднимают PostgreSQL через Testcontainers.
 Остальные три проекта запускаются без Docker.
+
+**Проверка T-0015 после ревью (28.12.2026):** сборка без ошибок и предупреждений;
+все 1432 теста решения прошли без пропусков, включая 262 интеграционных
+на PostgreSQL и 52 целевые проверки Inbox. Проверены атомарность,
+конкурентная обработка, откаты при ошибках и отмене, ошибка COMMIT,
+сохранение через EF Core в транзакции получателя и повторная доставка Outbox.
+Реальные получатели и запуск воркера в хосте пока не реализованы.
+Подробности: [Infrastructure](../src/Infrastructure/README.md) и
+[тесты Identity](../src/Modules/Identity/docs/TESTING.md).
 
 **Проверка рефакторинга Identity 28.12.2026:** сборка без ошибок и предупреждений;
 118 тестов BuildingBlocks, 654 модульных теста Identity и 50 целевых

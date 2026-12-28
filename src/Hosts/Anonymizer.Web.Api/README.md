@@ -4,6 +4,9 @@
 DI-инфраструктуры PostgreSQL и OpenAPI-документ в Development. Бизнес-логики,
 Identity, rate limiting, MVC-контроллеров, Carter/FastEndpoints и Scalar/Swagger
 UI здесь нет.
+Модули и воркер Outbox пока не подключены к хосту. Общие механизмы Outbox
+и Inbox реализованы в [Infrastructure](../../Infrastructure/README.md);
+активация доставки и регистрация реальных получателей остаются отдельными задачами.
 
 ## Запуск
 

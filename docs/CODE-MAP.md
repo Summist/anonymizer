@@ -10,8 +10,9 @@
 > [ADR-0000](decisions/ADR-0000-current-solution.md),
 > [ADR-0002](decisions/ADR-0002-identity-local-auth.md),
 > [ADR-0004](decisions/ADR-0004-cqrs-validation-pipeline.md),
-> [ADR-0005](decisions/ADR-0005-authorization-and-permissions.md) и
-> [ADR-0006](decisions/ADR-0006-anonymization-application-pipeline.md).
+> [ADR-0005](decisions/ADR-0005-authorization-and-permissions.md),
+> [ADR-0006](decisions/ADR-0006-anonymization-application-pipeline.md) и
+> [ADR-0007](decisions/ADR-0007-transactional-messaging.md).
 > Детали Anonymization — [README модуля](../src/Modules/Anonymization/README.md)
 > и [docs модуля](../src/Modules/Anonymization/Anonymization/docs/ARCHITECTURE.md);
 > детали Identity — [README модуля](../src/Modules/Identity/README.md)
@@ -36,11 +37,18 @@ src/
 │       │   └── Decorators/               AuthorizationDecorator, ValidationDecorator
 │       ├── DependencyInjection/          PipelineServiceCollectionExtensions
 │       ├── Extensions/                   GuidExtensions
+│       ├── Messaging/                    IIntegrationEvent, IIntegrationEventPublisher, IIntegrationEventHandler
 │       └── Results/                      Result, OperationError, Unit, ValidationFailed,
 │                                         FieldError, ValidationFailedExtensions,
 │                                         PipelineError, Unauthenticated, Forbidden
 ├── Infrastructure/
-│   └── Anonymizer.Infrastructure/        Postgres-адаптер и AddPostgresInfrastructure
+│   ├── README.md
+│   └── Anonymizer.Infrastructure/
+│       ├── Postgres/                    AddPostgresInfrastructure
+│       ├── Outbox/                      OutboxMessage, JSON-сериализатор, диспетчер,
+│       │                                 IOutboxStore, OutboxProcessor, OutboxWorker, метрики, retry policy
+│       └── Inbox/                       InboxMessage, PostgresInboxStore, PostgresInboxProcessor,
+│                                         PostgresInboxEventHandler
 ├── Modules/
 │   ├── Anonymization/
 │   │   ├── README.md
@@ -86,12 +94,13 @@ src/
 │               ├── Sessions/             SessionIssuer, SessionValidator, SessionTokenService,
 │               │                     SessionReader, SessionRevocationService, SessionAccessGuard
 │               ├── Passwords/            PasswordVerifier, DummyPasswordHash, DummyPasswordHashCache, ChangePasswordService
+│               ├── Outbox/               IdentityIntegrationEventPublisher, IdentityOutboxStore
 │               ├── Persistence/          IdentityDbContext, IdentityDbContextFactory, конфигурации, миграции,
 │               │   │                     IdentityUnitOfWork
 │               │   └── Repositories/     UserRepository, UserProfileReader, SessionRepository
 │               ├── Setup/                InitialSetupService
 │               ├── Registration/         UserRegistrationService, UserAccountWriter, UserAccountWriteResult
-│               └── DependencyInjection/  IdentityServiceCollectionExtensions (AddIdentityModule)
+│               └── DependencyInjection/  IdentityServiceCollectionExtensions (AddIdentityModule, AddIdentityOutboxWorker)
 ├── Hosts/
 │   └── Anonymizer.Web.Api/               Program.cs, Endpoints/Health/, README.md
 ├── benchmarks/
@@ -115,7 +124,9 @@ src/
     │                                     Infrastructure/{Authentication, Authorization,
     │                                     DependencyInjection, Passwords, Sessions}
     └── Anonymizer.Integration.Tests/     PostgresDatabaseFixture, Web.Api, Identity/
-                                          (включая IdentityAuthorizationTests, SessionValidatorTests)
+                                          (включая IdentityOutboxTests, IdentityOutboxProcessorTests,
+                                          IdentityOutboxInboxTests), OutboxMessageTests, OutboxRetryPolicyTests,
+                                          InboxMessageTests, PostgresInboxStoreTests, PostgresInboxProcessorTests
 ```
 
 `Module.Presentation`, отдельные `*.Contracts`, `Anonymizer.Worker`,
@@ -207,6 +218,13 @@ Anonymization; локальные `ScanTextResult`, `ValidationFailed` и `Field
     (включая `IdentityAuthorizationTests`, `IdentityAuthenticationTests`,
     `SessionIssuerTests`, `SessionValidatorTests`, `IdentityPersistenceTests`).
 
+Для транзакционной доставки начните с [ADR-0007](decisions/ADR-0007-transactional-messaging.md)
+и [README Infrastructure](../src/Infrastructure/README.md). Контракты событий
+находятся в `BuildingBlocks/Messaging/`, общий механизм — в `Infrastructure/Outbox/`
+и `Infrastructure/Inbox/`. Модульная запись и захват исходящих сообщений —
+в `Identity/Infrastructure/Outbox/`; сквозной сценарий повторной доставки —
+в `Anonymizer.Integration.Tests/Identity/IdentityOutboxInboxTests.cs`.
+
 ## Области кода
 
 | Область | Где искать |
@@ -252,6 +270,10 @@ Anonymization; локальные `ScanTextResult`, `ValidationFailed` и `Field
 | Атомарная регистрация, назначение роли и транзакционная проверка администратора | `src/Modules/Identity/Identity/Infrastructure/Registration/` |
 | Регистрация модуля Identity (включая `IPermissionChecker` и политики) | `src/Modules/Identity/Identity/Infrastructure/DependencyInjection/IdentityServiceCollectionExtensions.cs` |
 | Инфраструктура PostgreSQL | `src/Infrastructure/Anonymizer.Infrastructure/Postgres/` |
+| Контракты интеграционных событий | `src/BuildingBlocks/Anonymizer.BuildingBlocks/Messaging/` |
+| Общая исходящая доставка и повторные попытки | `src/Infrastructure/Anonymizer.Infrastructure/Outbox/` |
+| Транзакционная обработка входящих событий | `src/Infrastructure/Anonymizer.Infrastructure/Inbox/` |
+| Модульная исходящая очередь Identity | `src/Modules/Identity/Identity/Infrastructure/Outbox/` |
 | Health-check и композиция Web.Api | `src/Hosts/Anonymizer.Web.Api/` |
 | Бенчмарки `PersonNameRules` | `src/benchmarks/Anonymizer.Identity.Benchmarks/` |
 | Быстрые тесты Pipeline/Authorization | `src/tests/Anonymizer.BuildingBlocks.Tests/` |

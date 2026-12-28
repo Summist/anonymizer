@@ -23,7 +23,7 @@
 |---|---|---|---|---|
 | Домен | `Domain/` | сущности `User`, `Role`, `Session`, правила email, username, ФИО и пароля, коды ошибок | `Anonymizer.BuildingBlocks.Results`; для `User` и `Role` — базовые типы ASP.NET Core Identity (`IdentityUser<Guid>`, `IdentityRole<Guid>`) | EF Core, `DbContext`, FluentValidation, HTTP, `UserManager`, `Application` |
 | Приложение | `Application/` | команды и запросы, бизнес-обработчики, валидаторы, порты, DTO, маппер профиля, константы сессий, системные permissions и карта ролей | `Domain`, `BuildingBlocks` (`ICommand`, `IQuery`, `IPipeline`, `Result`, `OperationError`, `ValidationFailed`, `PipelineError`, `IPermissionChecker`, атрибуты доступа), FluentValidation | EF Core, Npgsql, `Infrastructure`, `HttpContext`, `ClaimsPrincipal`, `UserManager`, `IPasswordHasher` |
-| Инфраструктура | `Infrastructure/` | реализация портов средствами EF Core, Npgsql и ASP.NET Core Identity, конфигурации EF, миграции, DI, адаптер `CurrentUser` и `PermissionChecker` | `Application`, `Domain`, `BuildingBlocks`, ASP.NET Core Identity, EF Core, Npgsql, `IHttpContextAccessor` только в `Authentication` | — |
+| Инфраструктура | `Infrastructure/` | реализация портов средствами EF Core, Npgsql и ASP.NET Core Identity, конфигурации EF, миграции, DI, адаптер `CurrentUser` и `PermissionChecker`, исходящая очередь Outbox | `Application`, `Domain`, `BuildingBlocks`, `Anonymizer.Infrastructure`, ASP.NET Core Identity, EF Core, Npgsql, `IHttpContextAccessor` только в `Authentication` | — |
 
 Направление зависимостей: `Infrastructure → Application → Domain`;
 `Application` и `Domain` ничего не знают об `Infrastructure`.
@@ -41,6 +41,7 @@ flowchart BT
     INFRA["Infrastructure"]
     IDENTITY["ASP.NET Core Identity<br/>IdentityUser, UserManager, IPasswordHasher"]
     DATA["EF Core, Npgsql, PostgreSQL"]
+    COMMON_INFRA["Anonymizer.Infrastructure<br/>Outbox"]
     HTTP["ASP.NET Core HTTP<br/>IHttpContextAccessor, ClaimsPrincipal"]
     DOMAIN --> BB
     DOMAIN --> IDENTITY
@@ -51,6 +52,7 @@ flowchart BT
     INFRA --> BB
     INFRA --> IDENTITY
     INFRA --> DATA
+    INFRA --> COMMON_INFRA
     INFRA --> HTTP
 ```
 

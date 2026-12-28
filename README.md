@@ -41,7 +41,8 @@
 
 > [!IMPORTANT]
 > Проект пока не готов к обработке реальных документов. Реализованы прикладное
-> ядро Identity, сценарий анализа текста с синтетическими детекторами и
+> ядро Identity, сценарий анализа текста с синтетическими детекторами,
+> общий механизм транзакционной доставки событий (Outbox/Inbox) и
 > минимальный HTTP-хост с проверками доступности. Веб-интерфейса, загрузки
 > документов, реальных детекторов и обратимого обезличивания пока нет.
 > Используйте для экспериментов только синтетические данные.
@@ -55,14 +56,15 @@
 
 | Компонент | Что реализовано | Что предстоит |
 |---|---|---|
-| [Identity](src/Modules/Identity/README.md) | Первичная настройка администратора, самостоятельная регистрация, административное создание пользователя, вход, чтение своего профиля, смена пароля, просмотр и отзыв серверных сессий; системные роли и разрешения | HTTP-аутентификация, эндпоинты, cookie и CSRF, восстановление пароля, аудит |
+| [Identity](src/Modules/Identity/README.md) | Первичная настройка администратора, самостоятельная регистрация, административное создание пользователя, вход, чтение своего профиля, смена пароля, просмотр и отзыв серверных сессий; системные роли и разрешения | HTTP-аутентификация, эндпоинты, cookie и CSRF, подтверждение электронной почты, восстановление пароля, аудит |
 | [Anonymization](src/Modules/Anonymization/README.md) | Домен текста и находок, `ScanText` в общем CQRS-конвейере, оконная обработка, сортировка и дедупликация находок; тесты с управляемыми детекторами | Реальные детекторы, адаптеры форматов, хранилище, HTTP/Worker, маркеры и восстановление |
-| [BuildingBlocks](src/BuildingBlocks/README.md) | Контракты команд и запросов, типизированные результаты, авторизация, валидация, регистрация конвейеров и общие расширения | Расширение общих компонентов по мере необходимости модулей |
-| [Infrastructure](src/Infrastructure/README.md) | Общая регистрация PostgreSQL (`NpgsqlDataSource`) | Интеграции с остальными инфраструктурными сервисами |
+| [BuildingBlocks](src/BuildingBlocks/README.md) | Контракты команд и запросов, типизированные результаты, авторизация, валидация, регистрация конвейеров, контракты интеграционных событий и общие расширения | Расширение общих компонентов по мере необходимости модулей |
+| [Infrastructure](src/Infrastructure/README.md) | Общая регистрация PostgreSQL (`NpgsqlDataSource`), транзакционный Outbox и Inbox, сериализация событий, диспетчеризация, воркер с повторами и метриками | Подключение реальных получателей и запуск воркера в хосте, другие инфраструктурные адаптеры |
 | [Web.Api](src/Hosts/Anonymizer.Web.Api/README.md) | Health-check, PostgreSQL, OpenAPI в Development | Композиция модулей Identity и Anonymization, прикладные эндпоинты |
 | Projects | Запланирован | Проекты, документы, файлы и ревизии |
 | Jobs | Запланирован | Очередь и выполнение заданий |
 | Audit | Запланирован | Журнал действий |
+| Notifications | Запланирован | Доставка писем через SMTP, уведомления безопасности |
 
 ### Identity
 
@@ -88,11 +90,29 @@
 
 [Состояние разработки и ограничения](docs/STATUS.md).
 
+### Транзакционная доставка событий
+
+В `main` реализованы Outbox (T-0014) и общий Inbox (T-0015).
+Identity владеет таблицей `identity.outbox_messages`; при публикации событие
+сохраняется в той же транзакции, что и бизнес-изменения. Общий воркер поддерживает доставку
+с семантикой at-least-once, конкурентным захватом и ограниченными повторами.
+Inbox обеспечивает идемпотентность бизнес-изменений получателя через
+составной ключ `(EventId, ConsumerId)` в его собственной схеме PostgreSQL.
+Связка проверена на реальной БД, включая гонки, откаты и повторную доставку.
+Реальные события, таблицы принимающих модулей, Notifications и активация
+воркера в хосте пока не подключены.
+
+[Общая инфраструктура](src/Infrastructure/README.md) ·
+[ADR-0007](docs/decisions/ADR-0007-transactional-messaging.md).
+Последний полный прогон T-0015: 1432 теста, включая 262 интеграционных,
+без пропусков и падений.
+
 ### Ближайшие шаги
 
 1. Реализовать реальные детекторы телефонов, адресов электронной почты и ИНН и проверить их на синтетическом корпусе.
 2. Реализовать реальные оконные детекторы и проверить их с оконным путём на пропуски и дубликаты на границах; сам путь, порог 250 000, стыки, суррогаты, отмена и fallback уже покрыты сквозными тестами с управляемыми двойниками.
 3. Подключить Identity и Anonymization к HTTP-хосту, реализовать аутентификацию по серверной сессии и прикладные маршруты. Сейчас `Web.Api` содержит только health, PostgreSQL и OpenAPI.
+4. Реализовать Notifications с SMTP, подключить реальные интеграционные события и воркер Outbox, затем подтверждение электронной почты и восстановление пароля.
 
 Первая продуктовая цель — [обезличивание и восстановление TXT и Markdown](docs/ROADMAP.md#этап-1--сквозной-цикл-на-txtmd).
 
@@ -151,7 +171,8 @@ flowchart LR
 ```mermaid
 flowchart LR
     ModuleTests["Anonymization.Tests"] --> Anon["Anonymization"]
-    Bench["Benchmarks"] --> Anon
+    ModuleTests --> Bench["Anonymization.Benchmarks"]
+    Bench --> Anon
     Anon --> Blocks["BuildingBlocks"]
     Integration["Integration.Tests"] --> Api["Web.Api"]
     Integration --> Infra["Infrastructure"]
@@ -160,6 +181,8 @@ flowchart LR
     BlockTests["BuildingBlocks.Tests"] --> Blocks
     Integration --> Identity
     Identity --> Blocks
+    Identity --> Infra
+    Infra --> Blocks
     Api --> Infra
 ```
 
@@ -251,7 +274,7 @@ dotnet run --project src/Hosts/Anonymizer.Web.Api
 | **Модули** | [Identity](src/Modules/Identity/README.md) · [Anonymization](src/Modules/Anonymization/README.md) · [BuildingBlocks](src/BuildingBlocks/README.md) · [Infrastructure](src/Infrastructure/README.md) · [Web.Api](src/Hosts/Anonymizer.Web.Api/README.md) |
 | **Разработка** | [Архитектура](docs/ARCHITECTURE.md) · [Конвенции](docs/CONVENTIONS.md) · [Тестирование](docs/TESTING.md) · [Карта кода](docs/CODE-MAP.md) · [Словарь терминов](docs/GLOSSARY.md) |
 | **Эксплуатация** | [DevOps](docs/DEVOPS.md) · [Наблюдаемость](docs/OBSERVABILITY.md) · [Runbook'и](docs/RUNBOOKS.md) · [Безопасность](SECURITY.md) |
-| **Решения** | [ADR-0000 — исходные архитектурные решения](docs/decisions/ADR-0000-current-solution.md) · [ADR-0003 — домен Anonymization](docs/decisions/ADR-0003-anonymization-domain.md) · [ADR-0006 — ScanText в общем конвейере](docs/decisions/ADR-0006-anonymization-application-pipeline.md) · [Все документы](docs/README.md) |
+| **Решения** | [ADR-0000 — исходные архитектурные решения](docs/decisions/ADR-0000-current-solution.md) · [ADR-0003 — домен Anonymization](docs/decisions/ADR-0003-anonymization-domain.md) · [ADR-0006 — ScanText в общем конвейере](docs/decisions/ADR-0006-anonymization-application-pipeline.md) · [ADR-0007 — транзакционная доставка](docs/decisions/ADR-0007-transactional-messaging.md) · [Все документы](docs/README.md) |
 
 ## Участие
 

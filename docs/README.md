@@ -25,6 +25,7 @@
 | [ADR-0004](decisions/ADR-0004-cqrs-validation-pipeline.md) | Единый `IPipeline`, типизированные адаптеры и декораторы CQRS |
 | [ADR-0005](decisions/ADR-0005-authorization-and-permissions.md) | Системная авторизация, `Result<TResult, PipelineError>`, permissions и будущая ресурсная модель |
 | [ADR-0006](decisions/ADR-0006-anonymization-application-pipeline.md) | Перевод `ScanText` Anonymization на общий CQRS-конвейер: `[RequireAuthentication]`, удаление локальных типов, DI и ответственность потребителя |
+| [ADR-0007](decisions/ADR-0007-transactional-messaging.md) | Транзакционная межмодульная доставка: Outbox и Inbox, владение таблицами, повторная обработка и границы гарантий |
 
 Документация реализованных модулей: [Identity](../src/Modules/Identity/README.md)
 с [подробными документами](../src/Modules/Identity/docs/ARCHITECTURE.md)
@@ -53,6 +54,9 @@
 политика и ответственность потребителя зарегистрировать детекторы и
 `IPermissionChecker` закреплены в
 [ADR-0006](decisions/ADR-0006-anonymization-application-pipeline.md).
+Транзакционная доставка межмодульных событий описана в
+[ADR-0007](decisions/ADR-0007-transactional-messaging.md) и
+[README Infrastructure](../src/Infrastructure/README.md).
 Повседневные правила стиля, документации и ревью ведутся в
 [CONVENTIONS.md](CONVENTIONS.md), текущее состояние — в
 [STATUS.md](STATUS.md). Прежние черновые ADR удалены до первого коммита.

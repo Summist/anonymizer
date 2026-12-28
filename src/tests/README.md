@@ -14,7 +14,7 @@
 | `Anonymizer.Anonymization.Tests` | Доменные тесты `Anonymization`, контракт и DTO `ScanText`, архитектурные проверки, DI-композиция и реальный общий конвейер с фейковыми `IEntityDetector`/`IPermissionChecker` | Без Docker; входят в `check.ps1 -Quick`; `FrameworkReference Microsoft.AspNetCore.App` только для тестового DI |
 | `Anonymizer.BuildingBlocks.Tests` | Быстрые тесты `IPipeline`, двух адаптеров, `AuthorizationPolicy`/`AuthorizationPolicyResolver` и атрибутов, `AuthorizationDecorator`, `ValidationDecorator`, `PipelineError`, DI-расширений и порядка декораторов | Быстрый, без БД и Docker |
 | `Anonymizer.Identity.Tests` | Быстрые тесты домена и правил Identity (`PersonNameRules`, `PasswordPolicy`, `TryGetRoleName`, `IsKnown`, `TryGetKnownRole`, `TryGetSingleRole`), `UserProfileMapper`, общих компонентов и валидаторов создания учётной записи, бизнес-обработчиков Setup/Register/CreateUser/Login/GetCurrentUser, `CurrentUser`, `PermissionChecker`, `IdentityPermissions`/`RolePermissions`, `PasswordVerifier`, `SessionTokenService`, форматов и результатов сессий, реальных конвейеров авторизации/валидации и DI модуля без PostgreSQL | Быстрый, без БД и Docker; production-порты зарегистрированы, фейки используются для управляемых ответов |
-| `Anonymizer.Integration.Tests` | Интеграционные тесты PostgreSQL и `Web.Api`: health-check, DI, запуск хоста, миграции и первичная настройка Identity, публичный `IPipeline` Setup, самостоятельная регистрация и административное создание, вход, выпуск и проверка сессий с ролью, репозитории и единица работы, системная авторизация (`IdentityAuthorizationTests`), транзакционные проверки и гонки | Нужен Docker Desktop; PostgreSQL 18 поднимается через Testcontainers |
+| `Anonymizer.Integration.Tests` | Интеграционные тесты PostgreSQL и `Web.Api`: health-check, DI, запуск хоста, миграции и первичная настройка Identity, публичный `IPipeline` Setup, самостоятельная регистрация и административное создание, вход, выпуск и проверка сессий с ролью, репозитории и единица работы, системная авторизация (`IdentityAuthorizationTests`), транзакционные проверки и гонки, Outbox/Inbox и повторная доставка | Нужен Docker Desktop; PostgreSQL 18 поднимается через Testcontainers |
 | `Anonymizer.Anonymization.Benchmarks` | Замеры обработки текста и находок | Отдельный запуск в Release |
 | `Anonymizer.Identity.Benchmarks` (в `src/benchmarks/`, не в `src/tests/`) | BenchmarkDotNet-замеры вариантов `PersonNameRules.Normalize` (`MemoryDiagnoser`, `Release`) | Не тестовый проект; запускается вручную, Docker не нужен |
 
@@ -28,6 +28,12 @@
 ## Фактические результаты
 
 Сводка последнего прогона находится в [статусе проекта](../../docs/STATUS.md).
+После ревью T-0015 прошли все 1432 теста решения: 1170 модульных и
+262 интеграционных, включая 52 проверки Inbox. Тесты модели, хранилища и
+процессора Inbox расположены в `Anonymizer.Integration.Tests`, сквозная
+доставка из Outbox — в `Identity/IdentityOutboxInboxTests.cs`.
+Проверки на PostgreSQL требуют Docker; реальные получатели пока заменены
+синтетическими схемами.
 
 Исторические срезы:
 

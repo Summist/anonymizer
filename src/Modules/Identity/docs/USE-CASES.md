@@ -1111,8 +1111,9 @@ HTTP-слой должен логировать `ProfileUnavailable.Message` б�
 
 **T-0013.** Пользователь меняет собственный пароль, зная текущий. После
 успеха требуется повторный вход на всех устройствах. Восстановление пароля
-по одноразовой ссылке, HTTP, WebUI, отправка писем, `Notifications` и
-`Transactional Outbox` остаются отдельными задачами.
+по одноразовой ссылке, HTTP, WebUI и модуль `Notifications` остаются
+отдельными задачами. Общий Outbox/Inbox реализован, но этот сценарий
+пока не публикует интеграционные события.
 
 `ChangePasswordCommand(CurrentPassword, NewPassword)` зарегистрирована
 через `AddValidatedCommandPipeline` с правилом `[RequireAuthentication]`.
