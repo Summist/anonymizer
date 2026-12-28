@@ -177,6 +177,20 @@ public sealed class User : IdentityUser<Guid>
         };
     }
 
+    /// <summary>Устанавливает подготовленный хеш и обновляет версии учётных данных и записи.</summary>
+    /// <param name="passwordHash">Непустой хеш нового пароля.</param>
+    /// <exception cref="ArgumentException">Хеш отсутствует или состоит из пробелов.</exception>
+    public void ChangePassword(string passwordHash)
+    {
+        // Новая версия учётных данных исключает выпуск сессии по старому снимку.
+        ArgumentException.ThrowIfNullOrWhiteSpace(passwordHash);
+        PasswordHash = passwordHash;
+        SecurityStamp = Guid.NewGuid().ToString();
+
+        // Устаревший экземпляр пользователя не должен перезаписать новый хеш.
+        ConcurrencyStamp = Guid.NewGuid().ToString();
+    }
+
     /// <summary>
     /// Проверяет, разрешён ли вход в учётную запись.
     /// </summary>

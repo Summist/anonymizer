@@ -1,13 +1,17 @@
 using System.Security.Claims;
+using Anonymizer.BuildingBlocks.Pipeline;
 using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Abstractions.Authentication;
 using Anonymizer.Identity.Application.Features.ChangePassword;
 using Anonymizer.Identity.Application.Features.Login;
+using Anonymizer.Identity.Application.Users.Profiles;
 using Anonymizer.Identity.Domain.Errors;
 using Anonymizer.Identity.Infrastructure.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+
+using Change = Anonymizer.BuildingBlocks.Results.Result<Anonymizer.BuildingBlocks.Results.Unit, Anonymizer.BuildingBlocks.Results.OperationError>;
 
 namespace Anonymizer.Integration.Tests.Identity;
 
@@ -16,68 +20,117 @@ namespace Anonymizer.Integration.Tests.Identity;
 [Trait("Category", "Integration")]
 public sealed class ChangePasswordTests(PostgresDatabaseFixture fixture) : IdentityDatabaseTestBase(fixture)
 {
+    private const string NewPassword = "replacement-test-password";
+
     /// <summary>Проверяет отзыв обеих сессий и вход только с новым паролем.</summary>
     /// <returns>Задача проверки смены пароля через конвейер команд.</returns>
     [Fact]
     public async Task ChangePassword_RevokesAllSessionsAndReplacesPassword()
     {
         // Создаём владельца штатной настройкой и проверяем два независимых входа.
-        const string newPassword = "replacement-test-password";
-        var owner = await SetupAsync();
-        var first = await LoginAsync();
-        var second = await LoginAsync();
-        ValidatedSession current;
-        await using (AsyncServiceScope scope = Services.CreateAsyncScope())
+        UserDto owner = await SetupAsync();
+        LoginResult.Authenticated first = await LoginAsync();
+        LoginResult.Authenticated second = await LoginAsync();
+        ValidatedSession current = await ValidateAsync(first);
+        ValidatedSession other = await ValidateAsync(second);
+        Assert.Equal(owner.Id, current.UserId);
+        Assert.Equal(owner.Id, other.UserId);
+        Assert.NotEqual(current.SessionId, other.SessionId);
+
+        // Первая сессия становится источником доверенной личности.
+        Assert.IsType<Unit>((await ChangeAsync(current)).Value);
+
+        // В новой области проверяем оба токена после фиксации изменений.
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
+        foreach (string token in new[] { first.SessionToken, second.SessionToken })
         {
-            var validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
-            current = Assert.IsType<ValidatedSession>((await validator.ValidateAsync(first.SessionToken, TestToken)).Value);
-            var other = Assert.IsType<ValidatedSession>((await validator.ValidateAsync(second.SessionToken, TestToken)).Value);
-            Assert.Equal(owner.Id, current.UserId);
-            Assert.Equal(owner.Id, other.UserId);
-            Assert.NotEqual(current.SessionId, other.SessionId);
+            Result<ValidatedSession, OperationError> result = await validator.ValidateAsync(token, TestToken);
+            Assert.Equal(IdentityErrorCodes.InvalidSession, Assert.IsType<OperationError>(result.Value).Code);
         }
 
-        // Формируем контекст запроса только из данных первой проверенной сессии.
+        // Старый пароль должен дать отказ, а новый — открыть доступ к той же записи.
+        Assert.IsType<LoginResult.InvalidCredentials>((await TryLoginAsync()).Value);
+        LoginResult.Authenticated accepted = await LoginAsync(password: NewPassword);
+        Assert.Equal(owner.Id, accepted.User.Id);
+    }
+
+    /// <summary>Проверяет отказ анонимному запросу до валидации паролей.</summary>
+    /// <returns>Задача проверки внешнего результата.</returns>
+    [Fact]
+    public async Task ChangePassword_AnonymousRequestIsRejectedBeforeValidation()
+    {
+        // Пустые поля дали бы ошибку валидации при неверном порядке декораторов.
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        IPipeline<ChangePasswordCommand, Result<Change, PipelineError>> pipeline =
+            scope.ServiceProvider.GetRequiredService<IPipeline<ChangePasswordCommand, Result<Change, PipelineError>>>();
+        Result<Change, PipelineError> result = await pipeline.ExecuteAsync(new ChangePasswordCommand(null, null), TestToken);
+        Assert.IsType<Unauthenticated>(Assert.IsType<PipelineError>(result.Value).Value);
+    }
+
+    /// <summary>Проверяет сохранение сессии и старого пароля при неверном вводе.</summary>
+    /// <returns>Задача проверки отказа.</returns>
+    [Fact]
+    public async Task ChangePassword_WrongPasswordPreservesCredentialsAndSession()
+    {
+        // Неверный пароль проходит проверку формата и отклоняется при сравнении с хешем.
+        await SetupAsync();
+        LoginResult.Authenticated login = await LoginAsync();
+        ValidatedSession current = await ValidateAsync(login);
+        Change result = await ChangeAsync(current, "incorrect-test-password");
+        OperationError error = Assert.IsType<OperationError>(result.Value);
+        Assert.DoesNotContain("incorrect-test-password", error.Message);
+        Assert.DoesNotContain(NewPassword, error.Message);
+        Assert.Equal(current, await ValidateAsync(login));
+        Assert.Equal(current.UserId, (await LoginAsync()).User.Id);
+    }
+
+    /// <summary>Проверяет токен в отдельной области зависимостей.</summary>
+    /// <param name="login">Успешный вход.</param>
+    /// <returns>Сессия, проверенная по базе данных.</returns>
+    private async Task<ValidatedSession> ValidateAsync(LoginResult.Authenticated login)
+    {
+        // Доверяем только результату штатной проверки.
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
+        return Assert.IsType<ValidatedSession>((await validator.ValidateAsync(login.SessionToken, TestToken)).Value);
+    }
+
+    /// <summary>Запускает вход без предположения об успехе.</summary>
+    /// <param name="password">Проверяемый пароль.</param>
+    /// <returns>Внутренний результат входа.</returns>
+    private async Task<LoginResult> TryLoginAsync(string password = OwnerPassword)
+    {
+        // Для каждого параллельного входа нужен собственный контекст базы данных.
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        return await SendAsync<LoginCommand, LoginResult>(scope.ServiceProvider, new LoginCommand(OwnerEmail, password));
+    }
+
+    /// <summary>Выполняет смену пароля от имени проверенной сессии.</summary>
+    /// <param name="current">Доверенный снимок сессии.</param>
+    /// <param name="password">Текущий пароль.</param>
+    /// <param name="replacement">Новый пароль.</param>
+    /// <returns>Бизнес-результат смены пароля.</returns>
+    private async Task<Change> ChangeAsync(ValidatedSession current, string password = OwnerPassword, string replacement = NewPassword)
+    {
+        // Формируем контекст запроса только из данных проверенной сессии.
         var identity = new ClaimsIdentity("TestSession");
         identity.AddClaim(new Claim(IdentityClaimTypes.UserId, current.UserId.ToString()));
         identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, current.SessionId.ToString()));
         identity.AddClaim(new Claim(IdentityClaimTypes.Role, current.Role.ToString()));
-        var accessor = Services.GetRequiredService<IHttpContextAccessor>();
+        IHttpContextAccessor accessor = Services.GetRequiredService<IHttpContextAccessor>();
         accessor.HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(identity) };
         try
         {
-            // Проверяем успешный бизнес-результат после прохождения общего конвейера.
+            // Реальный конвейер выполняет авторизацию и валидацию.
             await using AsyncServiceScope scope = Services.CreateAsyncScope();
-            var command = new ChangePasswordCommand(OwnerPassword, newPassword);
-            var result = await SendAsync<ChangePasswordCommand, Result<Unit, OperationError>>(scope.ServiceProvider, command);
-            Assert.IsType<Unit>(result.Value);
+            var command = new ChangePasswordCommand(password, replacement);
+            return await SendAsync<ChangePasswordCommand, Change>(scope.ServiceProvider, command);
         }
         finally
         {
             // Следующие входы должны выполняться без прежней личности.
             accessor.HttpContext = null;
         }
-
-        // В новой области проверяем оба токена после фиксации изменений.
-        await using (AsyncServiceScope scope = Services.CreateAsyncScope())
-        {
-            var validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
-            foreach (string token in new[] { first.SessionToken, second.SessionToken })
-            {
-                var result = await validator.ValidateAsync(token, TestToken);
-                Assert.Equal(IdentityErrorCodes.InvalidSession, Assert.IsType<OperationError>(result.Value).Code);
-            }
-        }
-
-        // Старый пароль должен дать отказ, а новый — открыть доступ к той же записи.
-        await using (AsyncServiceScope scope = Services.CreateAsyncScope())
-        {
-            var login = new LoginCommand(OwnerEmail, OwnerPassword);
-            var rejected = await SendAsync<LoginCommand, LoginResult>(scope.ServiceProvider, login);
-            Assert.IsType<LoginResult.InvalidCredentials>(rejected.Value);
-        }
-
-        var accepted = await LoginAsync(password: newPassword);
-        Assert.Equal(owner.Id, accepted.User.Id);
     }
 }
