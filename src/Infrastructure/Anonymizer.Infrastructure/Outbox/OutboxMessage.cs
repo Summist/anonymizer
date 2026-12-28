@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace Anonymizer.Infrastructure.Outbox;
 
 /// <summary>
@@ -70,6 +72,7 @@ public sealed class OutboxMessage
     /// <param name="payload">Сериализованное содержимое события.</param>
     /// <param name="occurredAtUtc">Момент возникновения события.</param>
     /// <exception cref="ArgumentException">Некорректный идентификатор, тип или содержимое события.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Имя события длиннее двухсот символов.</exception>
     /// <returns>Новое исходящее сообщение.</returns>
     public static OutboxMessage Create(Guid id, string eventType, string payload, DateTimeOffset occurredAtUtc)
     {
@@ -79,7 +82,7 @@ public sealed class OutboxMessage
             throw new ArgumentException("Идентификатор события не может быть пустым.", nameof(id));
         }
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(eventType);
+        ValidateCode(eventType);
         ArgumentException.ThrowIfNullOrWhiteSpace(payload);
 
         // Сохраняем постоянный идентификатор и делаем сообщение доступным к первой попытке.
@@ -120,11 +123,12 @@ public sealed class OutboxMessage
     /// <param name="nextAttemptAtUtc">Момент повтора или null, если повторов больше не будет.</param>
     /// <exception cref="InvalidOperationException">Сообщение уже завершено.</exception>
     /// <exception cref="ArgumentException">Пустой код ошибки или повтор назначен раньше завершения попытки.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Код ошибки длиннее двухсот символов.</exception>
     public void RegisterFailure(string errorCode, DateTimeOffset failedAtUtc, DateTimeOffset? nextAttemptAtUtc)
     {
         // Проверяем состояние и параметры до изменения сообщения.
         EnsurePending();
-        ArgumentException.ThrowIfNullOrWhiteSpace(errorCode);
+        ValidateCode(errorCode);
 
         if (nextAttemptAtUtc < failedAtUtc)
         {
@@ -152,6 +156,24 @@ public sealed class OutboxMessage
         if (ProcessedAtUtc is not null || FailedAtUtc is not null)
         {
             throw new InvalidOperationException("Обработка сообщения уже завершена.");
+        }
+    }
+
+    /// <summary>
+    /// Проверяет общее ограничение хранилища для имени события и кода ошибки.
+    /// </summary>
+    /// <param name="value">Значение для записи.</param>
+    /// <param name="parameterName">Имя проверяемого аргумента.</param>
+    /// <exception cref="ArgumentException">Значение отсутствует или состоит из пробелов.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Значение длиннее двухсот символов.</exception>
+    internal static void ValidateCode(string value, [CallerArgumentExpression(nameof(value))] string? parameterName = null)
+    {
+        // В хранилище длина считается в символах, включая дополнительные плоскости Юникода.
+        ArgumentException.ThrowIfNullOrWhiteSpace(value, parameterName);
+        const int maxLength = 200;
+        if (value.Length > maxLength && value.EnumerateRunes().Skip(maxLength).Any())
+        {
+            throw new ArgumentOutOfRangeException(parameterName, "Допускается не более 200 символов.");
         }
     }
 }

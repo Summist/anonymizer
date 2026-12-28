@@ -48,7 +48,7 @@ public sealed class JsonIntegrationEventSerializer : IIntegrationEventSerializer
 
         foreach ((string name, Type type) in eventTypes)
         {
-            ArgumentException.ThrowIfNullOrWhiteSpace(name);
+            OutboxMessage.ValidateCode(name);
             ArgumentNullException.ThrowIfNull(type);
 
             if (!typeof(IIntegrationEvent).IsAssignableFrom(type) || type.IsAbstract || type.ContainsGenericParameters)
