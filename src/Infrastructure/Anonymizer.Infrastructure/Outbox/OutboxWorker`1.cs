@@ -75,6 +75,43 @@ public sealed class OutboxWorker<TStore> : BackgroundService
     }
 
     /// <summary>
+    /// Проверяет зависимости доставки до начала фонового цикла.
+    /// </summary>
+    /// <param name="cancellationToken">Токен отмены запуска хоста.</param>
+    /// <returns>Задача запуска воркера.</returns>
+    /// <exception cref="InvalidOperationException">Не зарегистрирована обязательная зависимость.</exception>
+    /// <exception cref="OperationCanceledException">Запуск отменён.</exception>
+    public override async Task StartAsync(CancellationToken cancellationToken)
+    {
+        // Отдельная область проверяет фактические фабрики зависимостей без обращения к очереди.
+        cancellationToken.ThrowIfCancellationRequested();
+        await using (AsyncServiceScope scope = _scopeFactory.CreateAsyncScope())
+        {
+            _ = CreateProcessor(scope.ServiceProvider);
+        }
+
+        // Ошибки конфигурации доходят до хоста до входа в цикл повторов.
+        await base.StartAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Собирает процессор из обязательных зависимостей одной области.
+    /// </summary>
+    /// <param name="services">Сервисы проверочной области или отдельной попытки.</param>
+    /// <returns>Процессор исходящего сообщения.</returns>
+    /// <exception cref="InvalidOperationException">Отсутствует хранилище, сериализатор или диспетчер.</exception>
+    private OutboxProcessor CreateProcessor(IServiceProvider services)
+    {
+        // Запуск и доставка должны разрешать один и тот же набор сервисов.
+        return new OutboxProcessor(
+            services.GetRequiredService<TStore>(),
+            services.GetRequiredService<IIntegrationEventSerializer>(),
+            services.GetRequiredService<IIntegrationEventDispatcher>(),
+            _timeProvider,
+            _options);
+    }
+
+    /// <summary>
     /// Читает показатели модуля с отдельным ограничением времени вне транзакции доставки.
     /// </summary>
     /// <param name="metrics">Инструменты текущего воркера.</param>
@@ -129,13 +166,7 @@ public sealed class OutboxWorker<TStore> : BackgroundService
 
                     // Каждая попытка получает собственные scoped-обработчики.
                     await using AsyncServiceScope scope = _scopeFactory.CreateAsyncScope();
-                    IServiceProvider services = scope.ServiceProvider;
-                    var processor = new OutboxProcessor(
-                        services.GetRequiredService<TStore>(),
-                        services.GetRequiredService<IIntegrationEventSerializer>(),
-                        services.GetRequiredService<IIntegrationEventDispatcher>(),
-                        _timeProvider,
-                        _options);
+                    OutboxProcessor processor = CreateProcessor(scope.ServiceProvider);
 
                     if (!await processor.ProcessNextAsync(metrics, stoppingToken))
                     {

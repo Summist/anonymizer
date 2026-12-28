@@ -176,7 +176,9 @@ public static class IdentityServiceCollectionExtensions
     /// <param name="options">Настройки обработки исходящей очереди.</param>
     /// <returns>Коллекция сервисов для продолжения регистрации.</returns>
     /// <remarks>
-    /// Хост должен предварительно зарегистрировать модуль Identity, сериализатор и обработчики событий.
+    /// Хост регистрирует модуль Identity, сериализатор и обработчики событий.
+    /// При запуске воркер проверяет хранилище, сериализатор и диспетчер в отдельной области.
+    /// Получатели конкретного события разрешаются при его доставке.
     /// </remarks>
     public static IServiceCollection AddIdentityOutboxWorker(this IServiceCollection services, OutboxOptions options)
     {
