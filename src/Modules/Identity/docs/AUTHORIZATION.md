@@ -21,8 +21,8 @@
 | `RevokeSession` | команда | `[RequireAuthentication]` | `IPipeline<RevokeSessionCommand, Result<Result<Unit, OperationError>, PipelineError>>` | `RevokeSessionCommandValidator` |
 | `RevokeUserSession` | команда | `[RequirePermission(IdentityPermissions.Sessions.RevokeOthers)]` | `IPipeline<RevokeUserSessionCommand, Result<Result<Unit, OperationError>, PipelineError>>` | `RevokeUserSessionCommandValidator` |
 | `RevokeUserSessions` | команда | `[RequirePermission(IdentityPermissions.Sessions.RevokeOthers)]` | `IPipeline<RevokeUserSessionsCommand, Result<Result<Unit, OperationError>, PipelineError>>` | `RevokeUserSessionsCommandValidator` |
-| `GetMySessions` | запрос | `[RequireAuthentication]` | `IPipeline<GetMySessionsQuery, Result<Result<SessionDto[], OperationError>, PipelineError>>` | нет |
-| `GetUserSessions` | запрос | `[RequirePermission(IdentityPermissions.Sessions.ReadOthers)]` | `IPipeline<GetUserSessionsQuery, Result<Result<SessionDto[], OperationError>, PipelineError>>` | `GetUserSessionsQueryValidator` |
+| `GetMySessions` | запрос | `[RequireAuthentication]` | `IPipeline<GetMySessionsQuery, Result<Result<IReadOnlyList<SessionDto>, OperationError>, PipelineError>>` | нет |
+| `GetUserSessions` | запрос | `[RequirePermission(IdentityPermissions.Sessions.ReadOthers)]` | `IPipeline<GetUserSessionsQuery, Result<Result<IReadOnlyList<SessionDto>, OperationError>, PipelineError>>` | `GetUserSessionsQueryValidator` |
 
 Для `Setup` атрибут `[AllowAnonymous]` допускает вызов без сессии.
 `InitialSetupService` отдельно проверяет [одноразовый секрет](../README.md#одноразовый-секрет-первичной-настройки).

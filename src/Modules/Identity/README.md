@@ -72,7 +72,11 @@
 | `RevokeUserSessionCommand` | `UserId`, `SessionId` | Завершает выбранную сессию другого пользователя |
 | `RevokeUserSessionsCommand` | `UserId` | Завершает все сессии другого пользователя |
 | `GetMySessionsQuery` | — | Возвращает активные сессии владельца |
-| `GetUserSessionsQuery` | `UserId` | Возвращает активные сессии другого пользователя |
+| `GetUserSessionsQuery` | `UserId` | Возвращает активные сессии указанного пользователя (административный запрос) |
+
+Оба запроса возвращают `Result<IReadOnlyList<SessionDto>, OperationError>`.
+В `ISessionReader.ReadAsync` идентификатор владельца обязателен: свой берётся
+из доверенного контекста, а чужой дополнительно проверяется по разрешению.
 
 [Правила отзыва и конкуренция](docs/USE-CASES.md#управление-сессиями) · [Права доступа](docs/AUTHORIZATION.md) · [Модель данных](docs/DATA-MODEL.md)
 
@@ -131,26 +135,28 @@ src/Modules/Identity/
     │   │   ├── Authentication/       ICurrentUser, IPasswordVerifier,
     │   │   │                         ISessionTokenService, ISessionIssuer,
     │   │   │                         ISessionValidator (+ ValidatedSession)
-    │   │   ├── Persistence/          IUserRepository, IUserProfileReader,
-    │   │   │                         ISessionRepository, IIdentityUnitOfWork
-    │   │   └── Services/             IInitialSetupService,
-    │   │                             IUserRegistrationService
+    │   │   ├── Persistence/          IUserRepository, IUserProfileReader (+ UserProfile),
+    │   │   │                         ISessionRepository, ISessionReader, IIdentityUnitOfWork
+    │   │   └── Services/             IUserRegistrationService, ISessionRevocationService
     │   ├── Authorization/            IdentityPermissions, RolePermissions
-    │   ├── Features/                 Setup, Register, CreateUser, Login,
-    │   │                             GetCurrentUser
-    │   ├── Sessions/                 SessionLifetime, SessionTokenFormat
+    │   ├── Features/                 Setup (+ IInitialSetupService), ChangePassword (+ IChangePasswordService),
+    │   │                             Register, CreateUser, Login, GetCurrentUser,
+    │   │                             GetMySessions, GetUserSessions, Logout, LogoutAll,
+    │   │                             LogoutOtherSessions, RevokeSession, RevokeUserSession, RevokeUserSessions
+    │   ├── Sessions/                 SessionLifetime, SessionTokenFormat, SessionDto
     │   └── Users/
     │       ├── Creation/             UserAccountInput, UserCreationValidator<T>,
     │       │                         RegistrationConflict, RegistrationRoleUnavailable
-    │       └── Profiles/             UserDto, UserProfile, UserProfileMapper,
+    │       └── Profiles/             UserDto, UserProfileMapper,
     │                                 UserProfileViolation
     └── Infrastructure/
         ├── Authentication/           CurrentUser, IdentityClaimTypes
         ├── Authorization/            PermissionChecker (реализация IPermissionChecker)
         ├── Passwords/                PasswordVerifier, DummyPasswordHash,
-        │                             DummyPasswordHashCache
+        │                             DummyPasswordHashCache, ChangePasswordService
         ├── Sessions/                 SessionIssuer, SessionValidator,
-        │                             SessionTokenService
+        │                             SessionTokenService, SessionReader,
+        │                             SessionRevocationService, SessionAccessGuard
         ├── Registration/             UserRegistrationService, UserAccountWriter,
         │                             UserAccountWriteResult
         ├── Setup/                    InitialSetupService
@@ -160,7 +166,7 @@ src/Modules/Identity/
         │   │                         SessionRepository
         │   ├── Configurations/       UserConfiguration, RoleConfiguration,
         │   │                         SessionConfiguration
-        │   └── Migrations/           InitialIdentity, AddUserProfileFields, AddSetupCompletion
+        │   └── Migrations/           InitialIdentity, AddUserProfileFields, AddSetupCompletion, AddSessionManagement
         └── DependencyInjection/      AddIdentityModule
 ```
 
@@ -168,7 +174,10 @@ src/Modules/Identity/
 
 Точка входа — расширение
 [`AddIdentityModule(IServiceCollection, string connectionString)`](Identity/Infrastructure/DependencyInjection/IdentityServiceCollectionExtensions.cs).
-Оно регистрирует `IdentityDbContext` с историей миграций в схеме `identity`,
+Оно регистрирует `IDbContextFactory<IdentityDbContext>` как singleton и
+обычный scoped `IdentityDbContext` через `AddDbContextFactory` с историей миграций
+в схеме `identity`. `SessionReader` и `SessionRevocationService` создают отдельные
+контексты на операцию. Также регистрируются
 `AddIdentityCore<User>` с политикой пароля и алфавитом username, роли и
 EF-хранилища, `AddHttpContextAccessor()`, `TimeProvider` через
 `TryAddSingleton(TimeProvider.System)`, реализации портов с необходимыми

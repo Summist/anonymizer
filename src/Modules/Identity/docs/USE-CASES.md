@@ -243,7 +243,7 @@ sequenceDiagram
 - Исходники: [SetupCommand.cs](../Identity/Application/Features/Setup/SetupCommand.cs),
   [SetupCommandHandler.cs](../Identity/Application/Features/Setup/SetupCommandHandler.cs),
   [SetupCommandValidator.cs](../Identity/Application/Features/Setup/SetupCommandValidator.cs),
-  [IInitialSetupService.cs](../Identity/Application/Abstractions/Services/IInitialSetupService.cs),
+  [IInitialSetupService.cs](../Identity/Application/Features/Setup/IInitialSetupService.cs),
   [InitialSetupService.cs](../Identity/Infrastructure/Setup/InitialSetupService.cs),
   [UserAccountWriter.cs](../Identity/Infrastructure/Registration/UserAccountWriter.cs),
   [UserProfileMapper.cs](../Identity/Application/Users/Profiles/UserProfileMapper.cs).
@@ -449,7 +449,7 @@ handler при роли `Admin` требует `Users.CreateAdmin`. Активн
 [CreateUserCommand.cs](../Identity/Application/Features/CreateUser/CreateUserCommand.cs)):
 `CreateUserCommand(string? email, string? username, string? password, string? firstName, string? lastName, UserRole role, string? patronymic = null)`.
 `role` — значение `UserRole.Admin` или `UserRole.User`; допустимость
-проверяет валидатор через `UserRoleExtensions.TryGetRoleName`.
+проверяет валидатор через `role.IsKnown()`.
 
 **Предусловия.**
 
@@ -634,7 +634,7 @@ sequenceDiagram
 
 | Поле | Правило | Сообщение |
 |---|---|---|
-| `role` | значение должно быть известно `UserRoleExtensions.TryGetRoleName` (только `Admin` или `User`; неизвестные и составные значения отклоняются) | «Укажите одну из ролей: Admin или User.» |
+| `role` | значение проверяется через `role.IsKnown()` (только `Admin` или `User`; неизвестные и составные значения отклоняются) | «Укажите одну из ролей: Admin или User.» |
 
 **Бизнес-отказы.** `CreateUserResult.Unauthenticated` — нет идентификатора
 вызывающего; `CreateUserResult.Forbidden` — нет условного `Users.CreateAdmin`
@@ -1045,7 +1045,7 @@ HTTP-слой должен логировать `ProfileUnavailable.Message` б�
   [GetCurrentUserQueryHandler.cs](../Identity/Application/Features/GetCurrentUser/GetCurrentUserQueryHandler.cs),
   [IUserProfileReader.cs](../Identity/Application/Abstractions/Persistence/IUserProfileReader.cs),
   [UserProfileReader.cs](../Identity/Infrastructure/Persistence/Repositories/UserProfileReader.cs),
-  [UserProfile.cs](../Identity/Application/Users/Profiles/UserProfile.cs),
+  [IUserProfileReader.cs](../Identity/Application/Abstractions/Persistence/IUserProfileReader.cs),
   [CurrentUser.cs](../Identity/Infrastructure/Authentication/CurrentUser.cs),
   [IdentityClaimTypes.cs](../Identity/Infrastructure/Authentication/IdentityClaimTypes.cs),
   [PermissionChecker.cs](../Identity/Infrastructure/Authorization/PermissionChecker.cs),
@@ -1075,19 +1075,24 @@ HTTP-слой должен логировать `ProfileUnavailable.Message` б�
 | `RevokeUserSessionCommand` | `UserId`, `SessionId` | Завершает выбранную сессию другого пользователя |
 | `RevokeUserSessionsCommand` | `UserId` | Завершает все сессии другого пользователя |
 | `GetMySessionsQuery` | — | Возвращает активные сессии владельца |
-| `GetUserSessionsQuery` | `UserId` | Возвращает активные сессии другого пользователя |
+| `GetUserSessionsQuery` | `UserId` | Возвращает активные сессии указанного пользователя (административный запрос) |
 
 Для команд внутренний результат равен `Result<Unit, OperationError>`, для запросов
-`Result<SessionDto[], OperationError>`. Наружная ошибка конвейера остаётся
+`Result<IReadOnlyList<SessionDto>, OperationError>`. Наружная ошибка конвейера остаётся
 `PipelineError`. Пустые идентификаторы отклоняет валидатор после авторизации.
 Несуществующий объект, несовпадение владельца, отозванная сессия инициатора
 и утрата прав дают одинаковый отказ `identity.session_unavailable`.
 
 1. Обработчик передаёт управление `ISessionReader` либо `ISessionRevocationService`.
-2. `SessionManagementService` получает один снимок вызывающего из `ICurrentUser`.
-   В отдельном контексте и транзакции блокирует строки пользователей по возрастанию
+   Для чтения явно передаётся идентификатор владельца: `GetMySessions` берёт его
+   из `ICurrentUser` с проверкой `TryGetNonEmpty`, а `GetUserSessions` получает из запроса. Для чтения чужих
+   сессий сервис проверяет `Sessions.ReadOthers`; внешний административный
+   запрос по-прежнему требует этого разрешения и для своего идентификатора.
+2. `SessionReader` или `SessionRevocationService` получает один снимок вызывающего из `ICurrentUser`.
+   В отдельном контексте, созданном через `IDbContextFactory<IdentityDbContext>`, и транзакции
+   `SessionAccessGuard` блокирует строки пользователей по возрастанию
    идентификаторов через `FOR UPDATE`. Проверяет активность инициатора, его назначение
-   и роль под `FOR SHARE`, актуальность его сессии и право на действие с чужими данными.
+   и роль под `FOR SHARE` (`TryGetSingleRole`), актуальность его сессии и право на действие с чужими данными.
 3. Для чтения сервис выбирает неотозванные, неистёкшие сессии владельца. Сначала
    идут недавно активные устройства. Токен и хеш в проекцию не входят.
 4. Для отзыва сервис ограничивает выборку владельцем и условием команды.
@@ -1121,7 +1126,9 @@ HTTP-слой должен логировать `ProfileUnavailable.Message` б�
    Пустые и пробельные значения отклоняются. Обработчик передаёт поля
    в `IChangePasswordService`.
 2. `ChangePasswordService` получает идентификаторы из `ICurrentUser`.
-   До начала транзакции сервис читает снимок без отслеживания, проверяет
+   Оба идентификатора должны быть непустыми (`TryGetNonEmpty`); иначе
+  возвращается отказ до обращения к базе. До начала транзакции сервис
+  читает снимок без отслеживания, проверяет
    текущий пароль через `IPasswordVerifier` и вычисляет новый хеш через
    `IPasswordHasher<User>`.
 3. В транзакции сервис читает владельца с `SELECT ... FOR UPDATE`,

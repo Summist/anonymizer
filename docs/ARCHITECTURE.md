@@ -311,7 +311,10 @@ HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CS
 - `Domain`: `User` и правила `EmailRules`, `UsernameRules`, `PersonNameRules`,
   `PasswordPolicy`; `Role`, `UserRole` и `UserRoleExtensions`
   (`TryGetRoleName` даёт каноническое имя `Admin`/`User`, `TryParseRoleName`
-  разбирает исходное имя из БД, оба без `Enum.ToString()`/`Enum.Parse()`);
+  разбирает исходное имя из БД, оба без `Enum.ToString()`/`Enum.Parse()`.
+  `IsKnown`, `TryGetKnownRole` и `TryGetSingleRole` проверяют известную роль
+  и единственность назначения; обязательные nullable GUID проверяются через
+  `BuildingBlocks.Extensions.GuidExtensions.TryGetNonEmpty`);
   `Session` (`Create`, `IsActiveAt`, `Revoke`); `IdentityErrorCodes`.
   Домен не зависит от FluentValidation, EF Core и HTTP; осознанное исключение —
   наследование `User`/`Role` от `IdentityUser`/`IdentityRole`.
@@ -329,19 +332,21 @@ HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CS
     используются, 4 зарезервированы) и `RolePermissions` (неизменяемая
     `FrozenDictionary`/`FrozenSet`, ordinal);
   - `Application/Abstractions/Persistence`: `IUserRepository`,
-    `ISessionRepository`, `IIdentityUnitOfWork`, `IUserProfileReader`;
-  - `Application/Abstractions/Services`: `IInitialSetupService` с
-    `InitialSetupResult`, `IUserRegistrationService` с
-    `SelfRegistrationResult` и `AdministrativeUserCreationResult`;
+    `ISessionRepository`, `ISessionReader`, `IIdentityUnitOfWork`, `IUserProfileReader` с `UserProfile`;
+  - `Application/Features/Setup`: `IInitialSetupService` с `InitialSetupResult`;
+  - `Application/Features/ChangePassword`: `IChangePasswordService`;
+  - `Application/Abstractions/Services`: `IUserRegistrationService` с
+    `SelfRegistrationResult` и `AdministrativeUserCreationResult`; `ISessionRevocationService`;
   - `Application/Sessions`: `SessionLifetime.Default` (12 часов) и
-    `SessionTokenFormat` (43 символа base64url, `IsValid`);
+    `SessionTokenFormat` (43 символа base64url, `IsValid`), `SessionDto`;
   - `Application/Users/Creation`: `UserAccountInput`,
     `UserCreationValidator<TCommand>`, `RegistrationConflict`,
     `RegistrationRoleUnavailable`;
-  - `Application/Users/Profiles`: `UserDto`, `UserProfile` (отдельный файл),
+  - `Application/Users/Profiles`: `UserDto`,
     `UserProfileMapper` и `UserProfileViolation`;
   - `Application/Features`: `Setup`, `Register`, `CreateUser`, `Login`,
-    `GetCurrentUser`; команды/запрос объявляют политики доступа атрибутами.
+    `GetCurrentUser`, `ChangePassword`, шесть команд отзыва и два запроса чтения сессий;
+    команды и запросы объявляют политики доступа атрибутами.
 - `Infrastructure` реализует порты Application и содержит EF Core, Identity
   Core и транзакции:
   - `Infrastructure/Authentication`: `CurrentUser` (`internal`, scoped) —
@@ -351,16 +356,17 @@ HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CS
     ClaimTypes.NameIdentifier`, `SessionId = "session_id"`, `Role =
     ClaimTypes.Role`). Возвращает `Role?` и `IsAuthenticated` (только при
     полном корректном контексте); без БД, setter-ов и кеша. Это единственное
-    место модуля, где используются `IHttpContextAccessor` и `ClaimsIdentity`;
+    место модуля, где читается `ClaimsIdentity`; `SessionIssuer` использует
+    `IHttpContextAccessor` только для IP-адреса и User-Agent;
     будущий `SessionAuthenticationHandler` также относится к этому слою и
     будет вызывать `ISessionValidator` и формировать claims, включая `Role`;
   - `Infrastructure/Authorization`: `PermissionChecker` (`internal`, scoped)
     — реализация `IPermissionChecker` поверх `ICurrentUser` и
     `RolePermissions`, без БД, `HttpContext`, `UserManager` и кеша;
   - `Infrastructure/Sessions`: `SessionIssuer`, `SessionValidator`,
-    `SessionTokenService`;
+    `SessionTokenService`, `SessionReader`, `SessionRevocationService`, `SessionAccessGuard`;
   - `Infrastructure/Passwords`: `PasswordVerifier`, `DummyPasswordHash`,
-    `DummyPasswordHashCache`;
+    `DummyPasswordHashCache`, `ChangePasswordService`;
   - `Infrastructure/Persistence`: `IdentityDbContext`, конфигурации,
     миграции, `Repositories/` (`SessionRepository`, `UserRepository`,
     `UserProfileReader`) и `IdentityUnitOfWork`;
@@ -375,7 +381,7 @@ HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CS
 | Порт | Контракт | Реализация и особенности |
 |---|---|---|
 | `ICurrentUser` | `Guid? UserId`, `Guid? SessionId`, `UserRole? Role`, `bool IsAuthenticated` | `CurrentUser` (`internal`, scoped): читает только основную аутентифицированную `ClaimsIdentity`; ровно один claim каждого типа (`NameIdentifier`, `session_id`, `ClaimTypes.Role`); отсутствие, дублирование, повреждённый GUID, `Guid.Empty`, неизвестная/неверная по регистру роль — `null`/`false`; без БД, cookie, setter-ов и кеша |
-| `IPasswordVerifier` | `Task<bool> VerifyAsync(User?, string, CancellationToken)` | `PasswordVerifier` (`internal`, scoped): `IPasswordHasher<User>` Identity + `DummyPasswordHashCache`; для неизвестного пользователя или пустого хеша — фиктивная проверка, всегда `false`; `Success`/`SuccessRehashNeeded` → `true`; хеш не перезаписывается |
+| `IPasswordVerifier` | `Task<bool> VerifyAsync(User?, string, CancellationToken)` | `PasswordVerifier` (`internal`, scoped): `IPasswordHasher<User>` Identity + `DummyPasswordHashCache`, `ChangePasswordService`; для неизвестного пользователя или пустого хеша — фиктивная проверка, всегда `false`; `Success`/`SuccessRehashNeeded` → `true`; хеш не перезаписывается |
 | `ISessionTokenService` | `string Issue()`, `string Hash(string)` | `SessionTokenService` (`internal`, singleton): 32 случайных байта CSPRNG в base64url; SHA-256 в нижнем регистре hex |
 | `ISessionIssuer` | `Task<SessionIssueResult> IssueAsync(User, CancellationToken)` | `SessionIssuer` (`internal`, scoped): `TimeProvider`, `SessionLifetime.Default`, `Session.Create`, локальная EF-транзакция, `FOR SHARE` по `security_stamp`, `ISessionRepository.AddAsync`, `IIdentityUnitOfWork.SaveChangesAsync`, `CommitAsync`; `Issued` возвращается только после фиксации |
 | `ISessionValidator` | `Task<Result<ValidatedSession, OperationError>> ValidateAsync(string?, CancellationToken)` | `SessionValidator` (`internal`, scoped): отмена, `SessionTokenFormat.IsValid`, хеш через `ISessionTokenService`, один EF LINQ-запрос `AsNoTracking` с `INNER JOIN users` и `LEFT JOIN user_roles/roles`; `Count == 1`, известное точное имя роли, `OwnerIsActive`, `Session.IsActiveAt(now)`; любой дефект — `IdentityErrorCodes.InvalidSession`; возвращает `UserId`, `SessionId`, `Role` |

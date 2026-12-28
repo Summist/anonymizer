@@ -1,9 +1,9 @@
 # Статус
 
 **Обновлено:** 2026-12-28
-**Ветка:** `feat/T-0013-identity-change-password` от `main`.
+**Ветка:** `refactor/identity-cleanup` от `main`.
 
-**T-0013. Смена собственного пароля — на ревью.**
+**T-0013. Смена собственного пароля — реализована и влита в main.**
 [ChangePassword](../src/Modules/Identity/docs/USE-CASES.md#changepassword)
 реализован через защищённый конвейер Identity. Пользователь подтверждает
 текущий пароль. Замена хеша и отзыв всех активных сессий фиксируются вместе.
@@ -57,6 +57,15 @@ HTTP-слой (эндпоинты, `SessionAuthenticationHandler`, cookie, CSRF,
 предложение `own_projects` не согласовано как замена.
 
 ## Что работает
+
+**Проверка рефакторинга Identity от 28.12.2026**
+
+Сборка решения: 0 ошибок, 0 предупреждений. Проверены 118 тестов
+BuildingBlocks, 654 модульных теста Identity и 50 интеграционных тестов
+Identity (управление сессиями, смена пароля, первичная настройка и персистентность).
+Это целевой прогон, а не новый полный прогон решения.
+Обновлены контракты чтения сессий, фабрика контекста, расположение портов,
+проверки GUID и системных ролей, оформление конструкторов и XML-комментариев.
 
 **Проверка T-0013 от 28.12.2026**
 
@@ -334,14 +343,15 @@ T-0010 сохранил оконный путь: строки длиннее 250
   (`FindByEmailAsync`, `GetRoleNamesAsync`), `ISessionRepository` (только
   `AddAsync` и `FindByIdAsync`), `IIdentityUnitOfWork` (только
   `SaveChangesAsync`), `IUserProfileReader` (`GetByIdAsync`).
-- `Application/Abstractions/Services`: `IInitialSetupService` и
-  `IUserRegistrationService` со своими union-результатами.
+- `Application/Features/Setup`: `IInitialSetupService` с union-результатом.
+- `Application/Features/ChangePassword`: `IChangePasswordService`.
+- `Application/Abstractions/Services`: `IUserRegistrationService` со своими union-результатами.
 - `Application/Sessions`: `SessionLifetime.Default` — 12 часов;
   `SessionTokenFormat` — 43 символа base64url без дополнения, `IsValid`.
 - `Application/Users/Creation`: `UserAccountInput`,
   `UserCreationValidator<TCommand>`, `RegistrationConflict`,
   `RegistrationRoleUnavailable`.
-- `Application/Users/Profiles`: `UserDto`, `UserProfile`,
+- `Application/Users/Profiles`: `UserDto`,
   `UserProfileMapper`, `UserProfileViolation`.
 - `Application/Features`: `Setup`, `Register`, `CreateUser`, `Login`,
   `GetCurrentUser`; обработчики остаются небольшими и возвращают только
@@ -369,7 +379,7 @@ T-0010 сохранил оконный путь: строки длиннее 250
 - `LoginCommandHandler` по-прежнему зависит от трёх портов:
   `IUserRepository`, `IPasswordVerifier`, `ISessionIssuer`; его логика не
   менялась. `GetCurrentUserQueryHandler` зависит от `ICurrentUser` и
-  `IUserProfileReader`; без `UserId` возвращает бизнес-`Unauthenticated`,
+  `IUserProfileReader` с `UserProfile`; без `UserId` возвращает бизнес-`Unauthenticated`,
   через стандартный конвейер неполный контекст раньше отклоняет
   `AuthorizationDecorator`.
 - `Register`, `CreateUser` и `Setup` используют общие правила

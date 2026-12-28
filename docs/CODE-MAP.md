@@ -35,6 +35,7 @@ src/
 │       │   ├── Adapters/                 CommandHandlerAdapter, QueryHandlerAdapter
 │       │   └── Decorators/               AuthorizationDecorator, ValidationDecorator
 │       ├── DependencyInjection/          PipelineServiceCollectionExtensions
+│       ├── Extensions/                   GuidExtensions
 │       └── Results/                      Result, OperationError, Unit, ValidationFailed,
 │                                         FieldError, ValidationFailedExtensions,
 │                                         PipelineError, Unauthenticated, Forbidden
@@ -50,10 +51,10 @@ src/
 │   │       ├── Domain/                   Categories, Errors, Findings, Text
 │   │       └── Infrastructure/           DependencyInjection/AddAnonymizationModule
 │   └── Identity/
-│       └── Identity/                     Anonymizer.Identity.csproj, README.md
-│           ├── docs/                     ARCHITECTURE.md, USE-CASES.md, AUTHENTICATION.md,
-│           │                             AUTHORIZATION.md, DATA-MODEL.md, CLASS-MAP.md,
-│           │                             TESTING.md
+│       ├── README.md
+│       ├── docs/                         ARCHITECTURE.md, USE-CASES.md, AUTHENTICATION.md,
+│       │                                 AUTHORIZATION.md, DATA-MODEL.md, CLASS-MAP.md, TESTING.md
+│       └── Identity/                     Anonymizer.Identity.csproj
 │           ├── Domain/
 │           │   ├── Users/                User
 │           │   │   └── Rules/           EmailRules, UsernameRules, PersonNameRules, PasswordPolicy
@@ -65,22 +66,26 @@ src/
 │           │   │   ├── Authentication/   ICurrentUser, IPasswordVerifier, ISessionTokenService,
 │           │   │   │                     ISessionIssuer (+ SessionIssueResult),
 │           │   │   │                     ISessionValidator (+ ValidatedSession)
-│           │   │   ├── Persistence/      IUserRepository, ISessionRepository,
-│           │   │   │                     IIdentityUnitOfWork, IUserProfileReader
-│           │   │   └── Services/         IInitialSetupService (+ результаты),
-│           │   │                         IUserRegistrationService (+ результаты)
+│           │   │   ├── Persistence/      IUserRepository, ISessionRepository, ISessionReader,
+│           │   │   │                     IIdentityUnitOfWork, IUserProfileReader (UserProfile)
+│           │   │   └── Services/         IUserRegistrationService (+ результаты), ISessionRevocationService
 │           │   ├── Authorization/        IdentityPermissions, RolePermissions
-│           │   ├── Sessions/             SessionLifetime, SessionTokenFormat
+│           │   ├── Sessions/             SessionLifetime, SessionTokenFormat, SessionDto
 │           │   ├── Users/
 │           │   │   ├── Creation/         UserAccountInput, UserCreationValidator`1,
 │           │   │   │                     RegistrationConflict, RegistrationRoleUnavailable
-│           │   │   └── Profiles/         UserDto, UserProfile, UserProfileMapper, UserProfileViolation
-│           │   └── Features/             Setup, Register, CreateUser, Login, GetCurrentUser
+│           │   │   └── Profiles/         UserDto, UserProfileMapper, UserProfileViolation
+│           │   └── Features/             Setup (+ IInitialSetupService и результаты),
+│           │                         ChangePassword (+ IChangePasswordService), Register,
+│           │                         CreateUser, Login, GetCurrentUser, GetMySessions, GetUserSessions,
+│           │                         Logout, LogoutAll, LogoutOtherSessions, RevokeSession,
+│           │                         RevokeUserSession, RevokeUserSessions
 │           └── Infrastructure/
 │               ├── Authentication/       CurrentUser, IdentityClaimTypes
 │               ├── Authorization/        PermissionChecker
-│               ├── Sessions/             SessionIssuer, SessionValidator, SessionTokenService
-│               ├── Passwords/            PasswordVerifier, DummyPasswordHash, DummyPasswordHashCache
+│               ├── Sessions/             SessionIssuer, SessionValidator, SessionTokenService,
+│               │                     SessionReader, SessionRevocationService, SessionAccessGuard
+│               ├── Passwords/            PasswordVerifier, DummyPasswordHash, DummyPasswordHashCache, ChangePasswordService
 │               ├── Persistence/          IdentityDbContext, IdentityDbContextFactory, конфигурации, миграции,
 │               │   │                     IdentityUnitOfWork
 │               │   └── Repositories/     UserRepository, UserProfileReader, SessionRepository
@@ -222,7 +227,7 @@ Anonymization; локальные `ScanTextResult`, `ValidationFailed` и `Field
 | Пользователи и доменные правила email/username/ФИО, парольная политика | `src/Modules/Identity/Identity/Domain/Users/`, `Domain/Users/Rules/` |
 | Роли и точное сопоставление имён `Admin`/`User` | `src/Modules/Identity/Identity/Domain/Roles/` |
 | Команды и запросы управления сессиями | [Карта типов модуля](../src/Modules/Identity/docs/CLASS-MAP.md#управление-сессиями) |
-| Проверка владельца, чтение и атомарный отзыв | `src/Modules/Identity/Identity/Infrastructure/Sessions/SessionManagementService.cs` |
+| Проверка владельца, чтение и атомарный отзыв | `src/Modules/Identity/Identity/Infrastructure/Sessions/SessionAccessGuard.cs`, `SessionReader.cs`, `SessionRevocationService.cs` |
 | Доменная сессия (`Create`, `IsActiveAt`, `Revoke`) | `src/Modules/Identity/Identity/Domain/Sessions/Session.cs` |
 | Коды ошибок Identity, включая `InvalidSession` | `src/Modules/Identity/Identity/Domain/Errors/IdentityErrorCodes.cs` |
 | Системные permissions Identity и неизменяемая карта ролей | `src/Modules/Identity/Identity/Application/Authorization/` |

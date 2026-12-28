@@ -543,7 +543,7 @@ xunit 2.9.3, Test SDK 18.13.0.
   назначению: `Application/Users/Creation` (`UserAccountInput`,
   `UserCreationValidator<TCommand>`, `RegistrationConflict`,
   `RegistrationRoleUnavailable`), `Application/Users/Profiles` (`UserDto`,
-  `UserProfile` в отдельном файле, `UserProfileMapper`,
+  `UserProfileMapper`,
   `UserProfileViolation`), `Application/Abstractions/Authentication`,
   `Application/Abstractions/Persistence`,
   `Application/Abstractions/Services` и `Application/Sessions`

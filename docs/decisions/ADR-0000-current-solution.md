@@ -533,15 +533,16 @@ extension-методов преобразования ошибок. `IJobQueue` 
     `CredentialsChanged`; `Issued.ToString()` не содержит токен),
     `ISessionValidator` (с `ValidatedSession(UserId, SessionId)`);
   - `Application/Abstractions/Persistence`: `IUserRepository`,
-    `ISessionRepository`, `IIdentityUnitOfWork`, `IUserProfileReader`;
-  - `Application/Abstractions/Services`: `IInitialSetupService`,
-    `IUserRegistrationService` с union-результатами;
+    `ISessionRepository`, `IIdentityUnitOfWork`, `IUserProfileReader` с `UserProfile`;
+  - `Application/Features/Setup`: `IInitialSetupService` с union-результатом;
+  - `Application/Features/ChangePassword`: `IChangePasswordService`;
+  - `Application/Abstractions/Services`: `IUserRegistrationService` с union-результатами;
   - `Application/Sessions`: `SessionLifetime.Default` (12 часов),
     `SessionTokenFormat` (43 символа base64url, `IsValid`);
   - `Application/Users/Creation`: `UserAccountInput`,
     `UserCreationValidator<TCommand>`, `RegistrationConflict`,
     `RegistrationRoleUnavailable`;
-  - `Application/Users/Profiles`: `UserDto`, `UserProfile`,
+  - `Application/Users/Profiles`: `UserDto`,
     `UserProfileMapper`, `UserProfileViolation`;
   - `Application/Features`: `Setup`, `Register`, `CreateUser`, `Login`,
     `GetCurrentUser`.
@@ -586,7 +587,7 @@ extension-методов преобразования ошибок. `IJobQueue` 
   сессию, не открывает транзакции, не сохраняет, не знает `TimeProvider`,
   срок жизни, валидацию и HTTP.
 - `GetCurrentUserQueryHandler` зависит от `ICurrentUser` и
-  `IUserProfileReader`; без `UserId` возвращает
+  `IUserProfileReader` с `UserProfile`; без `UserId` возвращает
   `GetCurrentUserResult.Unauthenticated` без обращения к БД.
 - `SessionIssueResult` — конкретный `public readonly union` порта
   `ISessionIssuer`. `ISessionValidator.ValidateAsync` возвращает штатный
@@ -679,7 +680,7 @@ extension-методов преобразования ошибок. `IJobQueue` 
 
 ### DI и активности
 
-- `AddIdentityModule`: `AddDbContext<IdentityDbContext>`, `AddIdentityCore<User>`
+- `AddIdentityModule`: `AddDbContextFactory<IdentityDbContext>` (singleton-фабрика и scoped-контекст), `AddIdentityCore<User>`
   с политикой пароля/username, `AddRoles<Role>()`,
   `AddEntityFrameworkStores<IdentityDbContext>()`,
   `TryAddSingleton(TimeProvider.System)`, `AddHttpContextAccessor()`.
