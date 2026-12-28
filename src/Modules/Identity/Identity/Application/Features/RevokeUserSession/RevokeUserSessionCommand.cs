@@ -5,7 +5,9 @@ using Anonymizer.Identity.Application.Authorization;
 
 namespace Anonymizer.Identity.Application.Features.RevokeUserSession;
 
-/// <summary>Завершает выбранную сессию другого пользователя.</summary>
+/// <summary>
+/// Завершает выбранную сессию другого пользователя.
+/// </summary>
 /// <param name="UserId">Идентификатор пользователя.</param>
 /// <param name="SessionId">Идентификатор сессии.</param>
 [RequirePermission(IdentityPermissions.Sessions.RevokeOthers)]

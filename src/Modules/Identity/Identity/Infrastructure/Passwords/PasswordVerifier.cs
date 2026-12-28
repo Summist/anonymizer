@@ -18,7 +18,14 @@ namespace Anonymizer.Identity.Infrastructure.Passwords;
 /// </remarks>
 internal sealed class PasswordVerifier : IPasswordVerifier
 {
+    /// <summary>
+    /// Хешер паролей ASP.NET Core Identity.
+    /// </summary>
     private readonly IPasswordHasher<User> _hasher;
+
+    /// <summary>
+    /// Общий кеш фиктивной пары для проверки отсутствующего пользователя.
+    /// </summary>
     private readonly DummyPasswordHashCache _cache;
 
     /// <summary>

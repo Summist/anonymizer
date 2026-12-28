@@ -17,6 +17,9 @@ public static class EmailRules
     /// </summary>
     public const int MaxLength = 320;
 
+    /// <summary>
+    /// Общий валидатор формата адреса электронной почты.
+    /// </summary>
     private static readonly EmailAddressAttribute _emailAddress = new();
 
     /// <summary>

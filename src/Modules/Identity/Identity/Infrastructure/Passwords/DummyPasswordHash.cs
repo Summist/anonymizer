@@ -15,7 +15,14 @@ namespace Anonymizer.Identity.Infrastructure.Passwords;
 /// </remarks>
 internal sealed class DummyPasswordHash
 {
+    /// <summary>
+    /// Синтетический адрес электронной почты фиктивной учётной записи.
+    /// </summary>
     private const string PlaceholderEmail = "password-placeholder@identity.invalid";
+
+    /// <summary>
+    /// Синтетическое имя пользователя фиктивной учётной записи.
+    /// </summary>
     private const string PlaceholderUsername = "password-placeholder";
 
     /// <summary>

@@ -18,8 +18,19 @@ namespace Anonymizer.Identity.Application.Authorization;
 /// </remarks>
 public static class RolePermissions
 {
+    /// <summary>
+    /// Общий пустой набор разрешений для неизвестной роли.
+    /// </summary>
     private static readonly FrozenSet<string> _empty = Array.Empty<string>().ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Неизменяемый набор всех известных разрешений модуля Identity.
+    /// </summary>
     private static readonly FrozenSet<string> _known = CreateKnownPermissions();
+
+    /// <summary>
+    /// Неизменяемое соответствие системных ролей и их разрешений.
+    /// </summary>
     private static readonly FrozenDictionary<UserRole, FrozenSet<string>> _byRole = CreateRoleMap();
 
     /// <summary>

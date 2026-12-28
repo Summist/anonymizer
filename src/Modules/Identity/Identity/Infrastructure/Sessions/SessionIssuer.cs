@@ -27,11 +27,34 @@ namespace Anonymizer.Identity.Infrastructure.Sessions;
 /// </remarks>
 internal sealed class SessionIssuer : ISessionIssuer
 {
+    /// <summary>
+    /// Контекст EF Core для транзакции выпуска сессии.
+    /// </summary>
     private readonly IdentityDbContext _context;
+
+    /// <summary>
+    /// Сервис выпуска токенов сессий и вычисления их хешей.
+    /// </summary>
     private readonly ISessionTokenService _tokens;
+
+    /// <summary>
+    /// Репозиторий для добавления новой серверной сессии.
+    /// </summary>
     private readonly ISessionRepository _sessions;
+
+    /// <summary>
+    /// Единица работы для сохранения подготовленных изменений.
+    /// </summary>
     private readonly IIdentityUnitOfWork _unitOfWork;
-    private readonly TimeProvider _clock;
+
+    /// <summary>
+    /// Источник текущего момента времени для определения срока жизни сессии.
+    /// </summary>
+    private readonly TimeProvider _timeProvider;
+
+    /// <summary>
+    /// Источник HTTP-контекста для получения сведений о подключении.
+    /// </summary>
     private readonly IHttpContextAccessor _http;
 
     /// <summary>
@@ -42,14 +65,14 @@ internal sealed class SessionIssuer : ISessionIssuer
     /// <param name="sessions">Репозиторий, подготавливающий новую сессию в контексте.</param>
     /// <param name="unitOfWork">Единица работы для сохранения подготовленной сессии.</param>
     /// <param name="http">Источник сведений о подключении при входе через веб-приложение.</param>
-    /// <param name="clock">Источник текущего момента времени для срока жизни сессии.</param>
+    /// <param name="timeProvider">Источник текущего момента времени для срока жизни сессии.</param>
     /// <exception cref="ArgumentNullException">Хотя бы одна зависимость равна <see langword="null"/>.</exception>
     public SessionIssuer(
         IdentityDbContext context,
         ISessionTokenService tokens,
         ISessionRepository sessions,
         IIdentityUnitOfWork unitOfWork,
-        TimeProvider clock,
+        TimeProvider timeProvider,
         IHttpContextAccessor http)
     {
         // Проверяем зависимости до сохранения, чтобы ошибка конфигурации была явной.
@@ -57,15 +80,16 @@ internal sealed class SessionIssuer : ISessionIssuer
         ArgumentNullException.ThrowIfNull(tokens);
         ArgumentNullException.ThrowIfNull(sessions);
         ArgumentNullException.ThrowIfNull(unitOfWork);
-        ArgumentNullException.ThrowIfNull(clock);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        ArgumentNullException.ThrowIfNull(http);
 
         // Сохраняем инфраструктурные порты: транзакция и проверка отметки принадлежат этому компоненту.
         _context = context;
         _tokens = tokens;
         _sessions = sessions;
         _unitOfWork = unitOfWork;
-        _clock = clock;
-        _http = http ?? throw new ArgumentNullException(nameof(http));
+        _timeProvider = timeProvider;
+        _http = http;
     }
 
     /// <inheritdoc />
@@ -83,7 +107,7 @@ internal sealed class SessionIssuer : ISessionIssuer
         }
 
         // Получаем единый момент времени один раз: от него зависят и создание, и абсолютный срок истечения.
-        DateTimeOffset createdAtUtc = _clock.GetUtcNow();
+        DateTimeOffset createdAtUtc = _timeProvider.GetUtcNow();
 
         // Выпускаем сырой токен и сохраняем в БД только его хеш.
         string rawToken = _tokens.Issue();

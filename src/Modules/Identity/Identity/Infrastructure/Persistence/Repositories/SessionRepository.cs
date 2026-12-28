@@ -16,6 +16,9 @@ namespace Anonymizer.Identity.Infrastructure.Persistence.Repositories;
 /// </remarks>
 internal sealed class SessionRepository : ISessionRepository
 {
+    /// <summary>
+    /// Контекст EF Core для чтения и добавления серверных сессий.
+    /// </summary>
     private readonly IdentityDbContext _context;
 
     /// <summary>

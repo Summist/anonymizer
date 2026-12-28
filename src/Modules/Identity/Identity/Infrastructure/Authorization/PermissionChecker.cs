@@ -18,6 +18,9 @@ namespace Anonymizer.Identity.Infrastructure.Authorization;
 /// </remarks>
 internal sealed class PermissionChecker : IPermissionChecker
 {
+    /// <summary>
+    /// Источник доверенных данных текущего пользователя.
+    /// </summary>
     private readonly ICurrentUser _currentUser;
 
     /// <summary>

@@ -80,10 +80,14 @@ public static class IdentityPermissions
     /// </remarks>
     public static class Sessions
     {
-        /// <summary>Просмотр активных сессий других пользователей.</summary>
+        /// <summary>
+        /// Просмотр активных сессий других пользователей.
+        /// </summary>
         public const string ReadOthers = "identity.sessions.read-others";
 
-        /// <summary>Отзыв одной или всех сессий других пользователей.</summary>
+        /// <summary>
+        /// Отзыв одной или всех сессий других пользователей.
+        /// </summary>
         public const string RevokeOthers = "identity.sessions.revoke-others";
     }
 }
