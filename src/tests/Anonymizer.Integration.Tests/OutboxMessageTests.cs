@@ -62,6 +62,38 @@ public sealed class OutboxMessageTests
     }
 
     /// <summary>
+    /// Длина имени события ограничена числом символов в колонке хранилища.
+    /// </summary>
+    [Fact]
+    public void Create_WithLongEventType_ChecksStorageLimit()
+    {
+        // Последний символ занимает две кодовые единицы, но одно место в колонке.
+        string name = new string('a', 199) + "\U00010400";
+        var id = Guid.CreateVersion7();
+        Assert.Equal(name, OutboxMessage.Create(id, name, "{}", DateTimeOffset.UnixEpoch).EventType);
+        Assert.Throws<ArgumentOutOfRangeException>(() => OutboxMessage.Create(id, name + "a", "{}", DateTimeOffset.UnixEpoch));
+    }
+
+    /// <summary>
+    /// Непомещающийся в хранилище код ошибки отклоняется до изменения сообщения.
+    /// </summary>
+    [Fact]
+    public void RegisterFailure_WithLongErrorCode_PreservesAttempt()
+    {
+        // После отклонения недопустимого кода допустимо зафиксировать ровно одну попытку.
+        var message = OutboxMessage.Create(Guid.CreateVersion7(), "test.event.v1", "{}", DateTimeOffset.UnixEpoch);
+        string code = new('a', 200);
+        Assert.Throws<ArgumentOutOfRangeException>(() => message.RegisterFailure(code + "a", DateTimeOffset.UnixEpoch, null));
+        Assert.Equal(0, message.AttemptCount);
+        Assert.Null(message.LastErrorCode);
+        Assert.Null(message.FailedAtUtc);
+
+        message.RegisterFailure(code, DateTimeOffset.UnixEpoch, null);
+        Assert.Equal(1, message.AttemptCount);
+        Assert.Equal(code, message.LastErrorCode);
+    }
+
+    /// <summary>
     /// Время сохраняется в UTC независимо от исходного смещения.
     /// </summary>
     [Fact]

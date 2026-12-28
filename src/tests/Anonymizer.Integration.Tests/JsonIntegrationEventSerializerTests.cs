@@ -103,6 +103,22 @@ public sealed class JsonIntegrationEventSerializerTests
     }
 
     /// <summary>
+    /// Реестр принимает имя длиной до двухсот символов включительно.
+    /// </summary>
+    [Fact]
+    public void Constructor_WithEventNameAtStorageLimit_RejectsOnlyLongerName()
+    {
+        // Проверяем границы при запуске, до первой бизнес-транзакции.
+        string name = new('a', 200);
+        var registry = new Dictionary<string, Type> { [name] = typeof(TestEvent) };
+        var serializer = new JsonIntegrationEventSerializer(registry);
+        Assert.Equal(name, serializer.Serialize(new TestEvent(Guid.CreateVersion7(), DateTimeOffset.UnixEpoch, "sample")).EventType);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => new JsonIntegrationEventSerializer(
+            new Dictionary<string, Type> { [name + "a"] = typeof(TestEvent) }));
+    }
+
+    /// <summary>
     /// Изменение переданной карты после создания не меняет реестр.
     /// </summary>
     [Fact]
