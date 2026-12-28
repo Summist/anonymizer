@@ -9,7 +9,14 @@ namespace Anonymizer.Identity.Infrastructure.Passwords;
 /// </summary>
 internal sealed class DummyPasswordHashCache
 {
+    /// <summary>
+    /// Блокировка однократной инициализации фиктивной пары.
+    /// </summary>
     private readonly Lock _gate = new();
+
+    /// <summary>
+    /// Кешируемая пара фиктивного пользователя и хеша пароля.
+    /// </summary>
     private DummyPasswordHash? _pair;
 
     /// <summary>

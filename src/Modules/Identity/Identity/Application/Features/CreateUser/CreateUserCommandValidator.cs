@@ -22,7 +22,7 @@ public sealed class CreateUserCommandValidator : UserCreationValidator<CreateUse
     {
         // Роль обязана принадлежать фиксированному доменному набору; неизвестные и составные значения не подменяем.
         RuleFor(command => command.Role)
-            .Must(role => UserRoleExtensions.TryGetRoleName(role, out _))
+            .Must(role => role.IsKnown())
             .WithMessage("Укажите одну из ролей: Admin или User.");
     }
 }

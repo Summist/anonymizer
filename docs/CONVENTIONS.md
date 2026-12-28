@@ -72,10 +72,22 @@
   `AuthorizationPolicyResolver.cs`). Общие кейсы `RegistrationConflict` и
   `RegistrationRoleUnavailable` для union регистрации — отдельные
   `sealed record` в `Application/Users/Creation` модуля `Identity`; `UserDto`,
-  `UserProfile`, `UserProfileMapper` и `UserProfileViolation` лежат в
-  `Application/Users/Profiles`, а `IUserProfileReader` — в
+  `UserProfileMapper` и `UserProfileViolation` лежат в
+  `Application/Users/Profiles`, а `IUserProfileReader` вместе с `UserProfile` — в
   `Application/Abstractions/Persistence`. Каталога `Application/Common` в
   модуле нет: общие компоненты сгруппированы по назначению.
+- В Identity внедряемые зависимости сохраняются в приватных `readonly`-полях;
+  используется обычный конструктор с `ArgumentNullException.ThrowIfNull` для
+  обязательных зависимостей. Каждое поле имеет трёхстрочный `summary` и
+  отделено от соседних полей пустой строкой. XML-теги `<summary>` размещаются
+  на отдельных строках, в том числе у коротких описаний.
+- Контракты, нужные только одной фиче, располагаются рядом с ней
+  (например, `Features/Setup/IInitialSetupService.cs` и
+  `Features/ChangePassword/IChangePasswordService.cs`); общие контракты
+  остаются в `Application/Abstractions`.
+- Общие проверки обязательных nullable Guid используют `TryGetNonEmpty`
+  из `BuildingBlocks/Extensions`. Не заменять им проверки присутствия
+  необязательных идентификаторов, если null означает отдельный сценарий.
 - Предпочитать `sealed`, если наследование не предусмотрено.
 - Предпочитать неизменяемые типы для состояния домена.
 - Использовать `CancellationToken` для любой операции, которая может занять

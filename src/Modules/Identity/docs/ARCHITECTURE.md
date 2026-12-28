@@ -61,11 +61,22 @@ flowchart BT
 
 - **`Application` не знает EF Core, SQL и HTTP.** Для сохранения и чтения
   используются порты `IUserRepository`, `IUserProfileReader`,
-  `ISessionRepository`, `IIdentityUnitOfWork`, `IInitialSetupService`,
+  `ISessionRepository`, `ISessionReader`, `ISessionRevocationService`, `IIdentityUnitOfWork`, `IInitialSetupService`,
   `IUserRegistrationService`, `IChangePasswordService`, `IPasswordVerifier`, `ISessionIssuer`,
   `ISessionValidator`, `ISessionTokenService`, `ICurrentUser`; использует
   общие контракты `BuildingBlocks.Authorization` (`IPermissionChecker`,
   атрибуты доступа), но не ASP.NET Core HTTP.
+- **Порты конкретной фичи** (`IInitialSetupService`, `IChangePasswordService`) лежат
+  в её папке. Общие порты регистрации и отзыва остаются в `Abstractions/Services`,
+  а `UserProfile` объявлен рядом с `IUserProfileReader` в одном файле.
+- **Общий контекст и отдельные операции.** `AddDbContextFactory<IdentityDbContext>`
+  регистрирует singleton-фабрику и scoped-контекст для репозиториев и Identity Core.
+  `SessionReader` и `SessionRevocationService` создают отдельные контексты
+  через фабрику и владеют их транзакциями.
+- **Проверки идентификаторов и ролей.** `TryGetNonEmpty` отклоняет null и
+  `Guid.Empty` для обязательного GUID. `UserRoleExtensions.TryGetKnownRole`
+  отклоняет отсутствие или неизвестную роль; `TryGetSingleRole` требует
+  ровно одно каноническое имя роли из БД.
 - **`Infrastructure/Authentication` — единственное место, где читается
   `HttpContext.User` и `ClaimsPrincipal`.** Это делает внутренний адаптер
   `CurrentUser` через `IHttpContextAccessor`. `IdentityClaimTypes` хранит
@@ -74,7 +85,8 @@ flowchart BT
   `IsAuthenticated`; `Infrastructure/Authorization` (`PermissionChecker`) не
   обращается к `HttpContext` и БД. `AddHttpContextAccessor()` вызывается в
   `Infrastructure/DependencyInjection`, но сам доступ к `HttpContext` из
-  прикладного кода и других инфраструктурных компонентов не выполняется.
+  прикладного кода не выполняется. `SessionIssuer` отдельно использует
+  accessor для IP-адреса подключения и User-Agent при выдаче сессии.
 - **Доменные правила не дублируются в валидаторах.** В каталоге `Domain/Users/Rules/` расположены `EmailRules`,
   `UsernameRules`, `PersonNameRules` и `PasswordPolicy`. Они используются и
   доменом, и FluentValidation-валидаторами; `UsernameRules` и
@@ -122,7 +134,7 @@ flowchart TB
     subgraph Infrastructure["Infrastructure — реализовано"]
         DI["AddIdentityModule"]
         REG["InitialSetupService,<br/>UserRegistrationService,<br/>UserAccountWriter"]
-        SESS["SessionIssuer, SessionValidator,<br/>SessionTokenService, SessionManagementService"]
+        SESS["SessionIssuer, SessionValidator,<br/>SessionTokenService, SessionReader,<br/>SessionRevocationService, SessionAccessGuard"]
         CHANGE["ChangePasswordService"]
         PWD["PasswordVerifier,<br/>DummyPasswordHash,<br/>DummyPasswordHashCache"]
         REPOS["UserRepository, UserProfileReader,<br/>SessionRepository, IdentityUnitOfWork"]
@@ -204,8 +216,8 @@ flowchart TB
 | `RevokeSession` | команда | `[RequireAuthentication]` | `RevokeSessionCommandHandler` | `IPipeline<RevokeSessionCommand, Result<Result<Unit, OperationError>, PipelineError>>` | `RevokeSessionCommandValidator` |
 | `RevokeUserSession` | команда | `[RequirePermission(IdentityPermissions.Sessions.RevokeOthers)]` | `RevokeUserSessionCommandHandler` | `IPipeline<RevokeUserSessionCommand, Result<Result<Unit, OperationError>, PipelineError>>` | `RevokeUserSessionCommandValidator` |
 | `RevokeUserSessions` | команда | `[RequirePermission(IdentityPermissions.Sessions.RevokeOthers)]` | `RevokeUserSessionsCommandHandler` | `IPipeline<RevokeUserSessionsCommand, Result<Result<Unit, OperationError>, PipelineError>>` | `RevokeUserSessionsCommandValidator` |
-| `GetMySessions` | запрос | `[RequireAuthentication]` | `GetMySessionsQueryHandler` | `IPipeline<GetMySessionsQuery, Result<Result<SessionDto[], OperationError>, PipelineError>>` | нет |
-| `GetUserSessions` | запрос | `[RequirePermission(IdentityPermissions.Sessions.ReadOthers)]` | `GetUserSessionsQueryHandler` | `IPipeline<GetUserSessionsQuery, Result<Result<SessionDto[], OperationError>, PipelineError>>` | `GetUserSessionsQueryValidator` |
+| `GetMySessions` | запрос | `[RequireAuthentication]` | `GetMySessionsQueryHandler` | `IPipeline<GetMySessionsQuery, Result<Result<IReadOnlyList<SessionDto>, OperationError>, PipelineError>>` | нет |
+| `GetUserSessions` | запрос | `[RequirePermission(IdentityPermissions.Sessions.ReadOthers)]` | `GetUserSessionsQueryHandler` | `IPipeline<GetUserSessionsQuery, Result<Result<IReadOnlyList<SessionDto>, OperationError>, PipelineError>>` | `GetUserSessionsQueryValidator` |
 
 Команды `Setup`, `Register`, `CreateUser` записывают пользователя и роль,
 `Login` проверяет учётные данные и создаёт серверную сессию (то есть имеет
@@ -369,7 +381,7 @@ return result switch
 | `IUserProfileReader` | `GetByIdAsync` | одна `AsNoTracking`-проекция пользователя и его ролей в `UserProfile`; без `PasswordHash`, `SecurityStamp` и других служебных полей Identity | `GetCurrentUserQueryHandler` |
 | `ISessionRepository` | `AddAsync` | проверяет аргумент и отмену, добавляет `Session` в `ChangeTracker` (`EntityState.Added`) и не вызывает `SaveChanges` | `SessionIssuer` |
 | `ISessionRepository` | `FindByIdAsync` | загружает отслеживаемую `Session` (`Unchanged`) для последующего доменного изменения и сохранения через `IIdentityUnitOfWork`; `null`, если строки нет | пока только тесты; задел для будущих отзыва/выхода |
-| `IIdentityUnitOfWork` | `SaveChangesAsync` | тонкая обёртка над `IdentityDbContext.SaveChangesAsync`; только сохранение, без бизнес-методов, `BeginTransaction`, `Commit`, `Rollback` | `SessionIssuer`, `ChangePasswordService`, `SessionManagementService` |
+| `IIdentityUnitOfWork` | `SaveChangesAsync` | тонкая обёртка над `IdentityDbContext.SaveChangesAsync`; только сохранение, без бизнес-методов, `BeginTransaction`, `Commit`, `Rollback` | `SessionIssuer`, `ChangePasswordService`, `SessionRevocationService` |
 
 Правила:
 
@@ -395,7 +407,7 @@ return result switch
 ```mermaid
 sequenceDiagram
     participant H as Обработчик
-    participant S as SessionManagementService
+    participant S as SessionRevocationService
     participant DB as PostgreSQL
     participant D as Session
     H->>S: Завершить сессии
@@ -429,7 +441,7 @@ sequenceDiagram
 | `ChangePassword` | `ChangePasswordService.ChangeAsync` | Проверка и хеширование до транзакции. Блокировки владельца и роли, повторная проверка версии и сессии, обновление пользователя и отзыв сессий | После сохранения обеих таблиц | При выходе до фиксации транзакция откатывается, отдельный контекст освобождается |
 | `Login` | `SessionIssuer.IssueAsync` | проверка пароля **до** открытия транзакции; токен, хеш и `Session.Create` — тоже до транзакции; затем `BEGIN`; `SELECT security_stamp ... WHERE id = @id AND is_active FOR SHARE`; сравнение со снимком `user.SecurityStamp`; `AddAsync`; `SaveChangesAsync` | только после `SaveChangesAsync` и успешного `CommitAsync`; `SessionIssueResult.Issued` наружу возвращается после commit | при отказе/отмене/сбое до commit транзакция откатывается; `finally` при `!committed` вызывает `DetachPreparedSession(session)` и отсоединяет только эту сессию (`EntityState.Detached`), не вызывая `ChangeTracker.Clear()`; `CredentialsChanged` возвращается до `AddAsync` |
 | `GetCurrentUser` | нет | только `AsNoTracking`-чтение | — | — |
-| Управление сессиями | `SessionManagementService` | `FOR UPDATE` пользователей, `FOR SHARE` ролей, проверка сессии | после чтения либо сохранения отзыва | освобождение контекста операции |
+| Управление сессиями | `SessionReader`, `SessionRevocationService` через `SessionAccessGuard` | `FOR UPDATE` пользователей, `FOR SHARE` ролей, проверка сессии | после чтения либо сохранения отзыва | освобождение контекста операции |
 
 Подробный разбор блокировок, ограничений и семантики отката — в
 [DATA-MODEL.md](DATA-MODEL.md#транзакционные-гарантии). Конкурентная
@@ -501,7 +513,7 @@ sequenceDiagram
 | `UserAccountWriter` (`internal`) | Infrastructure | общая запись пользователя, хеширование через `UserManager`, проверка и назначение роли | нет, работает в транзакции вызывающего |
 | `ISessionIssuer` / `SessionIssuer` (`internal`) | Application / Infrastructure | выпуск и атомарное сохранение серверной сессии с проверкой `SecurityStamp` | да |
 | `ISessionValidator` / `SessionValidator` (`internal`) | Application / Infrastructure | проверка токена сессии по актуальному состоянию БД | чтение и условное обновление активности |
-| `ISessionReader`, `ISessionRevocationService` / `SessionManagementService` | Application / Infrastructure | просмотр и отзыв сессий | да |
+| `ISessionReader`, `ISessionRevocationService` / `SessionReader`, `SessionRevocationService` | Application / Infrastructure | просмотр и отзыв сессий | да |
 | `IPermissionChecker` / `PermissionChecker` (`internal`) | BuildingBlocks.Authorization / Infrastructure | проверка полного доверенного контекста и системных разрешений по `RolePermissions` | нет, только чтение `ICurrentUser` |
 | `ISessionTokenService` / `SessionTokenService` (`internal`) | Application / Infrastructure | генерация токена и SHA-256 хеша | нет |
 | `IChangePasswordService` / `ChangePasswordService` | Application / Infrastructure | смена собственного пароля и отзыв всех активных сессий | да |
@@ -561,5 +573,4 @@ sequenceDiagram
 | Публичный `Result<TResult, ValidationFailed>` и «операции без `Result`» для `GetCurrentUser` | Заменены единым внешним `Result<TResult, PipelineError>` для всех четырнадцати сценариев; `GetCurrentUser` по-прежнему без `ValidationDecorator`, но проходит `AuthorizationDecorator` и `QueryHandlerAdapter`. |
 
 `IUserProfileReader` перенесён из каталога функции `GetCurrentUser` в
-`Application/Abstractions/Persistence`, а `UserProfile` вынесен в отдельный
-файл `Application/Users/Profiles/UserProfile.cs`.
+`Application/Abstractions/Persistence`, а `UserProfile` объявлен в том же файле `Application/Abstractions/Persistence/IUserProfileReader.cs`.

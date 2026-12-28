@@ -1,4 +1,5 @@
 using Anonymizer.BuildingBlocks.CQRS;
+using Anonymizer.BuildingBlocks.Extensions;
 using Anonymizer.Identity.Application.Abstractions.Authentication;
 using Anonymizer.Identity.Application.Abstractions.Persistence;
 using Anonymizer.Identity.Application.Users.Profiles;
@@ -17,7 +18,14 @@ namespace Anonymizer.Identity.Application.Features.GetCurrentUser;
 /// </remarks>
 public sealed class GetCurrentUserQueryHandler : IQueryHandler<GetCurrentUserQuery, GetCurrentUserResult>
 {
+    /// <summary>
+    /// Источник доверенных данных текущего пользователя.
+    /// </summary>
     private readonly ICurrentUser _currentUser;
+
+    /// <summary>
+    /// Порт чтения профиля пользователя и его ролей.
+    /// </summary>
     private readonly IUserProfileReader _profiles;
 
     /// <summary>
@@ -67,7 +75,7 @@ public sealed class GetCurrentUserQueryHandler : IQueryHandler<GetCurrentUserQue
         cancellationToken.ThrowIfCancellationRequested();
 
         // Без аутентифицированного пользователя не обращаемся к БД и возвращаем ожидаемый исход.
-        if (_currentUser.UserId is not Guid userId)
+        if (!_currentUser.UserId.TryGetNonEmpty(out Guid userId))
         {
             return new GetCurrentUserResult.Unauthenticated();
         }

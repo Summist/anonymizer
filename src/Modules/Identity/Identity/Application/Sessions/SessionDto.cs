@@ -1,6 +1,8 @@
 namespace Anonymizer.Identity.Application.Sessions;
 
-/// <summary>Данные для выбора устройства без токена и его хеша.</summary>
+/// <summary>
+/// Данные для выбора устройства без токена и его хеша.
+/// </summary>
 /// <param name="SessionId">Идентификатор сессии.</param>
 /// <param name="IsCurrent">Признак текущей сессии вызывающего.</param>
 /// <param name="CreatedAtUtc">Время входа.</param>
@@ -17,7 +19,9 @@ public sealed record SessionDto(
     string? IpAddress,
     string? UserAgent)
 {
-    /// <summary>Исключает сведения об устройстве из строкового представления.</summary>
+    /// <summary>
+    /// Исключает сведения об устройстве из строкового представления.
+    /// </summary>
     public override string ToString()
     {
         // Автоматическое представление записи раскрыло бы персональные данные.

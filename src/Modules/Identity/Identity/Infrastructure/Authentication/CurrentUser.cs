@@ -20,6 +20,9 @@ namespace Anonymizer.Identity.Infrastructure.Authentication;
 /// </remarks>
 internal sealed class CurrentUser : ICurrentUser
 {
+    /// <summary>
+    /// Источник HTTP-контекста текущего запроса.
+    /// </summary>
     private readonly IHttpContextAccessor _httpContextAccessor;
 
     /// <summary>
@@ -81,7 +84,7 @@ internal sealed class CurrentUser : ICurrentUser
             return new CurrentUserSnapshot(
                 ParseIdentifier(userId),
                 ParseIdentifier(sessionId),
-                UserRoleExtensions.TryParseRoleName(role, out UserRole parsed) ? parsed : null);
+                role.TryParseRoleName(out UserRole parsed) ? parsed : null);
         }
     }
 

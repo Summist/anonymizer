@@ -12,6 +12,9 @@ namespace Anonymizer.Identity.Infrastructure.Persistence;
 /// </remarks>
 internal sealed class IdentityUnitOfWork : IIdentityUnitOfWork
 {
+    /// <summary>
+    /// Контекст EF Core с накопленными изменениями для сохранения.
+    /// </summary>
     private readonly IdentityDbContext _context;
 
     /// <summary>

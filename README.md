@@ -149,7 +149,7 @@ flowchart LR
 хост не подключает `AddAnonymizationModule`.
 [BuildingBlocks](src/BuildingBlocks/README.md) предоставляет контракты команд
 и запросов, общие результаты и конвейер авторизации и валидации. Через него
-проходят пять операций Identity и `ScanText`; для `ScanText` потребитель
+проходят четырнадцать операций Identity и `ScanText`; для `ScanText` потребитель
 отдельно регистрирует детекторы и `IPermissionChecker`. Подробности —
 [ADR-0006](docs/decisions/ADR-0006-anonymization-application-pipeline.md) и
 [документация Anonymization](src/Modules/Anonymization/Anonymization/docs/ARCHITECTURE.md).

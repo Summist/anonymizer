@@ -58,8 +58,8 @@ public static class IdentityServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
 
-        // Контекст scoped: в одном запросе UserManager и репозитории используют один экземпляр.
-        services.AddDbContext<IdentityDbContext>(options =>
+        // Фабрика создаёт независимые контексты операций, а обычный контекст остаётся scoped для Identity и репозиториев.
+        services.AddDbContextFactory<IdentityDbContext>(options =>
             options.UseNpgsql(
                 connectionString,
                 npgsql => npgsql.MigrationsHistoryTable("__EFMigrationsHistory", "identity")));
@@ -133,8 +133,8 @@ public static class IdentityServiceCollectionExtensions
             GetCurrentUserQuery, GetCurrentUserResult, GetCurrentUserQueryHandler>();
 
         // Обе группы операций используют одинаковую проверку владельца и актуальной сессии.
-        services.AddScoped<ISessionReader, SessionManagementService>();
-        services.AddScoped<ISessionRevocationService, SessionManagementService>();
+        services.AddScoped<ISessionReader, SessionReader>();
+        services.AddScoped<ISessionRevocationService, SessionRevocationService>();
         services.AddCommandPipeline<
             LogoutCommand, Result<Unit, OperationError>, LogoutCommandHandler>();
         services.AddCommandPipeline<
@@ -148,9 +148,9 @@ public static class IdentityServiceCollectionExtensions
         services.AddValidatedCommandPipeline<
             RevokeUserSessionsCommand, Result<Unit, OperationError>, RevokeUserSessionsCommandHandler, RevokeUserSessionsCommandValidator>();
         services.AddQueryPipeline<
-            GetMySessionsQuery, Result<SessionDto[], OperationError>, GetMySessionsQueryHandler>();
+            GetMySessionsQuery, Result<IReadOnlyList<SessionDto>, OperationError>, GetMySessionsQueryHandler>();
         services.AddValidatedQueryPipeline<
-            GetUserSessionsQuery, Result<SessionDto[], OperationError>, GetUserSessionsQueryHandler, GetUserSessionsQueryValidator>();
+            GetUserSessionsQuery, Result<IReadOnlyList<SessionDto>, OperationError>, GetUserSessionsQueryHandler, GetUserSessionsQueryValidator>();
 
         // Возвращаем коллекцию для цепочки дальнейших регистраций в хосте.
         return services;

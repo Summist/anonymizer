@@ -1,4 +1,5 @@
 using Anonymizer.Identity.Application.Features.GetCurrentUser;
+using Anonymizer.Identity.Application.Abstractions.Persistence;
 using Anonymizer.Identity.Application.Users.Profiles;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Tests.Application.Fakes;
@@ -80,11 +81,13 @@ public sealed class GetCurrentUserQueryHandlerTests
     /// <summary>
     /// Проверяет, что без аутентифицированного пользователя возвращается Unauthenticated без обращения к БД.
     /// </summary>
-    [Fact]
-    public async Task HandleAsync_NoCurrentUser_ReturnsUnauthenticatedWithoutReadingProfile()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HandleAsync_NoCurrentUser_ReturnsUnauthenticatedWithoutReadingProfile(bool emptyId)
     {
         // Оставляем идентификатор пользователя пустым, но задаём профиль, чтобы проверить отсутствие вызова.
-        var currentUser = new FakeCurrentUser();
+        var currentUser = new FakeCurrentUser { UserId = emptyId ? Guid.Empty : null };
         var reader = new FakeUserProfileReader { Profile = CreateProfile() };
         var handler = new GetCurrentUserQueryHandler(currentUser, reader);
 

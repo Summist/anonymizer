@@ -4,12 +4,32 @@ using Anonymizer.Identity.Application.Abstractions.Services;
 
 namespace Anonymizer.Identity.Application.Features.LogoutAll;
 
-/// <summary>Завершает все свои сессии через порт модуля.</summary>
-/// <param name="sessions">Операции с сессиями.</param>
-internal sealed class LogoutAllCommandHandler(ISessionRevocationService sessions)
+/// <summary>
+/// Завершает все свои сессии через порт модуля.
+/// </summary>
+internal sealed class LogoutAllCommandHandler
     : ICommandHandler<LogoutAllCommand, Result<Unit, OperationError>>
 {
-    /// <summary>Завершает все свои сессии.</summary>
+    /// <summary>
+    /// Порт отзыва серверных сессий.
+    /// </summary>
+    private readonly ISessionRevocationService _sessions;
+
+    /// <summary>
+    /// Создаёт обработчик завершения всех собственных сессий.
+    /// </summary>
+    /// <param name="sessions">Порт отзыва серверных сессий.</param>
+    /// <exception cref="ArgumentNullException">Хотя бы одна зависимость равна <see langword="null"/>.</exception>
+    public LogoutAllCommandHandler(ISessionRevocationService sessions)
+    {
+        ArgumentNullException.ThrowIfNull(sessions);
+
+        _sessions = sessions;
+    }
+
+    /// <summary>
+    /// Завершает все свои сессии.
+    /// </summary>
     /// <param name="request">Входные данные сценария.</param>
     /// <param name="cancellationToken">Отмена операции.</param>
     /// <returns>Результат операции или безопасный отказ.</returns>
@@ -17,6 +37,6 @@ internal sealed class LogoutAllCommandHandler(ISessionRevocationService sessions
     {
         // Личность и принадлежность сессии устанавливает сервис внутри транзакции.
         ArgumentNullException.ThrowIfNull(request);
-        return sessions.LogoutAllAsync(keepCurrent: false, cancellationToken);
+        return _sessions.LogoutAllAsync(keepCurrent: false, cancellationToken);
     }
 }

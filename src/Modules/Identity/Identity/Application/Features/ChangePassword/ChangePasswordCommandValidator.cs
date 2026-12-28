@@ -4,10 +4,14 @@ using FluentValidation;
 
 namespace Anonymizer.Identity.Application.Features.ChangePassword;
 
-/// <summary>Разделяет правила проверки существующего и создания нового пароля.</summary>
+/// <summary>
+/// Разделяет правила проверки существующего и создания нового пароля.
+/// </summary>
 public sealed class ChangePasswordCommandValidator : AbstractValidator<ChangePasswordCommand>
 {
-    /// <summary>Настраивает ограничения ввода без вывода значений в сообщениях.</summary>
+    /// <summary>
+    /// Настраивает ограничения ввода без вывода значений в сообщениях.
+    /// </summary>
     public ChangePasswordCommandValidator()
     {
         // Короткие пароли прежних учётных записей по-прежнему проверяем по хешу.

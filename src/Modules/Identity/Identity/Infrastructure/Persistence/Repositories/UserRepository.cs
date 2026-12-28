@@ -12,7 +12,14 @@ namespace Anonymizer.Identity.Infrastructure.Persistence.Repositories;
 /// </summary>
 internal sealed class UserRepository : IUserRepository
 {
+    /// <summary>
+    /// Контекст EF Core для чтения учётных записей и ролей.
+    /// </summary>
     private readonly IdentityDbContext _context;
+
+    /// <summary>
+    /// Нормализатор идентификаторов учётных записей Identity.
+    /// </summary>
     private readonly ILookupNormalizer _normalizer;
 
     /// <summary>

@@ -152,7 +152,9 @@ public sealed class User : IdentityUser<Guid>
         };
     }
 
-    /// <summary>Устанавливает подготовленный хеш и обновляет версии учётных данных и записи.</summary>
+    /// <summary>
+    /// Устанавливает подготовленный хеш и обновляет версии учётных данных и записи.
+    /// </summary>
     /// <param name="passwordHash">Непустой хеш нового пароля.</param>
     /// <exception cref="ArgumentException">Хеш отсутствует или состоит из пробелов.</exception>
     public void ChangePassword(string passwordHash)

@@ -7,7 +7,7 @@
 операций. Доменных типов, кодов, правил и permissions модулей здесь нет.
 
 В [Identity](../Modules/Identity/README.md) через конвейер проходят
-все пять операций. В [Anonymization](../Modules/Anonymization/README.md#сценарий-scantext)
+все четырнадцать операций. В [Anonymization](../Modules/Anonymization/README.md#сценарий-scantext)
 через него проходит `ScanText`: `[RequireAuthentication]`, общий
 `ValidationDecorator` и `Result<ScannedTextDto, PipelineError>`. Локальные
 `ScanTextResult`, `ValidationFailed`, `FieldError` и `ValidationFailed.From`
@@ -33,12 +33,18 @@
 - общие контракты системной авторизации: `IPermissionChecker`, атрибуты
   доступа, `AuthorizationPolicy`, `AuthorizationPolicyResolver`;
 - централизованная регистрация конвейеров через стандартный Microsoft DI;
-- типы результатов из пространства имён `Anonymizer.BuildingBlocks.Results`.
+- типы результатов из пространства имён `Anonymizer.BuildingBlocks.Results`;
+- общие расширения технических типов, например `GuidExtensions`.
 
 Решения и причины закреплены в
 [ADR-0004](../../docs/decisions/ADR-0004-cqrs-validation-pipeline.md),
 [ADR-0005](../../docs/decisions/ADR-0005-authorization-and-permissions.md) и
 общей модели авторизации [docs/AUTHORIZATION.md](../../docs/AUTHORIZATION.md).
+
+## Extensions
+
+`GuidExtensions.TryGetNonEmpty` проверяет nullable Guid на отсутствие значения
+и `Guid.Empty` и возвращает непустой идентификатор через `out`.
 
 ## CQRS
 

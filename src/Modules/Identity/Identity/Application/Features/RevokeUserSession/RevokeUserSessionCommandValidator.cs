@@ -2,10 +2,14 @@ using FluentValidation;
 
 namespace Anonymizer.Identity.Application.Features.RevokeUserSession;
 
-/// <summary>Проверяет обязательные идентификаторы до обращения к базе.</summary>
+/// <summary>
+/// Проверяет обязательные идентификаторы до обращения к базе.
+/// </summary>
 internal sealed class RevokeUserSessionCommandValidator : AbstractValidator<RevokeUserSessionCommand>
 {
-    /// <summary>Задаёт правила для идентификаторов.</summary>
+    /// <summary>
+    /// Задаёт правила для идентификаторов.
+    /// </summary>
     public RevokeUserSessionCommandValidator()
     {
         // Пустой идентификатор не обозначает массовую операцию.

@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
 using Anonymizer.BuildingBlocks.Results;
-using Anonymizer.Identity.Application.Abstractions.Services;
+using Anonymizer.Identity.Application.Features.Setup;
 using Anonymizer.Identity.Domain.Errors;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
@@ -28,8 +28,14 @@ namespace Anonymizer.Identity.Infrastructure.Setup;
 /// </remarks>
 public sealed class InitialSetupService : IInitialSetupService
 {
+    /// <summary>
+    /// Ожидаемая длина секрета первичной настройки.
+    /// </summary>
     private const int SetupSecretLength = 64;
 
+    /// <summary>
+    /// Конфигурация хоста с параметрами первичной настройки.
+    /// </summary>
     private readonly IConfiguration? _configuration;
 
     /// <summary>

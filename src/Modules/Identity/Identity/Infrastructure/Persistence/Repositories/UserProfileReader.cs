@@ -1,5 +1,4 @@
 using Anonymizer.Identity.Application.Abstractions.Persistence;
-using Anonymizer.Identity.Application.Users.Profiles;
 
 using Microsoft.EntityFrameworkCore;
 
@@ -10,6 +9,9 @@ namespace Anonymizer.Identity.Infrastructure.Persistence.Repositories;
 /// </summary>
 internal sealed class UserProfileReader : IUserProfileReader
 {
+    /// <summary>
+    /// Контекст EF Core для чтения профиля и ролей пользователя.
+    /// </summary>
     private readonly IdentityDbContext _context;
 
     /// <summary>

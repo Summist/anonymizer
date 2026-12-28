@@ -42,7 +42,7 @@ public sealed class Role : IdentityRole<Guid>
     public static Result<Role, OperationError> Create(UserRole role)
     {
         // Получаем точное имя через единое доменное сопоставление enum без Enum.ToString и культуры.
-        if (!UserRoleExtensions.TryGetRoleName(role, out string roleName))
+        if (!role.TryGetRoleName(out string roleName))
         {
             // Неизвестная роль возвращается ожидаемым отказом, а не бросается исключением.
             return new OperationError(

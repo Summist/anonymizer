@@ -22,8 +22,19 @@ namespace Anonymizer.Identity.Application.Features.Login;
 /// </remarks>
 public sealed class LoginCommandHandler : ICommandHandler<LoginCommand, LoginResult>
 {
+    /// <summary>
+    /// Репозиторий чтения учётных записей и их ролей.
+    /// </summary>
     private readonly IUserRepository _users;
+
+    /// <summary>
+    /// Порт проверки пароля при входе.
+    /// </summary>
     private readonly IPasswordVerifier _passwords;
+
+    /// <summary>
+    /// Порт выпуска и сохранения новой серверной сессии.
+    /// </summary>
     private readonly ISessionIssuer _sessions;
 
     /// <summary>

@@ -11,7 +11,14 @@ namespace Anonymizer.Identity.Infrastructure.Persistence.Configurations;
 /// </summary>
 public sealed class RoleConfiguration : IEntityTypeConfiguration<Role>
 {
+    /// <summary>
+    /// Стабильный идентификатор системной роли администратора.
+    /// </summary>
     private static readonly Guid _adminRoleId = Guid.Parse("01900000-0000-7000-8000-000000000001");
+
+    /// <summary>
+    /// Стабильный идентификатор системной роли пользователя.
+    /// </summary>
     private static readonly Guid _userRoleId = Guid.Parse("01900000-0000-7000-8000-000000000002");
 
     /// <inheritdoc />

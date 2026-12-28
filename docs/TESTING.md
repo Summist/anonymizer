@@ -18,7 +18,7 @@
 
 | Уровень | Что покрывает | Где | Когда |
 |---|---|---|---|
-| Unit | Контракты `IPipeline`, два адаптера, `AuthorizationPolicy`/`AuthorizationPolicyResolver` и атрибуты, `AuthorizationDecorator`, `ValidationDecorator`, `PipelineError`, DI-расширения и порядок декораторов | `src/tests/Anonymizer.BuildingBlocks.Tests` | Каждое изменение |
+| Unit | Контракты `IPipeline`, два адаптера, `AuthorizationPolicy`/`AuthorizationPolicyResolver` и атрибуты, `AuthorizationDecorator`, `ValidationDecorator`, `PipelineError`, DI-расширения, порядок декораторов, `GuidExtensions.TryGetNonEmpty` | `src/tests/Anonymizer.BuildingBlocks.Tests` | Каждое изменение |
 | Unit | Домен Identity, правила профиля и `PersonNameRules`, `PasswordPolicy`, общие компоненты создания учётной записи, валидаторы, mapper, бизнес-обработчики, `CurrentUser`, `PermissionChecker`, `IdentityPermissions`/`RolePermissions`, `PasswordVerifier`, `SessionTokenService`, форматы и результаты сессий, DI модуля без PostgreSQL | `src/tests/Anonymizer.Identity.Tests` | Каждое изменение |
 | Unit | Домен Anonymization, `ScanText` через реальный DI/общий конвейер, авторизация по `[RequireAuthentication]`, архитектурные границы модуля, DTO и валидатор | `src/tests/Anonymizer.Anonymization.Tests` | Каждое изменение |
 | Property-based | Инварианты диапазонов, маркеров, CSV, OOXML | Тестовые проекты соответствующих модулей | Каждое изменение |
@@ -34,6 +34,13 @@
 В решении четыре тестовых проекта и два отдельных стенда замеров.
 Интеграционные тесты поднимают PostgreSQL через Testcontainers.
 Остальные три проекта запускаются без Docker.
+
+**Проверка рефакторинга Identity 28.12.2026:** сборка без ошибок и предупреждений;
+118 тестов BuildingBlocks, 654 модульных теста Identity и 50 целевых
+интеграционных тестов Identity прошли. Новые проверки покрывают nullable GUID,
+неизвестную или множественную роль, отказ при пустой личности до чтения БД,
+независимое создание контекстов и явный идентификатор владельца списка сессий.
+Полный прогон решения в этом проходе не выполнялся.
 
 **Проверено 27.12.2026 после исправлений T-0011 по R-01–R-06.** Debug-сборка
 всего решения — 0 ошибок, 0 предупреждений. Debug-тесты с `--no-build` при

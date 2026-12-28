@@ -437,7 +437,9 @@ sequenceDiagram
   `Admin`/`User`; неизвестное, числовое, составное или набранное в другом
   регистре имя даёт `null`. `Enum.TryParse` не используется;
 - `IsAuthenticated` истинно только при одновременных корректных `UserId`,
-  `SessionId` и `Role`; иначе `false`;
+  `SessionId` и `Role`; иначе `false`. `CurrentUserSnapshot.AuthenticatedRole`
+  проверяет оба nullable GUID через `TryGetNonEmpty` и роль через
+  `TryGetKnownRole`; пустой GUID и неизвестная роль не подтверждают личность;
 - не обращается к БД, не читает токены и cookie, не проверяет сессию, не
   вызывает `SessionValidator`. Доверенную личность должен сформировать
   только будущий обработчик аутентификации после успешной проверки

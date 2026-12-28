@@ -219,7 +219,7 @@ generic-методы `AddCommandPipeline`, `AddQueryPipeline`,
   `UserCreationValidator<TCommand>` содержит общие правила и сообщения
   FluentValidation; `SetupCommandValidator` и `RegisterCommandValidator` только
   наследуют их, `CreateUserCommandValidator` добавляет правило известной роли
-  через `UserRoleExtensions.TryGetRoleName`. Нормативные правила и сообщения
+  через `role.IsKnown()`. Нормативные правила и сообщения
   не менялись; `RegisterCommand` роли не содержит, `CreateUserCommand`
   принимает роль перед необязательным отчеством.
 - **Порт и инфраструктура.** `IUserRegistrationService` объявляет
@@ -326,7 +326,7 @@ production-реализаций, относятся к предыдущему с
   назначению: `Application/Users/Creation` (`UserAccountInput`,
   `UserCreationValidator<TCommand>`, `RegistrationConflict`,
   `RegistrationRoleUnavailable`), `Application/Users/Profiles` (`UserDto`,
-  `UserProfile`, `UserProfileMapper`, `UserProfileViolation`),
+  `UserProfileMapper`, `UserProfileViolation`),
   `Application/Abstractions/Authentication`, `Application/Abstractions/Persistence`,
   `Application/Abstractions/Services` и `Application/Sessions`
   (`SessionLifetime.Default` = 12 часов, `SessionTokenFormat` = 43 символа
@@ -345,7 +345,7 @@ production-реализаций, относятся к предыдущему с
   `SecurityStamp`, срок жизни и токены принадлежат `SessionIssuer` в
   `Infrastructure/Sessions`.
 - `GetCurrentUserQueryHandler` зависит от `ICurrentUser` и
-  `IUserProfileReader`; без `UserId` возвращает
+  `IUserProfileReader` с `UserProfile`; без `UserId` возвращает
   `GetCurrentUserResult.Unauthenticated` без обращения к БД. Остальные
   обработчики (`Setup`, `Register`, `CreateUser`) сохраняют прежние
   зависимости и возвращают бизнес-результат без FluentValidation.
@@ -373,7 +373,7 @@ production-реализаций, относятся к предыдущему с
 
 `AddIdentityModule(services, connectionString)`:
 
-- `AddDbContext<IdentityDbContext>` — scoped; `AddIdentityCore<User>` с
+- `AddDbContextFactory<IdentityDbContext>` — singleton-фабрика и scoped-контекст; `AddIdentityCore<User>` с
   `PasswordPolicy` (создание 12–128 символов) и `UsernameRules`,
   `AddRoles<Role>()`, `AddEntityFrameworkStores<IdentityDbContext>()`;
   `IPasswordHasher<User>` и `UserManager<User>` из Identity — scoped;
