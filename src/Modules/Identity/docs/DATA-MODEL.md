@@ -2,7 +2,7 @@
 
 Схема `identity` принадлежит модулю `Identity` и живёт в общей PostgreSQL.
 Документ составлен по EF-конфигурациям (`Infrastructure/Persistence/Configurations`),
-`IdentityDbContext` и трём миграциям. Слой Presentation и другие модули не
+`IdentityDbContext` и миграциям. Слой Presentation и другие модули не
 должны обращаться к таблицам `identity` напрямую.
 
 > **Актуализация T-0006 (2026-12-27).** Системная авторизация
@@ -27,6 +27,17 @@ erDiagram
     roles ||--o{ role_claims : "role_id"
     users ||--o{ user_logins : "user_id"
     users ||--o{ user_tokens : "user_id"
+    outbox_messages {
+        uuid id PK
+        varchar event_type
+        jsonb payload
+        timestamptz occurred_at_utc
+        timestamptz processed_at_utc
+        timestamptz failed_at_utc
+        int attempt_count
+        timestamptz next_attempt_at_utc
+        varchar last_error_code
+    }
     users {
         uuid id PK
         boolean is_active
@@ -147,6 +158,7 @@ erDiagram
 | `identity.user_logins` | внешние входы; не используются | `PK_user_logins (login_provider, provider_key)` | `FK_user_logins_users_user_id` → `users` (CASCADE) | `IX_user_logins_user_id` |
 | `identity.user_tokens` | токены внешних провайдеров; не используются | `PK_user_tokens (user_id, login_provider, name)` | `FK_user_tokens_users_user_id` → `users` (CASCADE) | — |
 | `identity.sessions` | серверные сессии; хранят только хеш токена | `PK_sessions (id)` | `fk_sessions_users_user_id` → `users` (CASCADE) | `ux_sessions_token_hash` (UNIQUE), `IX_sessions_user_id`, `ck_sessions_expires_after_created`, `ck_sessions_revoked_after_created` |
+| `identity.outbox_messages` | исходящие интеграционные события | `PK_outbox_messages (id)` | — | частичный индекс ожидания и ограничения состояний |
 | `identity.setup_completion` | отметка завершения настройки | `completed` | — | `CHECK (completed)` допускает только `TRUE` |
 | `identity."__EFMigrationsHistory"` | история применённых миграций EF Core | ключ EF Core по идентификатору миграции | — | создаётся и ведётся EF Core |
 
@@ -233,6 +245,32 @@ erDiagram
 Сведения об устройстве относятся к персональным данным. Они не попадают в сообщения
 ошибок и журналы. У старых сессий новые поля остаются пустыми до соответствующего
 действия. Фоновая очистка пока отсутствует. Срок хранения нужно определить до запуска.
+
+### `identity.outbox_messages`
+
+| Колонка | Тип | Назначение |
+|---|---|---|
+| `id` | uuid | идентификатор события, первичный ключ, не генерируется БД |
+| `event_type` | varchar(200) | стабильное логическое имя события |
+| `payload` | jsonb | сериализованные данные |
+| `occurred_at_utc` | timestamptz | время возникновения |
+| `processed_at_utc` | timestamptz, null | успешная доставка |
+| `failed_at_utc` | timestamptz, null | окончательный отказ |
+| `attempt_count` | integer | число попыток с зафиксированным результатом |
+| `next_attempt_at_utc` | timestamptz, null | время следующей попытки; отсутствует у завершённых |
+| `last_error_code` | varchar(200), null | безопасный код последней ошибки |
+
+Имена событий проверяются при регистрации и создании сообщения, коды
+ошибок — до изменения счётчика попыток. Для обоих полей предел составляет
+200 символов Юникода, как в колонках `varchar(200)`. Отклонённый код
+оставляет сообщение в исходном состоянии.
+
+CHECK-ограничения проверяют неотрицательное число попыток, несовместимость
+двух окончательных состояний и наличие следующей попытки только для
+незавершённого сообщения. Частичный индекс `ix_outbox_messages_pending`
+по `next_attempt_at_utc, occurred_at_utc, id` включает только незавершённые
+сообщения. Связи с бизнес-таблицами нет: событие может пережить удаление
+исходной сущности.
 
 ### Стандартные таблицы Identity
 
@@ -463,6 +501,7 @@ snake_case выполнено только для колонок и таблиц
 | `20261221204203_InitialIdentity` (`_20261221204203_InitialIdentity`) | [20261221204203_InitialIdentity.cs](../Identity/Infrastructure/Persistence/Migrations/20261221204203_InitialIdentity.cs) | создаёт схему `identity`; таблицы `roles`, `users`, `role_claims`, `sessions`, `user_claims`, `user_logins`, `user_roles`, `user_tokens`; первичные и внешние ключи, CHECK-ограничения сессий, уникальные индексы и `IX_*`; засевает роли `Admin` и `User` | `Down` удаляет таблицы в порядке зависимостей |
 | `20261223165421_AddUserProfileFields` (`_20261223165421_AddUserProfileFields`) | [20261223165421_AddUserProfileFields.cs](../Identity/Infrastructure/Persistence/Migrations/20261223165421_AddUserProfileFields.cs) | аддитивно добавляет в `identity.users` колонки `first_name` (`varchar(100) NOT NULL DEFAULT ''`), `last_name` (`varchar(100) NOT NULL DEFAULT ''`) и `patronymic` (`varchar(100) NULL`) | `Down` удаляет эти три колонки |
 | `20261227210000_AddSetupCompletion` | [20261227210000_AddSetupCompletion.cs](../Identity/Infrastructure/Persistence/Migrations/20261227210000_AddSetupCompletion.cs) | создаёт `identity.setup_completion`, добавляет отметку при наличии хотя бы одного пользователя | `Down` удаляет таблицу вместе с отметкой |
+| `20261228131821_AddOutboxMessages` | [Миграция](../Identity/Infrastructure/Persistence/Migrations/20261228131821_AddOutboxMessages.cs) | создаёт собственную исходящую очередь модуля | откат удаляет таблицу исходящих сообщений |
 | `20261227220212_AddSessionManagement` | [Миграция](../Identity/Infrastructure/Persistence/Migrations/20261227220212_AddSessionManagement.cs) | добавляет пять необязательных полей сессии | откат удаляет поля и их данные |
 
 - История миграций EF Core хранится в

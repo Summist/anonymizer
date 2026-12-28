@@ -127,6 +127,22 @@ dotnet run --project src/benchmarks/Anonymizer.Anonymization.Benchmarks -c Relea
 dotnet run --project src/benchmarks/Anonymizer.Anonymization.Benchmarks -c Release -- gc
 ```
 
+Оба режима `scripts/check.ps1` проверяют форматирование файлов C# от общей
+базы текущей ветки с локальной `main` или, если она недоступна, с
+`origin/main`. Учитываются коммиты ветки, изменения в индексе, рабочем
+каталоге и новые неигнорируемые файлы. Удалённые файлы и каталоги
+`bin` и `obj` исключаются. Если общая база недоступна, скрипт выдаёт
+предупреждение и проверяет локальные изменения относительно `HEAD`.
+
+В каталоге миграций Identity локальный `.editorconfig` учитывает группировку
+директив импорта, которую создаёт генератор EF Core. Остальные каталоги
+используют общее правило. Окончания строк в исходниках должны быть LF.
+
+При наличии `dotnet-stryker` полная проверка запускает мутационные тесты для
+`src/Modules/Anonymization/Anonymization/Anonymizer.Anonymization.csproj`.
+Отсутствие инструмента выводится как пропуск, неверный путь к проекту
+завершает проверку с ошибкой.
+
 `check.ps1 -Quick` исключает тесты с `Category=Integration` и `Category=E2E`,
 поэтому Docker для него не нужен. Для `Category=Integration` и
 `check.ps1 -Full` нужен запущенный Docker Desktop. Параметры `--filter`,

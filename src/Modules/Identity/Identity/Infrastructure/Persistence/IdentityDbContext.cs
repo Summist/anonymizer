@@ -1,6 +1,7 @@
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Sessions;
 using Anonymizer.Identity.Domain.Users;
+using Anonymizer.Infrastructure.Outbox;
 
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -8,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Anonymizer.Identity.Infrastructure.Persistence;
 
 /// <summary>
-/// Контекст EF Core для схемы <c>identity</c>: пользователи, роли, связи Identity и серверные сессии.
+/// Контекст EF Core для схемы <c>identity</c>: пользователи, роли, связи Identity, серверные сессии и исходящие сообщения.
 /// </summary>
 /// <remarks>
 /// Наследует стандартную модель ASP.NET Core Identity и переопределяет имена таблиц и колонок<br/>
@@ -33,6 +34,11 @@ public sealed class IdentityDbContext
     /// </summary>
     public DbSet<Session> Sessions => Set<Session>();
 
+    /// <summary>
+    /// Возвращает исходящие интеграционные сообщения модуля Identity.
+    /// </summary>
+    public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
+
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -43,7 +49,7 @@ public sealed class IdentityDbContext
         // Переименовываем стандартные таблицы Identity в snake_case в схеме identity.
         ConfigureStandardIdentityTables(builder);
 
-        // Подключаем конфигурации пользователя, роли, сессии и их ограничений.
+        // Подключаем конфигурации пользователя, роли, сессии и исходящих сообщений.
         builder.ApplyConfigurationsFromAssembly(typeof(IdentityDbContext).Assembly);
     }
 

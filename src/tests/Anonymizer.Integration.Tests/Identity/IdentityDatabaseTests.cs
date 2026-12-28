@@ -69,6 +69,8 @@ public sealed class IdentityDatabaseTests : IClassFixture<PostgresDatabaseFixtur
             SELECT to_regclass('identity.users') IS NOT NULL
                AND to_regclass('identity.roles') IS NOT NULL
                AND to_regclass('identity.sessions') IS NOT NULL
+               AND to_regclass('identity.outbox_messages') IS NOT NULL
+               AND to_regclass('public.outbox_messages') IS NULL
                AND to_regclass('identity.setup_completion') IS NOT NULL
                AND to_regclass('identity."__EFMigrationsHistory"') IS NOT NULL;
             """,
@@ -152,6 +154,7 @@ public sealed class IdentityDatabaseTests : IClassFixture<PostgresDatabaseFixtur
         Assert.Null(session.RevokedAtUtc);
         Assert.Null(session.RevocationReason);
         Assert.Null(session.RevokedByUserId);
+        Assert.Empty(await dbContext.OutboxMessages.AsNoTracking().ToListAsync());
         User legacyUser = await dbContext.Users.AsNoTracking().SingleAsync(user => user.Id == legacyUserId);
 
         // Реальные ФИО не придумываются: миграция оставляет пустые строки и null-отчество.

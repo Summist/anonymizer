@@ -1,5 +1,6 @@
 using Anonymizer.BuildingBlocks.Authorization;
 using Anonymizer.BuildingBlocks.DependencyInjection;
+using Anonymizer.BuildingBlocks.Messaging;
 using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Abstractions.Authentication;
 using Anonymizer.Identity.Application.Abstractions.Persistence;
@@ -24,16 +25,19 @@ using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Domain.Users.Rules;
 using Anonymizer.Identity.Infrastructure.Authentication;
 using Anonymizer.Identity.Infrastructure.Authorization;
+using Anonymizer.Identity.Infrastructure.Outbox;
 using Anonymizer.Identity.Infrastructure.Passwords;
 using Anonymizer.Identity.Infrastructure.Persistence;
 using Anonymizer.Identity.Infrastructure.Persistence.Repositories;
 using Anonymizer.Identity.Infrastructure.Registration;
 using Anonymizer.Identity.Infrastructure.Sessions;
 using Anonymizer.Identity.Infrastructure.Setup;
+using Anonymizer.Infrastructure.Outbox;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 namespace Anonymizer.Identity.Infrastructure.DependencyInjection;
 
@@ -99,6 +103,15 @@ public static class IdentityServiceCollectionExtensions
         services.AddScoped<ISessionRepository, SessionRepository>();
         services.AddScoped<IIdentityUnitOfWork, IdentityUnitOfWork>();
 
+        // Издатель привязан к модулю; сериализатор с реестром событий предоставляет хост.
+        services.AddKeyedScoped<IIntegrationEventPublisher>("identity", (provider, _) =>
+            new IdentityIntegrationEventPublisher(
+                provider.GetRequiredService<IdentityDbContext>(),
+                provider.GetRequiredService<IIntegrationEventSerializer>()));
+        services.AddScoped<IdentityOutboxStore>();
+        services.AddKeyedScoped<IOutboxStore>("identity", (provider, _) =>
+            provider.GetRequiredService<IdentityOutboxStore>());
+
         // Сервис токенов не зависит от области запроса и регистрируется singleton; выпуск и проверка сессий scoped.
         services.AddSingleton<ISessionTokenService, SessionTokenService>();
         services.AddScoped<ISessionIssuer, SessionIssuer>();
@@ -153,6 +166,37 @@ public static class IdentityServiceCollectionExtensions
             GetUserSessionsQuery, Result<IReadOnlyList<SessionDto>, OperationError>, GetUserSessionsQueryHandler, GetUserSessionsQueryValidator>();
 
         // Возвращаем коллекцию для цепочки дальнейших регистраций в хосте.
+        return services;
+    }
+
+    /// <summary>
+    /// Подключает отдельный фоновый воркер исходящей очереди Identity в запускающем хосте.
+    /// </summary>
+    /// <param name="services">Коллекция сервисов приложения.</param>
+    /// <param name="options">Настройки обработки исходящей очереди.</param>
+    /// <returns>Коллекция сервисов для продолжения регистрации.</returns>
+    /// <remarks>
+    /// Хост регистрирует модуль Identity, сериализатор и обработчики событий.
+    /// При запуске воркер проверяет хранилище, сериализатор и диспетчер в отдельной области.
+    /// Получатели конкретного события разрешаются при его доставке.
+    /// </remarks>
+    public static IServiceCollection AddIdentityOutboxWorker(this IServiceCollection services, OutboxOptions options)
+    {
+        // Запуск фонового процесса является отдельным выбором хоста.
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(options);
+
+        services.TryAddScoped<IIntegrationEventDispatcher, IntegrationEventDispatcher>();
+        // Привязываем чтение показателей к тому же модулю, что и воркер.
+        services.AddKeyedScoped<Func<CancellationToken, Task<(long Count, DateTimeOffset? Oldest)>>>(
+            typeof(IdentityOutboxStore), (provider, _) => provider.GetRequiredService<IdentityOutboxStore>().ReadQueueAsync);
+        services.AddHostedService<OutboxWorker<IdentityOutboxStore>>(provider =>
+            new OutboxWorker<IdentityOutboxStore>(
+                provider.GetRequiredService<IServiceScopeFactory>(),
+                provider.GetRequiredService<TimeProvider>(),
+                options,
+                provider.GetRequiredService<ILogger<OutboxWorker<IdentityOutboxStore>>>()));
+
         return services;
     }
 }
