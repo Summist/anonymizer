@@ -1,6 +1,6 @@
 # Системная авторизация в модуле Identity
 
-После T-0012 действуют тринадцать конвейеров. HTTP-обработчик сессии, проектные роли
+После T-0013 действуют четырнадцать конвейеров. HTTP-обработчик сессии, проектные роли
 и доступ к отдельным документам пока не реализованы. Описание будущих прав
 на ресурсы находится в [общей модели](../../../../docs/AUTHORIZATION.md).
 Назначение классов и ссылки на исходники собраны в [карте модуля](CLASS-MAP.md).
@@ -14,6 +14,7 @@
 | `Login` | команда | `[AllowAnonymous]` | `IPipeline<LoginCommand, Result<LoginResult, PipelineError>>` | `LoginCommandValidator` |
 | `CreateUser` | команда | `[RequirePermission(IdentityPermissions.Users.Create)]` | `IPipeline<CreateUserCommand, Result<CreateUserResult, PipelineError>>` | `CreateUserCommandValidator` |
 | `GetCurrentUser` | запрос | `[RequireAuthentication]` | `IPipeline<GetCurrentUserQuery, Result<GetCurrentUserResult, PipelineError>>` | нет, `ValidationDecorator` отсутствует |
+| `ChangePassword` | команда | `[RequireAuthentication]` | `IPipeline<ChangePasswordCommand, Result<Result<Unit, OperationError>, PipelineError>>` | `ChangePasswordCommandValidator` |
 | `Logout` | команда | `[RequireAuthentication]` | `IPipeline<LogoutCommand, Result<Result<Unit, OperationError>, PipelineError>>` | нет |
 | `LogoutAll` | команда | `[RequireAuthentication]` | `IPipeline<LogoutAllCommand, Result<Result<Unit, OperationError>, PipelineError>>` | нет |
 | `LogoutOtherSessions` | команда | `[RequireAuthentication]` | `IPipeline<LogoutOtherSessionsCommand, Result<Result<Unit, OperationError>, PipelineError>>` | нет |
@@ -29,8 +30,9 @@
 `InitialSetupFailed(InvalidSetupSecret)` в бизнес-результате.
 
 [Регистрация модуля](../Identity/Infrastructure/DependencyInjection/IdentityServiceCollectionExtensions.cs)
-использует `AddValidatedCommandPipeline` для команд и `AddQueryPipeline` для
-чтения профиля. При добавлении сценария задайте атрибут на самом типе.
+использует `AddValidatedCommandPipeline` для команд с валидацией, включая
+`ChangePassword`, и `AddCommandPipeline` для остальных команд. Запросы
+регистрируются через `AddValidatedQueryPipeline` или `AddQueryPipeline`. При добавлении сценария задайте атрибут на самом типе.
 Несколько `RequirePermission` требуют выполнения всех условий.
 
 Статический `AuthorizationPolicyResolver.Resolve<TRequest>()` читает собственные

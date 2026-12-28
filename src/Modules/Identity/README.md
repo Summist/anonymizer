@@ -30,7 +30,8 @@
 | Регистрация модуля в DI (`AddIdentityModule`) | реализовано; `Web.Api` модуль пока не подключает |
 | HTTP-эндпоинты, `SessionAuthenticationHandler`, cookie, CSRF, JWT/Bearer, маппинг `PipelineError` в HTTP-статусы | не реализовано (целевая архитектура) |
 | Просмотр и завершение сессий | шесть команд и два запроса через `IPipeline`, без HTTP |
-| SMTP, подтверждение email, смена и сброс пароля | не реализовано |
+| [Смена собственного пароля](docs/USE-CASES.md#changepassword) | реализовано через `IPipeline` с отзывом всех активных сессий |
+| SMTP, подтверждение email и сброс пароля | не реализовано |
 | Аудит, rate limiting, lockout, фоновая очистка сессий | не реализовано |
 | Сценарий смены системной роли (`ChangeRole`) | не реализовано; разрешение `Users.ChangeRole` зарезервировано |
 | Проектные и документные разрешения, `IProjectPermissionChecker`, `IDocumentPermissionChecker`, будущие атрибуты | не реализовано (только план в общем [AUTHORIZATION.md](../../../docs/AUTHORIZATION.md)) |
@@ -44,6 +45,7 @@
 | Самостоятельная регистрация `Register` | `[AllowAnonymous]` | `IPipeline<RegisterCommand, Result<RegisterResult, PipelineError>>` | `RegisterCommandHandler` | `IUserRegistrationService` → `UserRegistrationService` | явная транзакция EF; проверка наличия пользователей; роль всегда `User` |
 | Административное создание `CreateUser` | `[RequirePermission(IdentityPermissions.Users.Create)]`; в handler-е условно `Users.CreateAdmin` при роли `Admin` | `IPipeline<CreateUserCommand, Result<CreateUserResult, PipelineError>>` | `CreateUserCommandHandler` | `IUserRegistrationService` → `UserRegistrationService`; `IPermissionChecker` → `PermissionChecker` | явная транзакция EF; `FOR UPDATE` вызывающего и `FOR SHARE` его ролей; блокировки целевой роли |
 | Вход `Login` | `[AllowAnonymous]` | `IPipeline<LoginCommand, Result<LoginResult, PipelineError>>` | `LoginCommandHandler` | `IPasswordVerifier` → `PasswordVerifier`, `ISessionIssuer` → `SessionIssuer` | проверка пароля вне транзакции; выпуск сессии в явной транзакции EF с `FOR SHARE` на строке владельца |
+| Смена пароля `ChangePassword` | `[RequireAuthentication]` | `IPipeline<ChangePasswordCommand, Result<Result<Unit, OperationError>, PipelineError>>` | `ChangePasswordCommandHandler` | `IChangePasswordService` → `ChangePasswordService` | одна транзакция с блокировкой владельца и отзывом сессий |
 | Текущий пользователь `GetCurrentUser` | `[RequireAuthentication]` | `IPipeline<GetCurrentUserQuery, Result<GetCurrentUserResult, PipelineError>>`; без `ValidationDecorator` | `GetCurrentUserQueryHandler` | `ICurrentUser` → `CurrentUser`, `IUserProfileReader` → `UserProfileReader` | только чтение без отслеживания |
 
 Во всех сценариях `AuthorizationDecorator` выполняется первым — снаружи
@@ -171,7 +173,7 @@ src/Modules/Identity/
 EF-хранилища, `AddHttpContextAccessor()`, `TimeProvider` через
 `TryAddSingleton(TimeProvider.System)`, реализации портов с необходимыми
 lifetime (`ICurrentUser → CurrentUser` и `IPermissionChecker → PermissionChecker`
-— scoped) и тринадцать конвейеров через `BuildingBlocks.DependencyInjection`.
+— scoped) и четырнадцать конвейеров через `BuildingBlocks.DependencyInjection`.
 Внутренние обработчики скрыты keyed-регистрацией. Состав регистраций,
 lifetime, политики и обоснование — в [ARCHITECTURE.md](docs/ARCHITECTURE.md),
 [AUTHENTICATION.md](docs/AUTHENTICATION.md) и
@@ -212,7 +214,7 @@ Unit-тесты `Anonymizer.Identity.Tests` не требуют PostgreSQL и Do
 | Документ | Что описывает |
 |---|---|
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | слои, зависимости, CQRS и `IPipeline`, системная авторизация, репозитории, UnitOfWork, транзакции, обработка результатов |
-| [USE-CASES.md](docs/USE-CASES.md) | тринадцать реализованных сценариев с диаграммами, атрибутами, ошибками и тестами; запланированные сценарии и порядок смены пароля |
+| [USE-CASES.md](docs/USE-CASES.md) | четырнадцать реализованных сценариев с диаграммами, атрибутами, ошибками и тестами; запланированные сценарии и порядок смены пароля |
 | [AUTHENTICATION.md](docs/AUTHENTICATION.md) | хеширование и проверка пароля, фиктивный хеш, выпуск и проверка серверной сессии с ролью, `CurrentUser`, целевая HTTP-интеграция |
 | [AUTHORIZATION.md](docs/AUTHORIZATION.md) | фактическая реализация системной авторизации Identity: permissions, `RolePermissions`, `PermissionChecker`, claims, `SessionValidator`, `AuthorizationDecorator`, `PipelineError`, порядок конвейера и тесты |
 | [DATA-MODEL.md](docs/DATA-MODEL.md) | таблицы, ключи, индексы, ограничения, `SecurityStamp` и `ConcurrencyStamp`, транзакционные гарантии и миграции |
