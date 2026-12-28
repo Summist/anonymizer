@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Security.Claims;
 using Anonymizer.BuildingBlocks.Pipeline;
 using Anonymizer.BuildingBlocks.Results;
@@ -13,7 +14,10 @@ using Anonymizer.Identity.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using Xunit;
 
 using Change = Anonymizer.BuildingBlocks.Results.Result<Anonymizer.BuildingBlocks.Results.Unit, Anonymizer.BuildingBlocks.Results.OperationError>;
@@ -23,7 +27,13 @@ namespace Anonymizer.Integration.Tests.Identity;
 /// <summary>Проверяет смену собственного пароля на PostgreSQL.</summary>
 /// <param name="fixture">Общий контейнер с отдельной базой для каждого теста.</param>
 [Trait("Category", "Integration")]
-public sealed class ChangePasswordTests(PostgresDatabaseFixture fixture) : IdentityDatabaseTestBase(fixture)
+public sealed class ChangePasswordTests(PostgresDatabaseFixture fixture)
+    : IdentityDatabaseTestBase(fixture, services =>
+    {
+        services.AddSingleton<CommitFailure>();
+        services.ConfigureDbContext<IdentityDbContext>((provider, options) =>
+            options.AddInterceptors(provider.GetRequiredService<CommitFailure>()));
+    })
 {
     private const string NewPassword = "replacement-test-password";
 
@@ -142,6 +152,213 @@ public sealed class ChangePasswordTests(PostgresDatabaseFixture fixture) : Ident
         Assert.NotNull(changed.RevokedAtUtc);
     }
 
+    /// <summary>Проверяет оба порядка блокировки владельца при входе и смене пароля.</summary>
+    /// <param name="loginFirst">Первым до записи сессий доходит вход.</param>
+    /// <returns>Задача проверки конкурирующих конвейеров.</returns>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ChangePassword_ConcurrentLoginCannotKeepOldAccess(bool loginFirst)
+    {
+        await SetupAsync();
+        ValidatedSession current = await ValidateAsync(await LoginAsync());
+
+        // Разрешаем чтение сессий, но останавливаем первую операцию перед записью,
+        // когда она уже удерживает блокировку владельца.
+        await using var gate = new NpgsqlConnection(ConnectionString);
+        await gate.OpenAsync(TestToken);
+        await using NpgsqlTransaction transaction = await gate.BeginTransactionAsync(TestToken);
+        await using var block = new NpgsqlCommand("LOCK TABLE identity.sessions IN SHARE MODE", gate, transaction);
+        await block.ExecuteNonQueryAsync(TestToken);
+
+        Task<LoginResult> login;
+        Task<Change> change;
+        if (loginFirst)
+        {
+            login = TryLoginAsync();
+            await WaitForLocksAsync(1);
+            change = ChangeAsync(current);
+        }
+        else
+        {
+            change = ChangeAsync(current);
+            await WaitForLocksAsync(1);
+            login = TryLoginAsync();
+        }
+
+        // Вторая операция должна ждать владельца до снятия барьера записи.
+        await WaitForLocksAsync(2);
+        await transaction.CommitAsync(TestToken);
+        await Task.WhenAll(login, change);
+        Assert.IsType<Unit>((await change).Value);
+        LoginResult result = await login;
+        if (loginFirst)
+        {
+            Assert.IsType<LoginResult.Authenticated>(result.Value);
+        }
+        else
+        {
+            Assert.IsType<LoginResult.InvalidCredentials>(result.Value);
+        }
+
+        // Даже успевшая зафиксироваться сессия входа должна попасть под отзыв.
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        IdentityDbContext db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Session[] rows = await db.Sessions.AsNoTracking().ToArrayAsync(TestToken);
+        Assert.Equal(loginFirst ? 2 : 1, rows.Length);
+        Assert.All(rows, row => Assert.Equal(SessionRevocationReason.PasswordChanged, row.RevocationReason));
+    }
+
+    /// <summary>Проверяет, что две смены по одному снимку дают ровно одного победителя.</summary>
+    /// <returns>Задача проверки окончательного пароля.</returns>
+    [Fact]
+    public async Task ChangePassword_TwoConcurrentChangesOnlyOneSucceeds()
+    {
+        const string alternative = "alternative-test-password";
+        await SetupAsync();
+        ValidatedSession first = await ValidateAsync(await LoginAsync());
+        ValidatedSession second = await ValidateAsync(await LoginAsync());
+
+        // Обе операции должны прочитать прежний хеш до первой записи.
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        IdentityDbContext db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        await using IDbContextTransaction gate = await db.Database.BeginTransactionAsync(TestToken);
+        await db.Database.ExecuteSqlRawAsync("SELECT id FROM identity.users FOR UPDATE", TestToken);
+        Task<Change> left = ChangeAsync(first);
+        Task<Change> right = ChangeAsync(second, replacement: alternative);
+        await WaitForLocksAsync(2);
+        await gate.CommitAsync(TestToken);
+
+        // При любом порядке фиксации пароль проигравшего не должен работать.
+        Change[] results = await Task.WhenAll(left, right);
+        bool firstWon = results[0] switch { Unit => true, OperationError => false };
+        Assert.IsType<Unit>(results[firstWon ? 0 : 1].Value);
+        Assert.IsType<OperationError>(results[firstWon ? 1 : 0].Value);
+        Assert.IsType<LoginResult.InvalidCredentials>((await TryLoginAsync(firstWon ? alternative : NewPassword)).Value);
+        Assert.Equal(first.UserId, (await LoginAsync(password: firstWon ? NewPassword : alternative)).User.Id);
+    }
+
+    /// <summary>Проверяет повторную проверку владельца после ожидания блокировки.</summary>
+    /// <param name="deactivate">Отключить владельца или изменить только версию учётных данных.</param>
+    /// <returns>Задача проверки отказа по устаревшему снимку.</returns>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ChangePassword_OwnerChangedWhileWaitingDeniesWrite(bool deactivate)
+    {
+        await SetupAsync();
+        ValidatedSession current = await ValidateAsync(await LoginAsync());
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        IdentityDbContext db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+
+        // Незавершённое изменение видно только после ожидания блокировки.
+        await using IDbContextTransaction gate = await db.Database.BeginTransactionAsync(TestToken);
+        if (deactivate)
+        {
+            await db.Database.ExecuteSqlRawAsync("UPDATE identity.users SET is_active = false", TestToken);
+        }
+        else
+        {
+            await db.Database.ExecuteSqlRawAsync("UPDATE identity.users SET security_stamp = 'changed'", TestToken);
+        }
+
+        Task<Change> change = ChangeAsync(current);
+        await WaitForLocksAsync(1);
+        await gate.CommitAsync(TestToken);
+        Assert.IsType<OperationError>((await change).Value);
+        Assert.Null((await db.Sessions.AsNoTracking().SingleAsync(TestToken)).RevokedAtUtc);
+    }
+
+    /// <summary>Проверяет откат уже отправленных в базу изменений перед фиксацией.</summary>
+    /// <param name="cancel">Отменить операцию или вызвать техническую ошибку.</param>
+    /// <returns>Задача проверки состояния после отката.</returns>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ChangePassword_FailedCommitRollsBackPasswordAndSessions(bool cancel)
+    {
+        await SetupAsync();
+        LoginResult.Authenticated login = await LoginAsync();
+        ValidatedSession current = await ValidateAsync(login);
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        IdentityDbContext db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        User before = await db.Users.AsNoTracking().SingleAsync(TestToken);
+
+        // Прерываем только следующую фиксацию после успешной записи обеих таблиц.
+        CommitFailure failure = Services.GetRequiredService<CommitFailure>();
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
+        failure.BeforeCommit = () =>
+        {
+            if (cancel)
+            {
+                limit.Cancel();
+            }
+            else
+            {
+                throw new InvalidOperationException("Сбой перед фиксацией.");
+            }
+        };
+        if (cancel)
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ChangeAsync(current, cancellation: limit.Token));
+        }
+        else
+        {
+            InvalidOperationException error = await Assert.ThrowsAsync<InvalidOperationException>(() => ChangeAsync(current));
+            Assert.Equal("Сбой перед фиксацией.", error.Message);
+        }
+
+        // Отдельный контекст должен по-прежнему видеть старые данные и активную сессию.
+        User after = await db.Users.AsNoTracking().SingleAsync(TestToken);
+        Assert.Equal(before.SecurityStamp, after.SecurityStamp);
+        Assert.Equal(before.PasswordHash, after.PasswordHash);
+        Assert.Equal(current, await ValidateAsync(login));
+        Assert.Equal(current.UserId, (await LoginAsync()).User.Id);
+    }
+
+    /// <summary>Дожидается блокировок в изолированной базе текущего теста.</summary>
+    /// <param name="count">Число ожидающих операций.</param>
+    /// <returns>Задача наблюдения с общим ограничением времени теста.</returns>
+    private async Task WaitForLocksAsync(int count)
+    {
+        // Отдельное подключение получает свежую статистику при каждом опросе.
+        await using var observer = new NpgsqlConnection(ConnectionString);
+        await observer.OpenAsync(TestToken);
+        await using var query = new NpgsqlCommand(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'", observer);
+        while (await query.ExecuteScalarAsync(TestToken) is not long waiting || waiting < count)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(25), TestToken);
+        }
+    }
+
+    /// <summary>Прерывает одну транзакцию после сохранения изменений.</summary>
+    private sealed class CommitFailure : DbTransactionInterceptor
+    {
+        /// <summary>Действие перед ближайшей фиксацией.</summary>
+        public Action? BeforeCommit { get; set; }
+
+        /// <summary>Имитирует ошибку или отмену на границе фиксации.</summary>
+        /// <param name="transaction">Фиксируемая транзакция.</param>
+        /// <param name="eventData">Сведения о событии.</param>
+        /// <param name="result">Предыдущее решение о фиксации.</param>
+        /// <param name="cancellationToken">Отмена вызывающей операции.</param>
+        /// <returns>Исходное решение при отсутствии сбоя.</returns>
+        public override ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction,
+            TransactionEventData eventData,
+            InterceptionResult result,
+            CancellationToken cancellationToken = default)
+        {
+            // Сбрасываем действие до вызова, чтобы следующая проверка могла войти.
+            Action? action = BeforeCommit;
+            BeforeCommit = null;
+            action?.Invoke();
+            cancellationToken.ThrowIfCancellationRequested();
+            return ValueTask.FromResult(result);
+        }
+    }
+
     /// <summary>Проверяет токен в отдельной области зависимостей.</summary>
     /// <param name="login">Успешный вход.</param>
     /// <returns>Сессия, проверенная по базе данных.</returns>
@@ -167,8 +384,13 @@ public sealed class ChangePasswordTests(PostgresDatabaseFixture fixture) : Ident
     /// <param name="current">Доверенный снимок сессии.</param>
     /// <param name="password">Текущий пароль.</param>
     /// <param name="replacement">Новый пароль.</param>
+    /// <param name="cancellation">Отдельная отмена для проверки отката.</param>
     /// <returns>Бизнес-результат смены пароля.</returns>
-    private async Task<Change> ChangeAsync(ValidatedSession current, string password = OwnerPassword, string replacement = NewPassword)
+    private async Task<Change> ChangeAsync(
+        ValidatedSession current,
+        string password = OwnerPassword,
+        string replacement = NewPassword,
+        CancellationToken? cancellation = null)
     {
         // Формируем контекст запроса только из данных проверенной сессии.
         var identity = new ClaimsIdentity("TestSession");
@@ -182,7 +404,10 @@ public sealed class ChangePasswordTests(PostgresDatabaseFixture fixture) : Ident
             // Реальный конвейер выполняет авторизацию и валидацию.
             await using AsyncServiceScope scope = Services.CreateAsyncScope();
             var command = new ChangePasswordCommand(password, replacement);
-            return await SendAsync<ChangePasswordCommand, Change>(scope.ServiceProvider, command);
+            IPipeline<ChangePasswordCommand, Result<Change, PipelineError>> pipeline =
+                scope.ServiceProvider.GetRequiredService<IPipeline<ChangePasswordCommand, Result<Change, PipelineError>>>();
+            Result<Change, PipelineError> result = await pipeline.ExecuteAsync(command, cancellation ?? TestToken);
+            return Assert.IsType<Change>(result.Value);
         }
         finally
         {
