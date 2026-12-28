@@ -150,8 +150,11 @@
 - [`IdentityOutboxStore`](../Identity/Infrastructure/Outbox/IdentityOutboxStore.cs) —
   отдельный контекст и транзакция на захват одной строки, блокировка
   `FOR UPDATE SKIP LOCKED` до фиксации результата. Реализует `IOutboxStore`.
+  Метод `ReadQueueAsync` читает число незавершённых сообщений и время возникновения самого старого из них.
 - `AddIdentityOutboxWorker` —
-  явная регистрация общего `OutboxWorker<IdentityOutboxStore>` в рабочем хосте.
+  явная регистрация общего `OutboxWorker<IdentityOutboxStore>` и делегата чтения показателей.
+- [`OutboxMetrics`](../../../Infrastructure/Anonymizer.Infrastructure/Outbox/OutboxMetrics.cs) —
+  общие инструменты воркера для измерения состояния очереди, исходов и длительности попыток.
 
 ### Infrastructure: Persistence
 
