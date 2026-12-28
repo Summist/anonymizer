@@ -70,6 +70,31 @@ public sealed class PostgresInboxStoreTests : IClassFixture<PostgresDatabaseFixt
     }
 
     /// <summary>
+    /// Подмена события при вставке квитанции прерывает обработку до записи бизнес-изменения.
+    /// </summary>
+    /// <returns>Задача проверки отката транзакции.</returns>
+    [Fact]
+    public async Task TryAddAsync_RewrittenEventId_RejectsReceipt()
+    {
+        // В тестовой схеме имитируем изменение ключа при успешной вставке одной строки.
+        await using NpgsqlCommand rewrite = _fixture.DataSource.CreateCommand($"""
+            CREATE FUNCTION "{_schema}".rewrite_event() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                NEW.event_id := gen_random_uuid();
+                RETURN NEW;
+            END;
+            $$;
+            CREATE TRIGGER rewrite_event BEFORE INSERT ON "{_schema}".inbox_messages
+                FOR EACH ROW EXECUTE FUNCTION "{_schema}".rewrite_event();
+            """);
+        await rewrite.ExecuteNonQueryAsync(_limit.Token);
+
+        // Даже одна вставленная строка не подтверждает обработку исходного события.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DeliverAsync(_store, CreateMessage()));
+        Assert.Equal((0L, 0L), await ReadCountsAsync());
+    }
+
+    /// <summary>
     /// Квитанция и бизнес-изменение невидимы до фиксации общей транзакции.
     /// </summary>
     [Fact]

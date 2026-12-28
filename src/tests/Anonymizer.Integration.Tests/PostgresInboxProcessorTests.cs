@@ -126,6 +126,47 @@ public sealed class PostgresInboxProcessorTests : IClassFixture<PostgresDatabase
     }
 
     /// <summary>
+    /// Подмена получателя при уточнении времени откатывает уже сохранённые бизнес-изменения.
+    /// </summary>
+    /// <returns>Задача проверки отката и повторной обработки.</returns>
+    [Fact]
+    public async Task ProcessAsync_RewrittenConsumerId_RollsBackAndAllowsRetry()
+    {
+        // Изменяем только регистр имени после выполнения бизнес-обработчика.
+        await using NpgsqlCommand rewrite = _fixture.DataSource.CreateCommand($"""
+            CREATE FUNCTION "{_schema}".rewrite_consumer() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                NEW.consumer_id := upper(NEW.consumer_id);
+                RETURN NEW;
+            END;
+            $$;
+            CREATE TRIGGER rewrite_consumer BEFORE UPDATE ON "{_schema}".inbox_messages
+                FOR EACH ROW EXECUTE FUNCTION "{_schema}".rewrite_consumer();
+            """);
+        await rewrite.ExecuteNonQueryAsync(_limit.Token);
+        var eventId = Guid.CreateVersion7();
+        await using NpgsqlConnection connection = await OpenAsync();
+        int calls = 0;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _processor.ProcessAsync(connection, eventId, ConsumerId, async (transaction, token) =>
+            {
+                calls++;
+                await WriteEfEffectAsync(transaction, eventId, token);
+            }, _limit.Token));
+        Assert.Equal(1, calls);
+        Assert.Equal((0L, 0L), await ReadCountsAsync());
+
+        // После исправления схемы тот же ключ должен допускать ровно одну обработку.
+        await using NpgsqlCommand restore = _fixture.DataSource.CreateCommand(
+            $"DROP TRIGGER rewrite_consumer ON \"{_schema}\".inbox_messages");
+        await restore.ExecuteNonQueryAsync(_limit.Token);
+        Assert.True(await _processor.ProcessAsync(connection, eventId, ConsumerId,
+            (transaction, token) => WriteEfEffectAsync(transaction, eventId, token), _limit.Token));
+        Assert.Equal((1L, 1L), await ReadCountsAsync());
+    }
+
+    /// <summary>
     /// Двойная доставка действительно конкурирует за ключ, но вызывает лишь одного получателя.
     /// </summary>
     [Fact]

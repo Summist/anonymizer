@@ -101,6 +101,57 @@ public sealed class IdentityOutboxInboxTests : IdentityDatabaseTestBase
     }
 
     /// <summary>
+    /// Пропущенная вставка без существующей квитанции оставляет событие в очереди до повтора.
+    /// </summary>
+    /// <returns>Задача проверки исходящей очереди и данных получателя.</returns>
+    [Fact]
+    public async Task OutboxSuppressedInsert_RetriesUntilReceiptIsStored()
+    {
+        // В тестовой схеме подавляем вставку без ошибки и без конфликта ключей.
+        await using var source = NpgsqlDataSource.Create(ConnectionString);
+        await CreateReceiverAsync(source, "receiver_first");
+        await using NpgsqlCommand suppress = source.CreateCommand("""
+            CREATE FUNCTION receiver_first.skip_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                RETURN NULL;
+            END;
+            $$;
+            CREATE TRIGGER skip_receipt BEFORE INSERT ON receiver_first.inbox_messages
+                FOR EACH ROW EXECUTE FUNCTION receiver_first.skip_receipt();
+            """);
+        await suppress.ExecuteNonQueryAsync(TestToken);
+
+        var integrationEvent = new TestEvent(Guid.CreateVersion7(), _clock.UtcNow, "synthetic");
+        int calls = 0;
+        await using ServiceProvider receivers = CreateReceivers(source, async (message, transaction, token) =>
+        {
+            calls++;
+            await WriteEffectAsync("receiver_first", transaction, message, token);
+        });
+
+        // Отправитель должен увидеть ошибку, а получатель не должен начать обработку.
+        await PublishAsync(integrationEvent);
+        Assert.True(await DeliverAsync(receivers));
+        OutboxMessage pending = await ReadOutboxAsync(integrationEvent.Id);
+        Assert.Null(pending.ProcessedAtUtc);
+        Assert.Equal("outbox.dispatch_failed", pending.LastErrorCode);
+        Assert.Equal(0, calls);
+        Assert.Equal((0L, 0L), await ReadCountsAsync(source, "receiver_first"));
+
+        // Разрешаем вставку и переводим часы на следующую попытку.
+        await using NpgsqlCommand restore = source.CreateCommand(
+            "DROP TRIGGER skip_receipt ON receiver_first.inbox_messages");
+        await restore.ExecuteNonQueryAsync(TestToken);
+        _clock.UtcNow = _clock.UtcNow.AddSeconds(10);
+        Assert.True(await DeliverAsync(receivers));
+        OutboxMessage delivered = await ReadOutboxAsync(integrationEvent.Id);
+        Assert.NotNull(delivered.ProcessedAtUtc);
+        Assert.Equal(2, delivered.AttemptCount);
+        Assert.Equal(1, calls);
+        Assert.Equal((1L, 1L), await ReadCountsAsync(source, "receiver_first"));
+    }
+
+    /// <summary>
     /// Если второй модуль падает после записи бизнес-изменения, повтор пропускает первый модуль и повторяет второй.
     /// </summary>
     [Fact]
