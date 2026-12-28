@@ -304,6 +304,49 @@ public sealed class IdentityOutboxProcessorTests : IdentityDatabaseTestBase
     }
 
     /// <summary>
+    /// Старая версия воркера откладывает неизвестное событие до обновления реестра или исчерпания попыток.
+    /// </summary>
+    /// <param name="updated">Признак обновления реестра перед второй попыткой.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ProcessNextAsync_UnknownEvent_RetriesUntilRecognizedOrExhausted(bool updated)
+    {
+        // Издатель уже знает событие, а первая версия воркера ещё нет.
+        var integrationEvent = new TestEvent(Guid.CreateVersion7(), _now);
+        await PublishAsync(integrationEvent);
+        var oldRegistry = new JsonIntegrationEventSerializer(new Dictionary<string, Type>());
+
+        Assert.True(await ProcessNextAsync(TestToken, serializer: oldRegistry));
+        OutboxMessage pending = await ReadAsync(integrationEvent.Id);
+        Assert.Equal(_now.AddSeconds(10), pending.NextAttemptAtUtc);
+        Assert.Null(pending.FailedAtUtc);
+        Assert.Equal("outbox.unknown_event_type", pending.LastErrorCode);
+        Assert.Equal(1, pending.AttemptCount);
+        Assert.Empty(_handler.Attempts);
+        Assert.False(await ProcessNextAsync(TestToken));
+
+        // После задержки та же запись доступна воркеру любой из двух версий.
+        _timeProvider.UtcNow = _now.AddSeconds(10);
+        Assert.True(await ProcessNextAsync(TestToken, serializer: updated ? null : oldRegistry));
+        OutboxMessage result = await ReadAsync(integrationEvent.Id);
+        Assert.Equal(2, result.AttemptCount);
+        Assert.Null(result.NextAttemptAtUtc);
+        if (updated)
+        {
+            Assert.Equal(_timeProvider.UtcNow, result.ProcessedAtUtc);
+            Assert.Null(result.LastErrorCode);
+            Assert.Equal(integrationEvent.Id, Assert.Single(_handler.Attempts));
+        }
+        else
+        {
+            Assert.Equal(_timeProvider.UtcNow, result.FailedAtUtc);
+            Assert.Equal("outbox.unknown_event_type", result.LastErrorCode);
+            Assert.Empty(_handler.Attempts);
+        }
+    }
+
+    /// <summary>
     /// Отсутствие получателя не считается успешной доставкой.
     /// </summary>
     [Fact]
@@ -357,12 +400,18 @@ public sealed class IdentityOutboxProcessorTests : IdentityDatabaseTestBase
     /// <summary>
     /// Запускает обработку в независимой области зависимостей.
     /// </summary>
-    private async Task<bool> ProcessNextAsync(CancellationToken cancellationToken, OutboxOptions? options = null)
+    /// <param name="cancellationToken">Токен отмены попытки.</param>
+    /// <param name="options">Настройки для проверки лимитов.</param>
+    /// <param name="serializer">Версия реестра событий для текущей попытки.</param>
+    /// <returns>Признак захвата сообщения.</returns>
+    private async Task<bool> ProcessNextAsync(
+        CancellationToken cancellationToken, OutboxOptions? options = null, IIntegrationEventSerializer? serializer = null)
     {
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        // Позволяем проверить разные версии воркера на одной очереди.
         var processor = new OutboxProcessor(
             scope.ServiceProvider.GetRequiredKeyedService<IOutboxStore>("identity"),
-            scope.ServiceProvider.GetRequiredService<IIntegrationEventSerializer>(),
+            serializer ?? scope.ServiceProvider.GetRequiredService<IIntegrationEventSerializer>(),
             scope.ServiceProvider.GetRequiredService<IIntegrationEventDispatcher>(),
             _timeProvider,
             options ?? _options);
