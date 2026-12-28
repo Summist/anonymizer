@@ -11,6 +11,7 @@ namespace Anonymizer.Infrastructure.Inbox;
 /// Вызывающий код обязан использовать ту же транзакцию для бизнес-изменений,
 /// выполнить их только при успешном добавлении квитанции и откатить всё при ошибке.
 /// Таблица должна иметь уникальный ключ по идентификаторам события и получателя.
+/// Для проверки ключа необходим доступ на чтение обоих столбцов.
 /// </remarks>
 public sealed class PostgresInboxStore
 {
@@ -18,6 +19,11 @@ public sealed class PostgresInboxStore
     /// Параметризованный запрос к таблице входящих событий конкретного модуля.
     /// </summary>
     private readonly string _insertSql;
+
+    /// <summary>
+    /// Проверка точного ключа при отсутствии вставленной строки.
+    /// </summary>
+    private readonly string _existsSql;
 
     /// <summary>
     /// Параметризованный запрос фиксации момента окончания обработки.
@@ -53,12 +59,21 @@ public sealed class PostgresInboxStore
             INSERT INTO "{schema}".inbox_messages (event_id, consumer_id, processed_at_utc)
             VALUES (@event_id, @consumer_id, @processed_at_utc)
             ON CONFLICT (event_id, consumer_id) DO NOTHING
+            RETURNING event_id = @event_id AND consumer_id COLLATE "C" = @consumer_id
+            """;
+
+        _existsSql = $"""
+            SELECT EXISTS (
+                SELECT 1 FROM "{schema}".inbox_messages
+                WHERE event_id = @event_id AND consumer_id COLLATE "C" = @consumer_id
+            )
             """;
 
         _completeSql = $"""
             UPDATE "{schema}".inbox_messages
             SET processed_at_utc = @processed_at_utc
-            WHERE event_id = @event_id AND consumer_id = @consumer_id
+            WHERE event_id = @event_id AND consumer_id COLLATE "C" = @consumer_id
+            RETURNING event_id = @event_id AND consumer_id COLLATE "C" = @consumer_id
             """;
     }
 
@@ -68,9 +83,9 @@ public sealed class PostgresInboxStore
     /// <param name="transaction">Активная транзакция модуля-получателя.</param>
     /// <param name="message">Квитанция для добавления.</param>
     /// <param name="cancellationToken">Токен отмены всей операции.</param>
-    /// <returns>True при вставке новой квитанции или false при конфликте её составного ключа.</returns>
+    /// <returns>True при вставке новой квитанции или false при наличии квитанции с тем же ключом.</returns>
     /// <exception cref="ArgumentNullException">Не передана транзакция или квитанция.</exception>
-    /// <exception cref="InvalidOperationException">Переданная транзакция завершена.</exception>
+    /// <exception cref="InvalidOperationException">Транзакция завершена или точный ключ квитанции не подтверждён.</exception>
     /// <exception cref="OperationCanceledException">Вставка отменена.</exception>
     public async Task<bool> TryAddAsync(
         NpgsqlTransaction transaction,
@@ -81,11 +96,27 @@ public sealed class PostgresInboxStore
         ArgumentNullException.ThrowIfNull(message);
         cancellationToken.ThrowIfCancellationRequested();
 
-        // PostgreSQL самостоятельно разрешает конкурентный конфликт уникального ключа.
-        // Остальные ошибки SQL не скрываем: вызывающий код должен откатить транзакцию.
+        // Сверяем ключ фактически вставленной строки до вызова получателя.
         await using NpgsqlCommand command = CreateCommand(_insertSql, transaction, message);
-        int inserted = await command.ExecuteNonQueryAsync(cancellationToken);
-        return inserted == 1;
+        command.Parameters.AddWithValue("processed_at_utc", NpgsqlDbType.TimestampTz, message.ProcessedAtUtc);
+        object? inserted = await command.ExecuteScalarAsync(cancellationToken);
+        if (inserted is true)
+        {
+            return true;
+        }
+
+        // Отсутствие строки в результате вставки ещё не доказывает конфликт.
+        // Отдельный запрос видит и конкурента, зафиксировавшегося за время ожидания ключа.
+        if (inserted is null)
+        {
+            await using NpgsqlCommand exists = CreateCommand(_existsSql, transaction, message);
+            if (await exists.ExecuteScalarAsync(cancellationToken) is true)
+            {
+                return false;
+            }
+        }
+
+        throw new InvalidOperationException("Не удалось подтвердить ключ квитанции входящего события.");
     }
 
     /// <summary>
@@ -94,7 +125,7 @@ public sealed class PostgresInboxStore
     /// <param name="transaction">Та же транзакция, которая добавила квитанцию.</param>
     /// <param name="message">Квитанция с окончательным моментом обработки.</param>
     /// <param name="cancellationToken">Токен отмены всей операции.</param>
-    /// <exception cref="InvalidOperationException">Квитанция отсутствует или транзакция завершена.</exception>
+    /// <exception cref="InvalidOperationException">Квитанция отсутствует, её ключ изменён или транзакция завершена.</exception>
     /// <returns>Задача обновления квитанции.</returns>
     internal async Task UpdateProcessedAtAsync(
         NpgsqlTransaction transaction,
@@ -105,12 +136,12 @@ public sealed class PostgresInboxStore
         ArgumentNullException.ThrowIfNull(message);
         cancellationToken.ThrowIfCancellationRequested();
 
-        // Если получатель нарушил контракт и удалил квитанцию, изменения не должны фиксироваться.
+        // При удалении квитанции или подмене её ключа откатываем и бизнес-изменения.
         await using NpgsqlCommand command = CreateCommand(_completeSql, transaction, message);
-        int updated = await command.ExecuteNonQueryAsync(cancellationToken);
-        if (updated != 1)
+        command.Parameters.AddWithValue("processed_at_utc", NpgsqlDbType.TimestampTz, message.ProcessedAtUtc);
+        if (await command.ExecuteScalarAsync(cancellationToken) is not true)
         {
-            throw new InvalidOperationException("Квитанция входящего события отсутствует в транзакции.");
+            throw new InvalidOperationException("Не удалось подтвердить ключ квитанции после обработки события.");
         }
     }
 
@@ -124,13 +155,13 @@ public sealed class PostgresInboxStore
     /// <exception cref="InvalidOperationException">Транзакция завершена.</exception>
     private static NpgsqlCommand CreateCommand(string sql, NpgsqlTransaction transaction, InboxMessage message)
     {
+        // Все операции с ключом выполняются в той же транзакции получателя.
         NpgsqlConnection connection = transaction.Connection
             ?? throw new InvalidOperationException("Для записи квитанции необходима активная транзакция получателя.");
 
         var command = new NpgsqlCommand(sql, connection, transaction);
         command.Parameters.AddWithValue("event_id", NpgsqlDbType.Uuid, message.EventId);
         command.Parameters.AddWithValue("consumer_id", NpgsqlDbType.Varchar, message.ConsumerId);
-        command.Parameters.AddWithValue("processed_at_utc", NpgsqlDbType.TimestampTz, message.ProcessedAtUtc);
 
         return command;
     }
