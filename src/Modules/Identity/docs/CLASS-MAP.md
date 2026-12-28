@@ -147,6 +147,12 @@
 - [`IdentityDbContext.OutboxMessages`](../Identity/Infrastructure/Persistence/IdentityDbContext.cs) —
   набор сообщений для сохранения вместе с бизнес-изменениями.
 
+- [`IdentityOutboxStore`](../Identity/Infrastructure/Outbox/IdentityOutboxStore.cs) —
+  отдельный контекст и транзакция на захват одной строки, блокировка
+  `FOR UPDATE SKIP LOCKED` до фиксации результата. Реализует `IOutboxStore`.
+- `AddIdentityOutboxWorker` —
+  явная регистрация общего `OutboxWorker<IdentityOutboxStore>` в рабочем хосте.
+
 ### Infrastructure: Persistence
 
 | Тип | Слой | Назначение | Зависимости | Используется в | Файл |

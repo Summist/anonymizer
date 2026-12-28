@@ -1,0 +1,419 @@
+using System.Collections.Concurrent;
+
+using Anonymizer.BuildingBlocks.Messaging;
+using Anonymizer.Identity.Application.Abstractions.Persistence;
+using Anonymizer.Identity.Infrastructure.DependencyInjection;
+using Anonymizer.Identity.Infrastructure.Persistence;
+using Anonymizer.Infrastructure.Outbox;
+
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+
+using Xunit;
+
+namespace Anonymizer.Integration.Tests.Identity;
+
+/// <summary>
+/// Проверяет доставку исходящих событий Identity, блокировки, повторы и восстановление на PostgreSQL.
+/// </summary>
+[Trait("Category", "Integration")]
+public sealed class IdentityOutboxProcessorTests : IdentityDatabaseTestBase
+{
+    /// <summary>
+    /// Управляемое начальное время обработки.
+    /// </summary>
+    private static readonly DateTimeOffset _now = new(2026, 12, 28, 12, 0, 0, TimeSpan.Zero);
+
+    /// <summary>
+    /// Короткая детерминированная политика обработки для тестов.
+    /// </summary>
+    private static readonly OutboxOptions _options = new(
+        maxAttempts: 2,
+        batchSize: 10,
+        pollingInterval: TimeSpan.FromMilliseconds(50),
+        retryBaseDelay: TimeSpan.FromSeconds(10),
+        retryMaxDelay: TimeSpan.FromMinutes(1),
+        processingTimeout: TimeSpan.FromSeconds(10));
+
+    /// <summary>
+    /// Часы конкретной тестовой базы.
+    /// </summary>
+    private readonly TestTimeProvider _timeProvider;
+
+    /// <summary>
+    /// Синтетический обработчик, зарегистрированный через реальный диспетчер.
+    /// </summary>
+    private readonly RecordingHandler _handler;
+
+    /// <summary>
+    /// Создаёт отдельную базу и независимые часы для каждого теста.
+    /// </summary>
+    /// <param name="fixture">Общий контейнер PostgreSQL.</param>
+    public IdentityOutboxProcessorTests(PostgresDatabaseFixture fixture)
+        : this(fixture, new TestTimeProvider(_now), new RecordingHandler())
+    {
+        // Каждый тест получает независимое состояние.
+    }
+
+    /// <summary>
+    /// Настраивает реальные зависимости, часы и синтетического получателя.
+    /// </summary>
+    private IdentityOutboxProcessorTests(PostgresDatabaseFixture fixture, TestTimeProvider timeProvider, RecordingHandler handler)
+        : base(fixture, services =>
+        {
+            services.AddSingleton<TimeProvider>(timeProvider);
+            services.AddSingleton<IIntegrationEventSerializer>(new JsonIntegrationEventSerializer(
+                new Dictionary<string, Type>
+                {
+                    ["test.event.v1"] = typeof(TestEvent),
+                    ["test.unhandled.v1"] = typeof(UnhandledEvent)
+                }));
+            services.AddSingleton<IIntegrationEventHandler<TestEvent>>(handler);
+            services.AddLogging();
+            services.AddIdentityOutboxWorker(_options);
+        })
+    {
+        // Получатель и время доступны для управления сценариями.
+        _timeProvider = timeProvider;
+        _handler = handler;
+    }
+
+    /// <summary>
+    /// Доставленное сообщение фиксируется и не выбирается повторно.
+    /// </summary>
+    [Fact]
+    public async Task ProcessNextAsync_WithPendingMessage_DispatchesAndMarksProcessed()
+    {
+        // Сохраняем сообщение в базе, затем обрабатываем его отдельной областью.
+        var integrationEvent = new TestEvent(Guid.CreateVersion7(), _now);
+        await PublishAsync(integrationEvent);
+        Assert.True(await ProcessNextAsync(TestToken));
+        Assert.False(await ProcessNextAsync(TestToken));
+
+        OutboxMessage stored = await ReadAsync(integrationEvent.Id);
+        Assert.Equal(_now, stored.ProcessedAtUtc);
+        Assert.Equal(1, stored.AttemptCount);
+        Assert.Null(stored.FailedAtUtc);
+        Assert.Null(stored.NextAttemptAtUtc);
+        Assert.Equal(integrationEvent.Id, Assert.Single(_handler.Attempts));
+    }
+
+    /// <summary>
+    /// Два обработчика не захватывают одну строку, но могут доставить разные события параллельно.
+    /// </summary>
+    [Fact]
+    public async Task ProcessNextAsync_ConcurrentProcessors_SkipLockedWithoutLosingMessages()
+    {
+        // Первый потребитель удерживает блокировку, пока второй обрабатывает другую строку.
+        var firstEvent = new TestEvent(Guid.CreateVersion7(), _now.AddSeconds(-2));
+        var secondEvent = new TestEvent(Guid.CreateVersion7(), _now.AddSeconds(-1));
+        await PublishAsync(firstEvent);
+        await PublishAsync(secondEvent);
+
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _handler.OnHandle = async (integrationEvent, token) =>
+        {
+            if (integrationEvent.Id == firstEvent.Id)
+            {
+                entered.TrySetResult();
+                await release.Task.WaitAsync(token);
+            }
+        };
+
+        Task<bool> first = ProcessNextAsync(TestToken);
+        try
+        {
+            await entered.Task.WaitAsync(TestToken);
+            Assert.True(await ProcessNextAsync(TestToken));
+            Assert.False(await ProcessNextAsync(TestToken));
+            Assert.Null((await ReadAsync(firstEvent.Id)).ProcessedAtUtc);
+            Assert.NotNull((await ReadAsync(secondEvent.Id)).ProcessedAtUtc);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        Assert.True(await first);
+        Assert.NotNull((await ReadAsync(firstEvent.Id)).ProcessedAtUtc);
+        Assert.Equal(2, _handler.Attempts.Count);
+        Assert.Contains(firstEvent.Id, _handler.Attempts);
+        Assert.Contains(secondEvent.Id, _handler.Attempts);
+    }
+
+    /// <summary>
+    /// Временная ошибка планирует повтор, который восстанавливает то же событие.
+    /// </summary>
+    [Fact]
+    public async Task ProcessNextAsync_TransientFailure_RetriesAfterDelay()
+    {
+        var integrationEvent = new TestEvent(Guid.CreateVersion7(), _now);
+        await PublishAsync(integrationEvent);
+        _handler.OnHandle = (_, _) => throw new InvalidOperationException("synthetic private diagnostic");
+
+        Assert.True(await ProcessNextAsync(TestToken));
+        OutboxMessage failed = await ReadAsync(integrationEvent.Id);
+        Assert.Equal(1, failed.AttemptCount);
+        Assert.Equal(_now.AddSeconds(10), failed.NextAttemptAtUtc);
+        Assert.Equal("outbox.dispatch_failed", failed.LastErrorCode);
+        Assert.Null(failed.FailedAtUtc);
+        Assert.False(await ProcessNextAsync(TestToken));
+
+        // Новый контекст после задержки получает исходный идентификатор, а не новый.
+        _handler.OnHandle = (_, _) => Task.CompletedTask;
+        _timeProvider.UtcNow = _now.AddSeconds(10);
+
+        Assert.True(await ProcessNextAsync(TestToken));
+        OutboxMessage delivered = await ReadAsync(integrationEvent.Id);
+        Assert.Equal(2, delivered.AttemptCount);
+        Assert.NotNull(delivered.ProcessedAtUtc);
+        Assert.Null(delivered.LastErrorCode);
+        Assert.Equal(2, _handler.Attempts.Count);
+        Assert.All(_handler.Attempts, id => Assert.Equal(integrationEvent.Id, id));
+    }
+
+    /// <summary>
+    /// Постоянная ошибка переводится в окончательный отказ без удаления записи.
+    /// </summary>
+    [Fact]
+    public async Task ProcessNextAsync_PermanentFailure_MarksDeadLetterAfterLimit()
+    {
+        var integrationEvent = new TestEvent(Guid.CreateVersion7(), _now);
+        await PublishAsync(integrationEvent);
+        _handler.OnHandle = (_, _) => throw new InvalidOperationException("synthetic failure");
+
+        Assert.True(await ProcessNextAsync(TestToken));
+        _timeProvider.UtcNow = _now.AddSeconds(10);
+        Assert.True(await ProcessNextAsync(TestToken));
+        OutboxMessage stored = await ReadAsync(integrationEvent.Id);
+
+        Assert.Equal(2, stored.AttemptCount);
+        Assert.Equal(_timeProvider.UtcNow, stored.FailedAtUtc);
+        Assert.Null(stored.ProcessedAtUtc);
+        Assert.Null(stored.NextAttemptAtUtc);
+        _timeProvider.UtcNow = _now.AddHours(1);
+        Assert.False(await ProcessNextAsync(TestToken));
+        Assert.Equal(2, _handler.Attempts.Count);
+    }
+
+    /// <summary>
+    /// Отмена во время доставки откатывает транзакцию и освобождает строку.
+    /// </summary>
+    [Fact]
+    public async Task ProcessNextAsync_CancellationDuringHandler_LeavesMessageAvailable()
+    {
+        var integrationEvent = new TestEvent(Guid.CreateVersion7(), _now);
+        await PublishAsync(integrationEvent);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _handler.OnHandle = async (_, token) =>
+        {
+            entered.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+        };
+
+        Task<bool> attempt = ProcessNextAsync(cancellation.Token);
+        await entered.Task.WaitAsync(TestToken);
+        await cancellation.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => attempt);
+        OutboxMessage pending = await ReadAsync(integrationEvent.Id);
+        Assert.Equal(0, pending.AttemptCount);
+        Assert.Null(pending.ProcessedAtUtc);
+        Assert.Null(pending.FailedAtUtc);
+
+        // Независимая операция продолжает доставку после отменённого захвата.
+        _handler.OnHandle = (_, _) => Task.CompletedTask;
+        Assert.True(await ProcessNextAsync(TestToken));
+        Assert.NotNull((await ReadAsync(integrationEvent.Id)).ProcessedAtUtc);
+    }
+
+    /// <summary>
+    /// Таймаут доставки сохраняется как неудачная попытка с будущим повтором.
+    /// </summary>
+    [Fact]
+    public async Task ProcessNextAsync_HandlerTimeout_RecordsRetry()
+    {
+        // Обработчик учитывает отдельный токен дедлайна, не отменяющий транзакцию фиксации.
+        var integrationEvent = new TestEvent(Guid.CreateVersion7(), _now);
+        await PublishAsync(integrationEvent);
+        _handler.OnHandle = (_, token) => Task.Delay(Timeout.InfiniteTimeSpan, token);
+
+        var options = new OutboxOptions(2, 10, TimeSpan.FromSeconds(1),
+            TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(1), TimeSpan.FromMilliseconds(100));
+
+        Assert.True(await ProcessNextAsync(TestToken, options));
+        OutboxMessage stored = await ReadAsync(integrationEvent.Id);
+        Assert.Equal(1, stored.AttemptCount);
+        Assert.Null(stored.ProcessedAtUtc);
+        Assert.Null(stored.FailedAtUtc);
+        Assert.Equal(_now.AddSeconds(10), stored.NextAttemptAtUtc);
+    }
+
+    /// <summary>
+    /// Сбой между изменением сообщения и фиксацией не оставляет ложную отметку доставки.
+    /// </summary>
+    [Fact]
+    public async Task Store_WithFailureBeforeCommit_RollsBackAndReleasesMessage()
+    {
+        var integrationEvent = new TestEvent(Guid.CreateVersion7(), _now);
+        await PublishAsync(integrationEvent);
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        IOutboxStore store = scope.ServiceProvider.GetRequiredKeyedService<IOutboxStore>("identity");
+
+        IIntegrationEventDispatcher dispatcher = scope.ServiceProvider.GetRequiredService<IIntegrationEventDispatcher>();
+
+        // Получатель успел обработать событие, но фиксация исходящей очереди прервалась.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.ProcessNextAsync(_now, async (message, token) =>
+        {
+            await dispatcher.DispatchAsync(integrationEvent, token);
+            message.MarkAsProcessed(_now);
+            throw new InvalidOperationException("synthetic interruption");
+        }, TestToken));
+
+        Assert.Equal(integrationEvent.Id, Assert.Single(_handler.Attempts));
+        Assert.Null((await ReadAsync(integrationEvent.Id)).ProcessedAtUtc);
+
+        // Сообщение не потеряно, повтор сохраняет исходный идентификатор.
+        Assert.True(await ProcessNextAsync(TestToken));
+        Assert.NotNull((await ReadAsync(integrationEvent.Id)).ProcessedAtUtc);
+        Assert.Equal(2, _handler.Attempts.Count);
+        Assert.All(_handler.Attempts, id => Assert.Equal(integrationEvent.Id, id));
+    }
+
+    /// <summary>
+    /// Несовпадающий идентификатор сериализованного события изолируется без передачи обработчику.
+    /// </summary>
+    [Fact]
+    public async Task ProcessNextAsync_WithMismatchedEventId_MarksDeadLetter()
+    {
+        var integrationEvent = new TestEvent(Guid.CreateVersion7(), _now);
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        SerializedIntegrationEvent serialized = scope.ServiceProvider.GetRequiredService<IIntegrationEventSerializer>().Serialize(integrationEvent);
+        var id = Guid.CreateVersion7();
+        context.OutboxMessages.Add(OutboxMessage.Create(id, serialized.EventType, serialized.Payload, _now));
+        await context.SaveChangesAsync(TestToken);
+
+        Assert.True(await ProcessNextAsync(TestToken));
+        OutboxMessage message = await ReadAsync(id);
+        Assert.NotNull(message.FailedAtUtc);
+        Assert.Equal("outbox.invalid_event", message.LastErrorCode);
+        Assert.Empty(_handler.Attempts);
+    }
+
+    /// <summary>
+    /// Отсутствие получателя не считается успешной доставкой.
+    /// </summary>
+    [Fact]
+    public async Task ProcessNextAsync_WithoutHandler_DoesNotMarkProcessed()
+    {
+        var integrationEvent = new UnhandledEvent(Guid.CreateVersion7(), _now);
+        await PublishAsync(integrationEvent);
+        Assert.True(await ProcessNextAsync(TestToken));
+        OutboxMessage stored = await ReadAsync(integrationEvent.Id);
+        Assert.Null(stored.ProcessedAtUtc);
+        Assert.NotNull(stored.NextAttemptAtUtc);
+        Assert.Equal(1, stored.AttemptCount);
+    }
+
+    /// <summary>
+    /// Реальный зарегистрированный фоновый воркер доставляет сохранённое событие.
+    /// </summary>
+    [Fact]
+    public async Task Worker_ProcessesStoredMessageAndStops()
+    {
+        var integrationEvent = new TestEvent(Guid.CreateVersion7(), _now);
+        await PublishAsync(integrationEvent);
+        IHostedService worker = Assert.Single(Services.GetServices<IHostedService>());
+        await worker.StartAsync(TestToken);
+        try
+        {
+            while ((await ReadAsync(integrationEvent.Id)).ProcessedAtUtc is null)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(50), TestToken);
+            }
+        }
+        finally
+        {
+            await worker.StopAsync(TestToken);
+        }
+
+        Assert.Equal(integrationEvent.Id, Assert.Single(_handler.Attempts));
+    }
+
+    /// <summary>
+    /// Публикует сообщение через зарегистрированный издатель Identity.
+    /// </summary>
+    private async Task PublishAsync(IIntegrationEvent integrationEvent)
+    {
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredKeyedService<IIntegrationEventPublisher>("identity")
+            .PublishAsync(integrationEvent, TestToken);
+        await scope.ServiceProvider.GetRequiredService<IIdentityUnitOfWork>().SaveChangesAsync(TestToken);
+    }
+
+    /// <summary>
+    /// Запускает обработку в независимой области зависимостей.
+    /// </summary>
+    private async Task<bool> ProcessNextAsync(CancellationToken cancellationToken, OutboxOptions? options = null)
+    {
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        var processor = new OutboxProcessor(
+            scope.ServiceProvider.GetRequiredKeyedService<IOutboxStore>("identity"),
+            scope.ServiceProvider.GetRequiredService<IIntegrationEventSerializer>(),
+            scope.ServiceProvider.GetRequiredService<IIntegrationEventDispatcher>(),
+            _timeProvider,
+            options ?? _options);
+        return await processor.ProcessNextAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Читает состояние сообщения независимым контекстом.
+    /// </summary>
+    private async Task<OutboxMessage> ReadAsync(Guid id)
+    {
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        return await context.OutboxMessages.AsNoTracking().SingleAsync(message => message.Id == id, TestToken);
+    }
+
+    /// <summary>
+    /// Синтетическое событие с обработчиком.
+    /// </summary>
+    private sealed record TestEvent(Guid Id, DateTimeOffset OccurredAtUtc) : IIntegrationEvent;
+
+    /// <summary>
+    /// Событие без зарегистрированного обработчика.
+    /// </summary>
+    private sealed record UnhandledEvent(Guid Id, DateTimeOffset OccurredAtUtc) : IIntegrationEvent;
+
+    /// <summary>
+    /// Часы для проверки задержек без ожидания реальных секунд.
+    /// </summary>
+    private sealed class TestTimeProvider : TimeProvider
+    {
+        public DateTimeOffset UtcNow { get; set; }
+        public TestTimeProvider(DateTimeOffset utcNow)
+        {
+            UtcNow = utcNow;
+        }
+
+        public override DateTimeOffset GetUtcNow() => UtcNow;
+    }
+
+    /// <summary>
+    /// Управляемый синтетический получатель событий.
+    /// </summary>
+    private sealed class RecordingHandler : IIntegrationEventHandler<TestEvent>
+    {
+        public ConcurrentQueue<Guid> Attempts { get; } = new();
+        public Func<TestEvent, CancellationToken, Task> OnHandle { get; set; } = (_, _) => Task.CompletedTask;
+        public Task HandleAsync(TestEvent integrationEvent, CancellationToken cancellationToken)
+        {
+            Attempts.Enqueue(integrationEvent.Id);
+            return OnHandle(integrationEvent, cancellationToken);
+        }
+    }
+}

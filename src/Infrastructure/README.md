@@ -26,7 +26,7 @@
   Фабрика Create создаёт новое сообщение; методы обработки фиксируют успех,
   повтор или окончательный отказ без последующей доставки.
   Это тип, а не общая таблица. Конфигурация хранения, схема и миграции
-  принадлежат каждому модулю. Identity уже реализует запись в свою очередь; доставка ещё не реализована.
+  принадлежат каждому модулю. Identity уже предоставляет запись и обработку своей очереди через общие компоненты доставки.
 - `Postgres/DependencyInjection/PostgresServiceCollectionExtensions.cs` —
   расширение `AddPostgresInfrastructure(this IServiceCollection, string
   connectionString)` проверяет аргументы и регистрирует `NpgsqlDataSource` как
@@ -46,6 +46,29 @@
 Карта копируется в неизменяемые словари; произвольные типы и неоднозначные
 соответствия отклоняются. Конкретные события и их регистрация появятся
 вместе с модулями-производителями и получателями.
+
+## Обработка исходящей очереди
+
+- [`IOutboxStore`](Anonymizer.Infrastructure/Outbox/IOutboxStore.cs) —
+  контракт захвата строки, выполнения попытки и атомарной фиксации её результата.
+- [`OutboxProcessor`](Anonymizer.Infrastructure/Outbox/OutboxProcessor.cs) —
+  восстановление события, проверка его ID, доставка, обработка ошибки и отмены.
+- [`IIntegrationEventDispatcher`](Anonymizer.Infrastructure/Outbox/IIntegrationEventDispatcher.cs)
+  и [`IntegrationEventDispatcher`](Anonymizer.Infrastructure/Outbox/IntegrationEventDispatcher.cs) —
+  вызов зарегистрированных обработчиков точного типа; делегаты кешируются,
+  экземпляры обработчиков разрешаются из текущей области зависимостей.
+- [`OutboxOptions`](Anonymizer.Infrastructure/Outbox/OutboxOptions.cs) и
+  [`OutboxRetryPolicy`](Anonymizer.Infrastructure/Outbox/OutboxRetryPolicy.cs) —
+  положительные ограничения времени и числа попыток, ограниченная
+  экспоненциальная задержка.
+- [`OutboxWorker<TStore>`](Anonymizer.Infrastructure/Outbox/OutboxWorker%601.cs) —
+  одна общая реализация фонового цикла, отдельный экземпляр на модульное
+  хранилище, отдельная область зависимостей на попытку.
+
+Outbox обеспечивает повторяемую доставку с постоянным ID. Если получатель
+завершился успешно, а фиксация исходящей транзакции прервалась, событие
+будет доставлено повторно. Идемпотентность обеспечивается будущим Inbox.
+Отправка SMTP напрямую из обработчика исходящей очереди не предусмотрена.
 
 ## Регистрация в DI
 
