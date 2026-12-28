@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json.Serialization;
 
 using Anonymizer.BuildingBlocks.Messaging;
 using Anonymizer.Identity.Application.Abstractions.Persistence;
@@ -347,6 +348,37 @@ public sealed class IdentityOutboxProcessorTests : IdentityDatabaseTestBase
     }
 
     /// <summary>
+    /// Неожиданный сбой чтения одной записи не блокирует следующую и имеет предел попыток.
+    /// </summary>
+    [Fact]
+    public async Task ProcessNextAsync_DeserializationFailure_ReleasesQueueAndStopsAtLimit()
+    {
+        // Первая запись стабильно вызывает ошибку при восстановлении из хранилища.
+        var broken = new TestEvent(Guid.CreateVersion7(), _now.AddSeconds(-1)) { FailOnRead = true };
+        var valid = new TestEvent(Guid.CreateVersion7(), _now);
+        await PublishAsync(broken);
+        await PublishAsync(valid);
+
+        Assert.True(await ProcessNextAsync(TestToken));
+        OutboxMessage pending = await ReadAsync(broken.Id);
+        Assert.Equal("outbox.deserialization_failed", pending.LastErrorCode);
+        Assert.Equal(_now.AddSeconds(10), pending.NextAttemptAtUtc);
+        Assert.Equal(1, pending.AttemptCount);
+
+        // Вторая запись доставляется, пока первая ожидает повтора.
+        Assert.True(await ProcessNextAsync(TestToken));
+        Assert.NotNull((await ReadAsync(valid.Id)).ProcessedAtUtc);
+        _timeProvider.UtcNow = _now.AddSeconds(10);
+        Assert.True(await ProcessNextAsync(TestToken));
+        OutboxMessage failed = await ReadAsync(broken.Id);
+        Assert.Equal(_timeProvider.UtcNow, failed.FailedAtUtc);
+        Assert.Equal(2, failed.AttemptCount);
+        Assert.Null(failed.NextAttemptAtUtc);
+        Assert.False(await ProcessNextAsync(TestToken));
+        Assert.Equal(valid.Id, Assert.Single(_handler.Attempts));
+    }
+
+    /// <summary>
     /// Отсутствие получателя не считается успешной доставкой.
     /// </summary>
     [Fact]
@@ -431,7 +463,24 @@ public sealed class IdentityOutboxProcessorTests : IdentityDatabaseTestBase
     /// <summary>
     /// Синтетическое событие с обработчиком.
     /// </summary>
-    private sealed record TestEvent(Guid Id, DateTimeOffset OccurredAtUtc) : IIntegrationEvent;
+    private sealed record TestEvent(Guid Id, DateTimeOffset OccurredAtUtc) : IIntegrationEvent, IJsonOnDeserialized
+    {
+        /// <summary>Признак имитации сбоя чтения.</summary>
+        public bool FailOnRead { get; init; }
+
+        /// <summary>
+        /// Имитирует ошибку преобразования данных после восстановления объекта.
+        /// </summary>
+        /// <exception cref="FormatException">Для события запрошена имитация сбоя.</exception>
+        void IJsonOnDeserialized.OnDeserialized()
+        {
+            // Ошибка возникает только при чтении, чтобы запись прошла через обычный издатель.
+            if (FailOnRead)
+            {
+                throw new FormatException("Синтетическая ошибка преобразования.");
+            }
+        }
+    }
 
     /// <summary>
     /// Событие без зарегистрированного обработчика.
