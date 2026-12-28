@@ -35,6 +35,18 @@
   В будущем тот же singleton может получать точечный Dapper или сырой Npgsql
   для технических задач, не требующих EF-контекста модуля.
 
+## Сериализация интеграционных событий
+
+[`IIntegrationEventSerializer`](Anonymizer.Infrastructure/Outbox/IIntegrationEventSerializer.cs)
+определяет преобразование события в логическое имя и содержимое.
+[`JsonIntegrationEventSerializer`](Anonymizer.Infrastructure/Outbox/JsonIntegrationEventSerializer.cs)
+использует JSON и явно переданную карту соответствий, например
+`identity.email-verification-requested.v1` → конкретный тип события.
+Имя CLR-типа и версия сборки не используются как идентификатор в хранилище.
+Карта копируется в неизменяемые словари; произвольные типы и неоднозначные
+соответствия отклоняются. Конкретные события и их регистрация появятся
+вместе с модулями-производителями и получателями.
+
 ## Регистрация в DI
 
 ```csharp
