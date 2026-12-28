@@ -109,8 +109,10 @@ public sealed class JsonIntegrationEventSerializer : IIntegrationEventSerializer
             throw new InvalidOperationException("Имя интеграционного события не зарегистрировано.");
         }
 
-        // Восстанавливаем конкретное событие и отклоняем отсутствующие данные.
-        if (JsonSerializer.Deserialize(payload, type, _serializerOptions) is not IIntegrationEvent integrationEvent)
+        // Проверяем исходное обозначение зоны до подстановки локального смещения при чтении даты.
+        JsonElement root = JsonSerializer.Deserialize<JsonElement>(payload, _serializerOptions);
+        ValidateTimestamp(root);
+        if (root.Deserialize(type, _serializerOptions) is not IIntegrationEvent integrationEvent)
         {
             throw new JsonException("Не удалось восстановить интеграционное событие.");
         }
@@ -120,16 +122,56 @@ public sealed class JsonIntegrationEventSerializer : IIntegrationEventSerializer
     }
 
     /// <summary>
+    /// Проверяет явное указание всемирного времени в исходном содержимом события.
+    /// </summary>
+    /// <param name="root">Корневой объект события.</param>
+    /// <exception cref="JsonException">Время отсутствует, неоднозначно или указано с недопустимой зоной.</exception>
+    private static void ValidateTimestamp(JsonElement root)
+    {
+        // Сравниваем имена без учёта регистра, как при чтении события. Вложенные даты не затрагиваем.
+        string? timestamp = null;
+        if (root.ValueKind == JsonValueKind.Object)
+        {
+            foreach (JsonProperty property in root.EnumerateObject())
+            {
+                if (!property.Name.Equals(nameof(IIntegrationEvent.OccurredAtUtc), StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (timestamp is not null || property.Value.ValueKind != JsonValueKind.String)
+                {
+                    throw new JsonException("Ожидается единственная строка времени возникновения события.");
+                }
+
+                timestamp = property.Value.GetString();
+            }
+        }
+
+        // Разбор календарной даты и точности дробной части оставляем стандартному преобразователю.
+        if (timestamp is null || (!timestamp.EndsWith('Z') && !timestamp.EndsWith("+00:00", StringComparison.Ordinal)))
+        {
+            throw new JsonException("Время возникновения события должно явно указывать всемирное время.");
+        }
+    }
+
+    /// <summary>
     /// Проверяет общие обязательные данные события перед записью и после чтения.
     /// </summary>
     /// <param name="integrationEvent">Событие, для которого проверяются идентификатор и время.</param>
-    /// <exception cref="JsonException">Идентификатор или время возникновения не заданы.</exception>
+    /// <exception cref="JsonException">Обязательные данные отсутствуют или задано ненулевое смещение.</exception>
     private static void ValidateEvent(IIntegrationEvent integrationEvent)
     {
         // Явно переданные пустые значения структур допустимы в формате, но лишают событие обязательных данных.
         if (integrationEvent.Id == Guid.Empty || integrationEvent.OccurredAtUtc == default)
         {
             throw new JsonException("Не заданы идентификатор или время возникновения события.");
+        }
+
+        // На стороне издателя отклоняем смещение до подготовки сообщения к сохранению.
+        if (integrationEvent.OccurredAtUtc.Offset != TimeSpan.Zero)
+        {
+            throw new JsonException("Время возникновения события должно иметь нулевое смещение.");
         }
     }
 }

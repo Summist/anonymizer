@@ -40,10 +40,10 @@ public sealed class OutboxOptions
     /// </summary>
     /// <param name="maxAttempts">Максимальное число попыток.</param>
     /// <param name="batchSize">Максимальное число сообщений за цикл.</param>
-    /// <param name="pollingInterval">Интервал опроса.</param>
+    /// <param name="pollingInterval">Интервал опроса от одной миллисекунды.</param>
     /// <param name="retryBaseDelay">Начальная задержка повтора.</param>
     /// <param name="retryMaxDelay">Максимальная задержка повтора.</param>
-    /// <param name="processingTimeout">Лимит времени доставки.</param>
+    /// <param name="processingTimeout">Лимит времени доставки от одной миллисекунды.</param>
     /// <exception cref="ArgumentOutOfRangeException">Некорректные лимиты обработки.</exception>
     public OutboxOptions(
         int maxAttempts,
@@ -57,14 +57,16 @@ public sealed class OutboxOptions
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxAttempts);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
 
+        // Доли миллисекунды округляются вниз, что привело бы к опросу без паузы или немедленной отмене.
+        var timerMinimum = TimeSpan.FromMilliseconds(1);
         var timerLimit = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
 
-        if (pollingInterval <= TimeSpan.Zero || pollingInterval > timerLimit)
+        if (pollingInterval < timerMinimum || pollingInterval > timerLimit)
         {
             throw new ArgumentOutOfRangeException(nameof(pollingInterval));
         }
 
-        if (processingTimeout <= TimeSpan.Zero || processingTimeout > timerLimit)
+        if (processingTimeout < timerMinimum || processingTimeout > timerLimit)
         {
             throw new ArgumentOutOfRangeException(nameof(processingTimeout));
         }
