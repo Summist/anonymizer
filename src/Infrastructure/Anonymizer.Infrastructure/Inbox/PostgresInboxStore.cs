@@ -1,4 +1,5 @@
 using Npgsql;
+
 using NpgsqlTypes;
 
 namespace Anonymizer.Infrastructure.Inbox;
@@ -80,6 +81,10 @@ public sealed class PostgresInboxStore
     /// <summary>
     /// Атомарно добавляет квитанцию либо обнаруживает уже обработанное событие.
     /// </summary>
+    /// <remarks>
+    /// Если вставка не вернула строку, отдельный запрос проверяет наличие квитанции.
+    /// При уровне изоляции ReadCommitted он видит и результат завершившейся конкурентной обработки.
+    /// </remarks>
     /// <param name="transaction">Активная транзакция модуля-получателя.</param>
     /// <param name="message">Квитанция для добавления.</param>
     /// <param name="cancellationToken">Токен отмены всей операции.</param>
