@@ -12,7 +12,7 @@ public interface IEmailTemplateRenderer<in TModel>
     /// </summary>
     /// <param name="model">Данные для формирования темы и текста.</param>
     /// <param name="cancellationToken">Токен отмены формирования письма.</param>
-    /// <returns>Тема и текст для последующей проверки при создании письма.</returns>
+    /// <returns>Тема, текст и необязательная разметка для проверки при создании письма.</returns>
     /// <remarks>
     /// Получателя определяет вызывающий код. Формирование содержимого не ставит письмо
     /// в очередь и не отправляет его. Технические сбои передаются исключениями.
@@ -27,11 +27,12 @@ public interface IEmailTemplateRenderer<in TModel>
 }
 
 /// <summary>
-/// Содержит тему и текст письма, сформированные по шаблону.
+/// Содержит тему и версии письма, сформированные по шаблону.
 /// </summary>
 /// <param name="Subject">Тема письма.</param>
-/// <param name="Body">Текст письма без разметки.</param>
-public sealed record RenderedEmail(string Subject, string Body)
+/// <param name="TextBody">Текст письма без разметки.</param>
+/// <param name="HtmlBody">Дополнительная версия с разметкой.</param>
+public sealed record RenderedEmail(string Subject, string TextBody, string? HtmlBody = null)
 {
     /// <summary>
     /// Возвращает описание результата без темы и текста письма.
@@ -39,7 +40,7 @@ public sealed record RenderedEmail(string Subject, string Body)
     /// <returns>Имя типа результата.</returns>
     public override string ToString()
     {
-        // Оба поля могут содержать персональные данные.
+        // Любое поле может содержать персональные данные.
         return nameof(RenderedEmail);
     }
 }

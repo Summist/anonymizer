@@ -29,7 +29,8 @@ public sealed class EmailMessageTests
         Assert.NotEqual(Guid.Empty, message.Id);
         Assert.Equal(Recipient, message.Recipient);
         Assert.Equal(Subject, message.Subject);
-        Assert.Equal(Body, message.Body);
+        Assert.Equal(Body, message.TextBody);
+        Assert.Null(message.HtmlBody);
         Assert.Equal(_createdAtUtc, message.CreatedAtUtc);
         Assert.Equal(EmailMessageStatus.Pending, message.Status);
         Assert.Equal(0, message.AttemptCount);
@@ -52,9 +53,53 @@ public sealed class EmailMessageTests
         EmailMessage message = Assert.IsType<EmailMessage>(EmailMessage.Create(recipient, subject, body, local).Value);
         Assert.Equal(recipient, message.Recipient);
         Assert.Equal(subject, message.Subject);
-        Assert.Equal(body, message.Body);
+        Assert.Equal(body, message.TextBody);
         Assert.True(_createdAtUtc.EqualsExact(message.CreatedAtUtc));
         Assert.True(_createdAtUtc.EqualsExact(message.NextAttemptAtUtc.GetValueOrDefault()));
+    }
+
+    /// <summary>
+    /// Повтор сохраняет обе версии письма, в том числе разметку предельной длины.
+    /// </summary>
+    [Fact]
+    public void RegisterFailure_WithHtml_PreservesBothBodies()
+    {
+        // Разметка имеет отдельный предел длины.
+        string html = "<p>" + new string('я', 131_072 - 7) + "</p>";
+        EmailMessage message = Assert.IsType<EmailMessage>(
+            EmailMessage.Create(Recipient, Subject, Body, _createdAtUtc, html).Value);
+
+        Assert.Same(message, message.RegisterFailure(_createdAtUtc, _createdAtUtc.AddMinutes(1)).Value);
+        Assert.Equal(Body, message.TextBody);
+        Assert.Equal(html, message.HtmlBody);
+    }
+
+    /// <summary>
+    /// Проверяет отказ при пустой, повреждённой или слишком длинной разметке.
+    /// </summary>
+    [Fact]
+    public void Create_InvalidHtml_RejectsWithoutExposingContent()
+    {
+        // Пустая строка отличается от отсутствующей дополнительной версии.
+        foreach (string html in new[] { "", " \n", "<p>текст\0</p>", new string('я', 131_073) })
+        {
+            OperationError error = Assert.IsType<OperationError>(
+                EmailMessage.Create(Recipient, Subject, Body, _createdAtUtc, html).Value);
+            Assert.Equal("notifications.invalid_html_body", error.Code);
+            Assert.DoesNotContain("<p>", error.Message, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
+    /// Даже при наличии разметки текстовая версия обязательна.
+    /// </summary>
+    [Fact]
+    public void Create_HtmlWithoutText_RejectsMessage()
+    {
+        // Текст нужен клиентам, которые не отображают разметку.
+        OperationError error = Assert.IsType<OperationError>(
+            EmailMessage.Create(Recipient, Subject, null, _createdAtUtc, "<p>Текст</p>").Value);
+        Assert.Equal("notifications.invalid_body", error.Code);
     }
 
     /// <summary>

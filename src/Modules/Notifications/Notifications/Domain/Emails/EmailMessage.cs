@@ -24,7 +24,12 @@ public sealed class EmailMessage
     /// <summary>
     /// Предельная длина текста письма.
     /// </summary>
-    public const int MaxBodyLength = 65_536;
+    public const int MaxTextBodyLength = 65_536;
+
+    /// <summary>
+    /// Предельная длина версии письма с разметкой.
+    /// </summary>
+    public const int MaxHtmlBodyLength = 131_072;
 
     /// <summary>
     /// Идентификатор письма, общий для всех его попыток.
@@ -44,7 +49,12 @@ public sealed class EmailMessage
     /// <summary>
     /// Текст письма без разметки.
     /// </summary>
-    public string Body { get; }
+    public string TextBody { get; }
+
+    /// <summary>
+    /// Версия с разметкой или пустая ссылка для письма только с текстом.
+    /// </summary>
+    public string? HtmlBody { get; }
 
     /// <summary>
     /// Момент создания письма по всемирному времени.
@@ -76,15 +86,17 @@ public sealed class EmailMessage
     /// </summary>
     /// <param name="recipient">Адрес получателя.</param>
     /// <param name="subject">Тема письма.</param>
-    /// <param name="body">Текст письма.</param>
+    /// <param name="textBody">Текст письма.</param>
+    /// <param name="htmlBody">Дополнительная версия письма с разметкой.</param>
     /// <param name="createdAtUtc">Момент создания.</param>
-    private EmailMessage(string recipient, string subject, string body, DateTimeOffset createdAtUtc)
+    private EmailMessage(string recipient, string subject, string textBody, string? htmlBody, DateTimeOffset createdAtUtc)
     {
         // Содержимое остаётся одним и тем же при всех попытках отправки.
         Id = Guid.CreateVersion7();
         Recipient = recipient;
         Subject = subject;
-        Body = body;
+        TextBody = textBody;
+        HtmlBody = htmlBody;
         CreatedAtUtc = createdAtUtc;
 
         // Для первой отправки задержка не нужна.
@@ -97,14 +109,16 @@ public sealed class EmailMessage
     /// </summary>
     /// <param name="recipient">Адрес получателя.</param>
     /// <param name="subject">Тема письма.</param>
-    /// <param name="body">Текст письма.</param>
+    /// <param name="textBody">Обязательная текстовая версия.</param>
     /// <param name="createdAtUtc">Момент создания по всемирному времени.</param>
+    /// <param name="htmlBody">Необязательная разметка, подготовленная доверенным шаблоном.</param>
     /// <returns>Письмо, ожидающее отправки, или отказ без исходных данных.</returns>
     public static Result<EmailMessage, OperationError> Create(
         string? recipient,
         string? subject,
-        string? body,
-        DateTimeOffset createdAtUtc)
+        string? textBody,
+        DateTimeOffset createdAtUtc,
+        string? htmlBody = null)
     {
         // Возвращаем первую ошибку в порядке полей письма.
         if (!IsValidRecipient(recipient))
@@ -117,9 +131,14 @@ public sealed class EmailMessage
             return new OperationError(NotificationErrorCodes.InvalidSubject, "Недопустимая тема письма.");
         }
 
-        if (!IsValidBody(body))
+        if (!IsValidBody(textBody, MaxTextBodyLength))
         {
             return new OperationError(NotificationErrorCodes.InvalidBody, "Недопустимый текст письма.");
+        }
+
+        if (htmlBody is not null && !IsValidBody(htmlBody, MaxHtmlBodyLength))
+        {
+            return new OperationError(NotificationErrorCodes.InvalidHtmlBody, "Недопустимое содержимое письма с разметкой.");
         }
 
         if (createdAtUtc == default)
@@ -128,7 +147,7 @@ public sealed class EmailMessage
         }
 
         // От момента создания отсчитывается срок первой попытки.
-        return new EmailMessage(recipient, subject, body, createdAtUtc.ToUniversalTime());
+        return new EmailMessage(recipient, subject, textBody, htmlBody, createdAtUtc.ToUniversalTime());
     }
 
     /// <summary>
@@ -198,15 +217,16 @@ public sealed class EmailMessage
     }
 
     /// <summary>
-    /// Проверяет длину и содержимое текста письма.
+    /// Проверяет общие ограничения одной версии письма.
     /// </summary>
-    /// <param name="body">Текст письма.</param>
+    /// <param name="body">Текст или разметка письма.</param>
+    /// <param name="maxLength">Предел длины для выбранной версии.</param>
     /// <returns>Допустим ли текст письма.</returns>
-    private static bool IsValidBody([NotNullWhen(true)] string? body)
+    private static bool IsValidBody([NotNullWhen(true)] string? body, int maxLength)
     {
         // В тексте разрешены переносы строк, но запрещён нулевой символ.
         return body is not null
-            && body.Length <= MaxBodyLength
+            && body.Length <= maxLength
             && !string.IsNullOrWhiteSpace(body)
             && !body.Contains('\0');
     }

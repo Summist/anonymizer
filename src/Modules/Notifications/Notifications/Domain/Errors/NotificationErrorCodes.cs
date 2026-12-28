@@ -21,6 +21,11 @@ public static class NotificationErrorCodes
     public const string InvalidBody = "notifications.invalid_body";
 
     /// <summary>
+    /// Версия письма с разметкой не соответствует ограничениям.
+    /// </summary>
+    public const string InvalidHtmlBody = "notifications.invalid_html_body";
+
+    /// <summary>
     /// Не задан момент создания письма.
     /// </summary>
     public const string InvalidCreationTime = "notifications.invalid_creation_time";

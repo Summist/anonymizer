@@ -1,5 +1,41 @@
 # Сценарии работы с письмом
 
+## Формирование письма
+
+Вызовите `AddNotificationEmailTemplates` в точке сборки приложения.
+Адреса ниже предназначены для примера. Рабочие маршруты пока не созданы.
+
+```csharp
+services.AddNotificationEmailTemplates(
+    new Uri("https://example.test/confirm"),
+    new Uri("https://example.test/reset"));
+```
+
+Для уведомления о смене пароля запросите у контейнера
+`IEmailTemplateRenderer<PasswordChangedEmailModel>`. Следующий фрагмент
+показывает передачу обеих версий в домен.
+
+```csharp
+var model = new PasswordChangedEmailModel(firstName, changedAtUtc);
+RenderedEmail email = await renderer.RenderAsync(model, cancellationToken);
+Result<EmailMessage, OperationError> result = EmailMessage.Create(
+    recipient, email.Subject, email.TextBody, timeProvider.GetUtcNow(), email.HtmlBody);
+```
+
+| Модель | Что получит пользователь |
+|---|---|
+| `PasswordChangedEmailModel` | Время смены пароля и рекомендацию обратиться к администратору. Ссылок нет. |
+| `EmailConfirmationEmailModel` | Кнопку «Подтвердить адрес» и срок действия ссылки. |
+| `PasswordResetEmailModel` | Кнопку «Задать новый пароль» и срок действия ссылки. |
+
+Имя должно занимать одну строку длиной до 100 единиц UTF-16. Две последние
+модели принимают исходное одноразовое значение до 2 048 единиц UTF-16
+и момент окончания действия. Текстовая версия содержит ссылку на отдельной
+строке. Для писем со ссылками используйте только синтетические данные до
+согласования защищённого хранения.
+
+## Учёт попыток
+
 Предположим, письмо создано в 12:00. Сервер временно недоступен,
 а следующая попытка назначена на 12:05.
 

@@ -33,12 +33,14 @@ public interface IEmailSender
 /// <param name="MessageId">Идентификатор письма, общий для всех попыток отправки.</param>
 /// <param name="Recipient">Адрес единственного получателя.</param>
 /// <param name="Subject">Тема письма.</param>
-/// <param name="Body">Текст письма без разметки.</param>
+/// <param name="TextBody">Текст письма без разметки.</param>
+/// <param name="HtmlBody">Дополнительная версия с разметкой.</param>
 public sealed record EmailDeliveryRequest(
     Guid MessageId,
     string Recipient,
     string Subject,
-    string Body)
+    string TextBody,
+    string? HtmlBody = null)
 {
     /// <summary>
     /// Возвращает описание запроса без адреса и содержимого письма.

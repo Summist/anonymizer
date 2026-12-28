@@ -1,0 +1,52 @@
+@namespace Anonymizer.Notifications.Infrastructure.Emails.Templates
+@removeTagHelper *, Microsoft.AspNetCore.Mvc.Razor
+@removeTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
+@model Anonymizer.Notifications.Infrastructure.Emails.Templates.AccountEmailContent
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@Model.Subject</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f0f4f6;color:#172f3d;font-family:Arial,Helvetica,sans-serif;">
+    <div style="display:none;max-height:0;overflow:hidden;">@Model.Message</div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f0f4f6;">
+        <tr>
+            <td align="center" style="padding:28px 12px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+                       style="max-width:560px;background-color:#ffffff;border:1px solid #dce5e8;border-radius:14px;">
+                    <tr>
+                        <td style="padding:24px 28px;border-bottom:1px solid #e1eaec;">
+                            <span style="font-size:19px;font-weight:bold;color:#075e5a;">Анонимизатор</span>
+                            <span style="font-size:14px;color:#516776;">&nbsp; / &nbsp;Безопасность</span>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td style="padding:30px 28px 26px;font-size:16px;line-height:24px;">
+                            <h1 style="margin:0 0 22px;font-size:25px;line-height:32px;">@Model.Subject</h1>
+                            <p style="margin:0 0 12px;overflow-wrap:anywhere;">@Model.Greeting</p>
+                            <p style="margin:0 0 18px;">@Model.Message</p>
+                            @if (Model.ActionUrl is not null)
+                            {
+                                <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:22px 0;">
+                                    <tr>
+                                        <td bgcolor="#08665f" style="border-radius:8px;">
+                                            <a href="@Model.ActionUrl" style="display:inline-block;padding:13px 22px;color:#ffffff;font-weight:bold;text-decoration:none;">@Model.ActionLabel</a>
+                                        </td>
+                                    </tr>
+                                </table>
+                            }
+                            <p style="margin:0 0 22px;color:#415b69;font-size:14px;line-height:21px;">@Model.TimeNote</p>
+                            <div style="padding:15px 18px;background-color:#eff7f6;border-left:3px solid #28847b;font-size:15px;line-height:22px;">@Model.Advice</div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <td style="padding:18px 28px;border-top:1px solid #e1eaec;color:#536976;font-size:13px;line-height:20px;">@AccountEmailContent.Footer</td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
+</body>
+</html>

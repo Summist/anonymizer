@@ -18,14 +18,18 @@ public sealed class RenderedEmailTests
         // Текст с переносом строки должен дойти до доменной проверки без изменений.
         const string subject = "Тема письма";
         const string body = "Заголовок\nПродолжение";
-        var email = new RenderedEmail(subject, body);
+        const string html = "<p>Разметка</p>";
+        var email = new RenderedEmail(subject, body, html);
 
         Assert.Equal(subject, email.Subject);
-        Assert.Equal(body, email.Body);
+        Assert.Equal(body, email.TextBody);
+        Assert.Equal(html, email.HtmlBody);
+        Assert.Null(new RenderedEmail(subject, body).HtmlBody);
 
         // Автоматический вывод полей записи раскрыл бы содержимое шаблона.
         string text = email.ToString();
         Assert.DoesNotContain(subject, text, StringComparison.Ordinal);
         Assert.DoesNotContain(body, text, StringComparison.Ordinal);
+        Assert.DoesNotContain(html, text, StringComparison.Ordinal);
     }
 }
