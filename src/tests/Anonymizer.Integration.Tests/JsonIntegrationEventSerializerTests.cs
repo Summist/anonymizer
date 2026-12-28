@@ -70,6 +70,12 @@ public sealed class JsonIntegrationEventSerializerTests
     [Theory]
     [InlineData("{")]
     [InlineData("null")]
+    [InlineData("""{"id":"00000000-0000-0000-0000-000000000001"}""")]
+    [InlineData("""{"id":"00000000-0000-0000-0000-000000000001","occurredAtUtc":"2026-12-28T12:00:00Z"}""")]
+    [InlineData("""{"id":"00000000-0000-0000-0000-000000000001","occurredAtUtc":"2026-12-28T12:00:00Z","value":null}""")]
+    [InlineData("""{"id":"00000000-0000-0000-0000-000000000001","value":"sample"}""")]
+    [InlineData("""{"id":"00000000-0000-0000-0000-000000000001","occurredAtUtc":"0001-01-01T00:00:00Z","value":"sample"}""")]
+    [InlineData("""{"id":"00000000-0000-0000-0000-000000000000","occurredAtUtc":"2026-12-28T12:00:00Z","value":"sample"}""")]
     public void Deserialize_WithInvalidJson_ThrowsJsonException(string payload)
     {
         // На ошибочных данных обработчик событий не должен вызываться.
@@ -79,6 +85,21 @@ public sealed class JsonIntegrationEventSerializerTests
         });
 
         Assert.Throws<JsonException>(() => serializer.Deserialize("test.event.v1", payload));
+    }
+
+    /// <summary>
+    /// Издатель отклоняет событие без времени возникновения до записи в очередь.
+    /// </summary>
+    [Fact]
+    public void Serialize_WithMissingTimestamp_ThrowsJsonException()
+    {
+        // Применяем одинаковое ограничение при записи и чтении.
+        var serializer = new JsonIntegrationEventSerializer(new Dictionary<string, Type>
+        {
+            ["test.event.v1"] = typeof(TestEvent)
+        });
+
+        Assert.Throws<JsonException>(() => serializer.Serialize(new TestEvent(Guid.CreateVersion7(), default, "sample")));
     }
 
     /// <summary>
