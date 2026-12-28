@@ -16,5 +16,8 @@ public enum SessionRevocationReason
     SelectedSession = 4,
 
     /// <summary>Принудительный отзыв администратором.</summary>
-    Administrator = 5
+    Administrator = 5,
+
+    /// <summary>Смена пароля владельцем учётной записи.</summary>
+    PasswordChanged = 6
 }

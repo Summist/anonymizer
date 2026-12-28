@@ -6,8 +6,13 @@ using Anonymizer.Identity.Application.Features.ChangePassword;
 using Anonymizer.Identity.Application.Features.Login;
 using Anonymizer.Identity.Application.Users.Profiles;
 using Anonymizer.Identity.Domain.Errors;
+using Anonymizer.Identity.Domain.Sessions;
+using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Infrastructure.Authentication;
+using Anonymizer.Identity.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -83,6 +88,58 @@ public sealed class ChangePasswordTests(PostgresDatabaseFixture fixture) : Ident
         Assert.DoesNotContain(NewPassword, error.Message);
         Assert.Equal(current, await ValidateAsync(login));
         Assert.Equal(current.UserId, (await LoginAsync()).User.Id);
+    }
+
+    /// <summary>Проверяет смену ранее созданного короткого пароля через настоящий хеш.</summary>
+    /// <returns>Задача проверки совместимости.</returns>
+    [Fact]
+    public async Task ChangePassword_AcceptsLegacyShortPassword()
+    {
+        // Воспроизводим старую запись без ослабления правил регистрации.
+        const string legacy = "old";
+        UserDto owner = await SetupAsync();
+        await using (AsyncServiceScope scope = Services.CreateAsyncScope())
+        {
+            IdentityDbContext db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            User user = await db.Users.AsNoTracking().SingleAsync(TestToken);
+            IPasswordHasher<User> hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>();
+            string hash = hasher.HashPassword(user, legacy);
+            await db.Database.ExecuteSqlAsync($"UPDATE identity.users SET password_hash = {hash} WHERE id = {owner.Id}", TestToken);
+        }
+
+        ValidatedSession current = await ValidateAsync(await LoginAsync(password: legacy));
+        Assert.IsType<Unit>((await ChangeAsync(current, legacy)).Value);
+        Assert.IsType<LoginResult.InvalidCredentials>((await TryLoginAsync(legacy)).Value);
+        Assert.Equal(owner.Id, (await LoginAsync(password: NewPassword)).User.Id);
+    }
+
+    /// <summary>Проверяет причину отзыва и неизменность ранее завершённой сессии.</summary>
+    /// <returns>Задача проверки истории в базе.</returns>
+    [Fact]
+    public async Task ChangePassword_RejectsRevokedSessionAndPreservesHistory()
+    {
+        // После проверки первой сессии моделируем выход до выполнения команды.
+        await SetupAsync();
+        ValidatedSession previous = await ValidateAsync(await LoginAsync());
+        ValidatedSession current = await ValidateAsync(await LoginAsync());
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        IdentityDbContext db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Session old = await db.Sessions.SingleAsync(s => s.Id == previous.SessionId, TestToken);
+        Assert.IsType<Session>(old.Revoke(DateTimeOffset.UtcNow, previous.UserId, SessionRevocationReason.Logout).Value);
+        await db.SaveChangesAsync(TestToken);
+        await db.Entry(old).ReloadAsync(TestToken);
+
+        // Устаревший контекст не может менять пароль даже при верном вводе.
+        Assert.IsType<OperationError>((await ChangeAsync(previous)).Value);
+        Assert.IsType<Unit>((await ChangeAsync(current)).Value);
+        Session[] rows = await db.Sessions.AsNoTracking().ToArrayAsync(TestToken);
+        Session preserved = Assert.Single(rows, row => row.Id == previous.SessionId);
+        Assert.Equal(SessionRevocationReason.Logout, preserved.RevocationReason);
+        Assert.Equal(old.RevokedAtUtc, preserved.RevokedAtUtc);
+        Session changed = Assert.Single(rows, row => row.Id == current.SessionId);
+        Assert.Equal(SessionRevocationReason.PasswordChanged, changed.RevocationReason);
+        Assert.Equal(current.UserId, changed.RevokedByUserId);
+        Assert.NotNull(changed.RevokedAtUtc);
     }
 
     /// <summary>Проверяет токен в отдельной области зависимостей.</summary>

@@ -69,4 +69,7 @@ public static class IdentityErrorCodes
 
     /// <summary>Операция недоступна для указанной сессии или пользователя.</summary>
     public const string SessionUnavailable = "identity.session_unavailable";
+
+    /// <summary>Текущий пароль или состояние учётной записи не позволяют сменить пароль.</summary>
+    public const string PasswordChangeDenied = "identity.password_change_denied";
 }
