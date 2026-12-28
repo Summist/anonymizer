@@ -11,6 +11,9 @@ Migrator, Notifications и реальные бизнес-эндпоинты ос
 Проверка `pwsh ./scripts/check-docker-dev.ps1` прошла: сборка Linux-образа,
 HTTP live/ready, OpenAPI в Development, непривилегированный пользователь,
 SMTP и переход readiness 200 → 503 → 200 при остановке и запуске PostgreSQL.
+Compose ожидает готовности API по `/health/ready`. При остановке и запуске
+PostgreSQL проверен переход состояния контейнера API `healthy → unhealthy → healthy`.
+Скрипт `dev.ps1` получает фактический порт API у Docker Compose.
 Расширенный прогон проверяет, что только API публикует порт, сети базы и почты
 внутренние и изолированные, а запись PostgreSQL и письмо Mailpit сохраняются
 после перезапуска, пересоздания контейнеров и обычного down/up.

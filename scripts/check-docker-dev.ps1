@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <#
 .SYNOPSIS
     Проверяет изолированное Docker-окружение разработки.
@@ -78,6 +78,23 @@ function Get-Container {
     return (Invoke-Docker inspect $id | ConvertFrom-Json)[0]
 }
 
+function Wait-ApiHealth {
+    param([string]$Expected)
+
+    # Состояние контейнера обновляется по расписанию, независимо от HTTP-запроса теста.
+    $deadline = [DateTime]::UtcNow.AddSeconds(60)
+    do {
+        $health = (Get-Container api).State.Health
+        Assert-True ($null -ne $health) 'У контейнера API отсутствует проверка готовности.'
+        if ($health.Status -eq $Expected) {
+            return
+        }
+        Start-Sleep -Seconds 1
+    } while ([DateTime]::UtcNow -lt $deadline)
+
+    throw "Состояние контейнера API — $($health.Status), ожидалось $Expected."
+}
+
 function Assert-PrivateTopology {
     $apiContainer = Get-Container api
     $postgres = Get-Container postgres
@@ -139,6 +156,7 @@ try {
     $ready = Wait-Http "$api/health/ready" | Select-Object -ExpandProperty Content | ConvertFrom-Json
     Assert-True ($live.status -eq 'ok' -and $ready.status -eq 'ok') 'Health-check вернул неожиданный статус.'
     $null = Wait-Http "$api/openapi/v1.json"
+    Wait-ApiHealth 'healthy'
     $uid = (Invoke-Compose exec -T api id -u | Select-Object -First 1).Trim()
     Assert-True ($uid -match '^\d+$' -and [int]$uid -ne 0) 'API запущен с правами root.'
 
@@ -155,8 +173,10 @@ try {
     Invoke-Compose stop postgres
     $null = Wait-Http "$api/health/live"
     $null = Wait-Http "$api/health/ready" 503
+    Wait-ApiHealth 'unhealthy'
     Invoke-Compose start postgres
     $null = Wait-Http "$api/health/ready"
+    Wait-ApiHealth 'healthy'
     Assert-True ((Get-SmokeRow) -eq $project) 'Запись потеряна после перезапуска PostgreSQL.'
 
     $oldDb = (Get-Container postgres).Id
