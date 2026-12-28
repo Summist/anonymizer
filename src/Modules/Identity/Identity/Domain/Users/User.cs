@@ -19,31 +19,6 @@ namespace Anonymizer.Identity.Domain.Users;
 public sealed class User : IdentityUser<Guid>
 {
     /// <summary>
-    /// Максимально допустимая длина email учётной записи.
-    /// </summary>
-    public const int MaxEmailLength = EmailRules.MaxLength;
-
-    /// <summary>
-    /// Минимально допустимая длина username.
-    /// </summary>
-    public const int MinUsernameLength = UsernameRules.MinLength;
-
-    /// <summary>
-    /// Максимально допустимая длина username.
-    /// </summary>
-    public const int MaxUsernameLength = UsernameRules.MaxLength;
-
-    /// <summary>
-    /// Максимально допустимая длина имени, фамилии и отчества.
-    /// </summary>
-    public const int MaxNameLength = PersonNameRules.MaxLength;
-
-    /// <summary>
-    /// Латинские буквы, цифры, точка, дефис и подчёркивание, допустимые в username.
-    /// </summary>
-    public const string AllowedUsernameCharacters = UsernameRules.AllowedCharacters;
-
-    /// <summary>
     /// Возвращает признак активности учётной записи.
     /// </summary>
     public bool IsActive { get; private set; }

@@ -1,5 +1,5 @@
 using Anonymizer.Identity.Application.Features.Setup;
-using Anonymizer.Identity.Domain.Users;
+using Anonymizer.Identity.Domain.Users.Rules;
 
 using FluentValidation.Results;
 
@@ -63,7 +63,7 @@ public sealed class SetupCommandValidatorTests
     {
         // Формируем синтетический email длиной ровно 320 символов, как и доменный предел.
         string email = string.Concat(new string('a', 307), "@example.test");
-        Assert.Equal(User.MaxEmailLength, email.Length);
+        Assert.Equal(EmailRules.MaxLength, email.Length);
 
         // Верхняя граница длины не должна противоречить проверке формата email.
         ValidationResult result = Validate(CreateCommand(email: email));
@@ -176,8 +176,8 @@ public sealed class SetupCommandValidatorTests
     /// </summary>
     /// <param name="length">Проверяемая длина username.</param>
     [Theory]
-    [InlineData(User.MinUsernameLength)]
-    [InlineData(User.MaxUsernameLength)]
+    [InlineData(UsernameRules.MinLength)]
+    [InlineData(UsernameRules.MaxLength)]
     public void Validate_UsernameAtBoundaryLength_IsValid(int length)
     {
         // Формируем username из допустимых латинских символов ровно на границе длины.
@@ -407,7 +407,7 @@ public sealed class SetupCommandValidatorTests
     public void Validate_FirstNameLongerThanMaximum_ReturnsMaxLengthError()
     {
         // Формируем имя на один символ длиннее доменного предела.
-        string firstName = new('а', User.MaxNameLength + 1);
+        string firstName = new('а', PersonNameRules.MaxLength + 1);
 
         ValidationResult result = Validate(CreateCommand(firstName: firstName));
 
@@ -458,7 +458,7 @@ public sealed class SetupCommandValidatorTests
     public void Validate_LastNameLongerThanMaximum_ReturnsMaxLengthError()
     {
         // Формируем фамилию на один символ длиннее доменного предела.
-        string lastName = new('а', User.MaxNameLength + 1);
+        string lastName = new('а', PersonNameRules.MaxLength + 1);
 
         ValidationResult result = Validate(CreateCommand(lastName: lastName));
 
@@ -491,7 +491,7 @@ public sealed class SetupCommandValidatorTests
     public void Validate_PatronymicLongerThanMaximum_ReturnsMaxLengthError()
     {
         // Формируем отчество на один символ длиннее доменного предела.
-        string patronymic = new('а', User.MaxNameLength + 1);
+        string patronymic = new('а', PersonNameRules.MaxLength + 1);
 
         ValidationResult result = Validate(CreateCommand(patronymic: patronymic));
 

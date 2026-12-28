@@ -1,6 +1,7 @@
 using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Domain.Errors;
 using Anonymizer.Identity.Domain.Users;
+using Anonymizer.Identity.Domain.Users.Rules;
 
 using Xunit;
 
@@ -119,7 +120,7 @@ public sealed class UserTests
 
         User user = Assert.IsType<User>(result.Value);
         Assert.Equal(email, user.Email);
-        Assert.Equal(User.MaxEmailLength, user.Email!.Length);
+        Assert.Equal(EmailRules.MaxLength, user.Email!.Length);
     }
 
     /// <summary>
@@ -184,7 +185,7 @@ public sealed class UserTests
     public void Create_UsernameLongerThanMaxLength_ReturnsInvalidUsernameFailure()
     {
         // Формируем username на один символ длиннее верхней границы.
-        string username = new('a', User.MaxUsernameLength + 1);
+        string username = new('a', UsernameRules.MaxLength + 1);
 
         Result<User, OperationError> result = User.Create(
             ValidEmail,
@@ -263,7 +264,7 @@ public sealed class UserTests
     public void Create_NameLongerThanMaxLength_ReturnsRespectiveFailure()
     {
         // Формируем значения на один символ длиннее верхней границы.
-        string tooLongName = new('а', User.MaxNameLength + 1);
+        string tooLongName = new('а', PersonNameRules.MaxLength + 1);
 
         Result<User, OperationError> firstNameResult = User.Create(
             ValidEmail,
@@ -321,7 +322,7 @@ public sealed class UserTests
     public void Create_PatronymicLongerThanMaxLength_ReturnsInvalidPatronymicFailure()
     {
         // Формируем отчество на один символ длиннее верхней границы.
-        string tooLongPatronymic = new('а', User.MaxNameLength + 1);
+        string tooLongPatronymic = new('а', PersonNameRules.MaxLength + 1);
 
         Result<User, OperationError> result = User.Create(
             ValidEmail,

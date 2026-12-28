@@ -1,4 +1,3 @@
-using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Domain.Users.Rules;
 
 using Xunit;
@@ -61,7 +60,7 @@ public sealed class UserRulesTests
         // Ровно 320 символов допустимо по длине, 321 символ уже превышает предел.
         string atMax = string.Concat(new string('a', 307), "@example.test");
         Assert.Equal(EmailRules.MaxLength, atMax.Length);
-        Assert.Equal(EmailRules.MaxLength, User.MaxEmailLength);
+        Assert.Equal(320, EmailRules.MaxLength);
         Assert.True(atMax.Length <= EmailRules.MaxLength);
         Assert.False((atMax + "x").Length <= EmailRules.MaxLength);
     }
@@ -87,9 +86,9 @@ public sealed class UserRulesTests
         string normalized = UsernameRules.Normalize(source);
         Assert.Equal(expected, normalized);
         Assert.Equal(isValid, UsernameRules.IsValid(normalized));
-        Assert.Equal(User.MinUsernameLength, UsernameRules.MinLength);
-        Assert.Equal(User.MaxUsernameLength, UsernameRules.MaxLength);
-        Assert.Equal(User.AllowedUsernameCharacters, UsernameRules.AllowedCharacters);
+        Assert.Equal(3, UsernameRules.MinLength);
+        Assert.Equal(50, UsernameRules.MaxLength);
+        Assert.Equal("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-", UsernameRules.AllowedCharacters);
     }
 
     /// <summary>
@@ -114,7 +113,7 @@ public sealed class UserRulesTests
         Assert.Equal(string.Empty, PersonNameRules.Normalize("   "));
         Assert.Null(PersonNameRules.NormalizeOptional("   "));
         Assert.Equal("Иван Иванович", PersonNameRules.NormalizeOptional("  Иван   Иванович "));
-        Assert.Equal(User.MaxNameLength, PersonNameRules.MaxLength);
+        Assert.Equal(100, PersonNameRules.MaxLength);
     }
 
     /// <summary>
