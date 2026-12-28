@@ -1,4 +1,5 @@
 using Anonymizer.Identity.Domain.Users.Rules;
+
 using FluentValidation;
 
 namespace Anonymizer.Identity.Application.Features.ChangePassword;

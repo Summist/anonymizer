@@ -6,6 +6,7 @@ using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Sessions;
 using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Infrastructure.Persistence;
+
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;

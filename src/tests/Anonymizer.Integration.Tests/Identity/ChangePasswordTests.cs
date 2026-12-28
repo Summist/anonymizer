@@ -1,23 +1,28 @@
 using System.Data.Common;
 using System.Security.Claims;
+
 using Anonymizer.BuildingBlocks.Pipeline;
 using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Abstractions.Authentication;
 using Anonymizer.Identity.Application.Features.ChangePassword;
 using Anonymizer.Identity.Application.Features.Login;
+using Anonymizer.Identity.Application.Features.Register;
 using Anonymizer.Identity.Application.Users.Profiles;
 using Anonymizer.Identity.Domain.Errors;
 using Anonymizer.Identity.Domain.Sessions;
 using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Infrastructure.Authentication;
 using Anonymizer.Identity.Infrastructure.Persistence;
+
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
+
 using Npgsql;
+
 using Xunit;
 
 using Change = Anonymizer.BuildingBlocks.Results.Result<Anonymizer.BuildingBlocks.Results.Unit, Anonymizer.BuildingBlocks.Results.OperationError>;
@@ -94,6 +99,7 @@ public sealed class ChangePasswordTests(PostgresDatabaseFixture fixture)
         ValidatedSession current = await ValidateAsync(login);
         Change result = await ChangeAsync(current, "incorrect-test-password");
         OperationError error = Assert.IsType<OperationError>(result.Value);
+        Assert.Equal(IdentityErrorCodes.PasswordChangeDenied, error.Code);
         Assert.DoesNotContain("incorrect-test-password", error.Message);
         Assert.DoesNotContain(NewPassword, error.Message);
         Assert.Equal(current, await ValidateAsync(login));
@@ -357,6 +363,30 @@ public sealed class ChangePasswordTests(PostgresDatabaseFixture fixture)
             cancellationToken.ThrowIfCancellationRequested();
             return ValueTask.FromResult(result);
         }
+    }
+
+    /// <summary>Проверяет право обычного пользователя и изоляцию чужих сессий.</summary>
+    /// <returns>Задача проверки двух независимых учётных записей.</returns>
+    [Fact]
+    public async Task ChangePassword_MemberChangesOnlyOwnCredentials()
+    {
+        // У администратора остаётся активная сессия во время действий пользователя.
+        const string email = "member@example.test";
+        const string password = "member-test-password";
+        await SetupAsync();
+        LoginResult.Authenticated owner = await LoginAsync();
+        ValidatedSession original = await ValidateAsync(owner);
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        var command = new RegisterCommand(email, "member", password, "Анна", "Тестова");
+        RegisterResult result = await SendAsync<RegisterCommand, RegisterResult>(scope.ServiceProvider, command);
+        UserDto member = Assert.IsType<UserDto>(result.Value);
+
+        // Для смены собственного пароля не требуются административные разрешения.
+        ValidatedSession current = await ValidateAsync(await LoginAsync(email, password));
+        Assert.IsType<Unit>((await ChangeAsync(current, password)).Value);
+        Assert.Equal(member.Id, (await LoginAsync(email, NewPassword)).User.Id);
+        Assert.Equal(original, await ValidateAsync(owner));
+        Assert.Equal(original.UserId, (await LoginAsync()).User.Id);
     }
 
     /// <summary>Проверяет токен в отдельной области зависимостей.</summary>

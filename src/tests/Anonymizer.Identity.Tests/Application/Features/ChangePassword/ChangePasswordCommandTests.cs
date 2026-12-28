@@ -1,5 +1,7 @@
 using Anonymizer.Identity.Application.Features.ChangePassword;
+
 using FluentValidation.Results;
+
 using Xunit;
 
 namespace Anonymizer.Identity.Tests.Application.Features.ChangePassword;
