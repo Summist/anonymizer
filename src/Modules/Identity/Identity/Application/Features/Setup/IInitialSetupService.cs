@@ -1,6 +1,6 @@
 using Anonymizer.Identity.Domain.Users;
 
-namespace Anonymizer.Identity.Application.Abstractions.Services;
+namespace Anonymizer.Identity.Application.Features.Setup;
 
 /// <summary>
 /// Атомарно создаёт первого администратора по одноразовому секрету первичной настройки.

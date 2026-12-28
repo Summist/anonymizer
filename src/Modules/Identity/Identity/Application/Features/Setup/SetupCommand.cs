@@ -1,6 +1,5 @@
 using Anonymizer.BuildingBlocks.Authorization;
 using Anonymizer.BuildingBlocks.CQRS;
-using Anonymizer.Identity.Application.Abstractions.Services;
 using Anonymizer.Identity.Application.Users.Creation;
 using Anonymizer.Identity.Application.Users.Profiles;
 
@@ -44,7 +43,9 @@ public sealed record SetupCommand : UserAccountInput, ICommand<SetupResult>
         SetupSecret = setupSecret;
     }
 
-    /// <summary>Предъявленный секрет доступен обработчику внутри модуля.</summary>
+    /// <summary>
+    /// Предъявленный секрет доступен обработчику внутри модуля.
+    /// </summary>
     internal string? SetupSecret { get; }
 }
 

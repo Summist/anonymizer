@@ -1,6 +1,5 @@
 using Anonymizer.BuildingBlocks.CQRS;
 using Anonymizer.BuildingBlocks.Results;
-using Anonymizer.Identity.Application.Abstractions.Services;
 using Anonymizer.Identity.Application.Users.Profiles;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
@@ -19,7 +18,14 @@ namespace Anonymizer.Identity.Application.Features.Setup;
 /// </remarks>
 public sealed class SetupCommandHandler : ICommandHandler<SetupCommand, SetupResult>
 {
+    /// <summary>
+    /// Порт атомарного создания первого администратора.
+    /// </summary>
     private readonly IInitialSetupService _setup;
+
+    /// <summary>
+    /// Источник текущего момента времени для создания администратора.
+    /// </summary>
     private readonly TimeProvider _timeProvider;
 
     /// <summary>

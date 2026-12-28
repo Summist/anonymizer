@@ -1,4 +1,4 @@
-using Anonymizer.Identity.Application.Users.Profiles;
+using Anonymizer.Identity.Application.Abstractions.Persistence;
 using Anonymizer.Identity.Domain.Roles;
 
 using Xunit;

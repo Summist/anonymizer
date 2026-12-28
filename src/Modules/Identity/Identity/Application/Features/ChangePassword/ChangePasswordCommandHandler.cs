@@ -1,15 +1,34 @@
 using Anonymizer.BuildingBlocks.CQRS;
 using Anonymizer.BuildingBlocks.Results;
-using Anonymizer.Identity.Application.Abstractions.Services;
 
 namespace Anonymizer.Identity.Application.Features.ChangePassword;
 
-/// <summary>Делегирует атомарную смену пароля после авторизации и валидации.</summary>
-/// <param name="service">Сервис смены пароля владельца сессии.</param>
-internal sealed class ChangePasswordCommandHandler(IChangePasswordService service)
+/// <summary>
+/// Делегирует атомарную смену пароля после авторизации и валидации.
+/// </summary>
+internal sealed class ChangePasswordCommandHandler
     : ICommandHandler<ChangePasswordCommand, Result<Unit, OperationError>>
 {
-    /// <summary>Передаёт проверенные поля сервису без копирования данных сессии.</summary>
+    /// <summary>
+    /// Порт атомарной смены пароля владельца сессии.
+    /// </summary>
+    private readonly IChangePasswordService _service;
+
+    /// <summary>
+    /// Создаёт обработчик команды смены пароля.
+    /// </summary>
+    /// <param name="service">Сервис смены пароля владельца сессии.</param>
+    /// <exception cref="ArgumentNullException">Сервис не передан.</exception>
+    public ChangePasswordCommandHandler(IChangePasswordService service)
+    {
+        ArgumentNullException.ThrowIfNull(service);
+
+        _service = service;
+    }
+
+    /// <summary>
+    /// Передаёт проверенные поля сервису без копирования данных сессии.
+    /// </summary>
     /// <param name="request">Команда смены пароля.</param>
     /// <param name="cancellationToken">Отмена операции.</param>
     /// <returns>Подтверждение смены или безопасный отказ.</returns>
@@ -18,6 +37,6 @@ internal sealed class ChangePasswordCommandHandler(IChangePasswordService servic
     {
         // Личность и сессию сервис получает из доверенного контекста.
         ArgumentNullException.ThrowIfNull(request);
-        return service.ChangeAsync(request.CurrentPassword, request.NewPassword, cancellationToken);
+        return _service.ChangeAsync(request.CurrentPassword, request.NewPassword, cancellationToken);
     }
 }

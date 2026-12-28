@@ -1,4 +1,5 @@
 using Anonymizer.BuildingBlocks.Results;
+using Anonymizer.Identity.Application.Abstractions.Persistence;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Domain.Users.Rules;
@@ -60,7 +61,7 @@ public static class UserProfileMapper
         ArgumentNullException.ThrowIfNull(user);
 
         // Неизвестное значение enum не подменяем ролью: профиль с такой ролью непригоден для DTO.
-        if (!UserRoleExtensions.TryGetRoleName(role, out string roleName))
+        if (!role.TryGetRoleName(out string roleName))
         {
             return UserProfileViolation.InvalidRoleSet;
         }
@@ -130,7 +131,7 @@ public static class UserProfileMapper
         IReadOnlyList<string> roleNames)
     {
         // В текущем срезе допустима ровно одна известная роль; иначе профиль непригоден для снимка.
-        if (roleNames.Count != 1 || !UserRoleExtensions.TryParseRoleName(roleNames[0], out UserRole role))
+        if (!roleNames.TryGetSingleRole(out UserRole role))
         {
             return UserProfileViolation.InvalidRoleSet;
         }

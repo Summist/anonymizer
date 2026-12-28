@@ -1,4 +1,5 @@
 using Anonymizer.Identity.Application.Abstractions.Services;
+using Anonymizer.Identity.Application.Features.Setup;
 using Anonymizer.Identity.Domain.Users;
 
 namespace Anonymizer.Identity.Application.Abstractions.Persistence;
