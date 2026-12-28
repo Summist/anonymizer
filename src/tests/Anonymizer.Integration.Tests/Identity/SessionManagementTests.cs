@@ -4,6 +4,7 @@ using System.Security.Claims;
 using Anonymizer.BuildingBlocks.Pipeline;
 using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Abstractions.Authentication;
+using Anonymizer.Identity.Application.Abstractions.Persistence;
 using Anonymizer.Identity.Application.Features.GetMySessions;
 using Anonymizer.Identity.Application.Features.GetUserSessions;
 using Anonymizer.Identity.Application.Features.Login;
@@ -28,7 +29,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 using Change = Anonymizer.BuildingBlocks.Results.Result<Anonymizer.BuildingBlocks.Results.Unit, Anonymizer.BuildingBlocks.Results.OperationError>;
-using Listing = Anonymizer.BuildingBlocks.Results.Result<Anonymizer.Identity.Application.Sessions.SessionDto[], Anonymizer.BuildingBlocks.Results.OperationError>;
+using Listing = Anonymizer.BuildingBlocks.Results.Result<System.Collections.Generic.IReadOnlyList<Anonymizer.Identity.Application.Sessions.SessionDto>, Anonymizer.BuildingBlocks.Results.OperationError>;
 
 namespace Anonymizer.Integration.Tests.Identity;
 
@@ -56,8 +57,8 @@ public sealed class SessionManagementTests(PostgresDatabaseFixture fixture) : Id
         ValidatedSession other = await SignInAsync();
         Use(current);
         Listing list = await ExecuteAsync<GetMySessionsQuery, Listing>(new GetMySessionsQuery());
-        SessionDto[] items = Assert.IsType<SessionDto[]>(list.Value);
-        Assert.Equal(2, items.Length);
+        IReadOnlyList<SessionDto> items = Assert.IsAssignableFrom<IReadOnlyList<SessionDto>>(list.Value);
+        Assert.Equal(2, items.Count);
         SessionDto item = Assert.Single(items, entry => entry.IsCurrent);
         Assert.Equal(current.SessionId, item.SessionId);
         Assert.Equal("192.0.2.1", item.IpAddress);
@@ -105,7 +106,7 @@ public sealed class SessionManagementTests(PostgresDatabaseFixture fixture) : Id
         Assert.IsType<Unit>((await ExecuteAsync<RevokeUserSessionCommand, Change>(command)).Value);
         Assert.IsType<Unit>((await ExecuteAsync<RevokeUserSessionCommand, Change>(command)).Value);
         Listing list = await ExecuteAsync<GetUserSessionsQuery, Listing>(new GetUserSessionsQuery(member.UserId));
-        SessionDto remaining = Assert.Single(Assert.IsType<SessionDto[]>(list.Value));
+        SessionDto remaining = Assert.Single(Assert.IsAssignableFrom<IReadOnlyList<SessionDto>>(list.Value));
         Assert.False(remaining.IsCurrent);
         Assert.Equal(second.SessionId, remaining.SessionId);
 
@@ -119,6 +120,40 @@ public sealed class SessionManagementTests(PostgresDatabaseFixture fixture) : Id
             Assert.Equal(actor.UserId, row.RevokedByUserId);
             Assert.Equal(SessionRevocationReason.Administrator, row.RevocationReason);
         });
+    }
+
+    /// <summary>
+    /// Проверяет, что явный идентификатор владельца не меняет правила доступа к списку сессий.
+    /// </summary>
+    [Fact]
+    public async Task Reader_ExplicitOwner_RespectsCurrentUserAndPermissions()
+    {
+        // Готовим администратора и независимую учётную запись обычного пользователя.
+        await SetupAsync();
+        ValidatedSession admin = await SignInAsync();
+        await RegisterAsync();
+        ValidatedSession member = await SignInAsync(true);
+
+        // Проверяем порт напрямую, чтобы не скрыть ошибки сервиса внешним конвейером.
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        ISessionReader reader = scope.ServiceProvider.GetRequiredService<ISessionReader>();
+        Use(member);
+        Listing own = await reader.ReadAsync(member.UserId, TestToken);
+        SessionDto current = Assert.Single(Assert.IsAssignableFrom<IReadOnlyList<SessionDto>>(own.Value));
+        Assert.Equal(member.SessionId, current.SessionId);
+        Assert.True(current.IsCurrent);
+        Assert.IsType<OperationError>((await reader.ReadAsync(admin.UserId, TestToken)).Value);
+        Assert.IsType<OperationError>((await reader.ReadAsync(Guid.Empty, TestToken)).Value);
+
+        // Администратор видит свои и чужие сессии, но чужая не помечается текущей.
+        Use(admin);
+        Listing adminOwn = await reader.ReadAsync(admin.UserId, TestToken);
+        Assert.True(Assert.Single(Assert.IsAssignableFrom<IReadOnlyList<SessionDto>>(adminOwn.Value)).IsCurrent);
+        Listing foreign = await reader.ReadAsync(member.UserId, TestToken);
+        SessionDto other = Assert.Single(Assert.IsAssignableFrom<IReadOnlyList<SessionDto>>(foreign.Value));
+        Assert.Equal(member.SessionId, other.SessionId);
+        Assert.False(other.IsCurrent);
+        Assert.IsType<OperationError>((await reader.ReadAsync(Guid.Empty, TestToken)).Value);
     }
 
     /// <summary>Отказ политики предшествует валидации, а владелец не может выбрать чужую сессию.</summary>
@@ -160,8 +195,8 @@ public sealed class SessionManagementTests(PostgresDatabaseFixture fixture) : Id
         ValidatedSession other = await SignInAsync(true);
         Use(member);
         Listing list = await ExecuteAsync<GetMySessionsQuery, Listing>(new GetMySessionsQuery());
-        SessionDto[] entries = Assert.IsType<SessionDto[]>(list.Value);
-        Assert.Equal(2, entries.Length);
+        IReadOnlyList<SessionDto> entries = Assert.IsAssignableFrom<IReadOnlyList<SessionDto>>(list.Value);
+        Assert.Equal(2, entries.Count);
         Assert.Contains(entries, row => row.SessionId == other.SessionId);
         Assert.IsType<Unit>((await ExecuteAsync<LogoutAllCommand, Change>(new LogoutAllCommand())).Value);
 

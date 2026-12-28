@@ -21,6 +21,7 @@ using Anonymizer.Identity.Tests.Application.Fakes;
 using FluentValidation;
 
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -264,6 +265,29 @@ public sealed class IdentityServiceCollectionExtensionsTests
         AssertSameSingleton<TimeProvider>(first, second);
         AssertSameSingleton<Microsoft.AspNetCore.Http.IHttpContextAccessor>(first, second);
         Assert.Same(TimeProvider.System, first.GetRequiredService<TimeProvider>());
+    }
+
+    /// <summary>
+    /// Проверяет, что фабрика создаёт отдельные контексты без нарушения scoped-регистрации.
+    /// </summary>
+    [Fact]
+    public async Task AddIdentityModule_ContextFactory_CreatesIndependentContexts()
+    {
+        // Контейнер проверяется строго, без фактического подключения к PostgreSQL.
+        var services = new ServiceCollection();
+        services.AddIdentityModule(UnusedConnectionString);
+        await using ServiceProvider provider = services.BuildServiceProvider(CreateProviderOptions());
+        await using AsyncServiceScope scope = provider.CreateAsyncScope();
+
+        // Обычные репозитории сохраняют общий контекст scope, фабрика выдаёт самостоятельные экземпляры.
+        IdentityDbContext scoped = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        IDbContextFactory<IdentityDbContext> factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<IdentityDbContext>>();
+        await using IdentityDbContext first = await factory.CreateDbContextAsync();
+        await using IdentityDbContext second = await factory.CreateDbContextAsync();
+        Assert.Same(scoped, scope.ServiceProvider.GetRequiredService<IdentityDbContext>());
+        Assert.NotSame(scoped, first);
+        Assert.NotSame(first, second);
+        Assert.Equal(scoped.Database.GetConnectionString(), first.Database.GetConnectionString());
     }
 
     /// <summary>
