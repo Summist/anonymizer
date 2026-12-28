@@ -11,6 +11,14 @@
 |---|---|---|
 | [`GuidExtensions`](../Anonymizer.BuildingBlocks/Extensions/GuidExtensions.cs) | Проверяет nullable Guid и возвращает непустое значение через `TryGetNonEmpty(out Guid)`. | Устраняет повторение проверок на null и Guid.Empty в Identity и других модулях. |
 
+## Messaging
+
+| Тип | Назначение | Почему нужен и где используется |
+|---|---|---|
+| [`IIntegrationEvent`](../Anonymizer.BuildingBlocks/Messaging/IIntegrationEvent.cs) | Контракт межмодульного события с идентификатором и временем возникновения. | Единый идентификатор сохраняется при повторной доставке. |
+| [`IIntegrationEventPublisher`](../Anonymizer.BuildingBlocks/Messaging/IIntegrationEventPublisher.cs) | Подготовка события к записи в исходящую очередь. | Позволяет сохранить событие вместе с бизнес-изменениями, не раскрывая прикладному слою детали хранения. |
+| [`IIntegrationEventHandler<TEvent>`](../Anonymizer.BuildingBlocks/Messaging/IIntegrationEventHandler%601.cs) | Асинхронная обработка события заданного типа. | Получатель реализует бизнес-обработку; инфраструктура будет отвечать за доставку и атомарную защиту от повторов. |
+
 ## CQRS
 
 | Тип | Назначение | Почему нужен и где используется |
