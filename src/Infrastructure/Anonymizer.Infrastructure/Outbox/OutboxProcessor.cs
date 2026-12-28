@@ -89,6 +89,11 @@ public sealed class OutboxProcessor
         try
         {
             integrationEvent = _serializer.Deserialize(message.EventType, message.Payload);
+            if (integrationEvent.Id != message.Id)
+            {
+                message.RegisterFailure("outbox.invalid_event", _timeProvider.GetUtcNow(), null);
+                return;
+            }
         }
         catch (InvalidOperationException) when (_serializer is JsonIntegrationEventSerializer json && !json.IsRegistered(message.EventType))
         {
@@ -97,16 +102,18 @@ public sealed class OutboxProcessor
             RegisterFailure(message, "outbox.unknown_event_type");
             return;
         }
-        catch (Exception exception) when (exception is JsonException or InvalidOperationException or ArgumentException or NotSupportedException)
+        catch (JsonException)
         {
+            // Нарушение обязательной структуры события не исправится при повторном чтении.
             cancellationToken.ThrowIfCancellationRequested();
             message.RegisterFailure("outbox.invalid_event", _timeProvider.GetUtcNow(), null);
             return;
         }
-
-        if (integrationEvent.Id != message.Id)
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            message.RegisterFailure("outbox.invalid_event", _timeProvider.GetUtcNow(), null);
+            // Сбой преобразователя не должен удерживать начало очереди. Отмена хоста по-прежнему откатывает попытку.
+            cancellationToken.ThrowIfCancellationRequested();
+            RegisterFailure(message, "outbox.deserialization_failed");
             return;
         }
 
