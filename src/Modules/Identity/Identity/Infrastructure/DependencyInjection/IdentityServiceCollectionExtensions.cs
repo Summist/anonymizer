@@ -4,6 +4,7 @@ using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Abstractions.Authentication;
 using Anonymizer.Identity.Application.Abstractions.Persistence;
 using Anonymizer.Identity.Application.Abstractions.Services;
+using Anonymizer.Identity.Application.Features.ChangePassword;
 using Anonymizer.Identity.Application.Features.CreateUser;
 using Anonymizer.Identity.Application.Features.GetCurrentUser;
 using Anonymizer.Identity.Application.Features.GetMySessions;
@@ -107,6 +108,7 @@ public static class IdentityServiceCollectionExtensions
         // Общий кеш хранит только фиктивного пользователя и его хеш, без зависимостей запроса.
         services.AddSingleton<DummyPasswordHashCache>();
         services.AddScoped<IPasswordVerifier, PasswordVerifier>();
+        services.AddScoped<IChangePasswordService, ChangePasswordService>();
 
         // CurrentUser читает только доверенные claims HttpContext и не обращается к базе.
         services.AddScoped<ICurrentUser, CurrentUser>();
@@ -125,6 +127,8 @@ public static class IdentityServiceCollectionExtensions
         // Запрос профиля не имеет входных полей, а вход требует валидации.
         services.AddValidatedCommandPipeline<
             LoginCommand, LoginResult, LoginCommandHandler, LoginCommandValidator>();
+        services.AddValidatedCommandPipeline<
+            ChangePasswordCommand, Result<Unit, OperationError>, ChangePasswordCommandHandler, ChangePasswordCommandValidator>();
         services.AddQueryPipeline<
             GetCurrentUserQuery, GetCurrentUserResult, GetCurrentUserQueryHandler>();
 

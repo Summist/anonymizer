@@ -406,4 +406,21 @@ public sealed class UserTests
         // Для проверок поведения нужен успешный вариант с созданной сущностью.
         return Assert.IsType<User>(result.Value);
     }
+
+    /// <summary>Проверяет замену хеша и обновление обеих версий записи.</summary>
+    [Fact]
+    public void ChangePassword_ReplacesHashAndRotatesStamps()
+    {
+        // Сравниваем версии после двух последовательных изменений.
+        User user = CreateValidUser();
+        user.ChangePassword("first-test-hash");
+        string? security = user.SecurityStamp;
+        string? concurrency = user.ConcurrencyStamp;
+        user.ChangePassword("second-test-hash");
+
+        Assert.Equal("second-test-hash", user.PasswordHash);
+        Assert.False(string.IsNullOrEmpty(user.SecurityStamp));
+        Assert.NotEqual(security, user.SecurityStamp);
+        Assert.NotEqual(concurrency, user.ConcurrencyStamp);
+    }
 }

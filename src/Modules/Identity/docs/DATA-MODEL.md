@@ -331,7 +331,7 @@ snake_case выполнено только для колонок и таблиц
 
 | Поле | Где хранится | Кто и когда использует | Что важно знать |
 |---|---|---|---|
-| `SecurityStamp` | `identity.users.security_stamp` (`text`, nullable); свойство `User.SecurityStamp` из `IdentityUser<Guid>` | `UserManager`/Identity формирует и обновляет отметку; `UserRepository.FindByEmailAsync` читает снимок; `SessionIssuer` сравнивает снимок с актуальным значением в БД под `FOR SHARE` | при несовпадении, отсутствии активной строки или пустом значении `SessionIssuer` возвращает `CredentialsChanged` и не создаёт сессию. В `UserDto` и логи не попадает. `SessionValidator` отметку **не** проверяет |
+| `SecurityStamp` | `identity.users.security_stamp` (`text`, nullable); свойство `User.SecurityStamp` из `IdentityUser<Guid>` | `UserManager` формирует отметку, `User.ChangePassword` обновляет её; `UserRepository.FindByEmailAsync` читает снимок; `SessionIssuer` сравнивает снимок с актуальным значением в БД под `FOR SHARE` | при несовпадении, отсутствии активной строки или пустом значении `SessionIssuer` возвращает `CredentialsChanged` и не создаёт сессию. В `UserDto` и логи не попадает. `SessionValidator` отметку **не** проверяет |
 | `ConcurrencyStamp` | `identity.users.concurrency_stamp` и `identity.roles.concurrency_stamp` (`text`, nullable); свойство из Identity | EF Core и ASP.NET Core Identity; в `UserConfiguration` и `RoleConfiguration` настроено `.IsConcurrencyToken()` | оптимистичная конкурентность: при сохранении отслеживаемой сущности EF включает исходное значение токена в условие `UPDATE`/`DELETE`; если строка изменена конкурентно, возникает конфликт конкурентности. В логике выпуска и проверки сессии напрямую не участвует. `Role.Create` задаёт новый `Guid`-строковый штамп, seed-роли — фиксированные значения |
 
 `SecurityStamp` — не срок действия и не токен сессии. Это отметка версии
@@ -340,9 +340,13 @@ snake_case выполнено только для колонок и таблиц
 изменились, пока пароль проверялся и готовилась вставка сессии. Поскольку
 `SessionValidator` проверяет состояние сессии, активность владельца и ровно
 одну известную роль (но не пароль и не `SecurityStamp`),
-будущие смена и сброс пароля обязаны вместе с обновлением `SecurityStamp`
-отзывать все сессии пользователя в той же транзакции (порядок — в
+`ChangePasswordService` вместе с обновлением `SecurityStamp`
+отзывает все активные сессии пользователя в той же транзакции (порядок — в
 [AUTHENTICATION.md](AUTHENTICATION.md#конкурентная-выдача-и-смена-учётных-данных)).
+
+При смене пароля `revocation_reason` получает строку `PasswordChanged`,
+`revoked_by_user_id` — идентификатор владельца. Истёкшие и ранее отозванные
+сессии остаются без изменений. Существующая схема поддерживает эту причину.
 
 ## Жизненный цикл сессии
 
@@ -370,7 +374,7 @@ snake_case выполнено только для колонок и таблиц
   проверки без кеша.
 - Удаление владельца: `fk_sessions_users_user_id` с `ON DELETE CASCADE`
   удаляет его сессии.
-- `ChangePassword`, `ResetPassword`, ограничение числа
+- `ResetPassword`, ограничение числа
   активных сессий и очистка не реализованы.
 
 Подробности проверки и конкурентной выдачи — в
@@ -390,6 +394,7 @@ snake_case выполнено только для колонок и таблиц
 | `Register` | `UserRegistrationService.RegisterAsync`: явная EF-транзакция; `AnyAsync` по `identity.users`; при наличии пользователей — `UserAccountWriter` с `FOR SHARE` на целевой роли; табличной блокировки нет | только после успешного `UserAccountWriter` (пользователь и роль) и `SaveChangesAsync` | при любом выходе без commit — откат; в `CreateAndCommitAsync` `finally` при `!committed` вызывает `ChangeTracker.Clear()`. `SetupRequired` возвращается до записи |
 | `CreateUser` | до транзакции: `AuthorizationDecorator` (личность + `Users.Create`), валидация и handler (при `Role == Admin` — `Users.CreateAdmin`, бизнес-`Forbidden` без вызова порта); затем `UserRegistrationService.CreateAsAdministratorAsync`: явная EF-транзакция; `SELECT is_active ... FROM identity.users WHERE id = @id FOR UPDATE`; затем `SELECT r.name ... user_roles JOIN roles ... FOR SHARE OF ur, r`; при успехе — тот же `UserAccountWriter` с `FOR SHARE` на целевой роли | только после успешной проверки полномочий, записи пользователя и роли | как в `Register`; бизнес-`Forbidden` транзакционной проверки возвращается до начала записи и контекст не очищает; отказы конвейера и условный `Forbidden` handler-а происходят до вызова порта и БД не затрагивают |
 | Управление сессиями | `SessionManagementService` блокирует владельцев в порядке идентификаторов через `FOR UPDATE`, проверяет роли под `FOR SHARE` и текущую сессию. Вход ждёт завершения отзыва либо фиксируется до выборки. |
+| `ChangePassword` | `FOR UPDATE` по владельцу, `FOR SHARE` по назначению и роли, чтение активных сессий после блокировки | Актуальные версия и сессия, сохранены пользователь и все отзывы | Откат при выходе до фиксации, собственный контекст освобождается |
 | `Login` (выпуск сессии) | `SessionIssuer.IssueAsync`: токен, хеш и `Session.Create` до транзакции; затем явная EF-транзакция; `SELECT security_stamp ... WHERE id = @id AND is_active FOR SHARE`; `AddAsync`; `SaveChangesAsync`; `CommitAsync` | только после успешного `CommitAsync`; `Issued` возвращается после commit | при отказе/отмене/сбое до commit транзакция откатывается; `finally` при `!committed` вызывает `DetachPreparedSession(session)` и отсоединяет только эту сессию (`EntityState.Detached`), `ChangeTracker.Clear()` не вызывается |
 | `GetCurrentUser` | транзакции нет, только `AsNoTracking`-чтение | — | — |
 
@@ -407,8 +412,8 @@ snake_case выполнено только для колонок и таблиц
   строки. Она защищает окно между проверкой `SecurityStamp` и фиксацией
   вставки сессии. Блокировка берётся по `id`, поэтому разные пользователи не
   блокируют друг друга.
-- **Будущая смена/сброс пароля.** Изменение `security_stamp` и/или
-  `password_hash` должно происходить в одной транзакции с блокировкой строки
+- **Смена пароля.** Обновление `password_hash`, `security_stamp` и
+  `concurrency_stamp` происходит в одной транзакции с блокировкой строки
   пользователя на запись и отзывом всех его активных сессий. Тогда либо вход
   после ожидания увидит новый `security_stamp` и вернёт `CredentialsChanged`,
   либо уже зафиксированная им сессия будет отозвана транзакцией смены.

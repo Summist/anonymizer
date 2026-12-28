@@ -947,3 +947,15 @@ Commit 4–5. Где исторические разделы выше проти
 
 [Сценарии](../../src/Modules/Identity/docs/USE-CASES.md#управление-сессиями)
 и [матрица прав](../AUTHORIZATION.md#управление-сессиями-в-identity).
+
+## Дополнение T-0013. Реализация смены собственного пароля
+
+Предусмотренный выше порядок блокировок реализован в
+[ChangePasswordService](../../src/Modules/Identity/Identity/Infrastructure/Passwords/ChangePasswordService.cs).
+После проверки пароля и подготовки хеша сервис получает `FOR UPDATE`,
+сверяет `SecurityStamp` и повторно проверяет владельца и сессию.
+`User.ChangePassword` обновляет также `ConcurrencyStamp`, чтобы устаревшие
+изменения через EF не перезаписали новый хеш. Все активные сессии
+отзываются с причиной `PasswordChanged`, история сохраняется.
+Оба порядка со входом проверены в `ChangePasswordTests`. Решение
+не включает восстановление пароля, уведомления и HTTP.

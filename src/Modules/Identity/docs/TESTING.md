@@ -187,10 +187,9 @@ Identity-эндпоинты (их нет) и не описаны здесь по
 | Отзыв не виден до сохранения | `SessionValidatorTests.ValidateAsync_TrackedRevocationBeforeSave_RemainsValidThenRejectsAfterSave` | отслеживаемая сессия отозвана доменным `Revoke`, но не сохранена; валидатор в другом scope всё ещё принимает токен; после `SaveChangesAsync` тот же экземпляр валидатора отклоняет |
 | Граница абсолютного срока | `SessionValidatorTests.ValidateAsync_ExpiryBoundary_AcceptsOneTickBeforeExpiryAndRejectsAtExpiry` | за один тик до `ExpiresAtUtc` — `ValidatedSession`; в момент равенства и после — `invalid_session` |
 
-Тесты с конкурентной сменой пароля моделируют **будущий** сценарий прямыми
-SQL-командами (`UPDATE identity.users SET security_stamp = ...`,
-`UPDATE identity.sessions SET revoked_at_utc = ...`); production-команд
-`ChangePassword` и `ResetPassword` в коде нет. `WaitForDatabaseLockWaitAsync`
+В `SessionIssuerTests` ротация учётных данных моделируется через SQL.
+В `ChangePasswordTests` выполняются реальные команды входа и смены пароля.
+`WaitForDatabaseLockWaitAsync`
 опрашивает `pg_stat_activity` отдельным подключением с таймаутом 20 секунд,
 не полагаясь на фиксированную паузу; `SavingChanges`/`SavedChanges`
 используются как управляемые точки удержания и сбоя.
@@ -393,6 +392,7 @@ dotnet run -c Release --project src/benchmarks/Anonymizer.Identity.Benchmarks/An
 | `Setup` | `SetupCommandTests`, `SetupCommandValidatorTests`, `SetupValidationTests`, `SetupCommandHandlerTests`, `IdentityServiceCollectionExtensionsTests` | `IdentityInitialSetupTests`, `IdentityRegistrationEdgeCaseTests` (отмена setup) | нормализация и безопасный `ToString`; все правила валидатора; ошибки до БД; успех, `SetupAlreadyInitialized`, `InitialSetupFailed`; реальные роли, хеш пароля, откаты, гонка, повтор | [SetupCommandHandlerTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Features/Setup/SetupCommandHandlerTests.cs), [IdentityInitialSetupTests.cs](../../../tests/Anonymizer.Integration.Tests/Identity/IdentityInitialSetupTests.cs) |
 | `Register` | `RegisterCommandTests`, `RegisterCommandHandlerTests`, `RegistrationPipelineTests` | `IdentityRegistrationTests`, `IdentityRegistrationEdgeCaseTests` | нормализация; пароль по политике создания; `SetupRequired`, `RegistrationConflict`, `RegistrationRoleUnavailable`; роль всегда `User`; гонки и откат; неверный регистр роли и отсутствие роли | [RegisterCommandHandlerTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Features/Register/RegisterCommandHandlerTests.cs), [IdentityRegistrationTests.cs](../../../tests/Anonymizer.Integration.Tests/Identity/IdentityRegistrationTests.cs) |
 | `CreateUser` | `CreateUserCommandTests`, `CreateUserCommandHandlerTests`, `RegistrationPipelineTests`, `IdentityAuthorizationPipelineTests` | `IdentityRegistrationTests`, `IdentityRegistrationEdgeCaseTests`, `IdentityAuthenticationTests`, `IdentityAuthorizationTests` | роль в валидаторе; политика `Users.Create` до валидации и handler-а (`PipelineError.Unauthenticated`/`Forbidden`); условный `Users.CreateAdmin` при роли `Admin` (бизнес-`Forbidden` без порта); `UserId` → бизнес-`Unauthenticated` даже с заданным `SessionId`; транзакционная проверка активности и единственной точной роли `Admin`; конфликт, недоступная роль; удержание блокировок; реальный `CurrentUser`; устаревшие claims против транзакции | [CreateUserCommandHandlerTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Features/CreateUser/CreateUserCommandHandlerTests.cs), [IdentityAuthorizationPipelineTests.cs](../../../tests/Anonymizer.Identity.Tests/Infrastructure/DependencyInjection/IdentityAuthorizationPipelineTests.cs), [IdentityAuthorizationTests.cs](../../../tests/Anonymizer.Integration.Tests/Identity/IdentityAuthorizationTests.cs) |
+| `ChangePassword` | `ChangePasswordCommandTests`, `UserTests` | `ChangePasswordTests` | границы ввода, защита паролей, проверка снимка, история отзывов, конкурентные операции, откат | [Модульные тесты](../../../tests/Anonymizer.Identity.Tests/Application/Features/ChangePassword/ChangePasswordCommandTests.cs), [интеграционные тесты](../../../tests/Anonymizer.Integration.Tests/Identity/ChangePasswordTests.cs) |
 | `Login` | `LoginCommandTests`, `LoginCommandValidatorTests`, `LoginValidationTests`, `LoginCommandHandlerTests` | `IdentityAuthenticationTests`, `SessionIssuerTests` | нормализация email и сохранение пароля; входная политика без минимума 12; проверка пароля всегда, включая `null`; порядок поиск → пароль → активность → роли → маппер → выпуск; `InvalidCredentials` для всех причин; `CredentialsChanged`; реальное сохранение только хеша токена, TTL 12 часов, отсутствие rehash | [LoginCommandHandlerTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Features/Login/LoginCommandHandlerTests.cs), [IdentityAuthenticationTests.cs](../../../tests/Anonymizer.Integration.Tests/Identity/IdentityAuthenticationTests.cs) |
 | Пароли: хеширование и проверка | `PasswordVerifierTests`; создание пароля проверяется интеграционно через `UserManager` | `IdentityInitialSetupTests`, `IdentityRegistrationTests`, `IdentityAuthenticationTests` | внедрённый `IPasswordHasher<User>`; фиктивная проверка для `null`/пустого хеша, всегда `false`; однократное хеширование заглушки между scope; `SuccessRehashNeeded` без мутации; отмена до/во время; отсутствие записи в БД; реальный хеш принимается `UserManager.CheckPasswordAsync` | [PasswordVerifierTests.cs](../../../tests/Anonymizer.Identity.Tests/Infrastructure/Passwords/PasswordVerifierTests.cs) |
 | Токены сессий | `SessionTokenServiceTests`, `SessionTokenFormatTests`, `SessionLifetimeTests`, `SessionIssueResultTests` | `SessionIssuerTests`, `SessionValidatorTests`, `IdentityAuthenticationTests` | 32 случайных байта → 43 base64url; SHA-256 нижний hex 64; `ToString` без токена; TTL ровно 12 часов; формат проверяется до хеша | [SessionTokenServiceTests.cs](../../../tests/Anonymizer.Identity.Tests/Infrastructure/Sessions/SessionTokenServiceTests.cs) |
@@ -427,11 +427,9 @@ dotnet run -c Release --project src/benchmarks/Anonymizer.Identity.Benchmarks/An
   `IProjectPermissionChecker`/`IDocumentPermissionChecker`, таблицы
   `projects.*`, Worker-проверки) не реализована и не тестируется; её
   тесты появятся вместе с кодом после согласования продуктовых правил.
-- `ChangePassword`, `ResetPassword`,
+- `ResetPassword`,
   `RequestEmailConfirmation`, `ConfirmEmail`, `RequestPasswordReset` не
   реализованы; для них нет production-кода и отдельных тестов сценариев.
-  Конкурентные тесты `SessionIssuerTests` моделируют только будущий порядок
-  смены учётных данных прямым SQL.
 - Нет тестов rate limiting, lockout, аудита, SMTP, фоновой очистки сессий и
   ограничения числа активных сессий — этих механизмов нет в коде.
 - Нет автоматического теста, вызывающего сбой `transaction.CommitAsync` в
@@ -453,3 +451,20 @@ dotnet run -c Release --project src/benchmarks/Anonymizer.Identity.Benchmarks/An
 - `SessionManagementTests` проходит через восемь конвейеров. Проверяются точный выбор устройств, изоляция владельцев, повторный отзыв, смена роли, валидация после авторизации, отмена и ожидание параллельной выдачи.
 - `SessionValidatorTests` проверяет пятиминутный интервал, неизменность срока и отсутствие сведений об устройстве в запросе аутентификации.
 - `IdentityDatabaseTests` применяет миграции к ранее созданной сессии. `SessionIssuerTests` проверяет полный набор столбцов, включая отсутствие исходного токена.
+
+## Смена собственного пароля
+
+В `ChangePasswordTests` каждая проверка получает отдельную базу PostgreSQL.
+Отдельный тест подтверждает, что обычный пользователь меняет свой пароль,
+а чужие сессии и учётные данные сохраняются.
+Для двух порядков входа и смены пароля тест задерживает запись в
+`identity.sessions` до появления двух ожидающих операций в `pg_stat_activity`.
+Для двух смен пароля тест блокирует владельца, пока обе команды не проверят
+старый хеш. Дополнительно проверяется отказ после изменения только
+`SecurityStamp` или деактивации владельца. Перехватчик фиксации прерывает
+транзакцию уже после сохранения изменений. После отмены или ошибки проверяются
+старый хеш, версия, действующая сессия и повторный вход.
+
+```powershell
+dotnet test src/Anonymizer.slnx --no-build -v:q --filter FullyQualifiedName~ChangePassword
+```
