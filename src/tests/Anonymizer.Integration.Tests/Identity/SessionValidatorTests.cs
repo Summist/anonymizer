@@ -80,7 +80,8 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         {
             // Последняя регистрация TimeProvider заменяет системные часы модуля управляемыми часами теста.
             services.AddSingleton<TimeProvider>(clock);
-            services.AddScoped<SessionQueryObserver>();
+            // Наблюдатель принадлежит изолированному контейнеру одного теста и разделяется фабрикой контекстов.
+            services.AddSingleton<SessionQueryObserver>();
             services.ConfigureDbContext<IdentityDbContext>((provider, options) =>
                 options.AddInterceptors(provider.GetRequiredService<SessionQueryObserver>()));
         })
@@ -579,11 +580,12 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
     [Fact]
     public async Task ValidateAsync_ActiveSession_UsesOneBoundedQueryWithoutProfileColumns()
     {
-        // Отделяем команды подготовки от единственного запроса в новой области зависимостей.
+        // Отделяем команды подготовки от единственного запроса в проверяемой области.
         await SetupAsync();
         LoginResult.Authenticated login = await LoginAsync();
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         SessionQueryObserver observer = scope.ServiceProvider.GetRequiredService<SessionQueryObserver>();
+        observer.Commands.Clear();
         ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
 
         Result<ValidatedSession, OperationError> result = await validator.ValidateAsync(login.SessionToken, TestToken);
@@ -601,7 +603,7 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
     }
 
     /// <summary>
-    /// Наблюдает за командами одной области без сохранения значений токена и других данных пользователя.
+    /// Наблюдает за командами контекстов одного теста без сохранения токена и других данных пользователя.
     /// </summary>
     private sealed class SessionQueryObserver : DbCommandInterceptor
     {
