@@ -2,9 +2,8 @@
 
 `src/Infrastructure` — общие технические адаптеры для внешних систем, которые
 используются модулями и хостами. Здесь один проект —
-`Anonymizer.Infrastructure` с каталогом `Postgres/`; по мере появления других
-адаптеров (например, Redis или Outbox) внутри проекта добавляются новые
-каталоги.
+`Anonymizer.Infrastructure` с каталогами `Postgres/` и `Outbox/`; по мере
+появления других адаптеров внутри проекта добавляются новые каталоги.
 
 ## Назначение
 
@@ -20,8 +19,14 @@
 
 ## Состав
 
-- `Anonymizer.Infrastructure/` — проект общей инфраструктуры. Сейчас в нём
-  каталог `Postgres/`.
+- `Anonymizer.Infrastructure/` — проект общей инфраструктуры.
+- [`Outbox/OutboxMessage.cs`](Anonymizer.Infrastructure/Outbox/OutboxMessage.cs) —
+  общая модель записи исходящей очереди: идентификатор, логический тип события,
+  сериализованные данные, время возникновения, результат и попытки доставки.
+  Фабрика Create создаёт новое сообщение; методы обработки фиксируют успех,
+  повтор или окончательный отказ без последующей доставки.
+  Это тип, а не общая таблица. Конфигурация хранения, схема и миграции
+  принадлежат каждому модулю. Пока сохранение и доставку не реализовали.
 - `Postgres/DependencyInjection/PostgresServiceCollectionExtensions.cs` —
   расширение `AddPostgresInfrastructure(this IServiceCollection, string
   connectionString)` проверяет аргументы и регистрирует `NpgsqlDataSource` как
