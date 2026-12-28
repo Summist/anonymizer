@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.Metrics;
 using System.Text.Json.Serialization;
 
 using Anonymizer.BuildingBlocks.Messaging;
@@ -10,6 +11,7 @@ using Anonymizer.Infrastructure.Outbox;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 using Xunit;
 
@@ -72,6 +74,8 @@ public sealed class IdentityOutboxProcessorTests : IdentityDatabaseTestBase
                 }));
             services.AddSingleton<IIntegrationEventHandler<TestEvent>>(handler);
             services.AddLogging();
+            services.AddSingleton<RecordingLoggerProvider>();
+            services.AddSingleton<ILoggerProvider>(provider => provider.GetRequiredService<RecordingLoggerProvider>());
             services.AddIdentityOutboxWorker(_options);
         })
     {
@@ -394,6 +398,85 @@ public sealed class IdentityOutboxProcessorTests : IdentityDatabaseTestBase
     }
 
     /// <summary>
+    /// Воркер учитывает исходы попыток и состояние очереди, исключая содержимое событий и ошибок из диагностики.
+    /// </summary>
+    [Fact]
+    public async Task Worker_RecordsMetricsAndSafeFailures()
+    {
+        // Подготавливаем три исхода в одной пачке, у первой записи уже была неудачная попытка.
+        var exhausted = new TestEvent(Guid.CreateVersion7(), _now) { Value = "payload-marker" };
+        await PublishAsync(exhausted);
+        _handler.OnHandle = (_, _) => throw new InvalidOperationException("exception-marker");
+        Assert.True(await ProcessNextAsync(TestToken));
+        _timeProvider.UtcNow = _now.AddSeconds(10);
+        var retry = new TestEvent(Guid.CreateVersion7(), _now.AddSeconds(1)) { Value = "payload-marker" };
+        var success = new TestEvent(Guid.CreateVersion7(), _now.AddSeconds(2));
+        await PublishAsync(retry);
+        await PublishAsync(success);
+        _handler.OnHandle = (item, _) => item.Id == success.Id
+            ? Task.CompletedTask
+            : throw new InvalidOperationException("exception-marker");
+
+        // Подписываемся до запуска, чтобы увидеть первый снимок очереди и все завершённые попытки.
+        var measurements = new ConcurrentQueue<(string Name, double Value, KeyValuePair<string, object?>[] Tags)>();
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, source) =>
+        {
+            if (instrument.Meter.Name == "Anonymizer.Outbox")
+            {
+                source.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((instrument, value, tags, _) =>
+            measurements.Enqueue((instrument.Name, value, tags.ToArray())));
+        listener.SetMeasurementEventCallback<double>((instrument, value, tags, _) =>
+            measurements.Enqueue((instrument.Name, value, tags.ToArray())));
+        listener.Start();
+
+        IHostedService worker = Assert.Single(Services.GetServices<IHostedService>());
+        await worker.StartAsync(TestToken);
+        try
+        {
+            while ((await ReadAsync(exhausted.Id)).FailedAtUtc is null)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(50), TestToken);
+            }
+        }
+        finally
+        {
+            await worker.StopAsync(TestToken);
+        }
+
+        // Счётчик не включает пустой опрос. Метки ограничены именем хранилища и исходом.
+        Assert.Contains(measurements, item => item.Name == "outbox.pending" && item.Value == 3);
+        Assert.Contains(measurements, item => item.Name == "outbox.oldest.age" && item.Value == 10);
+        (string Name, double Value, KeyValuePair<string, object?>[] Tags)[] attempts = measurements.Where(item => item.Name == "outbox.attempts").ToArray();
+        Assert.Equal(3, attempts.Length);
+        Assert.All(attempts, item => Assert.Equal(1, item.Value));
+        Assert.Equal(["failed", "processed", "retry"],
+            attempts.Select(item => item.Tags.Single(tag => tag.Key == "outcome").Value?.ToString()).Order());
+        Assert.Equal(3, measurements.Count(item => item.Name == "outbox.attempt.duration" && item.Value >= 0));
+        Assert.All(measurements, item => Assert.All(item.Tags, tag =>
+            Assert.True(tag is { Key: "store", Value: "IdentityOutboxStore" } or
+                { Key: "outcome", Value: "processed" or "retry" or "failed" })));
+
+        // В журнал попадают только технические сведения о двух отказах.
+        RecordingLoggerProvider.RecordedLogEntry[] logs = Services.GetRequiredService<RecordingLoggerProvider>().Entries
+            .Where(entry => entry.Category.Contains("OutboxWorker", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(2, logs.Length);
+        Assert.Contains(logs, entry => entry.Level == LogLevel.Warning && entry.Message.Contains(retry.Id.ToString(), StringComparison.Ordinal));
+        Assert.Contains(logs, entry => entry.Level == LogLevel.Error && entry.Message.Contains(exhausted.Id.ToString(), StringComparison.Ordinal));
+        Assert.All(logs, entry =>
+        {
+            Assert.Null(entry.ExceptionText);
+            Assert.Contains("outbox.dispatch_failed", entry.Message, StringComparison.Ordinal);
+            Assert.Contains(nameof(InvalidOperationException), entry.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("payload-marker", entry.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("exception-marker", entry.Message, StringComparison.Ordinal);
+        });
+    }
+
+    /// <summary>
     /// Реальный зарегистрированный фоновый воркер доставляет сохранённое событие.
     /// </summary>
     [Fact]
@@ -465,6 +548,9 @@ public sealed class IdentityOutboxProcessorTests : IdentityDatabaseTestBase
     /// </summary>
     private sealed record TestEvent(Guid Id, DateTimeOffset OccurredAtUtc) : IIntegrationEvent, IJsonOnDeserialized
     {
+        /// <summary>Синтетическое содержимое для проверки отсутствия данных в журнале.</summary>
+        public string? Value { get; init; }
+
         /// <summary>Признак имитации сбоя чтения.</summary>
         public bool FailOnRead { get; init; }
 
