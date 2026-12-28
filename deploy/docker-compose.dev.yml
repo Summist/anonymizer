@@ -1,0 +1,60 @@
+# Только для локальной разработки. Production-конфигурация появится отдельно.
+name: anonymizer-dev
+
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__Postgres: "Host=postgres;Port=5432;Database=${POSTGRES_DB:-anonymizer};Username=${POSTGRES_USER:-anonymizer};Password=${POSTGRES_PASSWORD:-anonymizer_dev}"
+    ports:
+      - "127.0.0.1:${API_HOST_PORT:-5080}:8080"
+    networks:
+      - edge
+      - database
+      - mail
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:18@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-anonymizer}
+      POSTGRES_USER: ${POSTGRES_USER:-anonymizer}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-anonymizer_dev}
+    networks:
+      - database
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
+  mailpit:
+    image: axllent/mailpit:v1.33.0@sha256:9b3a463be15354c0f0eba91697d80e3e0d8a5623ef0e627cacc836bc17fd5231
+    environment:
+      MP_DATABASE: /data/mailpit.db
+    networks:
+      - mail
+    volumes:
+      - mailpit-data:/data
+
+networks:
+  edge:
+    driver: bridge
+  database:
+    driver: bridge
+    internal: true
+  mail:
+    driver: bridge
+    internal: true
+
+volumes:
+  postgres-data:
+  mailpit-data:

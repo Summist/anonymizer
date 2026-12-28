@@ -1,0 +1,29 @@
+# Передаём в контекст сборки только исходники и настройки .NET.
+**
+!global.json
+!Directory.Build.props
+!Directory.Packages.props
+!.editorconfig
+!src/
+!src/**
+
+# Исключаем локальные данные и результаты сборки.
+**/bin
+**/obj
+**/TestResults
+**/BenchmarkDotNet.Artifacts
+**/.vs
+**/.env
+**/.env.*
+**/secrets
+**/secrets.json
+**/appsettings.*.local.json
+**/*.user
+**/*.pfx
+**/*.pem
+**/*.key
+**/*.snk
+**/*.p12
+**/*.jks
+src/tests/
+src/benchmarks/
