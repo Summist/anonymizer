@@ -88,6 +88,54 @@ public sealed class JsonIntegrationEventSerializerTests
     }
 
     /// <summary>
+    /// Время без зоны или с ненулевым смещением отклоняется независимо от часового пояса машины.
+    /// </summary>
+    /// <param name="suffix">Окончание временной отметки.</param>
+    [Theory]
+    [InlineData("")]
+    [InlineData("+05:00")]
+    [InlineData("-03:00")]
+    [InlineData("-00:00")]
+    public void Deserialize_WithNonUtcTimestamp_ThrowsJsonException(string suffix)
+    {
+        // Указываем все обязательные поля, чтобы причиной отказа могла быть только зона.
+        var serializer = new JsonIntegrationEventSerializer(new Dictionary<string, Type> { ["test.event.v1"] = typeof(TestEvent) });
+        string payload = $$"""{"id":"00000000-0000-0000-0000-000000000001","occurredAtUtc":"2026-12-28T12:00:00{{suffix}}","value":"sample"}""";
+
+        Assert.Throws<JsonException>(() => serializer.Deserialize("test.event.v1", payload));
+    }
+
+    /// <summary>
+    /// Оба разрешённых обозначения всемирного времени восстанавливают один момент.
+    /// </summary>
+    /// <param name="suffix">Обозначение нулевого смещения.</param>
+    [Theory]
+    [InlineData("Z")]
+    [InlineData("+00:00")]
+    public void Deserialize_WithExplicitUtcTimestamp_PreservesInstant(string suffix)
+    {
+        // Сохраняем совместимость с обоими вариантами записи времени и регистром имени поля.
+        var serializer = new JsonIntegrationEventSerializer(new Dictionary<string, Type> { ["test.event.v1"] = typeof(TestEvent) });
+        string payload = $$"""{"id":"00000000-0000-0000-0000-000000000001","OccurredAtUtc":"2026-12-28T12:00:00.123{{suffix}}","value":"sample"}""";
+
+        Assert.Equal(new DateTimeOffset(2026, 12, 28, 12, 0, 0, 123, TimeSpan.Zero),
+            serializer.Deserialize("test.event.v1", payload).OccurredAtUtc);
+    }
+
+    /// <summary>
+    /// Издатель не допускает расхождения часового пояса в событии и в строке очереди.
+    /// </summary>
+    [Fact]
+    public void Serialize_WithNonUtcTimestamp_ThrowsJsonException()
+    {
+        // Момент корректен, но в исходном событии указано ненулевое смещение.
+        var serializer = new JsonIntegrationEventSerializer(new Dictionary<string, Type> { ["test.event.v1"] = typeof(TestEvent) });
+        var item = new TestEvent(Guid.CreateVersion7(), DateTimeOffset.UnixEpoch.ToOffset(TimeSpan.FromHours(5)), "sample");
+
+        Assert.Throws<JsonException>(() => serializer.Serialize(item));
+    }
+
+    /// <summary>
     /// Издатель отклоняет событие без времени возникновения до записи в очередь.
     /// </summary>
     [Fact]

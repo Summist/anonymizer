@@ -43,6 +43,28 @@ public sealed class OutboxRetryPolicyTests
     }
 
     /// <summary>
+    /// Интервалы системных таймеров не должны округляться до нуля.
+    /// </summary>
+    /// <param name="polling">Проверять интервал опроса или предел времени обработки.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Options_WithSubmillisecondTimer_RejectsValueBelowOneMillisecond(bool polling)
+    {
+        // Один такт ниже границы уже даёт нулевую паузу в системном таймере.
+        var minimum = TimeSpan.FromMilliseconds(1);
+        TimeSpan shorter = minimum - TimeSpan.FromTicks(1);
+        ArgumentOutOfRangeException error = Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new OutboxOptions(2, 1, polling ? shorter : minimum, minimum, minimum, polling ? minimum : shorter));
+        Assert.Equal(polling ? "pollingInterval" : "processingTimeout", error.ParamName);
+
+        // Саму границу разрешаем для обоих таймеров.
+        var options = new OutboxOptions(2, 1, minimum, minimum, minimum, minimum);
+        Assert.Equal(minimum, options.PollingInterval);
+        Assert.Equal(minimum, options.ProcessingTimeout);
+    }
+
+    /// <summary>
     /// Максимальная задержка не может быть меньше начальной.
     /// </summary>
     [Fact]

@@ -477,6 +477,32 @@ public sealed class IdentityOutboxProcessorTests : IdentityDatabaseTestBase
     }
 
     /// <summary>
+    /// Неполная регистрация воркера прерывает запуск хоста до первой попытки опроса.
+    /// </summary>
+    [Fact]
+    public async Task Worker_WithoutSerializer_RejectsStartup()
+    {
+        // Собираем модуль с реальным хранилищем, но пропускаем регистрацию сериализатора.
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddIdentityModule(ConnectionString);
+        services.AddIdentityOutboxWorker(_options);
+        await using ServiceProvider provider = services.BuildServiceProvider(validateScopes: true);
+        IHostedService worker = Assert.Single(provider.GetServices<IHostedService>());
+
+        // Ошибка конфигурации должна дойти до вызывающего кода без фоновых повторов.
+        try
+        {
+            InvalidOperationException error = await Assert.ThrowsAsync<InvalidOperationException>(() => worker.StartAsync(TestToken));
+            Assert.Contains(nameof(IIntegrationEventSerializer), error.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            await worker.StopAsync(TestToken);
+        }
+    }
+
+    /// <summary>
     /// Реальный зарегистрированный фоновый воркер доставляет сохранённое событие.
     /// </summary>
     [Fact]
