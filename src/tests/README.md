@@ -11,7 +11,7 @@
 
 | Проект | Назначение | Особенности запуска |
 |---|---|---|
-| [Anonymizer.Notifications.Tests](../Modules/Notifications/docs/TESTING.md) | Создание письма, сроки и результаты попыток отправки | Без БД, Docker и почтового сервера |
+| [Anonymizer.Notifications.Tests](../Modules/Notifications/docs/TESTING.md) | Создание письма, сроки повторов, данные шаблона и отправителя, результаты отправки | Без БД, Docker и почтового сервера |
 | `Anonymizer.Anonymization.Tests` | Доменные тесты `Anonymization`, контракт и DTO `ScanText`, архитектурные проверки, DI-композиция и реальный общий конвейер с фейковыми `IEntityDetector`/`IPermissionChecker` | Без Docker; входят в `check.ps1 -Quick`; `FrameworkReference Microsoft.AspNetCore.App` только для тестового DI |
 | `Anonymizer.BuildingBlocks.Tests` | Быстрые тесты `IPipeline`, двух адаптеров, `AuthorizationPolicy`/`AuthorizationPolicyResolver` и атрибутов, `AuthorizationDecorator`, `ValidationDecorator`, `PipelineError`, DI-расширений и порядка декораторов | Быстрый, без БД и Docker |
 | `Anonymizer.Identity.Tests` | Быстрые тесты домена и правил Identity (`PersonNameRules`, `PasswordPolicy`, `TryGetRoleName`, `IsKnown`, `TryGetKnownRole`, `TryGetSingleRole`), `UserProfileMapper`, общих компонентов и валидаторов создания учётной записи, бизнес-обработчиков Setup/Register/CreateUser/Login/GetCurrentUser, `CurrentUser`, `PermissionChecker`, `IdentityPermissions`/`RolePermissions`, `PasswordVerifier`, `SessionTokenService`, форматов и результатов сессий, реальных конвейеров авторизации/валидации и DI модуля без PostgreSQL | Быстрый, без БД и Docker; production-порты зарегистрированы, фейки используются для управляемых ответов |

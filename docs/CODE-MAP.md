@@ -4,7 +4,7 @@
 > и [Identity](../src/Modules/Identity/README.md). Общий конвейер
 > авторизации и валидации подключён к Identity и `Anonymization.ScanText`;
 > для `ScanText` нужны зарегистрированные детекторы и `IPermissionChecker`.
-> В [Notifications](../src/Modules/Notifications/README.md) реализован домен письма.
+> В [Notifications](../src/Modules/Notifications/README.md) есть домен письма и прикладные интерфейсы.
 > Доступ к ресурсам описан в
 > [AUTHORIZATION.md](AUTHORIZATION.md). Каноническое описание архитектуры —
 > [ARCHITECTURE.md](ARCHITECTURE.md), ключевые решения —
@@ -63,6 +63,10 @@ src/
 │   │   ├── README.md
 │   │   ├── docs/                         Архитектура, сценарии, модель, карта классов, тесты
 │   │   └── Notifications/                Anonymizer.Notifications.csproj
+│   │       ├── Application/Abstractions/
+│   │       │   ├── Delivery/             IEmailSender, EmailSendResult, EmailDeliveryRequest
+│   │       │   ├── Persistence/          IEmailMessageRepository, INotificationsUnitOfWork
+│   │       │   └── Templates/            IEmailTemplateRenderer<TModel>, RenderedEmail
 │   │       └── Domain/                   Emails/ (EmailMessage, EmailMessageStatus), Errors/ (NotificationErrorCodes)
 │   └── Identity/
 │       ├── README.md
@@ -129,7 +133,7 @@ src/
     │                                     Users/Profiles},
     │                                     Infrastructure/{Authentication, Authorization,
     │                                     DependencyInjection, Passwords, Sessions}
-    ├── Anonymizer.Notifications.Tests/   Domain/EmailMessageTests
+    ├── Anonymizer.Notifications.Tests/   Domain/EmailMessageTests, Application/{Delivery, Templates}
     └── Anonymizer.Integration.Tests/     PostgresDatabaseFixture, Web.Api, Identity/
                                           (включая IdentityOutboxTests, IdentityOutboxProcessorTests,
                                           IdentityOutboxInboxTests), OutboxMessageTests, OutboxRetryPolicyTests,

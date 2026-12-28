@@ -89,7 +89,8 @@ flowchart LR
 | `Audit` | Append-only журнал действий пользователей и значимых операций | Схема `audit` |
 
 В [Notifications](../src/Modules/Notifications/README.md) реализован домен
-исходящего письма с учётом попыток. Собственная схема, приём событий через
+исходящего письма с учётом попыток. Модуль будет формировать письма по
+событиям других модулей. Собственная схема, приём событий через
 Inbox и доставка через SMTP запланированы. Модуль и его тесты не входили
 в приведённый выше исходный состав из 25 проектов.
 
@@ -383,7 +384,7 @@ HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CS
     `Infrastructure/Registration`: `UserRegistrationService`,
     `UserAccountWriter`, `UserAccountWriteResult`;
   - `Infrastructure/DependencyInjection`: `AddIdentityModule`.
-  - Слоя `Presentation` и `*.Contracts` в ветке нет.
+  - У Identity пока нет слоя `Presentation` и проекта `Anonymizer.Identity.Contracts`.
 
 ### Порты, адаптеры и результаты
 
