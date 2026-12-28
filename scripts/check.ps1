@@ -26,7 +26,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $solution = Join-Path $root 'src/Anonymizer.slnx'
-$mutationProject = Join-Path $root 'src/Modules/Anonymization/Anonymizer.Anonymization/Anonymizer.Anonymization.csproj'
+$mutationProject = Join-Path $root 'src/Modules/Anonymization/Anonymization/Anonymizer.Anonymization.csproj'
 $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
 
 function Write-Step {
@@ -72,11 +72,37 @@ if ($isGit) {
 }
 
 if ($isGit -and $hasHead) {
-    $changed = @(git -C $root diff --name-only HEAD -- '*.cs' 2>$null)
-    $changed = $changed | Where-Object { $_ -and $_ -notmatch '/(bin|obj)/' }
+    # От общей базы видны и зафиксированные изменения ветки, и правки в рабочем каталоге.
+    $base = 'HEAD'
+    foreach ($reference in @('refs/heads/main', 'refs/remotes/origin/main')) {
+        git -C $root show-ref --verify --quiet $reference
+        if ($LASTEXITCODE -ne 0) { continue }
+
+        $candidate = git -C $root merge-base HEAD $reference
+        if ($LASTEXITCODE -eq 0 -and $candidate) {
+            $base = $candidate
+            break
+        }
+    }
+    if ($base -eq 'HEAD') {
+        Write-Warning 'Общая база с main не найдена. Проверяются только локальные изменения.'
+    }
+
+    # Исключаем удаления и учитываем новые файлы, ещё не добавленные в индекс.
+    $paths = @(git -C $root -c core.quotepath=false diff --name-only --diff-filter=ACMRT $base -- '*.cs')
+    if ($LASTEXITCODE -ne 0) { throw 'Не удалось получить изменения ветки.' }
+    $paths += @(git -C $root -c core.quotepath=false ls-files --others --exclude-standard -- '*.cs')
+    if ($LASTEXITCODE -ne 0) { throw 'Не удалось получить новые файлы.' }
+    $changed = @($paths | Where-Object { $_ -and $_ -notmatch '(^|/)(bin|obj)/' })
     if ($changed.Count -gt 0) {
-        Invoke-Step 'форматирование (изменённые файлы)' {
-            dotnet format $solution --verify-no-changes --include $changed --no-restore
+        # Форматтер сопоставляет относительные пути с текущим каталогом процесса.
+        Push-Location -LiteralPath $root
+        try {
+            Invoke-Step "форматирование (файлов: $($changed.Count))" {
+                dotnet format $solution --verify-no-changes --include $changed --no-restore
+            }
+        } finally {
+            Pop-Location
         }
     } else {
         Write-Host '==> форматирование (нет изменённых C# файлов)' -ForegroundColor DarkGray
@@ -102,7 +128,7 @@ if ($Full) {
         dotnet list $solution package --deprecated
     }
     if (-not (Test-Path $mutationProject)) {
-        Write-Host '==> мутация (пропущено: проект Anonymizer.Anonymization ещё не создан)' -ForegroundColor DarkGray
+        throw "Не найден проект для мутационного тестирования: $mutationProject"
     } elseif (Get-Command dotnet-stryker -ErrorAction SilentlyContinue) {
         Invoke-Step 'мутация (изменённые)' {
             dotnet stryker -p $mutationProject
