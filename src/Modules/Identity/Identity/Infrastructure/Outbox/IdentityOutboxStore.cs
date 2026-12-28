@@ -27,6 +27,24 @@ internal sealed class IdentityOutboxStore : IOutboxStore
         _contextFactory = contextFactory;
     }
 
+    /// <summary>
+    /// Одним запросом читает глубину очереди и время возникновения старейшего незавершённого сообщения.
+    /// </summary>
+    /// <param name="cancellationToken">Токен отмены диагностического запроса.</param>
+    /// <returns>Количество сообщений и время старейшего из них, если очередь не пуста.</returns>
+    internal async Task<(long Count, DateTimeOffset? Oldest)> ReadQueueAsync(CancellationToken cancellationToken)
+    {
+        // Снимок не захватывает строки для доставки и не загружает содержимое событий.
+        await using IdentityDbContext context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        var snapshot = await context.OutboxMessages
+            .Where(message => message.ProcessedAtUtc == null && message.FailedAtUtc == null)
+            .GroupBy(_ => 1)
+            .Select(group => new { Count = group.LongCount(), Oldest = group.Min(message => message.OccurredAtUtc) })
+            .SingleOrDefaultAsync(cancellationToken);
+
+        return (snapshot?.Count ?? 0, snapshot?.Oldest);
+    }
+
     /// <inheritdoc />
     public async Task<bool> ProcessNextAsync(
         DateTimeOffset nowUtc, Func<OutboxMessage, CancellationToken, Task> process, CancellationToken cancellationToken)

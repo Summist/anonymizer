@@ -458,7 +458,7 @@ public sealed class IdentityOutboxProcessorTests : IdentityDatabaseTestBase
         Assert.Equal(3, measurements.Count(item => item.Name == "outbox.attempt.duration" && item.Value >= 0));
         Assert.All(measurements, item => Assert.All(item.Tags, tag =>
             Assert.True(tag is { Key: "store", Value: "IdentityOutboxStore" } or
-                { Key: "outcome", Value: "processed" or "retry" or "failed" })));
+            { Key: "outcome", Value: "processed" or "retry" or "failed" })));
 
         // В журнал попадают только технические сведения о двух отказах.
         RecordingLoggerProvider.RecordedLogEntry[] logs = Services.GetRequiredService<RecordingLoggerProvider>().Entries

@@ -185,6 +185,9 @@ public static class IdentityServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(options);
 
         services.TryAddScoped<IIntegrationEventDispatcher, IntegrationEventDispatcher>();
+        // Привязываем чтение показателей к тому же модулю, что и воркер.
+        services.AddKeyedScoped<Func<CancellationToken, Task<(long Count, DateTimeOffset? Oldest)>>>(
+            typeof(IdentityOutboxStore), (provider, _) => provider.GetRequiredService<IdentityOutboxStore>().ReadQueueAsync);
         services.AddHostedService<OutboxWorker<IdentityOutboxStore>>(provider =>
             new OutboxWorker<IdentityOutboxStore>(
                 provider.GetRequiredService<IServiceScopeFactory>(),

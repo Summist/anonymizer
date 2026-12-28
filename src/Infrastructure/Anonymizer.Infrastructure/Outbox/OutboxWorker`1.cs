@@ -21,6 +21,15 @@ public sealed class OutboxWorker<TStore> : BackgroundService
             "Сбой цикла Outbox: {ExceptionType}.");
 
     /// <summary>
+    /// Предупреждение о сбое измерения без остановки доставки.
+    /// </summary>
+    private static readonly Action<ILogger, string, Exception?> _logMeasurementFailure =
+        LoggerMessage.Define<string>(
+            LogLevel.Warning,
+            new EventId(4, "OutboxMeasurementFailed"),
+            "Сбой чтения показателей исходящей очереди. Тип ошибки {ExceptionType}.");
+
+    /// <summary>
     /// Фабрика независимых областей обработки.
     /// </summary>
     private readonly IServiceScopeFactory _scopeFactory;
@@ -65,14 +74,55 @@ public sealed class OutboxWorker<TStore> : BackgroundService
         _logger = logger;
     }
 
+    /// <summary>
+    /// Читает показатели модуля с отдельным ограничением времени вне транзакции доставки.
+    /// </summary>
+    /// <param name="metrics">Инструменты текущего воркера.</param>
+    /// <param name="stoppingToken">Токен остановки воркера.</param>
+    private async Task RecordQueueAsync(OutboxMetrics metrics, CancellationToken stoppingToken)
+    {
+        // Ошибка сбора статистики не должна отменять обработку пачки.
+        try
+        {
+            await using AsyncServiceScope scope = _scopeFactory.CreateAsyncScope();
+            Func<CancellationToken, Task<(long Count, DateTimeOffset? Oldest)>>? read = scope.ServiceProvider
+                .GetKeyedService<Func<CancellationToken, Task<(long Count, DateTimeOffset? Oldest)>>>(typeof(TStore));
+            if (read is null)
+            {
+                return;
+            }
+
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5), _timeProvider);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, stoppingToken);
+            (long count, DateTimeOffset? oldest) = await read(linked.Token);
+            metrics.RecordQueue(count, oldest, _timeProvider.GetUtcNow());
+        }
+        catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
+        {
+            // Обрабатываем сбой измерения отдельно и не передаём журналу данные запроса.
+            _logMeasurementFailure(_logger, exception.GetType().Name, null);
+        }
+    }
+
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        // Инструменты и период опроса очереди принадлежат конкретному запуску.
+        using var metrics = new OutboxMetrics(typeof(TStore).Name, _logger);
+        long? sampledAt = null;
+
         // После каждой ограниченной пачки ждём следующий цикл, в том числе при сбое БД.
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
+                // Не опрашиваем всю очередь на каждой попытке или в отсутствие подписчиков.
+                if (metrics.QueueEnabled && (sampledAt is null || _timeProvider.GetElapsedTime(sampledAt.Value) >= TimeSpan.FromSeconds(30)))
+                {
+                    sampledAt = _timeProvider.GetTimestamp();
+                    await RecordQueueAsync(metrics, stoppingToken);
+                }
+
                 for (int index = 0; index < _options.BatchSize; index++)
                 {
                     stoppingToken.ThrowIfCancellationRequested();
@@ -87,7 +137,7 @@ public sealed class OutboxWorker<TStore> : BackgroundService
                         _timeProvider,
                         _options);
 
-                    if (!await processor.ProcessNextAsync(stoppingToken))
+                    if (!await processor.ProcessNextAsync(metrics, stoppingToken))
                     {
                         break;
                     }
