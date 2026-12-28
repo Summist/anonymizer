@@ -290,6 +290,26 @@ public sealed class IdentityOutboxInboxTests : IdentityDatabaseTestBase
     }
 
     /// <summary>
+    /// Пустой идентификатор события отклоняется независимо от доступности источника соединений.
+    /// </summary>
+    /// <returns>Задача проверки порядка валидации и подключения.</returns>
+    [Fact]
+    public async Task HandleAsync_EmptyEventId_RejectsBeforeOpeningConnection()
+    {
+        // Закрытый источник выявит любую попытку обращения к базе до проверки события.
+        var source = NpgsqlDataSource.Create(ConnectionString);
+        await source.DisposeAsync();
+        var processor = new PostgresInboxProcessor(new PostgresInboxStore("receiver_first"), _clock);
+        var adapter = new PostgresInboxEventHandler<TestEvent>(source, processor, FirstConsumer,
+            (_, _, _) => Task.CompletedTask);
+
+        var integrationEvent = new TestEvent(Guid.Empty, _clock.UtcNow, "synthetic");
+        ArgumentException error = await Assert.ThrowsAsync<ArgumentException>(() =>
+            adapter.HandleAsync(integrationEvent, TestToken));
+        Assert.Equal("eventId", error.ParamName);
+    }
+
+    /// <summary>
     /// Отмена перед вызовом адаптера не открывает транзакцию и не вызывает получателя.
     /// </summary>
     [Fact]
