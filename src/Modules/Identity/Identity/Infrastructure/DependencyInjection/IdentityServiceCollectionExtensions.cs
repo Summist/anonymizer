@@ -1,5 +1,6 @@
 using Anonymizer.BuildingBlocks.Authorization;
 using Anonymizer.BuildingBlocks.DependencyInjection;
+using Anonymizer.BuildingBlocks.Messaging;
 using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Abstractions.Authentication;
 using Anonymizer.Identity.Application.Abstractions.Persistence;
@@ -24,12 +25,14 @@ using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Domain.Users.Rules;
 using Anonymizer.Identity.Infrastructure.Authentication;
 using Anonymizer.Identity.Infrastructure.Authorization;
+using Anonymizer.Identity.Infrastructure.Outbox;
 using Anonymizer.Identity.Infrastructure.Passwords;
 using Anonymizer.Identity.Infrastructure.Persistence;
 using Anonymizer.Identity.Infrastructure.Persistence.Repositories;
 using Anonymizer.Identity.Infrastructure.Registration;
 using Anonymizer.Identity.Infrastructure.Sessions;
 using Anonymizer.Identity.Infrastructure.Setup;
+using Anonymizer.Infrastructure.Outbox;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -98,6 +101,12 @@ public static class IdentityServiceCollectionExtensions
         // Команды изменения сессий используют один контекст и явную единицу работы.
         services.AddScoped<ISessionRepository, SessionRepository>();
         services.AddScoped<IIdentityUnitOfWork, IdentityUnitOfWork>();
+
+        // Издатель привязан к модулю; сериализатор с реестром событий предоставляет хост.
+        services.AddKeyedScoped<IIntegrationEventPublisher>("identity", (provider, _) =>
+            new IdentityIntegrationEventPublisher(
+                provider.GetRequiredService<IdentityDbContext>(),
+                provider.GetRequiredService<IIntegrationEventSerializer>()));
 
         // Сервис токенов не зависит от области запроса и регистрируется singleton; выпуск и проверка сессий scoped.
         services.AddSingleton<ISessionTokenService, SessionTokenService>();

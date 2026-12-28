@@ -274,10 +274,11 @@ extension-методы `ToValidationFailed` для ошибок FluentValidation
 `Microsoft.NETCore.App`, поэтому отдельный пакет для расширения не нужен.
 
 Модульные `DbContext`, миграции, репозитории и транзакции остаются в
-инфраструктуре соответствующих модулей. Будущие общие адаптеры (например,
-`Redis/`, `Outbox/`) добавляются каталогами внутри `Anonymizer.Infrastructure`
+инфраструктуре соответствующих модулей. Общие технические компоненты Outbox
+добавлены в `Anonymizer.Infrastructure/Outbox/`; таблица, миграции и издатель
+Identity принадлежат модулю. Будущие адаптеры (например, `Redis/`) добавляются
 по мере реальной потребности. Состав и правила слоя описаны в
-`src/Infrastructure/README.md`.
+`src/Infrastructure/README.md`. См. [ADR-0007](decisions/ADR-0007-transactional-messaging.md).
 
 ## Identity
 

@@ -137,6 +137,16 @@
 | [`RegistrationWriteResult`](../Identity/Infrastructure/Registration/UserRegistrationService.cs) | Infrastructure (`internal readonly union`) | внутренний результат `CreateAndCommitAsync`: `User`, `RegistrationConflict`, `RegistrationRoleUnavailable` | `User`, общие кейсы | `UserRegistrationService` | [Infrastructure/Registration/UserRegistrationService.cs](../Identity/Infrastructure/Registration/UserRegistrationService.cs) |
 | [`InitialSetupService`](../Identity/Infrastructure/Setup/InitialSetupService.cs) | Infrastructure (`public sealed`) | реализация `IInitialSetupService`: проверка `Identity:SetupSecret`, транзакция, `LOCK TABLE identity.users IN EXCLUSIVE MODE`, условная вставка `setup_completion`, `User.Create`, `UserAccountWriter`, commit только после записи, `ChangeTracker.Clear` при `!committed` | `IConfiguration`, `IdentityDbContext`, `UserManager<User>`, `UserAccountWriter`, `User.Create`, `IdentityErrorCodes` | `AddIdentityModule` (`IInitialSetupService`), `SetupCommandHandler`, интеграционные тесты | [Infrastructure/Setup/InitialSetupService.cs](../Identity/Infrastructure/Setup/InitialSetupService.cs) |
 
+### Infrastructure: Outbox
+
+- [`IdentityIntegrationEventPublisher`](../Identity/Infrastructure/Outbox/IdentityIntegrationEventPublisher.cs) —
+  реализация `IIntegrationEventPublisher`, использующая текущий scoped-контекст и сериализатор.
+  Регистрируется с ключом `identity`; не вызывает сохранение или отправку.
+- [`OutboxMessageConfiguration`](../Identity/Infrastructure/Persistence/Configurations/OutboxMessageConfiguration.cs) —
+  отображение общей технической модели на таблицу `identity.outbox_messages`.
+- [`IdentityDbContext.OutboxMessages`](../Identity/Infrastructure/Persistence/IdentityDbContext.cs) —
+  набор сообщений для сохранения вместе с бизнес-изменениями.
+
 ### Infrastructure: Persistence
 
 | Тип | Слой | Назначение | Зависимости | Используется в | Файл |

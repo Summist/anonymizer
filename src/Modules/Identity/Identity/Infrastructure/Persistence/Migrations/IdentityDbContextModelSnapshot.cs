@@ -16,7 +16,7 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227220212_AddSessionManagement";
+    public override string LastMigrationId => "20261228131821_AddOutboxMessages";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -248,6 +248,64 @@ partial class IdentityDbContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("ux_users_normalized_user_name");
 
                 b.ToTable("users", "identity");
+            });
+
+        modelBuilder.Entity("Anonymizer.Infrastructure.Outbox.OutboxMessage", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<int>("AttemptCount")
+                    .HasColumnType("integer")
+                    .HasColumnName("attempt_count");
+
+                b.Property<string>("EventType")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("event_type");
+
+                b.Property<DateTimeOffset?>("FailedAtUtc")
+                    .HasColumnType("timestamptz")
+                    .HasColumnName("failed_at_utc");
+
+                b.Property<string>("LastErrorCode")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("last_error_code");
+
+                b.Property<DateTimeOffset?>("NextAttemptAtUtc")
+                    .HasColumnType("timestamptz")
+                    .HasColumnName("next_attempt_at_utc");
+
+                b.Property<DateTimeOffset>("OccurredAtUtc")
+                    .HasColumnType("timestamptz")
+                    .HasColumnName("occurred_at_utc");
+
+                b.Property<string>("Payload")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("payload");
+
+                b.Property<DateTimeOffset?>("ProcessedAtUtc")
+                    .HasColumnType("timestamptz")
+                    .HasColumnName("processed_at_utc");
+
+                b.HasKey("Id");
+
+                b.HasIndex("NextAttemptAtUtc", "OccurredAtUtc", "Id")
+                    .HasDatabaseName("ix_outbox_messages_pending")
+                    .HasFilter("processed_at_utc IS NULL AND failed_at_utc IS NULL");
+
+                b.ToTable("outbox_messages", "identity", t =>
+                    {
+                        t.HasCheckConstraint("ck_outbox_messages_attempt_count", "attempt_count >= 0");
+
+                        t.HasCheckConstraint("ck_outbox_messages_next_attempt", "(processed_at_utc IS NULL AND failed_at_utc IS NULL AND next_attempt_at_utc IS NOT NULL) OR ((processed_at_utc IS NOT NULL OR failed_at_utc IS NOT NULL) AND next_attempt_at_utc IS NULL)");
+
+                        t.HasCheckConstraint("ck_outbox_messages_terminal_state", "processed_at_utc IS NULL OR failed_at_utc IS NULL");
+                    });
             });
 
         modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
