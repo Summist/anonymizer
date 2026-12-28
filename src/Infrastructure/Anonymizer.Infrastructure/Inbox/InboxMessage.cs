@@ -54,16 +54,7 @@ public sealed class InboxMessage
             throw new ArgumentException("Идентификатор события не может быть пустым.", nameof(eventId));
         }
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(consumerId);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(consumerId.Length, MaxConsumerIdLength, nameof(consumerId));
-
-        foreach (char character in consumerId)
-        {
-            if (!char.IsAsciiLetterOrDigit(character) && character is not ('.' or '-' or '_'))
-            {
-                throw new ArgumentException("Имя получателя должно содержать только латинские буквы, цифры, точки, дефисы или подчёркивания.", nameof(consumerId));
-            }
-        }
+        ValidateConsumerId(consumerId);
 
         if (processedAtUtc == default)
         {
@@ -76,5 +67,25 @@ public sealed class InboxMessage
             ConsumerId = consumerId,
             ProcessedAtUtc = processedAtUtc.ToUniversalTime()
         };
+    }
+
+    /// <summary>
+    /// Проверяет стабильный идентификатор получателя при регистрации и создании квитанции.
+    /// </summary>
+    /// <param name="consumerId">Логическое имя получателя.</param>
+    /// <exception cref="ArgumentException">Имя отсутствует или содержит недопустимые символы.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Превышено ограничение длины имени.</exception>
+    internal static void ValidateConsumerId(string consumerId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(consumerId);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(consumerId.Length, MaxConsumerIdLength, nameof(consumerId));
+
+        foreach (char character in consumerId)
+        {
+            if (!char.IsAsciiLetterOrDigit(character) && character is not ('.' or '-' or '_'))
+            {
+                throw new ArgumentException("Имя получателя должно содержать только латинские буквы, цифры, точки, дефисы или подчёркивания.", nameof(consumerId));
+            }
+        }
     }
 }
