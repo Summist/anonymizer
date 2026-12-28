@@ -30,12 +30,24 @@
     <File Path="Modules/Identity/docs/TESTING.md" />
     <File Path="Modules/Identity/docs/USE-CASES.md" />
   </Folder>
+  <Folder Name="/Modules/Notifications/">
+    <File Path="Modules/Notifications/README.md" />
+    <Project Path="Modules/Notifications/Notifications/Anonymizer.Notifications.csproj" />
+  </Folder>
+  <Folder Name="/Modules/Notifications/docs/">
+    <File Path="Modules/Notifications/docs/ARCHITECTURE.md" />
+    <File Path="Modules/Notifications/docs/CLASS-MAP.md" />
+    <File Path="Modules/Notifications/docs/DATA-MODEL.md" />
+    <File Path="Modules/Notifications/docs/TESTING.md" />
+    <File Path="Modules/Notifications/docs/USE-CASES.md" />
+  </Folder>
   <Folder Name="/tests/">
     <File Path="tests/README.md" />
     <Project Path="tests/Anonymizer.Anonymization.Tests/Anonymizer.Anonymization.Tests.csproj" />
     <Project Path="tests/Anonymizer.BuildingBlocks.Tests/Anonymizer.BuildingBlocks.Tests.csproj" />
     <Project Path="tests/Anonymizer.Identity.Tests/Anonymizer.Identity.Tests.csproj" />
     <Project Path="tests/Anonymizer.Integration.Tests/Anonymizer.Integration.Tests.csproj" />
+    <Project Path="tests/Anonymizer.Notifications.Tests/Anonymizer.Notifications.Tests.csproj" />
   </Folder>
   <Folder Name="/benchmarks/">
     <Project Path="benchmarks/Anonymizer.Identity.Benchmarks/Anonymizer.Identity.Benchmarks.csproj" />

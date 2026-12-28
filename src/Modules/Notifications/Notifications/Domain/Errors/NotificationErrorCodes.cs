@@ -1,0 +1,42 @@
+namespace Anonymizer.Notifications.Domain.Errors;
+
+/// <summary>
+/// Стабильные коды отказов модуля уведомлений.
+/// </summary>
+public static class NotificationErrorCodes
+{
+    /// <summary>
+    /// Не указан один допустимый адрес.
+    /// </summary>
+    public const string InvalidRecipient = "notifications.invalid_recipient";
+
+    /// <summary>
+    /// Тема письма нарушает ограничения заголовка.
+    /// </summary>
+    public const string InvalidSubject = "notifications.invalid_subject";
+
+    /// <summary>
+    /// Текст письма не соответствует ограничениям.
+    /// </summary>
+    public const string InvalidBody = "notifications.invalid_body";
+
+    /// <summary>
+    /// Не задан момент создания письма.
+    /// </summary>
+    public const string InvalidCreationTime = "notifications.invalid_creation_time";
+
+    /// <summary>
+    /// Отправка письма уже завершена.
+    /// </summary>
+    public const string AlreadyCompleted = "notifications.already_completed";
+
+    /// <summary>
+    /// Попытка зарегистрирована раньше назначенного срока.
+    /// </summary>
+    public const string InvalidAttemptTime = "notifications.invalid_attempt_time";
+
+    /// <summary>
+    /// Повтор назначен без положительной задержки.
+    /// </summary>
+    public const string InvalidRetryTime = "notifications.invalid_retry_time";
+}

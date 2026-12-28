@@ -18,6 +18,7 @@
 
 | Уровень | Что покрывает | Где | Когда |
 |---|---|---|---|
+| Unit | [Домен Notifications](../src/Modules/Notifications/docs/TESTING.md), ограничения письма, попытки и повторы | `src/tests/Anonymizer.Notifications.Tests` | Каждое изменение |
 | Unit | Контракты `IPipeline`, два адаптера, `AuthorizationPolicy`/`AuthorizationPolicyResolver` и атрибуты, `AuthorizationDecorator`, `ValidationDecorator`, `PipelineError`, DI-расширения, порядок декораторов, `GuidExtensions.TryGetNonEmpty` | `src/tests/Anonymizer.BuildingBlocks.Tests` | Каждое изменение |
 | Unit | Домен Identity, правила профиля и `PersonNameRules`, `PasswordPolicy`, общие компоненты создания учётной записи, валидаторы, mapper, бизнес-обработчики, `CurrentUser`, `PermissionChecker`, `IdentityPermissions`/`RolePermissions`, `PasswordVerifier`, `SessionTokenService`, форматы и результаты сессий, DI модуля без PostgreSQL | `src/tests/Anonymizer.Identity.Tests` | Каждое изменение |
 | Unit | Домен Anonymization, `ScanText` через реальный DI/общий конвейер, авторизация по `[RequireAuthentication]`, архитектурные границы модуля, DTO и валидатор | `src/tests/Anonymizer.Anonymization.Tests` | Каждое изменение |
@@ -31,9 +32,9 @@
 | Performance | Горячие пути, API, очередь, память NER; сейчас — `PersonNameRules.Normalize`, микробенчмарки доменных примитивов Anonymization и синтетические замеры `ScanText`/окон | `src/benchmarks/Anonymizer.Identity.Benchmarks` и существующий общий `src/benchmarks/Anonymizer.Anonymization.Benchmarks` (BenchmarkDotNet и ручные пробы) | По расписанию и перед оптимизацией |
 | Mutation | Качество набора тестов на критических модулях | CI | По расписанию, опционально |
 
-В решении четыре тестовых проекта и два отдельных стенда замеров.
+В решении пять тестовых проектов и два отдельных стенда замеров.
 Интеграционные тесты поднимают PostgreSQL через Testcontainers.
-Остальные три проекта запускаются без Docker.
+Остальные четыре проекта запускаются без Docker.
 
 **Проверка T-0015 после ревью (28.12.2026):** сборка без ошибок и предупреждений;
 все 1432 теста решения прошли без пропусков, включая 262 интеграционных

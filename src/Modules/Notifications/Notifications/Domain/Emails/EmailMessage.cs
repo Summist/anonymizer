@@ -1,0 +1,247 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Net.Mail;
+
+using Anonymizer.BuildingBlocks.Results;
+using Anonymizer.Notifications.Domain.Errors;
+
+namespace Anonymizer.Notifications.Domain.Emails;
+
+/// <summary>
+/// Письмо одному адресату с учётом попыток отправки.
+/// </summary>
+public sealed class EmailMessage
+{
+    /// <summary>
+    /// Предельная длина адреса получателя.
+    /// </summary>
+    public const int MaxRecipientLength = 320;
+
+    /// <summary>
+    /// Предельная длина темы письма.
+    /// </summary>
+    public const int MaxSubjectLength = 256;
+
+    /// <summary>
+    /// Предельная длина текста письма.
+    /// </summary>
+    public const int MaxBodyLength = 65_536;
+
+    /// <summary>
+    /// Идентификатор письма, общий для всех его попыток.
+    /// </summary>
+    public Guid Id { get; }
+
+    /// <summary>
+    /// Адрес единственного получателя.
+    /// </summary>
+    public string Recipient { get; }
+
+    /// <summary>
+    /// Тема письма.
+    /// </summary>
+    public string Subject { get; }
+
+    /// <summary>
+    /// Текст письма без разметки.
+    /// </summary>
+    public string Body { get; }
+
+    /// <summary>
+    /// Момент создания письма по всемирному времени.
+    /// </summary>
+    public DateTimeOffset CreatedAtUtc { get; }
+
+    /// <summary>
+    /// Текущее состояние отправки.
+    /// </summary>
+    public EmailMessageStatus Status { get; private set; }
+
+    /// <summary>
+    /// Число попыток, для которых зафиксирован результат.
+    /// </summary>
+    public int AttemptCount { get; private set; }
+
+    /// <summary>
+    /// Раньше этого момента отправлять письмо нельзя. После завершения срок отсутствует.
+    /// </summary>
+    public DateTimeOffset? NextAttemptAtUtc { get; private set; }
+
+    /// <summary>
+    /// Момент завершения работы с письмом или отсутствие результата.
+    /// </summary>
+    public DateTimeOffset? CompletedAtUtc { get; private set; }
+
+    /// <summary>
+    /// Подготавливает письмо к первой попытке.
+    /// </summary>
+    /// <param name="recipient">Адрес получателя.</param>
+    /// <param name="subject">Тема письма.</param>
+    /// <param name="body">Текст письма.</param>
+    /// <param name="createdAtUtc">Момент создания.</param>
+    private EmailMessage(string recipient, string subject, string body, DateTimeOffset createdAtUtc)
+    {
+        // Содержимое остаётся одним и тем же при всех попытках отправки.
+        Id = Guid.CreateVersion7();
+        Recipient = recipient;
+        Subject = subject;
+        Body = body;
+        CreatedAtUtc = createdAtUtc;
+
+        // Для первой отправки задержка не нужна.
+        Status = EmailMessageStatus.Pending;
+        NextAttemptAtUtc = createdAtUtc;
+    }
+
+    /// <summary>
+    /// Создаёт письмо для отправки одному получателю.
+    /// </summary>
+    /// <param name="recipient">Адрес получателя.</param>
+    /// <param name="subject">Тема письма.</param>
+    /// <param name="body">Текст письма.</param>
+    /// <param name="createdAtUtc">Момент создания по всемирному времени.</param>
+    /// <returns>Письмо, ожидающее отправки, или отказ без исходных данных.</returns>
+    public static Result<EmailMessage, OperationError> Create(
+        string? recipient,
+        string? subject,
+        string? body,
+        DateTimeOffset createdAtUtc)
+    {
+        // Возвращаем первую ошибку в порядке полей письма.
+        if (!IsValidRecipient(recipient))
+        {
+            return new OperationError(NotificationErrorCodes.InvalidRecipient, "Укажите один адрес электронной почты.");
+        }
+
+        if (!IsValidSubject(subject))
+        {
+            return new OperationError(NotificationErrorCodes.InvalidSubject, "Недопустимая тема письма.");
+        }
+
+        if (!IsValidBody(body))
+        {
+            return new OperationError(NotificationErrorCodes.InvalidBody, "Недопустимый текст письма.");
+        }
+
+        if (createdAtUtc == default)
+        {
+            return new OperationError(NotificationErrorCodes.InvalidCreationTime, "Не задано время создания письма.");
+        }
+
+        // От момента создания отсчитывается срок первой попытки.
+        return new EmailMessage(recipient, subject, body, createdAtUtc.ToUniversalTime());
+    }
+
+    /// <summary>
+    /// Фиксирует приём письма почтовым сервером.
+    /// </summary>
+    /// <param name="sentAtUtc">Момент приёма письма.</param>
+    /// <returns>Отправленное письмо или отказ без изменения состояния.</returns>
+    public Result<EmailMessage, OperationError> MarkAsSent(DateTimeOffset sentAtUtc)
+    {
+        // Приём сервером завершает попытки, но не подтверждает прочтение письма.
+        return RecordAttempt(sentAtUtc, EmailMessageStatus.Sent, null);
+    }
+
+    /// <summary>
+    /// Фиксирует неудачную попытку с повтором либо окончательным отказом.
+    /// </summary>
+    /// <param name="failedAtUtc">Момент завершения попытки.</param>
+    /// <param name="nextAttemptAtUtc">Срок повтора или отсутствие срока при окончательном отказе.</param>
+    /// <returns>Обновлённое письмо или отказ без изменения состояния.</returns>
+    public Result<EmailMessage, OperationError> RegisterFailure(DateTimeOffset failedAtUtc, DateTimeOffset? nextAttemptAtUtc)
+    {
+        // Решение о числе повторов и задержке принимает вызывающий код.
+        EmailMessageStatus status = nextAttemptAtUtc.HasValue ? EmailMessageStatus.Pending : EmailMessageStatus.Failed;
+        return RecordAttempt(failedAtUtc, status, nextAttemptAtUtc);
+    }
+
+    /// <summary>
+    /// Проверяет, что указан один адрес без отображаемого имени.
+    /// </summary>
+    /// <param name="recipient">Адрес получателя.</param>
+    /// <returns>Допустим ли адрес для отправки письма.</returns>
+    private static bool IsValidRecipient([NotNullWhen(true)] string? recipient)
+    {
+        // Сначала проверяем длину, чтобы не разбирать заведомо неподходящую строку.
+        if (string.IsNullOrEmpty(recipient) || recipient.Length > MaxRecipientLength)
+        {
+            return false;
+        }
+
+        // Пробелы и управляющие символы запрещены в любой части адреса.
+        if (recipient.Any(character => char.IsWhiteSpace(character) || char.IsControl(character)))
+        {
+            return false;
+        }
+
+        // Разборщик допускает имя перед адресом. Принимаем только сам адрес.
+        if (!MailAddress.TryCreate(recipient, out MailAddress? address))
+        {
+            return false;
+        }
+
+        return string.Equals(address.Address, recipient, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Проверяет длину и содержимое темы письма.
+    /// </summary>
+    /// <param name="subject">Тема письма.</param>
+    /// <returns>Можно ли использовать тему в заголовке письма.</returns>
+    private static bool IsValidSubject([NotNullWhen(true)] string? subject)
+    {
+        // Тема занимает одну строку заголовка, поэтому переносы строк тоже запрещены.
+        return subject is not null
+            && subject.Length <= MaxSubjectLength
+            && !string.IsNullOrWhiteSpace(subject)
+            && !subject.Any(char.IsControl);
+    }
+
+    /// <summary>
+    /// Проверяет длину и содержимое текста письма.
+    /// </summary>
+    /// <param name="body">Текст письма.</param>
+    /// <returns>Допустим ли текст письма.</returns>
+    private static bool IsValidBody([NotNullWhen(true)] string? body)
+    {
+        // В тексте разрешены переносы строк, но запрещён нулевой символ.
+        return body is not null
+            && body.Length <= MaxBodyLength
+            && !string.IsNullOrWhiteSpace(body)
+            && !body.Contains('\0');
+    }
+
+    /// <summary>
+    /// Проверяет допустимость перехода и учитывает одну завершённую попытку.
+    /// </summary>
+    /// <param name="attemptedAtUtc">Момент получения результата.</param>
+    /// <param name="status">Состояние после попытки.</param>
+    /// <param name="retryAtUtc">Следующий срок для повторяемого отказа.</param>
+    /// <returns>Письмо с результатом попытки или отказ без изменения состояния.</returns>
+    private Result<EmailMessage, OperationError> RecordAttempt(
+        DateTimeOffset attemptedAtUtc, EmailMessageStatus status, DateTimeOffset? retryAtUtc)
+    {
+        // Проверяем состояние и оба срока до изменения счётчика.
+        if (NextAttemptAtUtc is not { } dueAtUtc)
+        {
+            return new OperationError(NotificationErrorCodes.AlreadyCompleted, "Отправка письма уже завершена.");
+        }
+
+        if (attemptedAtUtc < dueAtUtc)
+        {
+            return new OperationError(NotificationErrorCodes.InvalidAttemptTime, "Срок отправки письма ещё не наступил.");
+        }
+
+        if (retryAtUtc <= attemptedAtUtc)
+        {
+            return new OperationError(NotificationErrorCodes.InvalidRetryTime, "Повтор должен быть позже текущей попытки.");
+        }
+
+        // Срок повтора и момент окончательного завершения взаимоисключающие.
+        AttemptCount++;
+        Status = status;
+        NextAttemptAtUtc = retryAtUtc?.ToUniversalTime();
+        CompletedAtUtc = retryAtUtc.HasValue ? null : attemptedAtUtc.ToUniversalTime();
+        return this;
+    }
+}
