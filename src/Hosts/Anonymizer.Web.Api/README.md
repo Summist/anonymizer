@@ -8,6 +8,12 @@ UI здесь нет.
 и Inbox реализованы в [Infrastructure](../../Infrastructure/README.md);
 активация доставки и регистрация реальных получателей остаются отдельными задачами.
 
+## Запуск в Docker
+
+[Локальный Compose](../../../deploy/README.md) собирает `Web.Api` из корневого
+`Dockerfile`, передаёт `ConnectionStrings__Postgres` и запускает PostgreSQL
+и Mailpit. API доступен на `http://localhost:5080` по умолчанию.
+
 ## Запуск
 
 Для запуска нужен .NET 11 SDK (базовая версия в `global.json` — `11.0.101`).

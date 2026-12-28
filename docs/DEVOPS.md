@@ -1,7 +1,8 @@
 # Руководство DevOps
 
-**Статус:** план. Репозиторий на этапе 0. Команды и файлы с пометкой «план»
-появятся вместе с реализацией. Этот документ — рабочий контракт по
+**Статус:** локальное Compose-окружение реализуется в T-0016. Production,
+Worker, Migrator и остальные инфраструктурные сервисы остаются планом.
+Команды и файлы с пометкой «план» появятся вместе с реализацией. Этот документ — рабочий контракт по
 развёртыванию, конфигурации, бэкапу, обновлению и диагностике.
 
 ## 1. Область
@@ -85,23 +86,21 @@
 ## 4. Быстрый старт (разработка)
 
 ```bash
-# Основные сервисы
-docker compose -f deploy/docker-compose.yml up -d
+# Весь текущий dev-стенд: Web.Api, PostgreSQL, Mailpit
+docker compose -f deploy/docker-compose.dev.yml up -d --build --wait
 
-# Бэкенд
-dotnet restore src/Anonymizer.slnx
-dotnet run --project src/Hosts/Anonymizer.Web.Api
+# Изолированная проверка контейнеров
+pwsh ./scripts/check-docker-dev.ps1
 
-# Фронтенд
-cd frontend
-npm install
-npm run dev
-
-# Локальная проверка
+# Обычная быстрая проверка проекта
 pwsh ./scripts/check.ps1 -Quick
 ```
 
-Опциональная наблюдаемость:
+Команды, переменные и границы текущего стенда — в [deploy/README.md](../deploy/README.md).
+PostgreSQL и Mailpit используют отдельные приватные сети без опубликованных
+портов; только API доступен на loopback. Данные и тестовые письма хранятся
+в именованных томах. Frontend, MinIO, ClamAV и Worker в этом срезе не запускаются.
+Опциональная наблюдаемость (план):
 
 ```bash
 docker compose -f deploy/docker-compose.yml --profile observability up -d

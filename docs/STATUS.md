@@ -1,7 +1,22 @@
 # Статус
 
 **Обновлено:** 2026-12-28
-**Ветка:** `main`.
+**Ветка:** `feat/T-0016-docker-infrastructure` от `main`.
+
+**T-0016. Docker-инфраструктура локальной разработки.**
+Добавлены Dockerfile Web.Api с многоэтапной сборкой и запуском не от root,
+Compose для API, PostgreSQL 18 и Mailpit, приватные сети базы и почты,
+именованные тома, пример dev-настроек и отдельный smoke-тест. [Руководство](../deploy/README.md). Production, Worker,
+Migrator, Notifications и реальные бизнес-эндпоинты остаются отдельными задачами.
+Проверка `pwsh ./scripts/check-docker-dev.ps1` прошла: сборка Linux-образа,
+HTTP live/ready, OpenAPI в Development, непривилегированный пользователь,
+SMTP и переход readiness 200 → 503 → 200 при остановке и запуске PostgreSQL.
+Compose ожидает готовности API по `/health/ready`. При остановке и запуске
+PostgreSQL проверен переход состояния контейнера API `healthy → unhealthy → healthy`.
+Скрипт `dev.ps1` получает фактический порт API у Docker Compose.
+Расширенный прогон проверяет, что только API публикует порт, сети базы и почты
+внутренние и изолированные, а запись PostgreSQL и письмо Mailpit сохраняются
+после перезапуска, пересоздания контейнеров и обычного down/up.
 
 **T-0015. Транзакционный Inbox — реализован и влит в main (PR №16).**
 В общей инфраструктуре добавлены `InboxMessage`, `PostgresInboxStore`, `PostgresInboxProcessor` и `PostgresInboxEventHandler<TEvent>`.

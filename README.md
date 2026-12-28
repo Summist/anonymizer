@@ -248,6 +248,19 @@ pwsh ./scripts/check.ps1 -Quick
 pwsh ./scripts/check.ps1 -Full
 ```
 
+### Запуск в Docker (локальная разработка)
+
+```bash
+docker compose -f deploy/docker-compose.dev.yml up -d --build --wait
+```
+
+Compose собирает образ Web.Api и запускает PostgreSQL 18 и Mailpit.
+Только API доступен на `http://localhost:5080`. PostgreSQL и Mailpit
+работают в отдельных внутренних сетях Docker без опубликованных портов.
+Данные базы и тестовые письма сохраняются в именованных томах.
+[Настройки, запуск и проверка](deploy/README.md). Production-развёртывание
+и подключение бизнес-модулей пока не реализованы.
+
 ### Запуск Web.Api
 
 **До запуска** задайте `ConnectionStrings:Postgres` через пользовательские секреты
