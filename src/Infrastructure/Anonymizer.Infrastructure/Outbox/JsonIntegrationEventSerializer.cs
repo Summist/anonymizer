@@ -17,7 +17,11 @@ public sealed class JsonIntegrationEventSerializer : IIntegrationEventSerializer
     /// <summary>
     /// Общие параметры JSON для записи и чтения событий.
     /// </summary>
-    private static readonly JsonSerializerOptions _serializerOptions = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions _serializerOptions = new(JsonSerializerDefaults.Web)
+    {
+        RespectRequiredConstructorParameters = true,
+        RespectNullableAnnotations = true
+    };
 
     /// <summary>
     /// Неизменяемая карта логических имён в типы событий.
@@ -76,6 +80,7 @@ public sealed class JsonIntegrationEventSerializer : IIntegrationEventSerializer
         }
 
         // Сериализуем конкретный тип, чтобы сохранить все поля события.
+        ValidateEvent(integrationEvent);
         string payload = JsonSerializer.Serialize(integrationEvent, type, _serializerOptions);
 
         return new SerializedIntegrationEvent(name, payload);
@@ -110,6 +115,21 @@ public sealed class JsonIntegrationEventSerializer : IIntegrationEventSerializer
             throw new JsonException("Не удалось восстановить интеграционное событие.");
         }
 
+        ValidateEvent(integrationEvent);
         return integrationEvent;
+    }
+
+    /// <summary>
+    /// Проверяет общие обязательные данные события перед записью и после чтения.
+    /// </summary>
+    /// <param name="integrationEvent">Событие, для которого проверяются идентификатор и время.</param>
+    /// <exception cref="JsonException">Идентификатор или время возникновения не заданы.</exception>
+    private static void ValidateEvent(IIntegrationEvent integrationEvent)
+    {
+        // Явно переданные пустые значения структур допустимы в формате, но лишают событие обязательных данных.
+        if (integrationEvent.Id == Guid.Empty || integrationEvent.OccurredAtUtc == default)
+        {
+            throw new JsonException("Не заданы идентификатор или время возникновения события.");
+        }
     }
 }
