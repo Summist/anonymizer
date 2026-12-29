@@ -39,7 +39,8 @@
 [Публикация при смене пароля](Anonymizer.Integration.Tests/Identity/ChangePasswordTests.cs)
 проверяется на PostgreSQL, включая откат при блокировке таблицы исходящей очереди.
 [Приём события в Notifications](Anonymizer.Integration.Tests/Notifications/PasswordChangedInboxTests.cs)
-проверяется на миграциях обоих модулей. Для проверок на PostgreSQL нужен Docker.
+проверяется на миграциях обоих модулей. [Проверки фоновых служб](Anonymizer.Integration.Tests/Notifications/EmailDeliveryWorkerTests.cs)
+запускают хост с PostgreSQL и Mailpit в отдельных контейнерах. Нужен Docker.
 
 Исторические срезы:
 

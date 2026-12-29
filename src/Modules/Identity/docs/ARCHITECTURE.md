@@ -16,7 +16,7 @@
 Основная реализация находится в `Anonymizer.Identity.csproj`. Публичные
 события вынесены в [Anonymizer.Identity.Contracts](../Contracts/Anonymizer.Identity.Contracts.csproj).
 Это позволяет получателю подключить контракты без реализации Identity.
-Слой `Presentation` и HTTP-эндпоинты пока отсутствуют. `Web.Api` модуль не подключает.
+Слой `Presentation` и HTTP-эндпоинты пока отсутствуют. `Web.Api` подключает модуль при включении доставки.
 
 ## Слои и зависимости
 
@@ -501,7 +501,7 @@ sequenceDiagram
 результат, возможна повторная доставка. Для защиты от повторного применения
 изменений принимающий модуль использует общий транзакционный Inbox.
 [Регистрация Notifications](../../Notifications/Notifications/Infrastructure/DependencyInjection/NotificationsServiceCollectionExtensions.cs)
-подключает получателя через этот адаптер. Рабочий хост пока не активирует обработку.
+подключает получателя через этот адаптер. Хост активирует обработку через `Notifications:Enabled`.
 
 Хранилище отдельно предоставляет `ReadQueueAsync` для агрегированного
 снимка очереди. При подключении воркера метод регистрируется как делегат

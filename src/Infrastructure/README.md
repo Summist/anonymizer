@@ -51,7 +51,7 @@
 
 Хост подключает [общий сериализатор](Anonymizer.Infrastructure/DependencyInjection/IntegrationEventServiceCollectionExtensions.cs)
 один раз. Каждый модуль добавляет свои события. Пример для точки сборки
-с Identity приведён ниже. Рабочий хост ещё не подключает Identity.
+с Identity приведён ниже. Хост подключает Identity при включении уведомлений.
 
 ```csharp
 services.AddIntegrationEvents();
@@ -102,8 +102,9 @@ services.AddIdentityModule(connectionString);
   экспоненциальная задержка через общий [RetryDelay](../BuildingBlocks/Anonymizer.BuildingBlocks/Timing/RetryDelay.cs). Нижняя граница `PollingInterval`
   и `ProcessingTimeout` составляет 1 мс.
 - [`OutboxWorker<TStore>`](Anonymizer.Infrastructure/Outbox/OutboxWorker%601.cs) —
-  одна общая реализация фонового цикла, отдельный экземпляр на модульное
-  хранилище, отдельная область зависимостей на попытку. При запуске
+  обработка событий через [QueuePolling](Anonymizer.Infrastructure/Queues/QueuePolling.cs).
+  Этот цикл также используется для писем. У каждой службы свои лимиты и своё
+  хранилище. На каждую попытку выделяется отдельная область зависимостей. При запуске
   воркер создаёт процессор в отдельной области зависимостей. Если хранилище,
   сериализатор или диспетчер недоступны, запуск завершается ошибкой до
   первого опроса очереди.

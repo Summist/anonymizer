@@ -27,11 +27,11 @@
 | Атрибуты сценариев и `AuthorizationDecorator` в общем конвейере | реализовано: `Setup`/`Register`/`Login` анонимны, `GetCurrentUser` требует личность, `CreateUser` требует `Users.Create` и условно `Users.CreateAdmin` |
 | Вход, выпуск и проверка серверной сессии (с актуальной ролью) | реализовано в `Application` и `Infrastructure`; HTTP-входа нет |
 | Чтение профиля текущего пользователя | реализовано; личность и роль берутся из доверенных claims адаптера `CurrentUser` |
-| Регистрация модуля в DI (`AddIdentityModule`) | реализовано; `Web.Api` модуль пока не подключает |
+| Регистрация модуля в DI (`AddIdentityModule`) | подключается в `Web.Api` при включении уведомлений |
 | HTTP-эндпоинты, `SessionAuthenticationHandler`, cookie, CSRF, JWT/Bearer, маппинг `PipelineError` в HTTP-статусы | не реализовано (целевая архитектура) |
 | Просмотр и завершение сессий | шесть команд и два запроса через `IPipeline`, без HTTP |
 | [Смена собственного пароля](docs/USE-CASES.md#changepassword) | реализовано через `IPipeline` с отзывом всех активных сессий |
-| SMTP, подтверждение email и сброс пароля | не реализовано |
+| Подтверждение почты и сброс пароля | не реализованы |
 | Аудит, rate limiting, lockout, фоновая очистка сессий | не реализовано |
 | Сценарий смены системной роли (`ChangeRole`) | не реализовано; разрешение `Users.ChangeRole` зарезервировано |
 | Проектные и документные разрешения, `IProjectPermissionChecker`, `IDocumentPermissionChecker`, будущие атрибуты | не реализовано (только план в общем [AUTHORIZATION.md](../../../docs/AUTHORIZATION.md)) |
@@ -53,10 +53,10 @@
 Воркер различает повреждённые события и временные сбои, включая отсутствие
 новой версии события в реестре. [Метрики и журналы](../../../docs/OBSERVABILITY.md#исходящие-интеграционные-события)
 отражают состояние очереди и результаты подтверждённых попыток.
-Хост пока не активирует воркер. Событие ожидает доставки в Outbox.
+При `Notifications:Enabled=true` хост запускает воркер. По умолчанию события ждут в Outbox.
 При доставке [Notifications](../Notifications/docs/USE-CASES.md#приём-события-смены-пароля)
 запрашивает подтверждённый адрес через [IUserEmailRecipientReader](Contracts/Users/IUserEmailRecipientReader.cs).
-Отправка почты пока не подключена.
+За передачу письма по SMTP отвечает отдельная служба Notifications.
 См. [модель данных](docs/DATA-MODEL.md#identityoutbox_messages).
 
 ## Реализованные сценарии

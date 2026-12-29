@@ -1,15 +1,20 @@
+using System.Security.Claims;
 using System.Security.Cryptography;
 
 using Anonymizer.BuildingBlocks.CQRS;
 using Anonymizer.BuildingBlocks.Pipeline;
 using Anonymizer.BuildingBlocks.Results;
+using Anonymizer.Identity.Application.Abstractions.Authentication;
+using Anonymizer.Identity.Application.Features.ChangePassword;
 using Anonymizer.Identity.Application.Features.Login;
 using Anonymizer.Identity.Application.Features.Setup;
 using Anonymizer.Identity.Application.Users.Profiles;
+using Anonymizer.Identity.Infrastructure.Authentication;
 using Anonymizer.Identity.Infrastructure.DependencyInjection;
 using Anonymizer.Identity.Infrastructure.Persistence;
 using Anonymizer.Infrastructure.DependencyInjection;
 
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -167,5 +172,37 @@ public abstract class IdentityDatabaseTestBase : IClassFixture<PostgresDatabaseF
             services.GetRequiredService<IPipeline<TCommand, Result<TResult, PipelineError>>>();
         Result<TResult, PipelineError> result = await pipeline.ExecuteAsync(command, TestToken);
         return Assert.IsType<TResult>(result.Value);
+    }
+
+    /// <summary>
+    /// Публикует событие через штатный конвейер смены пароля.
+    /// </summary>
+    /// <returns>Задача смены пароля владельца.</returns>
+    protected async Task ChangeOwnerPasswordAsync()
+    {
+        // Используем только проверенную сессию владельца.
+        LoginResult.Authenticated login = await LoginAsync();
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
+        ValidatedSession session = Assert.IsType<ValidatedSession>((await validator.ValidateAsync(login.SessionToken, TestToken)).Value);
+        var identity = new ClaimsIdentity("TestSession");
+        identity.AddClaim(new Claim(IdentityClaimTypes.UserId, session.UserId.ToString()));
+        identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, session.SessionId.ToString()));
+        identity.AddClaim(new Claim(IdentityClaimTypes.Role, session.Role.ToString()));
+
+        // Доставка события должна работать без контекста запроса.
+        IHttpContextAccessor accessor = Services.GetRequiredService<IHttpContextAccessor>();
+        accessor.HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(identity) };
+        try
+        {
+            var command = new ChangePasswordCommand(OwnerPassword, "replacement-test-password");
+            Result<Unit, OperationError> result = await SendAsync<ChangePasswordCommand, Result<Unit, OperationError>>(
+                scope.ServiceProvider, command);
+            Assert.IsType<Unit>(result.Value);
+        }
+        finally
+        {
+            accessor.HttpContext = null;
+        }
     }
 }

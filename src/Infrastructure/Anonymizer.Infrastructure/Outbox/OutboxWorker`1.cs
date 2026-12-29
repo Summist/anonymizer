@@ -1,3 +1,5 @@
+using Anonymizer.Infrastructure.Queues;
+
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -141,57 +143,27 @@ public sealed class OutboxWorker<TStore> : BackgroundService
         }
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Запускает общий цикл опроса с метриками исходящей очереди модуля.
+    /// </summary>
+    /// <param name="stoppingToken">Сигнал остановки службы.</param>
+    /// <returns>Задача фонового цикла.</returns>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        // Инструменты и период опроса очереди принадлежат конкретному запуску.
+        // Метрики принадлежат конкретному запуску, обработчики создаются на каждую попытку.
         using var metrics = new OutboxMetrics(typeof(TStore).Name, _logger);
         long? sampledAt = null;
-
-        // После каждой ограниченной пачки ждём следующий цикл, в том числе при сбое БД.
-        while (!stoppingToken.IsCancellationRequested)
-        {
-            try
+        await QueuePolling.RunAsync(_scopeFactory, _timeProvider, _options.BatchSize, _options.PollingInterval,
+            (services, token) => CreateProcessor(services).ProcessNextAsync(metrics, token),
+            type => _logFailure(_logger, type, null), stoppingToken,
+            beforeBatch: async token =>
             {
-                // Не опрашиваем всю очередь на каждой попытке или в отсутствие подписчиков.
+                // Частота измерений не зависит от числа попыток в пачке.
                 if (metrics.QueueEnabled && (sampledAt is null || _timeProvider.GetElapsedTime(sampledAt.Value) >= TimeSpan.FromSeconds(30)))
                 {
                     sampledAt = _timeProvider.GetTimestamp();
-                    await RecordQueueAsync(metrics, stoppingToken);
+                    await RecordQueueAsync(metrics, token);
                 }
-
-                for (int index = 0; index < _options.BatchSize; index++)
-                {
-                    stoppingToken.ThrowIfCancellationRequested();
-
-                    // Каждая попытка получает собственные scoped-обработчики.
-                    await using AsyncServiceScope scope = _scopeFactory.CreateAsyncScope();
-                    OutboxProcessor processor = CreateProcessor(scope.ServiceProvider);
-
-                    if (!await processor.ProcessNextAsync(metrics, stoppingToken))
-                    {
-                        break;
-                    }
-                }
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception exception)
-            {
-                // Не записываем текст исключения, поскольку он может содержать персональные данные.
-                _logFailure(_logger, exception.GetType().Name, null);
-            }
-
-            try
-            {
-                await Task.Delay(_options.PollingInterval, _timeProvider, stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                return;
-            }
-        }
+            });
     }
 }

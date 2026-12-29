@@ -571,9 +571,10 @@ extension-методов преобразования ошибок. `IJobQueue` 
     `Infrastructure/Registration`: `UserRegistrationService`,
     `UserAccountWriter`, `UserAccountWriteResult`;
   - `Infrastructure/DependencyInjection`: `AddIdentityModule`.
-- `Presentation` и `*.Contracts` в ветке нет; HTTP-эндпоинты,
+- `Identity.Contracts` содержит событие смены пароля и контракт получателя письма.
+  Слой `Presentation`, HTTP-эндпоинты,
   `SessionAuthenticationHandler`, cookie-слой и CSRF не реализованы.
-  `Web.Api` модуль не подключает.
+  `Web.Api` подключает Identity и Notifications при `Notifications:Enabled=true`.
 
 ### Контракты, обработчики и результаты
 

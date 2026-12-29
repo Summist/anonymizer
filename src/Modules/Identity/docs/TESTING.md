@@ -388,7 +388,7 @@ dotnet test src/tests/Anonymizer.Integration.Tests/Anonymizer.Integration.Tests.
 Отдельный тест проверяет отказ при пустом идентификаторе события до
 открытия соединения.
 Синтетические принимающие схемы используют общий Inbox. Реальный получатель
-проверяется в тестах Notifications. SMTP пока не подключён.
+и передача через SMTP проверяются в тестах Notifications с Mailpit.
 
 ## Команды запуска
 

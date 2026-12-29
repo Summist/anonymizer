@@ -38,8 +38,12 @@ public sealed class SmtpEmailSenderTests
         // Нельзя передавать учётные данные открытым текстом даже при разработке.
         var options = new SmtpOptions
         {
-            Host = "localhost", Port = port, FromAddress = "sender@example.test", Security = security,
-            Username = withLogin ? "test" : null, Password = withPassword ? "synthetic-only" : null
+            Host = "localhost",
+            Port = port,
+            FromAddress = "sender@example.test",
+            Security = security,
+            Username = withLogin ? "test" : null,
+            Password = withPassword ? "synthetic-only" : null
         };
         Assert.Throws<ArgumentException>(() => new ServiceCollection().AddSmtpEmailSender(options, development));
         Assert.DoesNotContain("synthetic-only", options.ToString(), StringComparison.Ordinal);
@@ -110,8 +114,11 @@ public sealed class SmtpEmailSenderTests
         // В тестовом диалоге нет аутентификации и реальных данных.
         var options = new SmtpOptions
         {
-            Host = "127.0.0.1", Port = ((IPEndPoint)listener.LocalEndpoint).Port,
-            Security = "None", FromAddress = "sender@example.test", TimeoutSeconds = 2
+            Host = "127.0.0.1",
+            Port = ((IPEndPoint)listener.LocalEndpoint).Port,
+            Security = "None",
+            FromAddress = "sender@example.test",
+            TimeoutSeconds = 2
         };
         return new SmtpEmailSender(options);
     }

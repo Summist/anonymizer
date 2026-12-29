@@ -1,7 +1,7 @@
 # Docker: локальная разработка
 
 Текущий dev-стенд запускает `Web.Api`, PostgreSQL 18 и Mailpit.
-Production-развёртывание, TLS, Worker, Migrator, MinIO, ClamAV и Notifications
+Production-развёртывание, TLS, отдельные Worker и Migrator, MinIO и ClamAV
 пока не реализованы. Mailpit перехватывает тестовые письма; реальные адресаты
 не получают эти сообщения.
 
@@ -81,8 +81,13 @@ docker compose -f deploy/docker-compose.dev.yml exec postgres psql -U anonymizer
 docker compose -f deploy/docker-compose.dev.yml exec -T mailpit wget -qO- http://127.0.0.1:8025/api/v1/messages
 ```
 
-SMTP-клиент для будущего Notifications внутри Compose будет обращаться
-к `mailpit:1025`; TLS и аутентификация в песочнице не требуются.
+В Compose задан тестовый сервер `mailpit:1025`. После применения миграций
+обоих модулей в базе разработки можно установить переменную
+`NOTIFICATIONS_ENABLED=true` и пересоздать сервис `api`. По умолчанию
+доставка выключена. При включении обе очереди обрабатываются внутри
+`Web.Api`. Для этого стенда используется открытое соединение без входа.
+[Настройки почты](../src/Hosts/Anonymizer.Web.Api/README.md#отправка-писем)
+для остальных сред требуют защищённого канала.
 Почтовый веб-интерфейс с хоста намеренно закрыт.
 
 ## Проверка и остановка

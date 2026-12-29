@@ -38,6 +38,7 @@ src/
 │       │   └── Decorators/               AuthorizationDecorator, ValidationDecorator
 │       ├── DependencyInjection/          PipelineServiceCollectionExtensions
 │       ├── Extensions/                   GuidExtensions
+│       ├── Timing/                       RetryDelay
 │       ├── Messaging/                    IIntegrationEvent, IIntegrationEventPublisher, IIntegrationEventHandler
 │       └── Results/                      Result, OperationError, Unit, ValidationFailed,
 │                                         FieldError, ValidationFailedExtensions,
@@ -47,6 +48,7 @@ src/
 │   └── Anonymizer.Infrastructure/
 │       ├── DependencyInjection/         AddIntegrationEvents, AddIntegrationEvent<TEvent>
 │       ├── Postgres/                    AddPostgresInfrastructure
+│       ├── Queues/                      QueuePolling
 │       ├── Outbox/                      OutboxMessage, JSON-сериализатор, диспетчер,
 │       │                                 IOutboxStore, OutboxProcessor, OutboxWorker, метрики, retry policy
 │       └── Inbox/                       InboxMessage, PostgresInboxStore, PostgresInboxProcessor,
@@ -66,11 +68,13 @@ src/
 │   │   └── Notifications/                Anonymizer.Notifications.csproj
 │   │       ├── Application/
 │   │       │   ├── Abstractions/Emails/  IEmailSender, IEmailTemplateRenderer<TModel> и связанные типы
-│   │       │   ├── Abstractions/Persistence/ IEmailMessageRepository, INotificationsUnitOfWork
-│   │       │   └── Features/             PasswordChangedEventHandler и модели трёх писем
+│   │       │   ├── Abstractions/Persistence/ IEmailMessageRepository, INotificationsUnitOfWork, IEmailDeliveryStore
+│   │       │   └── Features/             PasswordChangedEventHandler, EmailDeliveryProcessor и модели писем
 │   │       ├── Domain/                   Emails/ (EmailMessage, EmailMessageStatus), Errors/ (NotificationErrorCodes)
 │   │       └── Infrastructure/
 │   │           ├── DependencyInjection/  Регистрация хранилища, подписки и шаблонов
+│   │           ├── Emails/Smtp/           SmtpEmailSender, SmtpOptions
+│   │           ├── Workers/               EmailDeliveryWorker
 │   │           ├── Emails/Rendering/      EmailPage<TModel>, RazorEmailTemplateRenderer<TModel>
 │   │           ├── Emails/Templates/      Identity/ (три письма), Shared/ (общий макет)
 │   │           ├── Inbox/                 PasswordChangedInboxHandler
@@ -422,8 +426,8 @@ IPipeline<CreateUserCommand, Result<CreateUserResult, PipelineError>>
   → критичное изменение подтверждается в транзакции владельца (LockAndCheckAdministratorAsync)
 ```
 
-Сейчас `AddIdentityModule` зарегистрирован в модуле, но не подключён в
-`Web.Api`; HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie, CSRF и
+`Web.Api` вызывает `AddIdentityModule` при включении доставки уведомлений.
+HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie, CSRF и
 HTTP-маппинга `PipelineError` нет. `SessionIssuer`/`SessionValidator`,
 `CurrentUser`, `PermissionChecker`, `AuthorizationDecorator` и конвейеры
 готовы как production-порты и адаптеры, а не как готовый HTTP-сценарий.

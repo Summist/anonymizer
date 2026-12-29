@@ -43,7 +43,8 @@ dotnet test src/tests/Anonymizer.Notifications.Tests/Anonymizer.Notifications.Te
 
 ## Проверки на PostgreSQL
 
-Для интеграционных тестов нужен Docker с образом `postgres:18`.
+Для интеграционных тестов нужны Docker, `postgres:18` и Mailpit из локального стенда.
+Тесты запускают собственные контейнеры с динамическими портами.
 Тесты применяют миграции к одноразовым базам.
 
 ```powershell
@@ -51,6 +52,10 @@ dotnet build src/tests/Anonymizer.Integration.Tests/Anonymizer.Integration.Tests
 dotnet test src/tests/Anonymizer.Integration.Tests/Anonymizer.Integration.Tests.csproj --no-build -v:q --filter 'FullyQualifiedName~Tests.Notifications|FullyQualifiedName~UserEmailRecipientReaderTests'
 ```
 
+- [Проверка хоста](../../../tests/Anonymizer.Integration.Tests/Notifications/EmailDeliveryWorkerTests.cs)
+  проверяет выключенный режим и доставку от смены пароля до Mailpit без ручного
+  вызова процессоров. Тесты двух экземпляров воркера Identity объединены в одну
+  коллекцию, поскольку слушатель метрик видит все экземпляры внутри процесса.
 - [Чтение получателя](../../../tests/Anonymizer.Integration.Tests/Identity/UserEmailRecipientReaderTests.cs)
   проверяет отсутствие пользователя и выдачу адреса только после подтверждения.
 - [Аренда](../../../tests/Anonymizer.Integration.Tests/Notifications/EmailDeliveryStoreTests.cs)

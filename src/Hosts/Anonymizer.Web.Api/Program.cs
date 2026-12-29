@@ -1,4 +1,9 @@
+using Anonymizer.Identity.Infrastructure.DependencyInjection;
+using Anonymizer.Infrastructure.DependencyInjection;
+using Anonymizer.Infrastructure.Outbox;
 using Anonymizer.Infrastructure.Postgres.DependencyInjection;
+using Anonymizer.Notifications.Infrastructure.DependencyInjection;
+using Anonymizer.Notifications.Infrastructure.Emails.Smtp;
 using Anonymizer.Web.Api.Endpoints.Health;
 
 // Создаём построитель хоста: он объединяет конфигурацию, логирование и DI.
@@ -16,6 +21,24 @@ if (string.IsNullOrWhiteSpace(connectionString))
 
 // Регистрируем инфраструктуру PostgreSQL; источник данных создаёт DI-контейнер.
 builder.Services.AddPostgresInfrastructure(connectionString);
+
+// Доставку включаем явно после применения миграций обеих схем.
+if (builder.Configuration.GetValue<bool>("Notifications:Enabled"))
+{
+    SmtpOptions smtp = builder.Configuration.GetRequiredSection("Notifications:Smtp").Get<SmtpOptions>()
+        ?? throw new InvalidOperationException("Не заданы параметры почтового сервера.");
+
+    builder.Services.AddIdentityModule(connectionString);
+    builder.Services.AddNotificationsModule(connectionString);
+    builder.Services.AddIntegrationEvents();
+
+    // У исходящих событий и отправки писем независимые попытки и сроки повторов.
+    builder.Services.AddIdentityOutboxWorker(new OutboxOptions(
+        maxAttempts: 5, batchSize: 10, pollingInterval: TimeSpan.FromSeconds(1),
+        retryBaseDelay: TimeSpan.FromSeconds(10), retryMaxDelay: TimeSpan.FromMinutes(5),
+        processingTimeout: TimeSpan.FromSeconds(30)));
+    builder.Services.AddEmailDeliveryWorker(smtp, builder.Environment.IsDevelopment());
+}
 
 // OpenAPI-документ формируется только в Development; в остальных окружениях сервисы не добавляются.
 if (builder.Environment.IsDevelopment())

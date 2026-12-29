@@ -92,7 +92,7 @@ flowchart LR
 исходящего письма с учётом попыток. Модели сгруппированы по сценариям,
 три шаблона Razor формируют текст и HTML. Приём `PasswordChanged` через
 Inbox и постановка письма в очередь используют собственную схему `notifications`.
-Рабочий хост и SMTP ещё не подключены. Модуль и его тесты не входили
+Доставка через SMTP включается в `Web.Api`. Модуль и его тесты не входили
 в приведённый выше исходный состав из 25 проектов.
 
 `Review`, экспорт и восстановление — сценарии `Anonymization`, а не
@@ -562,8 +562,7 @@ HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CS
   Setup/Register/CreateUser/Login/GetCurrentUser через общие расширения
   `BuildingBlocks.DependencyInjection`; внутренние обработчики скрыты
   keyed-регистрацией. Регистрация без подмен проходит `ValidateOnBuild` и
-  `ValidateScopes`; тестовая подмена портов работает. `Web.Api` модуль пока
-  не подключает.
+  `ValidateScopes`; тестовая подмена портов работает. `Web.Api` подключает модуль при включении уведомлений.
 - Регистрация не создаёт сессий, cookie и автовхода; пароль обрабатывает
   `UserManager` при создании записи, а вход проверяет пароль через
   `IPasswordVerifier`. Схема БД и миграции не менялись; в `BuildingBlocks` и
@@ -591,14 +590,15 @@ HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CS
 
 `Anonymizer.Web.Api` — минимальный запускаемый HTTP-хост и композиционный
 корень. Он поддерживает проверки состояния, регистрацию
-PostgreSQL-инфраструктуры и отдачу OpenAPI-документа в Development. Identity,
+PostgreSQL-инфраструктуры и отдачу OpenAPI-документа в Development. При `Notifications:Enabled=true` хост
+подключает Identity и Notifications, обработку Outbox и отправку почты.
 Anonymization, rate limiting, бизнес-эндпоинты, MVC-контроллеры,
 Carter/FastEndpoints и Scalar/Swagger UI не подключены. `AddAnonymizationModule`
 существует в модуле и проверяется тестами композиции, но не вызывается из
 `Web.Api`.
 
 - `Program.cs` содержит только композицию: чтение `ConnectionStrings:Postgres`,
-  `AddPostgresInfrastructure`, условные `AddOpenApi()`/`MapOpenApi()` в
+  `AddPostgresInfrastructure`, условную регистрацию доставки и `AddOpenApi()`/`MapOpenApi()` в
   Development, `MapHealthEndpoints` и запуск.
 - Строка подключения обязательна. При её отсутствии или пробельном значении
   хост падает на старте с `InvalidOperationException`, которая называет ключ и

@@ -21,6 +21,7 @@ namespace Anonymizer.Integration.Tests.Identity;
 /// Проверяет доставку исходящих событий Identity, блокировки, повторы и восстановление на PostgreSQL.
 /// </summary>
 [Trait("Category", "Integration")]
+[Collection("Identity Outbox Worker")]
 public sealed class IdentityOutboxProcessorTests : IdentityDatabaseTestBase
 {
     /// <summary>

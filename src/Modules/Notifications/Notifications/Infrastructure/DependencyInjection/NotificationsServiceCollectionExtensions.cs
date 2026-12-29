@@ -2,9 +2,12 @@ using Anonymizer.BuildingBlocks.Messaging;
 using Anonymizer.Identity.Contracts.Events;
 using Anonymizer.Infrastructure.Inbox;
 using Anonymizer.Notifications.Application.Abstractions.Persistence;
+using Anonymizer.Notifications.Application.Features.EmailDelivery;
+using Anonymizer.Notifications.Infrastructure.Emails.Smtp;
 using Anonymizer.Notifications.Infrastructure.Inbox;
 using Anonymizer.Notifications.Infrastructure.Persistence;
 using Anonymizer.Notifications.Infrastructure.Persistence.Repositories;
+using Anonymizer.Notifications.Infrastructure.Workers;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,6 +22,23 @@ namespace Anonymizer.Notifications.Infrastructure.DependencyInjection;
 /// </summary>
 public static class NotificationsServiceCollectionExtensions
 {
+    /// <summary>
+    /// Включает проверку настроек почты и фоновую отправку после регистрации модуля.
+    /// </summary>
+    /// <param name="services">Службы хоста.</param>
+    /// <param name="options">Параметры почтового сервера.</param>
+    /// <param name="isDevelopment">Признак среды разработки.</param>
+    /// <returns>Исходная коллекция служб.</returns>
+    /// <exception cref="ArgumentException">Некорректные настройки транспорта.</exception>
+    public static IServiceCollection AddEmailDeliveryWorker(this IServiceCollection services, SmtpOptions options, bool isDevelopment)
+    {
+        // Миграции и подключение к сети не выполняются при регистрации.
+        services.AddSmtpEmailSender(options, isDevelopment);
+        services.AddScoped<EmailDeliveryProcessor>();
+        services.AddHostedService<EmailDeliveryWorker>();
+        return services;
+    }
+
     /// <summary>
     /// Регистрирует хранилище и приём событий смены пароля без автоматического изменения схемы.
     /// </summary>

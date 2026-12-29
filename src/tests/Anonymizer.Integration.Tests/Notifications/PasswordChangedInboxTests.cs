@@ -1,14 +1,8 @@
 using System.Globalization;
-using System.Security.Claims;
 
 using Anonymizer.BuildingBlocks.Messaging;
-using Anonymizer.BuildingBlocks.Results;
-using Anonymizer.Identity.Application.Abstractions.Authentication;
-using Anonymizer.Identity.Application.Features.ChangePassword;
-using Anonymizer.Identity.Application.Features.Login;
 using Anonymizer.Identity.Application.Users.Profiles;
 using Anonymizer.Identity.Contracts.Events;
-using Anonymizer.Identity.Infrastructure.Authentication;
 using Anonymizer.Identity.Infrastructure.DependencyInjection;
 using Anonymizer.Identity.Infrastructure.Persistence;
 using Anonymizer.Infrastructure.DependencyInjection;
@@ -20,7 +14,6 @@ using Anonymizer.Notifications.Domain.Errors;
 using Anonymizer.Notifications.Infrastructure.DependencyInjection;
 using Anonymizer.Notifications.Infrastructure.Persistence;
 
-using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
@@ -49,7 +42,7 @@ public sealed class PasswordChangedInboxTests(PostgresDatabaseFixture fixture) :
     {
         // Публикуем событие до подтверждения адреса, чтобы проверить чтение на момент доставки.
         UserDto owner = await SetupAsync();
-        await ChangePasswordAsync();
+        await ChangeOwnerPasswordAsync();
         await using ServiceProvider provider = CreateReceiver();
         await using AsyncServiceScope scope = provider.CreateAsyncScope();
         IServiceProvider services = scope.ServiceProvider;
@@ -246,37 +239,5 @@ public sealed class PasswordChangedInboxTests(PostgresDatabaseFixture fixture) :
     {
         // Сценарий подтверждения почты пока отсутствует.
         return db.Database.ExecuteSqlAsync($"UPDATE identity.users SET email_confirmed = true WHERE id = {userId}", TestToken);
-    }
-
-    /// <summary>
-    /// Публикует событие через штатный конвейер смены пароля.
-    /// </summary>
-    /// <returns>Задача смены пароля владельца.</returns>
-    private async Task ChangePasswordAsync()
-    {
-        // Используем только проверенную сессию владельца.
-        LoginResult.Authenticated login = await LoginAsync();
-        await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
-        ValidatedSession session = Assert.IsType<ValidatedSession>((await validator.ValidateAsync(login.SessionToken, TestToken)).Value);
-        var identity = new ClaimsIdentity("TestSession");
-        identity.AddClaim(new Claim(IdentityClaimTypes.UserId, session.UserId.ToString()));
-        identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, session.SessionId.ToString()));
-        identity.AddClaim(new Claim(IdentityClaimTypes.Role, session.Role.ToString()));
-
-        // Доставка события должна работать без контекста запроса.
-        IHttpContextAccessor accessor = Services.GetRequiredService<IHttpContextAccessor>();
-        accessor.HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(identity) };
-        try
-        {
-            var command = new ChangePasswordCommand(OwnerPassword, "replacement-test-password");
-            Result<Unit, OperationError> result = await SendAsync<ChangePasswordCommand, Result<Unit, OperationError>>(
-                scope.ServiceProvider, command);
-            Assert.IsType<Unit>(result.Value);
-        }
-        finally
-        {
-            accessor.HttpContext = null;
-        }
     }
 }
