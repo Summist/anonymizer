@@ -16,7 +16,7 @@ partial class NotificationsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229174549_InitialNotifications";
+    public override string LastMigrationId => "20261229185344_AddEmailDeliveryLease";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -72,6 +72,14 @@ partial class NotificationsDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(131072)")
                     .HasColumnName("html_body");
 
+                b.Property<DateTimeOffset?>("LeaseExpiresAtUtc")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("lease_expires_at_utc");
+
+                b.Property<Guid?>("LeaseId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("lease_id");
+
                 b.Property<DateTimeOffset?>("NextAttemptAtUtc")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("next_attempt_at_utc");
@@ -109,6 +117,8 @@ partial class NotificationsDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("email_messages", "notifications", t =>
                     {
                         t.HasCheckConstraint("ck_email_messages_attempt_count", "attempt_count >= 0");
+
+                        t.HasCheckConstraint("ck_email_messages_lease", "(lease_id IS NULL AND lease_expires_at_utc IS NULL) OR (status = 'Pending' AND lease_id IS NOT NULL AND lease_expires_at_utc IS NOT NULL)");
 
                         t.HasCheckConstraint("ck_email_messages_status", "(status = 'Pending' AND next_attempt_at_utc IS NOT NULL AND completed_at_utc IS NULL) OR (status IN ('Sent', 'Failed') AND next_attempt_at_utc IS NULL AND completed_at_utc IS NOT NULL)");
                     });

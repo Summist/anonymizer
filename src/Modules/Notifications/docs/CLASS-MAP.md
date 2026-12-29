@@ -2,6 +2,7 @@
 
 | Тип | Назначение |
 |---|---|
+| [IEmailDeliveryStore](../Notifications/Application/Abstractions/Persistence/IEmailDeliveryStore.cs) и [EmailDeliveryStore](../Notifications/Infrastructure/Persistence/Repositories/EmailDeliveryStore.cs) | Выдача письма на минуту и проверка права записать результат. |
 | [SmtpEmailSender](../Notifications/Infrastructure/Emails/Smtp/SmtpEmailSender.cs) и [SmtpOptions](../Notifications/Infrastructure/Emails/Smtp/SmtpOptions.cs) | Подключение, безопасные настройки, обе версии письма и результат одной попытки. |
 | [EmailMessage](../Notifications/Domain/Emails/EmailMessage.cs) | Создание, проверки содержимого, регистрация успеха и отказа. Закрытый метод `RecordAttempt` проверяет сроки до изменения состояния. |
 | [EmailMessageStatus](../Notifications/Domain/Emails/EmailMessageStatus.cs) | Ожидание, приём сервером или окончательный отказ. |

@@ -1,8 +1,10 @@
 using Anonymizer.BuildingBlocks.Messaging;
 using Anonymizer.Identity.Contracts.Events;
 using Anonymizer.Infrastructure.Inbox;
+using Anonymizer.Notifications.Application.Abstractions.Persistence;
 using Anonymizer.Notifications.Infrastructure.Inbox;
 using Anonymizer.Notifications.Infrastructure.Persistence;
+using Anonymizer.Notifications.Infrastructure.Persistence.Repositories;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -38,6 +40,7 @@ public static class NotificationsServiceCollectionExtensions
 
         // Получателя предоставляет Identity через свой публичный контракт.
         services.TryAddSingleton(TimeProvider.System);
+        services.AddScoped<IEmailDeliveryStore, EmailDeliveryStore>();
         services.AddPasswordChangedTemplate();
         services.AddScoped<PasswordChangedInboxHandler>();
         services.AddScoped<IIntegrationEventHandler<PasswordChanged>>(provider =>

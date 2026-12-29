@@ -82,6 +82,28 @@ public sealed class EmailMessage
     public DateTimeOffset? CompletedAtUtc { get; private set; }
 
     /// <summary>
+    /// Ключ обработчика, получившего право записать результат отправки.
+    /// </summary>
+    internal Guid? LeaseId { get; private set; }
+
+    /// <summary>
+    /// Момент доступности письма для нового захвата после сбоя.
+    /// </summary>
+    internal DateTimeOffset? LeaseExpiresAtUtc { get; private set; }
+
+    /// <summary>
+    /// Закрепляет выбранное под блокировкой письмо за одной попыткой.
+    /// </summary>
+    /// <param name="leaseId">Новый ключ захвата.</param>
+    /// <param name="expiresAtUtc">Срок действия ключа.</param>
+    internal void AcquireLease(Guid leaseId, DateTimeOffset expiresAtUtc)
+    {
+        // Доступность проверяется в запросе захвата под блокировкой строки.
+        LeaseId = leaseId;
+        LeaseExpiresAtUtc = expiresAtUtc;
+    }
+
+    /// <summary>
     /// Подготавливает письмо к первой попытке.
     /// </summary>
     /// <param name="recipient">Адрес получателя.</param>
@@ -259,6 +281,8 @@ public sealed class EmailMessage
 
         // Срок повтора и момент окончательного завершения взаимоисключающие.
         AttemptCount++;
+        LeaseId = null;
+        LeaseExpiresAtUtc = null;
         Status = status;
         NextAttemptAtUtc = retryAtUtc?.ToUniversalTime();
         CompletedAtUtc = retryAtUtc.HasValue ? null : attemptedAtUtc.ToUniversalTime();

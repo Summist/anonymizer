@@ -49,6 +49,9 @@ dotnet test src/tests/Anonymizer.Integration.Tests/Anonymizer.Integration.Tests.
 
 - [Чтение получателя](../../../tests/Anonymizer.Integration.Tests/Identity/UserEmailRecipientReaderTests.cs)
   проверяет отсутствие пользователя и выдачу адреса только после подтверждения.
+- [Аренда](../../../tests/Anonymizer.Integration.Tests/Notifications/EmailDeliveryStoreTests.cs)
+  проверяет два конкурентных захвата, срок первой попытки, восстановление после
+  истечения аренды и защиту от записи прежним владельцем.
 - [Хранилище](../../../tests/Anonymizer.Integration.Tests/Notifications/NotificationsPersistenceTests.cs)
   проверяет повторное применение миграций, соответствие модели и чтение записей новым контекстом.
 - [Приём события](../../../tests/Anonymizer.Integration.Tests/Notifications/PasswordChangedInboxTests.cs)
