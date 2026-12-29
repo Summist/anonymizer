@@ -31,6 +31,7 @@ internal sealed class EmailMessageConfiguration : IEntityTypeConfiguration<Email
         // Идентификатор назначает домен. Обе версии содержимого сохраняются без преобразования.
         builder.HasKey(mail => mail.Id);
         builder.Property(mail => mail.Id).HasColumnName("id").ValueGeneratedNever();
+        builder.Property(mail => mail.ActionUserId).HasColumnName("action_user_id");
         builder.Property(mail => mail.Recipient).HasColumnName("recipient").HasMaxLength(EmailMessage.MaxRecipientLength).IsRequired();
         builder.Property(mail => mail.Subject).HasColumnName("subject").HasMaxLength(EmailMessage.MaxSubjectLength).IsRequired();
         builder.Property(mail => mail.TextBody).HasColumnName("text_body").HasMaxLength(EmailMessage.MaxTextBodyLength).IsRequired();

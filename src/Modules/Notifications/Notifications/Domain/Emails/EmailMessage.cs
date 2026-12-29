@@ -34,7 +34,12 @@ public sealed class EmailMessage
     /// <summary>
     /// Идентификатор письма, общий для всех его попыток.
     /// </summary>
-    public Guid Id { get; }
+    public Guid Id { get; private init; }
+
+    /// <summary>
+    /// Владелец отложенной ссылки. Для обычного письма отсутствует.
+    /// </summary>
+    internal Guid? ActionUserId { get; private init; }
 
     /// <summary>
     /// Адрес единственного получателя.
@@ -124,6 +129,23 @@ public sealed class EmailMessage
         // Для первой отправки задержка не нужна.
         Status = EmailMessageStatus.Pending;
         NextAttemptAtUtc = createdAtUtc;
+    }
+
+    /// <summary>
+    /// Планирует формирование одноразовой ссылки непосредственно перед отправкой.
+    /// </summary>
+    /// <param name="requestId">Идентификатор события, общий для всех попыток.</param>
+    /// <param name="userId">Владелец ссылки.</param>
+    /// <param name="now">Момент постановки в очередь.</param>
+    /// <returns>Задание без адреса, текста и секрета.</returns>
+    internal static EmailMessage ScheduleAction(Guid requestId, Guid userId, DateTimeOffset now)
+    {
+        // До проверки запроса в модуле учётных записей данные письма недоступны.
+        return new EmailMessage(string.Empty, string.Empty, string.Empty, null, now.ToUniversalTime())
+        {
+            Id = requestId,
+            ActionUserId = userId
+        };
     }
 
     /// <summary>

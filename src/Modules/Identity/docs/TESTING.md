@@ -538,3 +538,10 @@ dotnet run -c Release --project src/benchmarks/Anonymizer.Identity.Benchmarks/An
 ```powershell
 dotnet test src/Anonymizer.slnx --no-build -v:q --filter FullyQualifiedName~ChangePassword
 ```
+
+## Одноразовые ссылки
+
+[EmailActionTests](../../../tests/Anonymizer.Integration.Tests/Identity/EmailActionTests.cs)
+проверяют неизвестный адрес, ограничения выдачи, подмену назначения,
+формат, срок действия, замену запроса, одновременное погашение,
+отзыв сессий, вход с новым паролем и откат при отказе исходящей очереди.

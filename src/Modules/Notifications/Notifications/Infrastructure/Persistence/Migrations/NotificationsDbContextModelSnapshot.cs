@@ -16,7 +16,7 @@ partial class NotificationsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229185344_AddEmailDeliveryLease";
+    public override string LastMigrationId => "20261229230235_AddEmailActions";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -54,6 +54,10 @@ partial class NotificationsDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid")
                     .HasColumnName("id");
+
+                b.Property<Guid?>("ActionUserId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("action_user_id");
 
                 b.Property<int>("AttemptCount")
                     .HasColumnType("integer")

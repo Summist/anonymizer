@@ -35,4 +35,9 @@ internal interface IEmailDeliveryStore
 /// <param name="LeaseId">Уникальный ключ попытки.</param>
 /// <param name="ExpiresAtUtc">Момент утраты права записи.</param>
 /// <param name="Request">Подготовленные данные отправителя.</param>
-internal sealed record EmailDeliveryLease(Guid LeaseId, DateTimeOffset ExpiresAtUtc, EmailDeliveryRequest Request);
+/// <param name="ActionUserId">Владелец ссылки для формирования письма перед отправкой.</param>
+internal sealed record EmailDeliveryLease(
+    Guid LeaseId,
+    DateTimeOffset ExpiresAtUtc,
+    EmailDeliveryRequest Request,
+    Guid? ActionUserId = null);

@@ -90,7 +90,7 @@ flowchart LR
 
 В [Notifications](../src/Modules/Notifications/README.md) реализован домен
 исходящего письма с учётом попыток. Модели сгруппированы по сценариям,
-три шаблона Razor формируют текст и HTML. Приём `PasswordChanged` через
+три шаблона Razor формируют текст и HTML. Приём `PasswordChanged` и `EmailActionRequested` через
 Inbox и постановка письма в очередь используют собственную схему `notifications`.
 Доставка через SMTP включается в `Web.Api`. Модуль и его тесты не входили
 в приведённый выше исходный состав из 25 проектов.
@@ -569,7 +569,7 @@ HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CS
   Identity добавлена описанная выше системная авторизация. До подключения к
   HTTP остаются
   `SessionAuthenticationHandler`, cookie/CSRF, ограничение частоты запросов,
-  подтверждение почты, аудит и HTTP-маппинг `PipelineError`. Защита
+  аудит и HTTP-маппинг `PipelineError` для входа. Защита
   последнего администратора пока отсутствует; проектная модель владельцев —
   только план в [AUTHORIZATION.md](AUTHORIZATION.md).
 
@@ -592,14 +592,15 @@ HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CS
 корень. Он поддерживает проверки состояния, регистрацию
 PostgreSQL-инфраструктуры и отдачу OpenAPI-документа в Development. При `Notifications:Enabled=true` хост
 подключает Identity и Notifications, обработку Outbox и отправку почты.
-Anonymization, rate limiting, бизнес-эндпоинты, MVC-контроллеры,
+При наличии `Notifications:PublicOrigin` доступны [маршруты по почте](../src/Hosts/Anonymizer.Web.Api/README.md#одноразовые-ссылки)
+с ограничением частоты запросов. Anonymization, MVC-контроллеры,
 Carter/FastEndpoints и Scalar/Swagger UI не подключены. `AddAnonymizationModule`
 существует в модуле и проверяется тестами композиции, но не вызывается из
 `Web.Api`.
 
 - `Program.cs` содержит только композицию: чтение `ConnectionStrings:Postgres`,
   `AddPostgresInfrastructure`, условную регистрацию доставки и `AddOpenApi()`/`MapOpenApi()` в
-  Development, `MapHealthEndpoints` и запуск.
+  Development, `MapHealthEndpoints`, условный вызов `MapEmailActionEndpoints` и запуск.
 - Строка подключения обязательна. При её отсутствии или пробельном значении
   хост падает на старте с `InvalidOperationException`, которая называет ключ и
   способы настройки, но не печатает значение. Секретов в репозитории нет:

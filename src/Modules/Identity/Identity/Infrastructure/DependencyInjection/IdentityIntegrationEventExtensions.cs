@@ -20,6 +20,7 @@ public static class IdentityIntegrationEventExtensions
     public static IServiceCollection AddIdentityIntegrationEvents(this IServiceCollection services)
     {
         // Издатель определяет имя каждой версии рядом с её контрактом.
+        services.AddIntegrationEvent<EmailActionRequested>(EmailActionRequested.EventType);
         return services.AddIntegrationEvent<PasswordChanged>(PasswordChanged.EventType);
     }
 }

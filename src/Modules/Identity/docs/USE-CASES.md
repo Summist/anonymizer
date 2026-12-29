@@ -1,7 +1,6 @@
 # Сценарии использования модуля Identity
 
-Документ описывает четырнадцать реализованных сценариев модуля и отдельно —
-запланированные сценарии, которых в коде ещё нет. В диаграммах `ct` означает
+В диаграммах `ct` означает
 `CancellationToken`. Общая архитектура конвейера, транзакций и результатов —
 в [ARCHITECTURE.md](ARCHITECTURE.md), правила аутентификации — в
 [AUTHENTICATION.md](AUTHENTICATION.md), схема данных — в
@@ -16,13 +15,17 @@
 | [CreateUser](#createuser--административное-создание-пользователя) | команда, `[RequirePermission(Users.Create)]` | `IPipeline<CreateUserCommand, Result<CreateUserResult, PipelineError>>` | да, `UserRegistrationService` |
 | [Login](#login--вход-по-email-и-паролю) | команда, `[AllowAnonymous]` | `IPipeline<LoginCommand, Result<LoginResult, PipelineError>>` | да, `SessionIssuer`; проверка пароля вне транзакции |
 | [ChangePassword](#changepassword) | команда, `[RequireAuthentication]` | `IPipeline<ChangePasswordCommand, Result<Result<Unit, OperationError>, PipelineError>>` | да, `ChangePasswordService` |
+| [RequestEmailConfirmation](#requestemailconfirmation) | команда, `[AllowAnonymous]` | `IPipeline<RequestEmailConfirmationCommand, Result<Result<Unit, OperationError>, PipelineError>>` | да, `EmailActionService` |
+| [ConfirmEmail](#confirmemail) | команда, `[AllowAnonymous]` | `IPipeline<ConfirmEmailCommand, Result<Result<Unit, OperationError>, PipelineError>>` | да, `EmailActionService` |
+| [RequestPasswordReset](#requestpasswordreset) | команда, `[AllowAnonymous]` | `IPipeline<RequestPasswordResetCommand, Result<Result<Unit, OperationError>, PipelineError>>` | да, `EmailActionService` |
+| [ResetPassword](#resetpassword) | команда, `[AllowAnonymous]` | `IPipeline<ResetPasswordCommand, Result<Result<Unit, OperationError>, PipelineError>>` | да, `EmailActionService` |
 | [GetCurrentUser](#getcurrentuser--профиль-текущего-пользователя) | запрос, `[RequireAuthentication]` | `IPipeline<GetCurrentUserQuery, Result<GetCurrentUserResult, PipelineError>>` | нет, только чтение |
 
 Все сценарии проходят `AuthorizationDecorator` снаружи `ValidationDecorator`
 (если он есть) и адаптера. Отказ авторизации приходит как `PipelineError.Unauthenticated`
 или `PipelineError.Forbidden`, ошибки полей — как `PipelineError.ValidationFailed`
 в ветке ошибки внешнего `Result`; бизнес-отказы остаются вариантами бизнес-union
-в успешной ветке. Анонимные `Setup`/`Register`/`Login` не требуют
+в успешной ветке. Анонимные команды, включая четыре действия по почте, не требуют
 `IPermissionChecker`; `GetCurrentUser` требует полный доверенный контекст;
 `CreateUser` требует личность и `Users.Create`, а при роли `Admin` — ещё и
 `Users.CreateAdmin` в handler-е. Подробности — в [AUTHORIZATION.md](AUTHORIZATION.md).
@@ -1110,9 +1113,8 @@ HTTP-слой должен логировать `ProfileUnavailable.Message` б�
 ## ChangePassword
 
 **T-0013.** Пользователь меняет собственный пароль, зная текущий. После
-успеха требуется повторный вход на всех устройствах. Восстановление пароля
-по одноразовой ссылке, HTTP и WebUI остаются
-отдельными задачами. При успехе Identity публикует
+успеха требуется повторный вход на всех устройствах. Для восстановления пароля без текущей сессии предназначен
+[сброс по ссылке](#resetpassword). При успехе Identity публикует
 [PasswordChanged](ARCHITECTURE.md#событие-смены-пароля) в своём Outbox.
 При доставке [Notifications](../../Notifications/docs/USE-CASES.md#приём-события-смены-пароля)
 ставит письмо в очередь только при наличии подтверждённого адреса.
@@ -1190,56 +1192,44 @@ sequenceDiagram
   но при первой же проверке `SessionValidator` увидит `revoked_at_utc` и
   откажет.
 
-## Запланированные сценарии
+## Одноразовые ссылки
 
-| Сценарий | Назначение | Границы и опора на существующее |
-|---|---|---|
-| RequestEmailConfirmation | запросить подтверждение email | шаблон и SMTP доступны в Notifications, остаются одноразовый токен, команда и подключение сценария. Поле `email_confirmed` в схеме есть, но сценарий его не использует |
-| ConfirmEmail | подтвердить email по одноразовому токену | нет генерации/проверки токена, команды и HTTP-эндпоинта; таблица `identity.user_tokens` в срезе не используется |
-| RequestPasswordReset | запросить сброс забытого пароля | нет подключения отправки, одноразового токена, ограничения частоты и команды, ответ не должен раскрывать существование email |
-| ResetPassword | установить новый пароль по одноразовому токену | нужны проверка токена, новая транзакция с блокировкой строки пользователя, обновлением `password_hash`/`security_stamp` и отзывом всех сессий; не реализовано |
+[Команды](../Identity/Application/Features/EmailActions) используют общий
+[сервис](../Identity/Infrastructure/Passwords/EmailActionService.cs).
+Проверка полей выполняется перед началом транзакции. Для корректного адреса
+ответ на запрос письма одинаков независимо от наличия и состояния владельца.
+Повтор в течение минуты для того же назначения не создаёт второе событие.
+Следующий принятый запрос заменяет предыдущую ссылку.
 
 ### RequestEmailConfirmation
 
-Назначение — запросить подтверждение email: сгенерировать одноразовый токен с
-ограниченным сроком, сохранить его хеш, отправить письмо по SMTP и вернуть
-асимметричный ответ, не раскрывающий существование адреса. Сценарий **не
-реализован**. [Шаблоны писем](../../Notifications/docs/USE-CASES.md#формирование-письма)
-и отправитель есть в Notifications. В работе остаются команда, порт, подключение отправки,
-генерация и проверка токенов, HTTP-эндпоинт и ограничение частоты запросов. Поле
-`identity.users.email_confirmed` и таблица `identity.user_tokens` существуют
-как часть стандартной схемы Identity, но этим сценарием не используются;
-таблица сейчас пуста.
+Для активного владельца с неподтверждённым адресом команда сохраняет
+время и отпечаток запроса в `identity.user_tokens` и публикует
+`EmailActionRequested` одной транзакцией. Срок действия составляет 24 часа.
+[Notifications](../../Notifications/docs/USE-CASES.md#одноразовые-ссылки)
+получает данные перед отправкой. В событии нет адреса и секрета.
 
 ### ConfirmEmail
 
-Назначение — подтвердить владение адресом по одноразовому токену из письма и
-установить `email_confirmed`. Сценарий **не реализован**: нет команды,
-обработчика, проверки и погашения токена, HTTP-эндпоинта и тестов. Поле
-`email_confirmed` и таблица `user_tokens` зарезервированы стандартной схемой
-Identity и не задействованы кодом модуля.
+Команда проверяет защиту ссылки и блокирует строку пользователя на запись.
+Под блокировкой сверяет отпечаток, назначение и срок, вызывает
+`User.ConfirmEmail()` и удаляет запись запроса в той же транзакции.
+Повторное подтверждение, в том числе конкурентное, возвращает
+`identity.invalid_email_action`. Активные сессии сохраняются.
 
 ### RequestPasswordReset
 
-Назначение — запросить сброс забытого пароля по email: создать одноразовый
-токен с ограниченным сроком, сохранить только его хеш, отправить письмо и
-ответить одинаково независимо от существования адреса. Сценарий **не
-реализован**: нет команды, порта, подключения отправки, защиты от перебора и ограничения
-частоты запросов. Токен сброса в будущем должен быть одноразовым и храниться
-только в виде хеша.
+Запрос доступен только активному владельцу подтверждённого адреса.
+Он проходит тот же путь, что запрос подтверждения. Срок действия составляет
+30 минут. Подмена назначения, смена адреса или версии учётных данных
+делают ссылку непригодной.
 
 ### ResetPassword
 
-Назначение — установить новый пароль по действующему одноразовому токену,
-погасить токен и отозвать все сессии пользователя. Сценарий **не
-реализован**: нет команды, порта, HTTP-эндпоинта и тестов сценария. Для него
-действует тот же обязательный порядок, что и для `ChangePassword`: проверить
-и погасить одноразовый токен и обновить `password_hash`, `security_stamp` и
-отозвать все активные сессии пользователя в одной транзакции с блокировкой
-строки пользователя на запись. Два порядка конкуренции со входом совпадают с
-описанными в разделе [ChangePassword](#changepassword): получившая блокировку
-первой смена делает так, что вход после ожидания видит новый
-`security_stamp` и возвращает `CredentialsChanged`; вход, зафиксировавший
-сессию раньше, получает её отозванной в транзакции сброса. Без отзыва всех
-сессий старые токены оставались бы действительными до истечения 12-часового
-срока.
+Валидатор применяет `PasswordPolicy.IsValidCreation`. В транзакции с
+блокировкой владельца команда повторно проверяет запрос и вызывает
+`ChangePasswordService.ApplyAsync`. Этот же метод используется при
+[обычной смене пароля](#changepassword). Он меняет хеш и версию учётных
+данных, отзывает активные сессии и публикует `PasswordChanged`.
+Вместе с ними фиксируется удаление запроса. При сбое записи события
+прежний пароль, сессии и ссылка сохраняются.

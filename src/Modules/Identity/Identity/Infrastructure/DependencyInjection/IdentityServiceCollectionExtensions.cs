@@ -7,6 +7,7 @@ using Anonymizer.Identity.Application.Abstractions.Persistence;
 using Anonymizer.Identity.Application.Abstractions.Services;
 using Anonymizer.Identity.Application.Features.ChangePassword;
 using Anonymizer.Identity.Application.Features.CreateUser;
+using Anonymizer.Identity.Application.Features.EmailActions;
 using Anonymizer.Identity.Application.Features.GetCurrentUser;
 using Anonymizer.Identity.Application.Features.GetMySessions;
 using Anonymizer.Identity.Application.Features.GetUserSessions;
@@ -173,6 +174,33 @@ public static class IdentityServiceCollectionExtensions
             GetUserSessionsQuery, Result<IReadOnlyList<SessionDto>, OperationError>, GetUserSessionsQueryHandler, GetUserSessionsQueryValidator>();
 
         // Возвращаем коллекцию для цепочки дальнейших регистраций в хосте.
+        return services;
+    }
+
+    /// <summary>
+    /// Подключает команды и защиту одноразовых ссылок для хоста с почтовой доставкой.
+    /// </summary>
+    /// <param name="services">Службы приложения с зарегистрированным модулем учётных записей.</param>
+    /// <returns>Исходная коллекция служб.</returns>
+    public static IServiceCollection AddIdentityEmailActions(this IServiceCollection services)
+    {
+        // Секрет ссылки выдаётся только при подготовке письма.
+        services.AddDataProtection();
+        services.AddScoped<IEmailActionService, EmailActionService>();
+        services.AddScoped<IEmailActionReader, EmailActionService>();
+        services.AddValidatedCommandPipeline<
+            RequestEmailConfirmationCommand, Result<Unit, OperationError>,
+            RequestEmailConfirmationCommandHandler, RequestEmailConfirmationCommandValidator>();
+        services.AddValidatedCommandPipeline<
+            ConfirmEmailCommand, Result<Unit, OperationError>,
+            ConfirmEmailCommandHandler, ConfirmEmailCommandValidator>();
+        services.AddValidatedCommandPipeline<
+            RequestPasswordResetCommand, Result<Unit, OperationError>,
+            RequestPasswordResetCommandHandler, RequestPasswordResetCommandValidator>();
+        services.AddValidatedCommandPipeline<
+            ResetPasswordCommand, Result<Unit, OperationError>,
+            ResetPasswordCommandHandler, ResetPasswordCommandValidator>();
+
         return services;
     }
 

@@ -10,6 +10,11 @@ namespace Anonymizer.Identity.Domain.Errors;
 public static class IdentityErrorCodes
 {
     /// <summary>
+    /// Ссылка недействительна или уже использована.
+    /// </summary>
+    public const string InvalidEmailAction = "identity.invalid_email_action";
+
+    /// <summary>
     /// Email учётной записи пуст, слишком длинный или недопустим.
     /// </summary>
     public const string InvalidEmail = "identity.invalid_email";

@@ -13,7 +13,11 @@ namespace Anonymizer.Notifications.Infrastructure.Persistence.Repositories;
 /// </summary>
 /// <param name="factory">Фабрика контекста одной операции.</param>
 /// <param name="clock">Источник времени захвата и завершения.</param>
-internal sealed class EmailDeliveryStore(IDbContextFactory<NotificationsDbContext> factory, TimeProvider clock) : IEmailDeliveryStore
+/// <param name="actionsEnabled">Можно ли формировать ссылки в этом хосте.</param>
+internal sealed class EmailDeliveryStore(
+    IDbContextFactory<NotificationsDbContext> factory,
+    TimeProvider clock,
+    bool actionsEnabled = false) : IEmailDeliveryStore
 {
     /// <summary>
     /// Выбирает ближайшее доступное письмо, пропуская заблокированные строки.
@@ -29,6 +33,7 @@ internal sealed class EmailDeliveryStore(IDbContextFactory<NotificationsDbContex
         List<EmailMessage> rows = await db.EmailMessages.FromSql($"""
             SELECT * FROM notifications.email_messages
             WHERE status = 'Pending' AND next_attempt_at_utc <= {now}
+              AND (action_user_id IS NULL OR {actionsEnabled})
               AND (lease_expires_at_utc IS NULL OR lease_expires_at_utc <= {now})
             ORDER BY next_attempt_at_utc, id
             LIMIT 1 FOR UPDATE SKIP LOCKED
@@ -48,7 +53,7 @@ internal sealed class EmailDeliveryStore(IDbContextFactory<NotificationsDbContex
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
 
         var request = new EmailDeliveryRequest(mail.Id, mail.Recipient, mail.Subject, mail.TextBody, mail.HtmlBody);
-        return new EmailDeliveryLease(key, expires, request);
+        return new EmailDeliveryLease(key, expires, request, mail.ActionUserId);
     }
 
     /// <summary>

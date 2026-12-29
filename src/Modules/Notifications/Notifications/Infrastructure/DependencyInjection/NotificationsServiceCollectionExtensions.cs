@@ -40,7 +40,22 @@ public static class NotificationsServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Регистрирует хранилище и приём событий смены пароля без автоматического изменения схемы.
+    /// Подключает отложенное формирование писем с одноразовыми ссылками.
+    /// </summary>
+    /// <param name="services">Службы приложения.</param>
+    /// <param name="confirmation">Публичная страница подтверждения адреса.</param>
+    /// <param name="reset">Публичная страница сброса пароля.</param>
+    /// <returns>Исходная коллекция служб.</returns>
+    public static IServiceCollection AddEmailActions(this IServiceCollection services, Uri confirmation, Uri reset)
+    {
+        // Адреса берём из настроек хоста, независимо от заголовков входящего запроса.
+        services.AddNotificationEmailTemplates(confirmation, reset);
+        services.AddScoped<EmailActionRenderer>();
+        return services;
+    }
+
+    /// <summary>
+    /// Регистрирует хранилище и приём событий учётной записи без автоматического изменения схемы.
     /// </summary>
     /// <param name="services">Коллекция сервисов приложения.</param>
     /// <param name="connectionString">Строка подключения к базе уведомлений.</param>
@@ -60,8 +75,21 @@ public static class NotificationsServiceCollectionExtensions
 
         // Получателя предоставляет Identity через свой публичный контракт.
         services.TryAddSingleton(TimeProvider.System);
-        services.AddScoped<IEmailDeliveryStore, EmailDeliveryStore>();
+        services.AddScoped<IEmailDeliveryStore>(provider => new EmailDeliveryStore(
+            provider.GetRequiredService<IDbContextFactory<NotificationsDbContext>>(),
+            provider.GetRequiredService<TimeProvider>(),
+            provider.GetService<EmailActionRenderer>() is not null));
         services.AddPasswordChangedTemplate();
+
+        services.AddScoped<EmailActionInboxHandler>();
+        services.AddScoped<IIntegrationEventHandler<EmailActionRequested>>(provider =>
+            new PostgresInboxEventHandler<EmailActionRequested>(
+                provider.GetRequiredKeyedService<NpgsqlDataSource>(NotificationsDbContext.Schema),
+                new PostgresInboxProcessor(new PostgresInboxStore(NotificationsDbContext.Schema),
+                    provider.GetRequiredService<TimeProvider>()),
+                "notifications.email-action-requested.v1",
+                provider.GetRequiredService<EmailActionInboxHandler>().ProcessAsync));
+
         services.AddScoped<PasswordChangedInboxHandler>();
         services.AddScoped<IIntegrationEventHandler<PasswordChanged>>(provider =>
             new PostgresInboxEventHandler<PasswordChanged>(

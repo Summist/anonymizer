@@ -12,7 +12,12 @@ namespace Anonymizer.Notifications.Application.Features.EmailDelivery;
 /// <param name="store">Очередь с краткосрочной арендой писем.</param>
 /// <param name="sender">Отправитель одной попытки.</param>
 /// <param name="clock">Источник времени для контроля аренды.</param>
-internal sealed class EmailDeliveryProcessor(IEmailDeliveryStore store, IEmailSender sender, TimeProvider clock)
+/// <param name="actions">Подготовка ссылок при наличии настроенных страниц.</param>
+internal sealed class EmailDeliveryProcessor(
+    IEmailDeliveryStore store,
+    IEmailSender sender,
+    TimeProvider clock,
+    EmailActionRenderer? actions = null)
 {
     private const int MaxAttempts = 5;
 
@@ -44,7 +49,7 @@ internal sealed class EmailDeliveryProcessor(IEmailDeliveryStore store, IEmailSe
         EmailSendResult result;
         try
         {
-            result = await sender.SendAsync(lease.Request, linked.Token).ConfigureAwait(false);
+            result = await SendAsync(lease, linked.Token).ConfigureAwait(false);
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -62,6 +67,35 @@ internal sealed class EmailDeliveryProcessor(IEmailDeliveryStore store, IEmailSe
         };
         await CompleteAsync(lease, transition, cancellationToken).ConfigureAwait(false);
         return true;
+    }
+
+    /// <summary>
+    /// Подготавливает недостающие данные непосредственно перед передачей.
+    /// </summary>
+    /// <param name="lease">Арендованное письмо.</param>
+    /// <param name="cancellationToken">Отмена попытки.</param>
+    /// <returns>Результат подготовки или передачи письма.</returns>
+    /// <exception cref="InvalidOperationException">Шаблоны ссылок не подключены.</exception>
+    private async Task<EmailSendResult> SendAsync(EmailDeliveryLease lease, CancellationToken cancellationToken)
+    {
+        // Письма без секрета уже сформированы при получении события.
+        EmailDeliveryRequest request = lease.Request;
+        if (lease.ActionUserId is Guid userId)
+        {
+            EmailActionRenderer renderer = actions
+                ?? throw new InvalidOperationException("Не настроены страницы одноразовых ссылок.");
+
+            switch (await renderer.RenderAsync(userId, request.MessageId, cancellationToken).ConfigureAwait(false))
+            {
+                case OperationError error:
+                    return new EmailSendResult.PermanentFailure(error);
+                case EmailDeliveryRequest prepared:
+                    request = prepared;
+                    break;
+            }
+        }
+
+        return await sender.SendAsync(request, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

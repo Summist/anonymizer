@@ -98,7 +98,7 @@ public sealed class EmailTemplateTests
             ? await RenderAsync(provider, resetModel)
             : await RenderAsync(provider, confirmationModel);
 
-        string url = (reset ? _reset : _confirmation).AbsoluteUri + "?token=sample%2Bvalue%26next%3D%2Fdemo%3F%23";
+        string url = (reset ? _reset : _confirmation).AbsoluteUri + "#token=sample%2Bvalue%26next%3D%2Fdemo%3F%23";
         Assert.Equal(reset ? "Сброс пароля" : "Подтверждение электронной почты", email.Subject);
         Assert.Contains(url, email.TextBody, StringComparison.Ordinal);
         Assert.Contains("29.12.2026 12:05 UTC", email.TextBody, StringComparison.Ordinal);

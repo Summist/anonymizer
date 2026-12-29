@@ -79,13 +79,13 @@ internal abstract class EmailPage<TModel> : RazorPage<TModel>
     /// <summary>
     /// Добавляет одноразовое значение к заранее проверенному адресу.
     /// </summary>
-    /// <param name="token">Исходное значение для параметра ссылки.</param>
+    /// <param name="token">Исходное значение для фрагмента ссылки.</param>
     /// <returns>Абсолютная ссылка на заданную операцию.</returns>
     /// <exception cref="ArgumentException">Значение отсутствует или нарушает ограничения.</exception>
     /// <exception cref="InvalidOperationException">Для страницы не настроен адрес действия.</exception>
     protected string CreateLink(string token)
     {
-        // Кодируем только значение параметра, сохраняя адрес и путь из конфигурации.
+        // Фрагмент не попадает на сервер при открытии страницы.
         if (token is null || token.Length > MaxTokenLength
             || string.IsNullOrWhiteSpace(token) || token.Any(char.IsControl))
         {
@@ -93,6 +93,6 @@ internal abstract class EmailPage<TModel> : RazorPage<TModel>
         }
 
         Uri endpoint = ActionEndpoint ?? throw new InvalidOperationException("Для письма не настроен адрес действия.");
-        return $"{endpoint.AbsoluteUri}?token={Uri.EscapeDataString(token)}";
+        return $"{endpoint.AbsoluteUri}#token={Uri.EscapeDataString(token)}";
     }
 }

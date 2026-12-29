@@ -4,6 +4,7 @@ using Anonymizer.Infrastructure.Outbox;
 using Anonymizer.Infrastructure.Postgres.DependencyInjection;
 using Anonymizer.Notifications.Infrastructure.DependencyInjection;
 using Anonymizer.Notifications.Infrastructure.Emails.Smtp;
+using Anonymizer.Web.Api.Endpoints.Account;
 using Anonymizer.Web.Api.Endpoints.Health;
 
 // Создаём построитель хоста: он объединяет конфигурацию, логирование и DI.
@@ -23,7 +24,9 @@ if (string.IsNullOrWhiteSpace(connectionString))
 builder.Services.AddPostgresInfrastructure(connectionString);
 
 // Доставку включаем явно после применения миграций обеих схем.
-if (builder.Configuration.GetValue<bool>("Notifications:Enabled"))
+bool notificationsEnabled = builder.Configuration.GetValue<bool>("Notifications:Enabled");
+string? publicOrigin = builder.Configuration["Notifications:PublicOrigin"];
+if (notificationsEnabled)
 {
     SmtpOptions smtp = builder.Configuration.GetRequiredSection("Notifications:Smtp").Get<SmtpOptions>()
         ?? throw new InvalidOperationException("Не заданы параметры почтового сервера.");
@@ -31,6 +34,12 @@ if (builder.Configuration.GetValue<bool>("Notifications:Enabled"))
     builder.Services.AddIdentityModule(connectionString);
     builder.Services.AddNotificationsModule(connectionString);
     builder.Services.AddIntegrationEvents();
+
+    // Без публичного адреса сохраняется доставка обычных уведомлений.
+    if (publicOrigin is not null)
+    {
+        builder.Services.AddEmailActionEndpoints(publicOrigin);
+    }
 
     // У исходящих событий и отправки писем независимые попытки и сроки повторов.
     builder.Services.AddIdentityOutboxWorker(new OutboxOptions(
@@ -57,6 +66,12 @@ if (app.Environment.IsDevelopment())
 
 // Health-маршруты подключаются отдельной группой и не зависят от будущих политик rate limiting.
 app.MapHealthEndpoints();
+
+if (notificationsEnabled && publicOrigin is not null)
+{
+    app.UseRateLimiter();
+    app.MapEmailActionEndpoints();
+}
 
 // Запускаем хост и передаём управление жизненным циклом ASP.NET Core.
 app.Run();

@@ -238,7 +238,7 @@ Lifetime проверяются unit-тестом
 | `DummyPasswordHashCache` | `AddSingleton<DummyPasswordHashCache>()` | Singleton | `PasswordVerifier` |
 | `IPipeline<SetupCommand, Result<SetupResult, PipelineError>>`, `...Register...`, `...CreateUser...`, `...Login...`, `...ChangePassword...` | `AddValidatedCommandPipeline` (политика из `[AllowAnonymous]`/`[RequirePermission]`/`[RequireAuthentication]`; цепочка `ValidationDecorator → CommandHandlerAdapter → keyed handler` внутри `AuthorizationDecorator`) | Scoped (как и keyed handler, адаптер, валидатор, декораторы) | будущий HTTP-слой и тесты |
 | `IPipeline<GetCurrentUserQuery, Result<GetCurrentUserResult, PipelineError>>` | `AddQueryPipeline` (политика `[RequireAuthentication]`; `QueryHandlerAdapter → keyed handler` внутри `AuthorizationDecorator`) | Scoped | будущий HTTP-слой и тесты |
-| `IPipeline<TRequest, Result<TResult, PipelineError>>` (все четырнадцать) | `AuthorizationDecorator<TRequest, TResult>` + `CommandHandlerAdapter`/`QueryHandlerAdapter` (+ `ValidationDecorator` у восьми команд и одного запроса); собираются `PipelineServiceCollectionExtensions` | Scoped | будущий HTTP-слой, тесты, `IdentityAuthorizationTests`, `IdentityAuthorizationPipelineTests` |
+| `IPipeline<TRequest, Result<TResult, PipelineError>>` (все восемнадцать) | `AuthorizationDecorator<TRequest, TResult>` + `CommandHandlerAdapter`/`QueryHandlerAdapter` (+ `ValidationDecorator` у двенадцати команд и одного запроса); собираются `PipelineServiceCollectionExtensions` | Scoped | будущий HTTP-слой, тесты, `IdentityAuthorizationTests`, `IdentityAuthorizationPipelineTests` |
 | `IValidator<SetupCommand>`, `IValidator<RegisterCommand>`, `IValidator<CreateUserCommand>`, `IValidator<LoginCommand>` | регистрируются соответствующей `AddValidatedCommandPipeline` | Scoped | `ValidationDecorator` |
 
 `UserAccountWriter` не регистрируется в DI как самостоятельный сервис: его
@@ -277,3 +277,13 @@ Lifetime проверяются unit-тестом
 - [SessionAccessGuard](../Identity/Infrastructure/Sessions/SessionAccessGuard.cs) отвечает за общую транзакционную проверку актуальной личности и прав доступа.
 - [SessionRevocationReason](../Identity/Domain/Sessions/SessionRevocationReason.cs) задаёт основания отзыва для [Session](../Identity/Domain/Sessions/Session.cs).
 - [SessionManagementTests](../../../tests/Anonymizer.Integration.Tests/Identity/SessionManagementTests.cs) проверяет все восемь сценариев.
+
+## Одноразовые ссылки
+
+- [EmailActions](../Identity/Application/Features/EmailActions) содержит команды
+  `RequestEmailConfirmation`, `ConfirmEmail`, `RequestPasswordReset`, `ResetPassword`,
+  их обработчики, валидаторы и порт `IEmailActionService`.
+- [EmailActionService](../Identity/Infrastructure/Passwords/EmailActionService.cs)
+  реализует этот порт и [IEmailActionReader](../Contracts/Users/IEmailActionReader.cs).
+- [EmailActionRequested](../Contracts/Events/EmailActionRequested.cs) передаёт
+  идентификаторы запроса и владельца, время выдачи.

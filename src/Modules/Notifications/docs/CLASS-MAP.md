@@ -2,6 +2,8 @@
 
 | Тип | Назначение |
 |---|---|
+| [EmailActionInboxHandler](../Notifications/Infrastructure/Inbox/EmailActionInboxHandler.cs) | Запись задания со ссылкой вместе с квитанцией. |
+| [EmailActionRenderer](../Notifications/Application/Features/EmailDelivery/EmailActionRenderer.cs) | Получение действующей ссылки, выбор шаблона и подготовка к передаче. |
 | [EmailDeliveryWorker](../Notifications/Infrastructure/Workers/EmailDeliveryWorker.cs) | Запускает [общий цикл](../../../Infrastructure/Anonymizer.Infrastructure/Queues/QueuePolling.cs) с обработчиком одного письма. |
 | [EmailDeliveryProcessor](../Notifications/Application/Features/EmailDelivery/EmailDeliveryProcessor.cs) | Одна попытка отправки, ограничение времени и переход состояния. |
 | [IEmailDeliveryStore](../Notifications/Application/Abstractions/Persistence/IEmailDeliveryStore.cs) и [EmailDeliveryStore](../Notifications/Infrastructure/Persistence/Repositories/EmailDeliveryStore.cs) | Выдача письма на минуту и проверка права записать результат. |

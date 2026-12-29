@@ -8,8 +8,9 @@
 проверку полномочий** (`IdentityPermissions`, `RolePermissions`,
 `PermissionChecker`).
 
-Модуль владеет схемой PostgreSQL `identity` и не предоставляет HTTP-слой:
-эндпоинты, cookie-аутентификация, CSRF, почта и аудит в этот срез не входят.
+Модуль владеет схемой PostgreSQL `identity`. Для подтверждения почты и
+сброса пароля [Web.Api](../../Hosts/Anonymizer.Web.Api/README.md#одноразовые-ссылки)
+предоставляет страницы и маршруты. Письма формирует Notifications.
 Доступ к проектам и документам определяет будущая ресурсная модель
 модулей-владельцев, а не `Identity`: проектные роли, дополнительные и
 документные permissions — **план**, описанный в
@@ -28,11 +29,11 @@
 | Вход, выпуск и проверка серверной сессии (с актуальной ролью) | реализовано в `Application` и `Infrastructure`; HTTP-входа нет |
 | Чтение профиля текущего пользователя | реализовано; личность и роль берутся из доверенных claims адаптера `CurrentUser` |
 | Регистрация модуля в DI (`AddIdentityModule`) | подключается в `Web.Api` при включении уведомлений |
-| HTTP-эндпоинты, `SessionAuthenticationHandler`, cookie, CSRF, JWT/Bearer, маппинг `PipelineError` в HTTP-статусы | не реализовано (целевая архитектура) |
+| HTTP-вход, `SessionAuthenticationHandler`, cookie, CSRF, JWT/Bearer, маппинг `PipelineError` в HTTP-статусы | не реализовано (целевая архитектура) |
 | Просмотр и завершение сессий | шесть команд и два запроса через `IPipeline`, без HTTP |
 | [Смена собственного пароля](docs/USE-CASES.md#changepassword) | реализовано через `IPipeline` с отзывом всех активных сессий |
-| Подтверждение почты и сброс пароля | не реализованы |
-| Аудит, rate limiting, lockout, фоновая очистка сессий | не реализовано |
+| Подтверждение почты и сброс пароля | [четыре команды](docs/USE-CASES.md#одноразовые-ссылки) и отправка через Notifications |
+| Аудит, ограничение частоты входа, lockout, фоновая очистка сессий | не реализовано |
 | Сценарий смены системной роли (`ChangeRole`) | не реализовано; разрешение `Users.ChangeRole` зарезервировано |
 | Проектные и документные разрешения, `IProjectPermissionChecker`, `IDocumentPermissionChecker`, будущие атрибуты | не реализовано (только план в общем [AUTHORIZATION.md](../../../docs/AUTHORIZATION.md)) |
 | [Контракты событий](Contracts/Anonymizer.Identity.Contracts.csproj) | Успешная смена пароля сохраняет [PasswordChanged](Contracts/Events/PasswordChanged.cs) в Outbox |
@@ -205,7 +206,8 @@ EF-хранилища, `AddHttpContextAccessor()`, `TimeProvider` через
 `TryAddSingleton(TimeProvider.System)`, реализации портов с необходимыми
 lifetime (`ICurrentUser → CurrentUser` и `IPermissionChecker → PermissionChecker`
 — scoped) и четырнадцать конвейеров через `BuildingBlocks.DependencyInjection`.
-Внутренние обработчики скрыты keyed-регистрацией. Состав регистраций,
+Для одноразовых ссылок `AddIdentityEmailActions()` добавляет ещё четыре
+конвейера и защиту данных. Внутренние обработчики скрыты keyed-регистрацией. Состав регистраций,
 lifetime, политики и обоснование — в [ARCHITECTURE.md](docs/ARCHITECTURE.md),
 [AUTHENTICATION.md](docs/AUTHENTICATION.md) и
 [AUTHORIZATION.md](docs/AUTHORIZATION.md).
@@ -245,7 +247,7 @@ Unit-тесты `Anonymizer.Identity.Tests` не требуют PostgreSQL и Do
 | Документ | Что описывает |
 |---|---|
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | слои, зависимости, CQRS и `IPipeline`, системная авторизация, репозитории, UnitOfWork, транзакции, обработка результатов |
-| [USE-CASES.md](docs/USE-CASES.md) | четырнадцать реализованных сценариев с диаграммами, атрибутами, ошибками и тестами; запланированные сценарии и порядок смены пароля |
+| [USE-CASES.md](docs/USE-CASES.md) | сценарии, атрибуты, ошибки, тесты и порядок изменения учётных данных |
 | [AUTHENTICATION.md](docs/AUTHENTICATION.md) | хеширование и проверка пароля, фиктивный хеш, выпуск и проверка серверной сессии с ролью, `CurrentUser`, целевая HTTP-интеграция |
 | [AUTHORIZATION.md](docs/AUTHORIZATION.md) | фактическая реализация системной авторизации Identity: permissions, `RolePermissions`, `PermissionChecker`, claims, `SessionValidator`, `AuthorizationDecorator`, `PipelineError`, порядок конвейера и тесты |
 | [DATA-MODEL.md](docs/DATA-MODEL.md) | таблицы, ключи, индексы, ограничения, `SecurityStamp` и `ConcurrencyStamp`, транзакционные гарантии и миграции |

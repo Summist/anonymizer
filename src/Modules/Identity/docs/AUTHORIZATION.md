@@ -1,6 +1,7 @@
 # Системная авторизация в модуле Identity
 
-После T-0013 действуют четырнадцать конвейеров. HTTP-обработчик сессии, проектные роли
+Базовая регистрация даёт четырнадцать конвейеров. С `AddIdentityEmailActions`
+доступны все восемнадцать. HTTP-обработчик сессии, проектные роли
 и доступ к отдельным документам пока не реализованы. Описание будущих прав
 на ресурсы находится в [общей модели](../../../../docs/AUTHORIZATION.md).
 Назначение классов и ссылки на исходники собраны в [карте модуля](CLASS-MAP.md).
@@ -16,6 +17,10 @@
 | `GetCurrentUser` | запрос | `[RequireAuthentication]` | `IPipeline<GetCurrentUserQuery, Result<GetCurrentUserResult, PipelineError>>` | нет, `ValidationDecorator` отсутствует |
 | `ChangePassword` | команда | `[RequireAuthentication]` | `IPipeline<ChangePasswordCommand, Result<Result<Unit, OperationError>, PipelineError>>` | `ChangePasswordCommandValidator` |
 | `Logout` | команда | `[RequireAuthentication]` | `IPipeline<LogoutCommand, Result<Result<Unit, OperationError>, PipelineError>>` | нет |
+| `RequestEmailConfirmation` | команда | `[AllowAnonymous]` | `IPipeline<RequestEmailConfirmationCommand, Result<Result<Unit, OperationError>, PipelineError>>` | `RequestEmailConfirmationCommandValidator` |
+| `ConfirmEmail` | команда | `[AllowAnonymous]` | `IPipeline<ConfirmEmailCommand, Result<Result<Unit, OperationError>, PipelineError>>` | `ConfirmEmailCommandValidator` |
+| `RequestPasswordReset` | команда | `[AllowAnonymous]` | `IPipeline<RequestPasswordResetCommand, Result<Result<Unit, OperationError>, PipelineError>>` | `RequestPasswordResetCommandValidator` |
+| `ResetPassword` | команда | `[AllowAnonymous]` | `IPipeline<ResetPasswordCommand, Result<Result<Unit, OperationError>, PipelineError>>` | `ResetPasswordCommandValidator` |
 | `LogoutAll` | команда | `[RequireAuthentication]` | `IPipeline<LogoutAllCommand, Result<Result<Unit, OperationError>, PipelineError>>` | нет |
 | `LogoutOtherSessions` | команда | `[RequireAuthentication]` | `IPipeline<LogoutOtherSessionsCommand, Result<Result<Unit, OperationError>, PipelineError>>` | нет |
 | `RevokeSession` | команда | `[RequireAuthentication]` | `IPipeline<RevokeSessionCommand, Result<Result<Unit, OperationError>, PipelineError>>` | `RevokeSessionCommandValidator` |
@@ -23,6 +28,10 @@
 | `RevokeUserSessions` | команда | `[RequirePermission(IdentityPermissions.Sessions.RevokeOthers)]` | `IPipeline<RevokeUserSessionsCommand, Result<Result<Unit, OperationError>, PipelineError>>` | `RevokeUserSessionsCommandValidator` |
 | `GetMySessions` | запрос | `[RequireAuthentication]` | `IPipeline<GetMySessionsQuery, Result<Result<IReadOnlyList<SessionDto>, OperationError>, PipelineError>>` | нет |
 | `GetUserSessions` | запрос | `[RequirePermission(IdentityPermissions.Sessions.ReadOthers)]` | `IPipeline<GetUserSessionsQuery, Result<Result<IReadOnlyList<SessionDto>, OperationError>, PipelineError>>` | `GetUserSessionsQueryValidator` |
+
+Запросы писем не раскрывают существование учётной записи.
+Право изменить состояние подтверждает одноразовая ссылка. Её проверяет
+владелец данных под блокировкой строки пользователя.
 
 Для `Setup` атрибут `[AllowAnonymous]` допускает вызов без сессии.
 `InitialSetupService` отдельно проверяет [одноразовый секрет](../README.md#одноразовый-секрет-первичной-настройки).

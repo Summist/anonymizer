@@ -130,7 +130,7 @@ erDiagram
 | Утверждения пользователя | `IdentityUserClaim<Guid>` | `identity.user_claims` | стандартная таблица Identity; сценариями не используется |
 | Утверждения роли | `IdentityRoleClaim<Guid>` | `identity.role_claims` | стандартная таблица Identity; для permissions не используется: системные разрешения заданы кодом (`RolePermissions`), сценариями таблица не заполняется и не читается |
 | Внешние входы | `IdentityUserLogin<Guid>` | `identity.user_logins` | задел под внешние провайдеры; не используется |
-| Токены внешних провайдеров | `IdentityUserToken<Guid>` | `identity.user_tokens` | задел под внешние провайдеры и подтверждение email; не используется |
+| Запросы одноразовых ссылок | `IdentityUserToken<Guid>` | `identity.user_tokens` | время выдачи и отпечаток запроса |
 | Завершение настройки | служебная таблица без сущности EF | `identity.setup_completion` | запрет повторной настройки |
 | История миграций | таблица EF Core | `identity."__EFMigrationsHistory"` | применённые миграции модуля |
 
@@ -156,7 +156,7 @@ erDiagram
 | `identity.user_claims` | утверждения пользователя; не используются | `PK_user_claims (id)` | `FK_user_claims_users_user_id` → `users` (CASCADE) | `IX_user_claims_user_id` |
 | `identity.role_claims` | утверждения роли; не используются | `PK_role_claims (id)` | `FK_role_claims_roles_role_id` → `roles` (CASCADE) | `IX_role_claims_role_id` |
 | `identity.user_logins` | внешние входы; не используются | `PK_user_logins (login_provider, provider_key)` | `FK_user_logins_users_user_id` → `users` (CASCADE) | `IX_user_logins_user_id` |
-| `identity.user_tokens` | токены внешних провайдеров; не используются | `PK_user_tokens (user_id, login_provider, name)` | `FK_user_tokens_users_user_id` → `users` (CASCADE) | — |
+| `identity.user_tokens` | запросы подтверждения и сброса пароля | `PK_user_tokens (user_id, login_provider, name)` | `FK_user_tokens_users_user_id` → `users` (CASCADE) | — |
 | `identity.sessions` | серверные сессии; хранят только хеш токена | `PK_sessions (id)` | `fk_sessions_users_user_id` → `users` (CASCADE) | `ux_sessions_token_hash` (UNIQUE), `IX_sessions_user_id`, `ck_sessions_expires_after_created`, `ck_sessions_revoked_after_created` |
 | `identity.outbox_messages` | исходящие интеграционные события | `PK_outbox_messages (id)` | — | частичный индекс ожидания и ограничения состояний |
 | `identity.setup_completion` | отметка завершения настройки | `completed` | — | `CHECK (completed)` допускает только `TRUE` |
@@ -180,7 +180,7 @@ erDiagram
 | `normalized_user_name` | `varchar(320)` | да | нормализованный username (верхний регистр) для уникальности и поиска Identity |
 | `email` | `varchar(320)` | да | исходный email после `Trim`; логин |
 | `normalized_email` | `varchar(320)` | да | нормализованный email для уникальности и поиска входа |
-| `email_confirmed` | `boolean` | нет | стандартное поле Identity; подтверждение email не реализовано |
+| `email_confirmed` | `boolean` | нет | устанавливается командой `ConfirmEmail` |
 | `password_hash` | `text` | да | хеш пароля, создаваемый `UserManager`/`IPasswordHasher<User>`; открытый пароль не хранится |
 | `security_stamp` | `text` | да | отметка безопасности Identity; снимок сверяется в `SessionIssuer` |
 | `concurrency_stamp` | `text` | да | токен оптимистичной конкурентности Identity/EF (`IsConcurrencyToken`) |
@@ -286,8 +286,14 @@ CHECK-ограничения проверяют неотрицательное �
 Identity имеют вид, сгенерированный EF Core (`PK_...`, `FK_...`, `IX_...`), и
 именно в таком виде записаны в миграцию `InitialIdentity`; переименование в
 snake_case выполнено только для колонок и таблиц, а для сессий и уникальных
-индексов — ещё и для ограничений/индексов явно. `user_logins` и `user_tokens`
-в текущем срезе пусты: внешние входы и подтверждение email не реализованы.
+индексов — ещё и для ограничений/индексов явно. `user_logins` пока не используется.
+
+В `user_tokens` для `Anonymizer.Email.v1` поле `name` принимает `ConfirmEmail`
+или `ResetPassword`. Поле `value` содержит время выдачи и отпечаток запроса,
+привязанный к владельцу, назначению, версии учётных данных и адресу.
+Первичный ключ ограничивает число записей одной на назначение и владельца.
+Срок проверяется при выдаче и применении ссылки. Погашение удаляет запись,
+просроченная запись заменяется при следующем запросе.
 
 ### `identity."__EFMigrationsHistory"`
 

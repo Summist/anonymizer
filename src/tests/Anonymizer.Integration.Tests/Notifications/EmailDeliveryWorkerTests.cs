@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Text.Json;
 
 using Anonymizer.Identity.Application.Users.Profiles;
@@ -65,17 +66,8 @@ public sealed class EmailDeliveryWorkerTests(PostgresDatabaseFixture fixture, Em
         NotificationsDbContext db = verification.ServiceProvider.GetRequiredService<NotificationsDbContext>();
         await db.Database.MigrateAsync(TestToken);
 
-        // Единственный способ доставки в этой проверке — запуск веб-хоста.
-        SmtpOptions smtp = SmtpEmailSenderTests.CreateOptions(mail.Container);
         await using var factory = new WebApiTestFactory(ConnectionString, "Development");
-        await using WebApplicationFactory<Program> host = factory.WithWebHostBuilder(builder =>
-        {
-            builder.UseSetting("Notifications:Enabled", "true");
-            builder.UseSetting("Notifications:Smtp:Host", smtp.Host);
-            builder.UseSetting("Notifications:Smtp:Port", smtp.Port.ToString(CultureInfo.InvariantCulture));
-            builder.UseSetting("Notifications:Smtp:FromAddress", smtp.FromAddress);
-            builder.UseSetting("Notifications:Smtp:Security", smtp.Security);
-        });
+        await using WebApplicationFactory<Program> host = CreateHost(factory);
         Assert.NotNull(host.Services.GetService<IEmailSender>());
 
         // Ждём фактическую фиксацию результата, а не произвольное время запуска службы.
@@ -97,6 +89,131 @@ public sealed class EmailDeliveryWorkerTests(PostgresDatabaseFixture fixture, Em
         Assert.Equal(OwnerEmail, message.GetProperty("To")[0].GetProperty("Address").GetString());
         Assert.Equal("Пароль изменён", message.GetProperty("Subject").GetString());
         Assert.Contains("Иван", message.GetProperty("HTML").GetString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Проверяет обе ссылки от запроса до письма и изменения учётной записи.
+    /// </summary>
+    /// <returns>Задача сквозной проверки.</returns>
+    [Fact]
+    public async Task Host_EmailActions_DeliversLinksWithoutSavingSecrets()
+    {
+        // Начинаем с неподтверждённого адреса без прямой правки таблиц.
+        await SetupAsync();
+
+        // Миграции применяются отдельно от запуска приложения.
+        var services = new ServiceCollection();
+        services.AddNotificationsModule(ConnectionString);
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        await using AsyncServiceScope verification = provider.CreateAsyncScope();
+        NotificationsDbContext db = verification.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+        await db.Database.MigrateAsync(TestToken);
+
+        await using var factory = new WebApiTestFactory(ConnectionString, "Development");
+        await using WebApplicationFactory<Program> host = CreateHost(factory, "https://example.test");
+        Assert.NotNull(host.Services.GetService<IEmailSender>());
+
+        using HttpClient client = host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://example.test")
+        });
+
+        const string confirm = "/account/confirm-email";
+        const string reset = "/account/reset-password";
+        const string newPassword = "another-owner-password";
+        var address = new { email = OwnerEmail };
+
+        // Переход на страницу не расходует ссылку.
+        using HttpResponseMessage unknown = await client.PostAsJsonAsync(
+            confirm + "/request", new { email = "unknown@example.test" }, TestToken);
+        Assert.Equal(HttpStatusCode.Accepted, unknown.StatusCode);
+
+        using HttpResponseMessage request = await client.PostAsJsonAsync(confirm + "/request", address, TestToken);
+        Assert.Equal(HttpStatusCode.Accepted, request.StatusCode);
+        string confirmation = await ReadTokenAsync(db, confirm, 1);
+        using HttpResponseMessage page = await client.GetAsync(confirm, TestToken);
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+
+        using HttpResponseMessage result = await client.PostAsJsonAsync(confirm, new { token = confirmation }, TestToken);
+        Assert.Equal(HttpStatusCode.NoContent, result.StatusCode);
+        using HttpResponseMessage replay = await client.PostAsJsonAsync(confirm, new { token = confirmation }, TestToken);
+        Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
+
+        // Ошибка политики пароля не должна расходовать вторую ссылку.
+        using HttpResponseMessage forgot = await client.PostAsJsonAsync(reset + "/request", address, TestToken);
+        Assert.Equal(HttpStatusCode.Accepted, forgot.StatusCode);
+        string token = await ReadTokenAsync(db, reset, 2);
+        using HttpResponseMessage weak = await client.PostAsJsonAsync(reset, new { token, newPassword = "short" }, TestToken);
+        Assert.Equal(HttpStatusCode.BadRequest, weak.StatusCode);
+
+        using HttpResponseMessage changed = await client.PostAsJsonAsync(reset, new { token, newPassword }, TestToken);
+        Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
+        await LoginAsync(password: newPassword);
+
+        // Из пятнадцати запросов за минуту семь уже выполнены.
+        for (int attempt = 8; attempt <= 15; attempt++)
+        {
+            using HttpResponseMessage response = await client.PostAsJsonAsync(
+                reset + "/request", new { email = "absent@example.test" }, TestToken);
+            Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        }
+
+        using HttpResponseMessage limited = await client.PostAsJsonAsync(reset + "/request", address, TestToken);
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+    }
+
+    /// <summary>
+    /// Подключает тестовый транспорт и при необходимости публичные страницы.
+    /// </summary>
+    /// <param name="factory">Фабрика хоста с изолированной базой.</param>
+    /// <param name="origin">Доверенный адрес для одноразовых ссылок.</param>
+    /// <returns>Хост с обеими фоновыми службами.</returns>
+    private WebApplicationFactory<Program> CreateHost(WebApiTestFactory factory, string? origin = null)
+    {
+        // Отправку выполняет только обработчик очереди.
+        SmtpOptions smtp = SmtpEmailSenderTests.CreateOptions(mail.Container);
+        return factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Notifications:Enabled", "true");
+            builder.UseSetting("Notifications:Smtp:Host", smtp.Host);
+            builder.UseSetting("Notifications:Smtp:Port", smtp.Port.ToString(CultureInfo.InvariantCulture));
+            builder.UseSetting("Notifications:Smtp:FromAddress", smtp.FromAddress);
+            builder.UseSetting("Notifications:Smtp:Security", smtp.Security);
+
+            if (origin is not null)
+            {
+                builder.UseSetting("Notifications:PublicOrigin", origin);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Извлекает ссылку из принятого письма после сохранения результата доставки.
+    /// </summary>
+    /// <param name="db">Контекст очереди.</param>
+    /// <param name="path">Путь страницы действия.</param>
+    /// <param name="count">Ожидаемое число принятых писем.</param>
+    /// <returns>Одноразовое значение из фрагмента адреса.</returns>
+    private async Task<string> ReadTokenAsync(NotificationsDbContext db, string path, int count)
+    {
+        // Ждём окончания доставки и сверяем обе версии письма.
+        while (await db.EmailMessages.CountAsync(item => item.Status == EmailMessageStatus.Sent, TestToken) < count)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(100), TestToken);
+        }
+
+        using JsonDocument document = await SmtpEmailSenderTests.ReadLatestAsync(mail.Container, TestToken);
+        JsonElement message = document.RootElement;
+        string prefix = $"https://example.test{path}#token=";
+        string line = message.GetProperty("Text").GetString()!.Split('\n')
+            .Single(item => item.StartsWith(prefix, StringComparison.Ordinal)).Trim();
+        Assert.Contains(line, message.GetProperty("HTML").GetString(), StringComparison.Ordinal);
+
+        string token = line[prefix.Length..];
+        Assert.NotEmpty(token);
+        Assert.False(await db.EmailMessages.AnyAsync(item =>
+            item.TextBody.Contains(token) || (item.HtmlBody != null && item.HtmlBody.Contains(token)), TestToken));
+        return token;
     }
 
     /// <summary>

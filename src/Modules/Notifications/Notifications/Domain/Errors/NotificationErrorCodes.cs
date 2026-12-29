@@ -6,6 +6,11 @@ namespace Anonymizer.Notifications.Domain.Errors;
 public static class NotificationErrorCodes
 {
     /// <summary>
+    /// Запрос ссылки больше не действует.
+    /// </summary>
+    public const string ActionUnavailable = "notifications.action_unavailable";
+
+    /// <summary>
     /// Передачу можно повторить позже.
     /// </summary>
     public const string DeliveryUnavailable = "notifications.delivery_unavailable";

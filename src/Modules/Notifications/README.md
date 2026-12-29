@@ -9,6 +9,8 @@
 [Приём события смены пароля](docs/USE-CASES.md#приём-события-смены-пароля)
 подключается через `AddNotificationsModule`. Модуль запрашивает у Identity
 подтверждённый адрес и сохраняет письмо вместе с квитанцией Inbox в PostgreSQL.
+Для [подтверждения и сброса пароля](docs/USE-CASES.md#одноразовые-ссылки)
+модуль принимает `EmailActionRequested` и хранит задание без ссылки.
 [Почтовый клиент](Notifications/Infrastructure/Emails/Smtp/SmtpEmailSender.cs) передаёт письмо
 через SMTP. Фоновую доставку включает [настройка хоста](../../Hosts/Anonymizer.Web.Api/README.md#отправка-писем).
 

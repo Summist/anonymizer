@@ -4,7 +4,7 @@
 > и [Identity](../src/Modules/Identity/README.md). Общий конвейер
 > авторизации и валидации подключён к Identity и `Anonymization.ScanText`;
 > для `ScanText` нужны зарегистрированные детекторы и `IPermissionChecker`.
-> В [Notifications](../src/Modules/Notifications/README.md) есть шаблоны Razor, приём смены пароля и очередь писем.
+> В [Notifications](../src/Modules/Notifications/README.md) есть шаблоны Razor, приём событий Identity и очередь писем.
 > Доступ к ресурсам описан в
 > [AUTHORIZATION.md](AUTHORIZATION.md). Каноническое описание архитектуры —
 > [ARCHITECTURE.md](ARCHITECTURE.md), ключевые решения —
@@ -69,7 +69,7 @@ src/
 │   │       ├── Application/
 │   │       │   ├── Abstractions/Emails/  IEmailSender, IEmailTemplateRenderer<TModel> и связанные типы
 │   │       │   ├── Abstractions/Persistence/ IEmailMessageRepository, INotificationsUnitOfWork, IEmailDeliveryStore
-│   │       │   └── Features/             PasswordChangedEventHandler, EmailDeliveryProcessor и модели писем
+│   │       │   └── Features/             PasswordChangedEventHandler, EmailDeliveryProcessor, EmailActionRenderer и модели писем
 │   │       ├── Domain/                   Emails/ (EmailMessage, EmailMessageStatus), Errors/ (NotificationErrorCodes)
 │   │       └── Infrastructure/
 │   │           ├── DependencyInjection/  Регистрация хранилища, подписки и шаблонов
@@ -77,15 +77,15 @@ src/
 │   │           ├── Workers/               EmailDeliveryWorker
 │   │           ├── Emails/Rendering/      EmailPage<TModel>, RazorEmailTemplateRenderer<TModel>
 │   │           ├── Emails/Templates/      Identity/ (три письма), Shared/ (общий макет)
-│   │           ├── Inbox/                 PasswordChangedInboxHandler
+│   │           ├── Inbox/                 PasswordChangedInboxHandler, EmailActionInboxHandler
 │   │           └── Persistence/           NotificationsDbContext, конфигурации, миграции, репозиторий и единица работы
 │   └── Identity/
 │       ├── README.md
 │       ├── docs/                         ARCHITECTURE.md, USE-CASES.md, AUTHENTICATION.md,
 │       │                                 AUTHORIZATION.md, DATA-MODEL.md, CLASS-MAP.md, TESTING.md
 │       ├── Contracts/                    Anonymizer.Identity.Contracts.csproj
-│       │   ├── Events/                   PasswordChanged
-│       │   └── Users/                    IUserEmailRecipientReader, EmailRecipient
+│       │   ├── Events/                   PasswordChanged, EmailActionRequested
+│       │   └── Users/                    IUserEmailRecipientReader, EmailRecipient, IEmailActionReader, EmailAction
 │       └── Identity/                     Anonymizer.Identity.csproj
 │           ├── Domain/
 │           │   ├── Users/                User
@@ -108,7 +108,7 @@ src/
 │           │   │   │                     RegistrationConflict, RegistrationRoleUnavailable
 │           │   │   └── Profiles/         UserDto, UserProfileMapper, UserProfileViolation
 │           │   └── Features/             Setup (+ IInitialSetupService и результаты),
-│           │                         ChangePassword (+ IChangePasswordService), Register,
+│           │                         ChangePassword (+ IChangePasswordService), EmailActions, Register,
 │           │                         CreateUser, Login, GetCurrentUser, GetMySessions, GetUserSessions,
 │           │                         Logout, LogoutAll, LogoutOtherSessions, RevokeSession,
 │           │                         RevokeUserSession, RevokeUserSessions
@@ -117,7 +117,7 @@ src/
 │               ├── Authorization/        PermissionChecker
 │               ├── Sessions/             SessionIssuer, SessionValidator, SessionTokenService,
 │               │                     SessionReader, SessionRevocationService, SessionAccessGuard
-│               ├── Passwords/            PasswordVerifier, DummyPasswordHash, DummyPasswordHashCache, ChangePasswordService
+│               ├── Passwords/            PasswordVerifier, DummyPasswordHash, DummyPasswordHashCache, ChangePasswordService, EmailActionService
 │               ├── Outbox/               IdentityIntegrationEventPublisher, IdentityOutboxStore
 │               ├── Persistence/          IdentityDbContext, IdentityDbContextFactory, конфигурации, миграции,
 │               │   │                     IdentityUnitOfWork
@@ -126,7 +126,7 @@ src/
 │               ├── Registration/         UserRegistrationService, UserAccountWriter, UserAccountWriteResult
 │               └── DependencyInjection/  AddIdentityModule, AddIdentityIntegrationEvents, AddIdentityOutboxWorker
 ├── Hosts/
-│   └── Anonymizer.Web.Api/               Program.cs, Endpoints/Health/, README.md
+│   └── Anonymizer.Web.Api/               Program.cs, Endpoints/Health/, Endpoints/Account/, README.md
 ├── benchmarks/
 │   ├── Anonymizer.Anonymization.Benchmarks/ Primitives/ScanTextPipelineBenchmarks, ScanTextBenchmarkInputs, ScanBatchWorker
 │   └── Anonymizer.Identity.Benchmarks/   README.md, Program.cs, PersonNameNormalizeBenchmarks,
@@ -300,6 +300,7 @@ Anonymization; локальные `ScanTextResult`, `ValidationFailed` и `Field
 | Транзакционная обработка входящих событий | `src/Infrastructure/Anonymizer.Infrastructure/Inbox/` |
 | Контракт смены пароля | [PasswordChanged](../src/Modules/Identity/Contracts/Events/PasswordChanged.cs) |
 | Получатель письма | [UserEmailRecipientReader](../src/Modules/Identity/Identity/Infrastructure/Users/UserEmailRecipientReader.cs) |
+| Подтверждение адреса и сброс пароля | [Маршруты](../src/Hosts/Anonymizer.Web.Api/Endpoints/Account), [команды](../src/Modules/Identity/Identity/Application/Features/EmailActions) и [тесты](../src/tests/Anonymizer.Integration.Tests/Identity/EmailActionTests.cs) |
 | Приём события смены пароля | [Подписка](../src/Modules/Notifications/Notifications/Infrastructure/DependencyInjection/NotificationsServiceCollectionExtensions.cs), [обработчик](../src/Modules/Notifications/Notifications/Application/Features/PasswordChanged/PasswordChangedEventHandler.cs) и [проверки](../src/tests/Anonymizer.Integration.Tests/Notifications) |
 | Публикация при смене пароля | [ChangePasswordService](../src/Modules/Identity/Identity/Infrastructure/Passwords/ChangePasswordService.cs) и [проверки на PostgreSQL](../src/tests/Anonymizer.Integration.Tests/Identity/ChangePasswordTests.cs) |
 | Регистрация событий издателя | [Общая инфраструктура](../src/Infrastructure/Anonymizer.Infrastructure/DependencyInjection/IntegrationEventServiceCollectionExtensions.cs), [Identity](../src/Modules/Identity/Identity/Infrastructure/DependencyInjection/IdentityIntegrationEventExtensions.cs) |

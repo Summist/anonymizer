@@ -16,7 +16,7 @@
 Основная реализация находится в `Anonymizer.Identity.csproj`. Публичные
 события вынесены в [Anonymizer.Identity.Contracts](../Contracts/Anonymizer.Identity.Contracts.csproj).
 Это позволяет получателю подключить контракты без реализации Identity.
-Слой `Presentation` и HTTP-эндпоинты пока отсутствуют. `Web.Api` подключает модуль при включении доставки.
+`Web.Api` подключает модуль при включении доставки и публикует [операции по почте](USE-CASES.md#одноразовые-ссылки) при настроенном публичном адресе.
 
 ## Слои и зависимости
 
@@ -114,19 +114,19 @@ flowchart BT
 `AuthorizationDecorator` выполняют системную авторизацию, а обработчики и
 запросы `Application` работают только с `ICurrentUser` и общими
 контрактами. Ни `AuthenticationHandler`, ни cookie, ни
-middleware, ни эндпоинты, ни JWT/Bearer в текущем коде не реализованы.
+middleware аутентификации, ни эндпоинты входа, ни JWT/Bearer в текущем коде не реализованы.
 Подробности — в [AUTHENTICATION.md](AUTHENTICATION.md#целевая-интеграция-с-http).
 
 ### Общая схема модуля
 
 ```mermaid
 flowchart TB
-    subgraph Presentation["Presentation — целевой слой, не реализован"]
-        HTTP["HTTP-эндпоинты<br/>будущий этап"]
+    subgraph Presentation["Web.Api и планируемая аутентификация"]
+        HTTP["Действия по почте<br/>остальные маршруты в плане"]
         AUTHH["SessionAuthenticationHandler<br/>будущий этап"]
     end
     subgraph Application["Application"]
-        PIPE["IPipeline: Setup, Register,<br/>CreateUser, Login, GetCurrentUser,<br/>ChangePassword, управление сессиями<br/>+ AuthorizationDecorator / ValidationDecorator"]
+        PIPE["IPipeline: Setup, Register,<br/>CreateUser, Login, GetCurrentUser,<br/>ChangePassword, EmailActions, управление сессиями<br/>+ AuthorizationDecorator / ValidationDecorator"]
         AUTHZ["IdentityPermissions, RolePermissions<br/>атрибуты сценариев"]
         MAP["UserProfileMapper,<br/>UserDto, UserProfile"]
         PORTS["Порты Authentication,<br/>Persistence, Services"]
@@ -148,7 +148,7 @@ flowchart TB
         EF["IdentityDbContext,<br/>EF-конфигурации, миграции"]
     end
     DB[("PostgreSQL, схема identity")]
-    HTTP -.-> PIPE
+    HTTP --> PIPE
     AUTHH -.-> SESS
     PIPE --> PORTS
     PORTS -.->|"реализуют"| REG
@@ -653,3 +653,24 @@ sequenceDiagram
 
 `IUserProfileReader` перенесён из каталога функции `GetCurrentUser` в
 `Application/Abstractions/Persistence`, а `UserProfile` объявлен в том же файле `Application/Abstractions/Persistence/IUserProfileReader.cs`.
+
+## Одноразовые ссылки
+
+После `AddIdentityModule` хост с настроенным публичным адресом вызывает
+`AddIdentityEmailActions()`. Это регистрирует четыре команды и службы
+защиты данных отдельно от фоновой обработки Outbox.
+
+```mermaid
+sequenceDiagram
+    participant H as Web.Api
+    participant I as Identity
+    participant N as Notifications
+    H->>I: Запрос письма
+    I->>I: Запрос и событие в одной транзакции
+    I-->>N: EmailActionRequested через Outbox и Inbox
+    N->>N: Сохранение задания без адреса и ссылки
+    N->>I: IEmailActionReader.GetAsync перед SMTP
+    I-->>N: Действующая ссылка и получатель либо отказ
+    H->>I: Подтверждение или сброс по ссылке
+    I->>I: Проверка и погашение под блокировкой владельца
+```

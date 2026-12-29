@@ -132,12 +132,50 @@ internal sealed class ChangePasswordService : IChangePasswordService
             return Denied();
         }
 
+        // При обычной смене пароля текущая сессия всё ещё должна быть активна.
+        switch (await ApplyAsync(db, owner, hash, sessionId, _timeProvider.GetUtcNow(), _serializer, cancellationToken)
+            .ConfigureAwait(false))
+        {
+            case OperationError error:
+                return error;
+            case Unit:
+                break;
+        }
+
+        // При любом выходе до фиксации освобождение транзакции откатит запись.
+        var unitOfWork = new IdentityUnitOfWork(db);
+        await unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return new Unit();
+    }
+
+    /// <summary>
+    /// Подготавливает смену пароля, отзыв сессий и событие в транзакции владельца.
+    /// </summary>
+    /// <param name="db">Контекст операции.</param>
+    /// <param name="owner">Заблокированная запись владельца.</param>
+    /// <param name="hash">Хеш нового пароля.</param>
+    /// <param name="sessionId">Обязательная сессия либо отсутствие сессии при сбросе.</param>
+    /// <param name="now">Момент изменения.</param>
+    /// <param name="serializer">Сериализатор исходящей очереди.</param>
+    /// <param name="cancellationToken">Отмена операции.</param>
+    /// <returns>Разрешение сохранить изменения или отказ.</returns>
+    internal static async Task<Result<Unit, OperationError>> ApplyAsync(
+        IdentityDbContext db,
+        User owner,
+        string hash,
+        Guid? sessionId,
+        DateTimeOffset now,
+        IIntegrationEventSerializer serializer,
+        CancellationToken cancellationToken)
+    {
         // Читаем сессии отдельным запросом после ожидания всех параллельных входов.
-        DateTimeOffset now = _timeProvider.GetUtcNow();
+        Guid userId = owner.Id;
         List<Session> sessions = await db.Sessions
             .Where(s => s.UserId == userId && s.RevokedAtUtc == null && s.ExpiresAtUtc > now)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
-        if (!sessions.Any(s => s.Id == sessionId))
+        if (sessionId.HasValue && !sessions.Any(s => s.Id == sessionId))
         {
             return Denied();
         }
@@ -157,15 +195,10 @@ internal sealed class ChangePasswordService : IChangePasswordService
         }
 
         // Издатель должен работать с контекстом этой операции, чтобы событие откатывалось вместе с паролем.
-        var publisher = new IdentityIntegrationEventPublisher(db, _serializer);
+        var publisher = new IdentityIntegrationEventPublisher(db, serializer);
         var passwordChanged = new PasswordChanged(Guid.CreateVersion7(), now, owner.Id);
         await publisher.PublishAsync(passwordChanged, cancellationToken).ConfigureAwait(false);
 
-        // При любом выходе до фиксации освобождение транзакции откатит запись.
-        var unitOfWork = new IdentityUnitOfWork(db);
-        await unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        cancellationToken.ThrowIfCancellationRequested();
-        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         return new Unit();
     }
 
