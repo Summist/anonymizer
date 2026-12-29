@@ -33,6 +33,8 @@
 262 интеграционных, включая 52 проверки Inbox. Тесты модели, хранилища и
 процессора Inbox расположены в `Anonymizer.Integration.Tests`, сквозная
 доставка из Outbox — в `Identity/IdentityOutboxInboxTests.cs`.
+[Проверки первой версии события смены пароля](Anonymizer.Integration.Tests/Identity/PasswordChangedTests.cs)
+выполняются в памяти в составе быстрой проверки.
 Проверки на PostgreSQL требуют Docker; реальные получатели пока заменены
 синтетическими схемами.
 

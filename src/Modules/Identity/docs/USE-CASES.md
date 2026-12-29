@@ -1113,7 +1113,7 @@ HTTP-слой должен логировать `ProfileUnavailable.Message` б�
 успеха требуется повторный вход на всех устройствах. Восстановление пароля
 по одноразовой ссылке, HTTP, WebUI и подключение `Notifications` остаются
 отдельными задачами. Общий Outbox/Inbox реализован, но этот сценарий
-пока не публикует интеграционные события.
+пока не публикует [PasswordChanged](ARCHITECTURE.md#событие-смены-пароля).
 
 `ChangePasswordCommand(CurrentPassword, NewPassword)` зарегистрирована
 через `AddValidatedCommandPipeline` с правилом `[RequireAuthentication]`.

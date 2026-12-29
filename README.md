@@ -165,7 +165,7 @@ flowchart LR
 ## Архитектура
 
 Проект строится как модульный монолит. В [решении](src/Anonymizer.slnx)
-сейчас 13 проектов. Стрелки показывают ссылки между проектами.
+сейчас 14 проектов. Стрелки показывают ссылки между проектами.
 
 ```mermaid
 flowchart LR
@@ -181,11 +181,17 @@ flowchart LR
     IdentityBench["Identity.Benchmarks"] --> Identity
     BlockTests["BuildingBlocks.Tests"] --> Blocks
     Integration --> Identity
+    Integration --> IdentityContracts["Identity.Contracts"]
+    IdentityContracts --> Blocks
     Identity --> Blocks
     Identity --> Infra
     Infra --> Blocks
     Api --> Infra
 ```
+
+[Identity.Contracts](src/Modules/Identity/Contracts/Anonymizer.Identity.Contracts.csproj)
+содержит [событие смены пароля](src/Modules/Identity/docs/ARCHITECTURE.md#событие-смены-пароля).
+Его формат проверяется через сериализатор Outbox. Публикация пока не подключена.
 
 [Web.Api](src/Hosts/Anonymizer.Web.Api/README.md) использует
 [общую инфраструктуру](src/Infrastructure/README.md) для подключения к PostgreSQL.

@@ -72,7 +72,7 @@ flowchart LR
 | Бенчмарки | `Anonymizer.Anonymization.Benchmarks` | 1 |
 
 Целевой набор — 25 проектов (15 production, 9 тестовых и 1 бенчмарк).
-Фактически в решении 13 проектов. Шесть основных библиотек и хостов,
+Фактически в решении 14 проектов. Семь основных библиотек и хостов,
 пять тестовых проектов и два стенда замеров показаны на
 [схеме](../README.md#архитектура). Отдельный стенд
 `Anonymizer.Identity.Benchmarks` для `PersonNameRules` в целевой
@@ -384,7 +384,9 @@ HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CS
     `Infrastructure/Registration`: `UserRegistrationService`,
     `UserAccountWriter`, `UserAccountWriteResult`;
   - `Infrastructure/DependencyInjection`: `AddIdentityModule`.
-  - У Identity пока нет слоя `Presentation` и проекта `Anonymizer.Identity.Contracts`.
+  - [Anonymizer.Identity.Contracts](../src/Modules/Identity/Contracts/Anonymizer.Identity.Contracts.csproj)
+    содержит [PasswordChanged](../src/Modules/Identity/Contracts/Events/PasswordChanged.cs)
+    и ссылается только на `BuildingBlocks`. Слой `Presentation` пока отсутствует.
 
 ### Порты, адаптеры и результаты
 

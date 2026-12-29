@@ -76,6 +76,8 @@ src/
 │       ├── README.md
 │       ├── docs/                         ARCHITECTURE.md, USE-CASES.md, AUTHENTICATION.md,
 │       │                                 AUTHORIZATION.md, DATA-MODEL.md, CLASS-MAP.md, TESTING.md
+│       ├── Contracts/                    Anonymizer.Identity.Contracts.csproj
+│       │   └── Events/                   PasswordChanged
 │       └── Identity/                     Anonymizer.Identity.csproj
 │           ├── Domain/
 │           │   ├── Users/                User
@@ -139,7 +141,7 @@ src/
     │                                     DependencyInjection, Passwords, Sessions}
     ├── Anonymizer.Notifications.Tests/   Domain/EmailMessageTests, Application/Emails, Infrastructure/Emails
     └── Anonymizer.Integration.Tests/     PostgresDatabaseFixture, Web.Api, Identity/
-                                          (включая IdentityOutboxTests, IdentityOutboxProcessorTests,
+                                          (включая PasswordChangedTests, IdentityOutboxTests, IdentityOutboxProcessorTests,
                                           IdentityOutboxInboxTests), OutboxMessageTests, OutboxRetryPolicyTests,
                                           InboxMessageTests, PostgresInboxStoreTests, PostgresInboxProcessorTests
 ```
@@ -288,6 +290,7 @@ Anonymization; локальные `ScanTextResult`, `ValidationFailed` и `Field
 | Контракты интеграционных событий | `src/BuildingBlocks/Anonymizer.BuildingBlocks/Messaging/` |
 | Общая исходящая доставка и повторные попытки | `src/Infrastructure/Anonymizer.Infrastructure/Outbox/` |
 | Транзакционная обработка входящих событий | `src/Infrastructure/Anonymizer.Infrastructure/Inbox/` |
+| Контракт смены пароля | [PasswordChanged](../src/Modules/Identity/Contracts/Events/PasswordChanged.cs) |
 | Модульная исходящая очередь Identity | `src/Modules/Identity/Identity/Infrastructure/Outbox/` |
 | Health-check и композиция Web.Api | `src/Hosts/Anonymizer.Web.Api/` |
 | Бенчмарки `PersonNameRules` | `src/benchmarks/Anonymizer.Identity.Benchmarks/` |

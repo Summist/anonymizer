@@ -137,6 +137,12 @@
 | [`RegistrationWriteResult`](../Identity/Infrastructure/Registration/UserRegistrationService.cs) | Infrastructure (`internal readonly union`) | внутренний результат `CreateAndCommitAsync`: `User`, `RegistrationConflict`, `RegistrationRoleUnavailable` | `User`, общие кейсы | `UserRegistrationService` | [Infrastructure/Registration/UserRegistrationService.cs](../Identity/Infrastructure/Registration/UserRegistrationService.cs) |
 | [`InitialSetupService`](../Identity/Infrastructure/Setup/InitialSetupService.cs) | Infrastructure (`public sealed`) | реализация `IInitialSetupService`: проверка `Identity:SetupSecret`, транзакция, `LOCK TABLE identity.users IN EXCLUSIVE MODE`, условная вставка `setup_completion`, `User.Create`, `UserAccountWriter`, commit только после записи, `ChangeTracker.Clear` при `!committed` | `IConfiguration`, `IdentityDbContext`, `UserManager<User>`, `UserAccountWriter`, `User.Create`, `IdentityErrorCodes` | `AddIdentityModule` (`IInitialSetupService`), `SetupCommandHandler`, интеграционные тесты | [Infrastructure/Setup/InitialSetupService.cs](../Identity/Infrastructure/Setup/InitialSetupService.cs) |
 
+### Контракты событий
+
+- [`PasswordChanged`](../Contracts/Events/PasswordChanged.cs) — контракт
+  `identity.password-changed.v1` с идентификаторами события и пользователя
+  и временем смены пароля. [Проверки формата](../../../tests/Anonymizer.Integration.Tests/Identity/PasswordChangedTests.cs).
+
 ### Infrastructure: Outbox
 
 - [`IdentityIntegrationEventPublisher`](../Identity/Infrastructure/Outbox/IdentityIntegrationEventPublisher.cs) —

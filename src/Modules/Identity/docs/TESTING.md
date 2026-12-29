@@ -330,6 +330,16 @@ Identity-эндпоинты (их нет) и не описаны здесь по
 
 ## Исходящая очередь
 
+[`PasswordChangedTests`](../../../tests/Anonymizer.Integration.Tests/Identity/PasswordChangedTests.cs)
+проверяет имя и состав первой версии события, обратное преобразование
+через `JsonIntegrationEventSerializer`, обязательные поля, пустые идентификаторы,
+UTC и безопасное строковое представление. Для этих проверок Docker не нужен.
+
+```powershell
+dotnet build src/tests/Anonymizer.Integration.Tests/Anonymizer.Integration.Tests.csproj -c Debug --nologo -v:m
+dotnet test src/tests/Anonymizer.Integration.Tests/Anonymizer.Integration.Tests.csproj --no-build -v:q --filter FullyQualifiedName~PasswordChangedTests
+```
+
 [`IdentityOutboxTests`](../../../tests/Anonymizer.Integration.Tests/Identity/IdentityOutboxTests.cs)
 проверяет на PostgreSQL атомарность сохранения сессии и исходящего сообщения,
 невидимость подготовленных и незакоммиченных записей, явный откат, отказ

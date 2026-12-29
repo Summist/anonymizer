@@ -19,6 +19,7 @@
   </Folder>
   <Folder Name="/Modules/Identity/">
     <File Path="Modules/Identity/README.md" />
+    <Project Path="Modules/Identity/Contracts/Anonymizer.Identity.Contracts.csproj" />
     <Project Path="Modules/Identity/Identity/Anonymizer.Identity.csproj" />
   </Folder>
   <Folder Name="/Modules/Identity/docs/">

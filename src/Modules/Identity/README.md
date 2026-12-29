@@ -35,7 +35,8 @@
 | Аудит, rate limiting, lockout, фоновая очистка сессий | не реализовано |
 | Сценарий смены системной роли (`ChangeRole`) | не реализовано; разрешение `Users.ChangeRole` зарезервировано |
 | Проектные и документные разрешения, `IProjectPermissionChecker`, `IDocumentPermissionChecker`, будущие атрибуты | не реализовано (только план в общем [AUTHORIZATION.md](../../../docs/AUTHORIZATION.md)) |
-| Слой `Presentation`, проект `Anonymizer.Identity.Contracts` | отсутствуют |
+| [Контракты событий](Contracts/Anonymizer.Identity.Contracts.csproj) | [PasswordChanged](Contracts/Events/PasswordChanged.cs) описывает смену пароля. Публикация пока не подключена |
+| Слой `Presentation` | отсутствует |
 
 ## Транзакционная исходящая очередь
 

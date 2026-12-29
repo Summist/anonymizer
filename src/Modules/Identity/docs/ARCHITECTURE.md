@@ -13,9 +13,10 @@
 общая модель и будущая ресурсная модель — в
 [docs/AUTHORIZATION.md](../../../../docs/AUTHORIZATION.md).
 
-Модуль — набор каталогов внутри одного проекта `Anonymizer.Identity.csproj`.
-Отдельного проекта слоя `Presentation`, публичного `Anonymizer.Identity.Contracts`
-и HTTP-эндпоинтов в текущем срезе нет. `Web.Api` модуль не подключает.
+Основная реализация находится в `Anonymizer.Identity.csproj`. Публичные
+события вынесены в [Anonymizer.Identity.Contracts](../Contracts/Anonymizer.Identity.Contracts.csproj).
+Это позволяет получателю подключить контракты без реализации Identity.
+Слой `Presentation` и HTTP-эндпоинты пока отсутствуют. `Web.Api` модуль не подключает.
 
 ## Слои и зависимости
 
@@ -35,7 +36,8 @@ EF-хранилища работали с доменными типами. `Sess
 
 ```mermaid
 flowchart BT
-    BB["Anonymizer.BuildingBlocks<br/>CQRS, IPipeline, Authorization, Results"]
+    BB["Anonymizer.BuildingBlocks<br/>CQRS, IPipeline, Authorization, Results, Messaging"]
+    CONTRACTS["Anonymizer.Identity.Contracts<br/>PasswordChanged"] --> BB
     DOMAIN["Domain"]
     APP["Application"]
     INFRA["Infrastructure"]
@@ -432,6 +434,28 @@ sequenceDiagram
 проекция без отслеживания. Для отзыва загруженные сущности изменяются
 доменным методом и сохраняются через `IdentityUnitOfWork`.
 [Порядок блокировок и критерии выбора](USE-CASES.md#управление-сессиями).
+
+## Событие смены пароля
+
+[PasswordChanged](../Contracts/Events/PasswordChanged.cs) реализует
+`IIntegrationEvent`. Первая версия имеет постоянное имя
+`identity.password-changed.v1` в `PasswordChanged.EventType`. Оно хранится
+отдельно от содержимого события. В JSON передаются ровно три поля.
+
+| Поле | Смысл |
+|---|---|
+| `id` | Идентификатор события. При повторной доставке сохраняется. |
+| `occurredAtUtc` | Время смены пароля в UTC с явным смещением `Z` или `+00:00`. |
+| `userId` | Идентификатор пользователя, чей пароль изменён. |
+
+Общий сериализатор проверяет идентификатор события и время. При записи и
+чтении JSON сам контракт отклоняет пустой `userId` с помощью `JsonException`.
+Это позволяет обработчику очереди распознать повреждённые данные.
+Пароль, его хеш, адрес, имя пользователя и содержимое письма в событие не входят.
+
+Сейчас соответствие имени и типа задано только в [тестах контракта](../../../tests/Anonymizer.Integration.Tests/Identity/PasswordChangedTests.cs).
+Регистрация в хосте, подписка получателя и публикация в транзакции смены
+пароля остаются следующими шагами.
 
 ## Транзакционная исходящая очередь
 
