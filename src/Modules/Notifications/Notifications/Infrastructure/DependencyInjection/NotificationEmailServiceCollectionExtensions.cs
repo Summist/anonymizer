@@ -5,6 +5,7 @@ using Anonymizer.Notifications.Application.Features.PasswordReset;
 using Anonymizer.Notifications.Infrastructure.Emails.Rendering;
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 using EmailConfirmationPage = Anonymizer.Notifications.Infrastructure.Emails.Templates.Identity.Infrastructure_Emails_Templates_Identity_EmailConfirmation;
 using PasswordChangedPage = Anonymizer.Notifications.Infrastructure.Emails.Templates.Identity.Infrastructure_Emails_Templates_Identity_PasswordChanged;
@@ -35,8 +36,7 @@ public static class NotificationEmailServiceCollectionExtensions
         ValidateEndpoint(passwordResetEndpoint);
 
         // Долгоживущие службы хранят только неизменяемые настройки и способ формирования письма.
-        services.AddSingleton<IEmailTemplateRenderer<PasswordChangedEmailModel>>(
-            new RazorEmailTemplateRenderer<PasswordChangedEmailModel>(static () => new PasswordChangedPage()));
+        services.AddPasswordChangedTemplate();
         services.AddSingleton<IEmailTemplateRenderer<EmailConfirmationEmailModel>>(
             new RazorEmailTemplateRenderer<EmailConfirmationEmailModel>(
                 () => new EmailConfirmationPage { ActionEndpoint = confirmationEndpoint }));
@@ -44,6 +44,17 @@ public static class NotificationEmailServiceCollectionExtensions
             new RazorEmailTemplateRenderer<PasswordResetEmailModel>(
                 () => new PasswordResetPage { ActionEndpoint = passwordResetEndpoint }));
         return services;
+    }
+
+    /// <summary>
+    /// Подключает шаблон смены пароля независимо от адресов одноразовых ссылок.
+    /// </summary>
+    /// <param name="services">Коллекция служб приложения.</param>
+    internal static void AddPasswordChangedTemplate(this IServiceCollection services)
+    {
+        // Оба способа подключения используют один экземпляр рендерера.
+        services.TryAddSingleton<IEmailTemplateRenderer<PasswordChangedEmailModel>>(
+            new RazorEmailTemplateRenderer<PasswordChangedEmailModel>(static () => new PasswordChangedPage()));
     }
 
     /// <summary>

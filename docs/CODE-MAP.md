@@ -4,7 +4,7 @@
 > и [Identity](../src/Modules/Identity/README.md). Общий конвейер
 > авторизации и валидации подключён к Identity и `Anonymization.ScanText`;
 > для `ScanText` нужны зарегистрированные детекторы и `IPermissionChecker`.
-> В [Notifications](../src/Modules/Notifications/README.md) есть домен письма, прикладные интерфейсы и шаблоны Razor.
+> В [Notifications](../src/Modules/Notifications/README.md) есть шаблоны Razor, приём смены пароля и очередь писем.
 > Доступ к ресурсам описан в
 > [AUTHORIZATION.md](AUTHORIZATION.md). Каноническое описание архитектуры —
 > [ARCHITECTURE.md](ARCHITECTURE.md), ключевые решения —
@@ -67,18 +67,21 @@ src/
 │   │       ├── Application/
 │   │       │   ├── Abstractions/Emails/  IEmailSender, IEmailTemplateRenderer<TModel> и связанные типы
 │   │       │   ├── Abstractions/Persistence/ IEmailMessageRepository, INotificationsUnitOfWork
-│   │       │   └── Features/             Модели EmailConfirmation, PasswordChanged, PasswordReset
+│   │       │   └── Features/             PasswordChangedEventHandler и модели трёх писем
 │   │       ├── Domain/                   Emails/ (EmailMessage, EmailMessageStatus), Errors/ (NotificationErrorCodes)
 │   │       └── Infrastructure/
-│   │           ├── DependencyInjection/  Регистрация шаблонов
+│   │           ├── DependencyInjection/  Регистрация хранилища, подписки и шаблонов
 │   │           ├── Emails/Rendering/      EmailPage<TModel>, RazorEmailTemplateRenderer<TModel>
-│   │           └── Emails/Templates/      Identity/ (три письма), Shared/ (общий макет)
+│   │           ├── Emails/Templates/      Identity/ (три письма), Shared/ (общий макет)
+│   │           ├── Inbox/                 PasswordChangedInboxHandler
+│   │           └── Persistence/           NotificationsDbContext, конфигурации, миграции, репозиторий и единица работы
 │   └── Identity/
 │       ├── README.md
 │       ├── docs/                         ARCHITECTURE.md, USE-CASES.md, AUTHENTICATION.md,
 │       │                                 AUTHORIZATION.md, DATA-MODEL.md, CLASS-MAP.md, TESTING.md
 │       ├── Contracts/                    Anonymizer.Identity.Contracts.csproj
-│       │   └── Events/                   PasswordChanged
+│       │   ├── Events/                   PasswordChanged
+│       │   └── Users/                    IUserEmailRecipientReader, EmailRecipient
 │       └── Identity/                     Anonymizer.Identity.csproj
 │           ├── Domain/
 │           │   ├── Users/                User
@@ -292,6 +295,8 @@ Anonymization; локальные `ScanTextResult`, `ValidationFailed` и `Field
 | Общая исходящая доставка и повторные попытки | `src/Infrastructure/Anonymizer.Infrastructure/Outbox/` |
 | Транзакционная обработка входящих событий | `src/Infrastructure/Anonymizer.Infrastructure/Inbox/` |
 | Контракт смены пароля | [PasswordChanged](../src/Modules/Identity/Contracts/Events/PasswordChanged.cs) |
+| Получатель письма | [UserEmailRecipientReader](../src/Modules/Identity/Identity/Infrastructure/Users/UserEmailRecipientReader.cs) |
+| Приём события смены пароля | [Подписка](../src/Modules/Notifications/Notifications/Infrastructure/DependencyInjection/NotificationsServiceCollectionExtensions.cs), [обработчик](../src/Modules/Notifications/Notifications/Application/Features/PasswordChanged/PasswordChangedEventHandler.cs) и [проверки](../src/tests/Anonymizer.Integration.Tests/Notifications) |
 | Публикация при смене пароля | [ChangePasswordService](../src/Modules/Identity/Identity/Infrastructure/Passwords/ChangePasswordService.cs) и [проверки на PostgreSQL](../src/tests/Anonymizer.Integration.Tests/Identity/ChangePasswordTests.cs) |
 | Регистрация событий издателя | [Общая инфраструктура](../src/Infrastructure/Anonymizer.Infrastructure/DependencyInjection/IntegrationEventServiceCollectionExtensions.cs), [Identity](../src/Modules/Identity/Identity/Infrastructure/DependencyInjection/IdentityIntegrationEventExtensions.cs) |
 | Модульная исходящая очередь Identity | `src/Modules/Identity/Identity/Infrastructure/Outbox/` |

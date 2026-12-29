@@ -90,8 +90,9 @@ flowchart LR
 
 В [Notifications](../src/Modules/Notifications/README.md) реализован домен
 исходящего письма с учётом попыток. Модели сгруппированы по сценариям,
-три шаблона Razor формируют текст и HTML. Собственная схема, приём событий через
-Inbox и доставка через SMTP запланированы. Модуль и его тесты не входили
+три шаблона Razor формируют текст и HTML. Приём `PasswordChanged` через
+Inbox и постановка письма в очередь используют собственную схему `notifications`.
+Рабочий хост и SMTP ещё не подключены. Модуль и его тесты не входили
 в приведённый выше исходный состав из 25 проектов.
 
 `Review`, экспорт и восстановление — сценарии `Anonymization`, а не
@@ -284,7 +285,9 @@ extension-методы `ToValidationFailed` для ошибок FluentValidation
 в `Anonymizer.Infrastructure/Outbox/` и `Anonymizer.Infrastructure/Inbox/`.
 Identity владеет исходящей таблицей, миграциями и издателем. Модуль-получатель
 подключает адаптер Inbox и сохраняет квитанцию вместе с бизнес-изменениями
-в своей транзакции. Пока это подключение проверено на тестовых схемах.
+в своей транзакции. В Notifications процессор Inbox фиксирует квитанцию
+и письмо о смене пароля в схеме получателя. Если нет подтверждённой почты,
+сохраняется только квитанция.
 Будущие адаптеры (например, `Redis/`) добавляются
 по мере реальной потребности. Состав и правила слоя описаны в
 `src/Infrastructure/README.md`. См. [ADR-0007](decisions/ADR-0007-transactional-messaging.md).
@@ -386,6 +389,7 @@ HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CS
   - `Infrastructure/DependencyInjection`: `AddIdentityModule`.
   - [Anonymizer.Identity.Contracts](../src/Modules/Identity/Contracts/Anonymizer.Identity.Contracts.csproj)
     содержит [PasswordChanged](../src/Modules/Identity/Contracts/Events/PasswordChanged.cs)
+    и [IUserEmailRecipientReader](../src/Modules/Identity/Contracts/Users/IUserEmailRecipientReader.cs)
     и ссылается только на `BuildingBlocks`. Identity подключает проект контрактов
     и [объявляет события](../src/Infrastructure/README.md#регистрация-событий)
     при регистрации модуля. Слой `Presentation` пока отсутствует.

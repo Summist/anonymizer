@@ -20,6 +20,7 @@ using Anonymizer.Identity.Application.Features.RevokeUserSession;
 using Anonymizer.Identity.Application.Features.RevokeUserSessions;
 using Anonymizer.Identity.Application.Features.Setup;
 using Anonymizer.Identity.Application.Sessions;
+using Anonymizer.Identity.Contracts.Users;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Domain.Users.Rules;
@@ -32,6 +33,7 @@ using Anonymizer.Identity.Infrastructure.Persistence.Repositories;
 using Anonymizer.Identity.Infrastructure.Registration;
 using Anonymizer.Identity.Infrastructure.Sessions;
 using Anonymizer.Identity.Infrastructure.Setup;
+using Anonymizer.Identity.Infrastructure.Users;
 using Anonymizer.Infrastructure.Outbox;
 
 using Microsoft.EntityFrameworkCore;
@@ -102,6 +104,7 @@ public static class IdentityServiceCollectionExtensions
         // Чтение учётной записи и профиля выполняют репозитории без отслеживания.
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IUserProfileReader, UserProfileReader>();
+        services.AddScoped<IUserEmailRecipientReader, UserEmailRecipientReader>();
 
         // Команды изменения сессий используют один контекст и явную единицу работы.
         services.AddScoped<ISessionRepository, SessionRepository>();

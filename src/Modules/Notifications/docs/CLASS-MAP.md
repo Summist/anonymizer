@@ -22,3 +22,10 @@
 | [RenderedEmailTests](../../../tests/Anonymizer.Notifications.Tests/Application/Emails/RenderedEmailTests.cs) | Проверка полей шаблона и безопасного строкового представления. |
 | [EmailDeliveryRequestTests](../../../tests/Anonymizer.Notifications.Tests/Application/Emails/EmailDeliveryRequestTests.cs) | Поля запроса и отсутствие адреса и содержимого в строковом представлении. |
 | [EmailSendResultTests](../../../tests/Anonymizer.Notifications.Tests/Application/Emails/EmailSendResultTests.cs) | Три исхода отправки и сохранение причины отказа. |
+| [NotificationsServiceCollectionExtensions](../Notifications/Infrastructure/DependencyInjection/NotificationsServiceCollectionExtensions.cs) | Подключение хранилища и подписки на событие смены пароля. |
+| [PasswordChangedInboxHandler](../Notifications/Infrastructure/Inbox/PasswordChangedInboxHandler.cs) | Присоединение контекста к транзакции Inbox и обработка отказа. |
+| [PasswordChangedEventHandler](../Notifications/Application/Features/PasswordChanged/PasswordChangedEventHandler.cs) | Чтение [получателя](../../Identity/Contracts/Users/IUserEmailRecipientReader.cs), формирование письма и постановка в очередь. |
+| [NotificationsDbContext](../Notifications/Infrastructure/Persistence/NotificationsDbContext.cs) | [Конфигурации таблиц](../Notifications/Infrastructure/Persistence/Configurations), [фабрика для миграций](../Notifications/Infrastructure/Persistence/NotificationsDbContextFactory.cs) и [миграции](../Notifications/Infrastructure/Persistence/Migrations). |
+| [EmailMessageRepository](../Notifications/Infrastructure/Persistence/Repositories/EmailMessageRepository.cs) и [NotificationsUnitOfWork](../Notifications/Infrastructure/Persistence/NotificationsUnitOfWork.cs) | Добавление письма в контекст и сохранение изменений. |
+| [PasswordChangedEventHandlerTests](../../../tests/Anonymizer.Notifications.Tests/Application/Features/PasswordChangedEventHandlerTests.cs) | Сценарий приёма события без базы. |
+| [Интеграционные тесты](../../../tests/Anonymizer.Integration.Tests/Notifications) | Миграция, доставка события, повтор и откат на PostgreSQL. |

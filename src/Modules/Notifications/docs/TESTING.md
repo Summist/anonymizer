@@ -27,9 +27,26 @@ dotnet test src/tests/Anonymizer.Notifications.Tests/Anonymizer.Notifications.Te
 модели и настроек, отмена и изоляция параллельных вызовов. Обе версии
 проходят через домен до запроса отправителю.
 
-Внешние службы не требуются. Сигнатуры интерфейсов проверяются сборкой.
-Когда появится прикладной сценарий, его тесты должны проверить вызов
-`AddAsync` до `SaveChangesAsync`, передачу токена отмены и прекращение
-операции при ошибке добавления. Совместный откат письма и квитанции Inbox,
-конкурентная отправка, восстановление после сбоя и доставка в Mailpit
-относятся к будущим интеграционным проверкам.
+[Проверки обработчика](../../../tests/Anonymizer.Notifications.Tests/Application/Features/PasswordChangedEventHandlerTests.cs)
+проверяют получение адреса, подготовку модели, порядок добавления и сохранения,
+пропуск, отказ домена, сбой записи и отмену. Внешние службы для них не нужны.
+
+## Проверки на PostgreSQL
+
+Для интеграционных тестов нужен Docker с образом `postgres:18`.
+Тесты применяют миграции к одноразовым базам.
+
+```powershell
+dotnet build src/tests/Anonymizer.Integration.Tests/Anonymizer.Integration.Tests.csproj -c Debug --nologo -v:m
+dotnet test src/tests/Anonymizer.Integration.Tests/Anonymizer.Integration.Tests.csproj --no-build -v:q --filter 'FullyQualifiedName~Tests.Notifications|FullyQualifiedName~UserEmailRecipientReaderTests'
+```
+
+- [Чтение получателя](../../../tests/Anonymizer.Integration.Tests/Identity/UserEmailRecipientReaderTests.cs)
+  проверяет отсутствие пользователя и выдачу адреса только после подтверждения.
+- [Хранилище](../../../tests/Anonymizer.Integration.Tests/Notifications/NotificationsPersistenceTests.cs)
+  проверяет повторное применение миграций, соответствие модели и чтение записей новым контекстом.
+- [Приём события](../../../tests/Anonymizer.Integration.Tests/Notifications/PasswordChangedInboxTests.cs)
+  проводит команду смены пароля через Outbox и Inbox вплоть до письма.
+  Проверяются повтор после пропуска, некорректный адрес, сбой обновления
+  квитанции и отмена после сохранения письма до фиксации транзакции.
+  Фоновая служба и почтовый сервер не запускаются.

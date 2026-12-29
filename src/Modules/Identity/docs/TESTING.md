@@ -330,6 +330,12 @@ Identity-эндпоинты (их нет) и не описаны здесь по
 
 ## Исходящая очередь
 
+[UserEmailRecipientReaderTests](../../../tests/Anonymizer.Integration.Tests/Identity/UserEmailRecipientReaderTests.cs)
+проверяет доступность получателя до и после подтверждения почты, отсутствие
+неизвестного пользователя и безопасное строковое представление.
+[Сквозные проверки](../../Notifications/docs/TESTING.md#проверки-на-postgresql)
+проводят реальную смену пароля до сохранения квитанции и письма в Notifications.
+
 [`IntegrationEventRegistrationTests`](../../../tests/Anonymizer.Integration.Tests/IntegrationEventRegistrationTests.cs)
 проверяет подключение Identity целиком и отдельно, разрешение издателя,
 общий сериализатор для нескольких модулей, порядок и повтор регистрации,
@@ -381,8 +387,8 @@ dotnet test src/tests/Anonymizer.Integration.Tests/Anonymizer.Integration.Tests.
 После снятия триггера повтор фиксирует одно бизнес-изменение и одну квитанцию.
 Отдельный тест проверяет отказ при пустом идентификаторе события до
 открытия соединения.
-Синтетические принимающие схемы используют общий Inbox; реальные
-получатели и SMTP пока не подключены.
+Синтетические принимающие схемы используют общий Inbox. Реальный получатель
+проверяется в тестах Notifications. SMTP пока не подключён.
 
 ## Команды запуска
 

@@ -37,7 +37,7 @@ EF-хранилища работали с доменными типами. `Sess
 ```mermaid
 flowchart BT
     BB["Anonymizer.BuildingBlocks<br/>CQRS, IPipeline, Authorization, Results, Messaging"]
-    CONTRACTS["Anonymizer.Identity.Contracts<br/>PasswordChanged"] --> BB
+    CONTRACTS["Anonymizer.Identity.Contracts<br/>PasswordChanged, IUserEmailRecipientReader"] --> BB
     DOMAIN["Domain"]
     APP["Application"]
     INFRA["Infrastructure"]
@@ -454,6 +454,13 @@ sequenceDiagram
 Это позволяет обработчику очереди распознать повреждённые данные.
 Пароль, его хеш, адрес, имя пользователя и содержимое письма в событие не входят.
 
+При обработке события Notifications запрашивает актуальные данные через
+[IUserEmailRecipientReader](../Contracts/Users/IUserEmailRecipientReader.cs).
+[UserEmailRecipientReader](../Identity/Infrastructure/Users/UserEmailRecipientReader.cs)
+читает только адрес и имя в отдельном контексте без отслеживания. При отсутствии
+пользователя или подтверждённой почты возвращает `null`. Контракт не выдаёт
+сущность пользователя и не требует сессии из исходного запроса.
+
 При вызове `AddIdentityModule` модуль объявляет соответствие имени и типа
 в [AddIdentityIntegrationEvents](../Identity/Infrastructure/DependencyInjection/IdentityIntegrationEventExtensions.cs).
 Это расширение можно вызвать отдельно без регистрации контекста и издателя.
@@ -493,8 +500,8 @@ sequenceDiagram
 Если получатель завершил работу, а отправитель не успел зафиксировать
 результат, возможна повторная доставка. Для защиты от повторного применения
 изменений принимающий модуль использует общий транзакционный Inbox.
-Адаптер получателя реализует тот же контракт интеграционного обработчика;
-реальные получатели пока не зарегистрированы.
+[Регистрация Notifications](../../Notifications/Notifications/Infrastructure/DependencyInjection/NotificationsServiceCollectionExtensions.cs)
+подключает получателя через этот адаптер. Рабочий хост пока не активирует обработку.
 
 Хранилище отдельно предоставляет `ReadQueueAsync` для агрегированного
 снимка очереди. При подключении воркера метод регистрируется как делегат

@@ -1,0 +1,53 @@
+using Anonymizer.BuildingBlocks.Messaging;
+using Anonymizer.Identity.Contracts.Events;
+using Anonymizer.Infrastructure.Inbox;
+using Anonymizer.Notifications.Infrastructure.Inbox;
+using Anonymizer.Notifications.Infrastructure.Persistence;
+
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+using Npgsql;
+
+namespace Anonymizer.Notifications.Infrastructure.DependencyInjection;
+
+/// <summary>
+/// Подключает модуль уведомлений в точке сборки приложения.
+/// </summary>
+public static class NotificationsServiceCollectionExtensions
+{
+    /// <summary>
+    /// Регистрирует хранилище и приём событий смены пароля без автоматического изменения схемы.
+    /// </summary>
+    /// <param name="services">Коллекция сервисов приложения.</param>
+    /// <param name="connectionString">Строка подключения к базе уведомлений.</param>
+    /// <returns>Исходная коллекция сервисов.</returns>
+    /// <exception cref="ArgumentNullException">Коллекция или строка подключения не переданы.</exception>
+    /// <exception cref="ArgumentException">Строка подключения пуста.</exception>
+    public static IServiceCollection AddNotificationsModule(this IServiceCollection services, string connectionString)
+    {
+        // Уведомления используют собственный источник соединений и историю миграций.
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+        services.AddKeyedSingleton<NpgsqlDataSource>(NotificationsDbContext.Schema,
+            (_, _) => NpgsqlDataSource.Create(connectionString));
+        services.AddDbContextFactory<NotificationsDbContext>((provider, options) =>
+            options.UseNpgsql(provider.GetRequiredKeyedService<NpgsqlDataSource>(NotificationsDbContext.Schema),
+                postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", NotificationsDbContext.Schema)));
+
+        // Получателя предоставляет Identity через свой публичный контракт.
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddPasswordChangedTemplate();
+        services.AddScoped<PasswordChangedInboxHandler>();
+        services.AddScoped<IIntegrationEventHandler<PasswordChanged>>(provider =>
+            new PostgresInboxEventHandler<PasswordChanged>(
+                provider.GetRequiredKeyedService<NpgsqlDataSource>(NotificationsDbContext.Schema),
+                new PostgresInboxProcessor(new PostgresInboxStore(NotificationsDbContext.Schema),
+                    provider.GetRequiredService<TimeProvider>()),
+                "notifications.password-changed.v1",
+                provider.GetRequiredService<PasswordChangedInboxHandler>().ProcessAsync));
+
+        return services;
+    }
+}
