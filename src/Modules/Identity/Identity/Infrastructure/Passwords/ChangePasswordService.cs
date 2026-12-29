@@ -1,12 +1,15 @@
-using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.BuildingBlocks.Extensions;
+using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Abstractions.Authentication;
 using Anonymizer.Identity.Application.Features.ChangePassword;
+using Anonymizer.Identity.Contracts.Events;
 using Anonymizer.Identity.Domain.Errors;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Sessions;
 using Anonymizer.Identity.Domain.Users;
+using Anonymizer.Identity.Infrastructure.Outbox;
 using Anonymizer.Identity.Infrastructure.Persistence;
+using Anonymizer.Infrastructure.Outbox;
 
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -40,41 +43,51 @@ internal sealed class ChangePasswordService : IChangePasswordService
     private readonly IPasswordHasher<User> _hasher;
 
     /// <summary>
-    /// Источник времени отзыва.
+    /// Источник общего времени отзыва сессий и смены пароля.
     /// </summary>
     private readonly TimeProvider _timeProvider;
 
     /// <summary>
-    /// Создаёт сервис атомарной смены пароля и отзыва сессий.
+    /// Сериализатор событий исходящей очереди.
+    /// </summary>
+    private readonly IIntegrationEventSerializer _serializer;
+
+    /// <summary>
+    /// Создаёт сервис атомарной смены пароля, отзыва сессий и записи события.
     /// </summary>
     /// <param name="options">Настройки отдельного контекста операции.</param>
     /// <param name="currentUser">Доверенная личность запроса.</param>
     /// <param name="verifier">Проверка текущего пароля.</param>
     /// <param name="hasher">Подготовка нового хеша.</param>
-    /// <param name="timeProvider">Источник времени отзыва.</param>
+    /// <param name="timeProvider">Источник времени операции.</param>
+    /// <param name="serializer">Общий сериализатор зарегистрированных событий.</param>
     /// <exception cref="ArgumentNullException">Хотя бы одна зависимость равна <see langword="null"/>.</exception>
     public ChangePasswordService(
         DbContextOptions<IdentityDbContext> options,
         ICurrentUser currentUser,
         IPasswordVerifier verifier,
         IPasswordHasher<User> hasher,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        IIntegrationEventSerializer serializer)
     {
+        // Все зависимости обязательны, включая подготовку события к записи.
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(currentUser);
         ArgumentNullException.ThrowIfNull(verifier);
         ArgumentNullException.ThrowIfNull(hasher);
         ArgumentNullException.ThrowIfNull(timeProvider);
+        ArgumentNullException.ThrowIfNull(serializer);
 
         _options = options;
         _currentUser = currentUser;
         _verifier = verifier;
         _hasher = hasher;
         _timeProvider = timeProvider;
+        _serializer = serializer;
     }
 
     /// <summary>
-    /// Заменяет пароль и отзывает все активные сессии одной транзакцией.
+    /// Заменяет пароль, отзывает активные сессии и записывает событие одной транзакцией.
     /// </summary>
     /// <param name="currentPassword">Проверяемый пароль.</param>
     /// <param name="newPassword">Новый пароль после валидации.</param>
@@ -142,6 +155,11 @@ internal sealed class ChangePasswordService : IChangePasswordService
                     return error;
             }
         }
+
+        // Издатель должен работать с контекстом этой операции, чтобы событие откатывалось вместе с паролем.
+        var publisher = new IdentityIntegrationEventPublisher(db, _serializer);
+        var passwordChanged = new PasswordChanged(Guid.CreateVersion7(), now, owner.Id);
+        await publisher.PublishAsync(passwordChanged, cancellationToken).ConfigureAwait(false);
 
         // При любом выходе до фиксации освобождение транзакции откатит запись.
         var unitOfWork = new IdentityUnitOfWork(db);

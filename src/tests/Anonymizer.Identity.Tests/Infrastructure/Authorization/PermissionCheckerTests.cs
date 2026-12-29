@@ -7,6 +7,7 @@ using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Infrastructure.Authentication;
 using Anonymizer.Identity.Infrastructure.DependencyInjection;
 using Anonymizer.Identity.Tests.Application.Fakes;
+using Anonymizer.Infrastructure.DependencyInjection;
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -476,6 +477,7 @@ public sealed class PermissionCheckerTests
     {
         // ValidateOnBuild и ValidateScopes проверяют граф зависимостей PermissionChecker и CurrentUser.
         var services = new ServiceCollection();
+        services.AddIntegrationEvents();
         services.AddIdentityModule(UnusedConnectionString);
         using ServiceProvider provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });

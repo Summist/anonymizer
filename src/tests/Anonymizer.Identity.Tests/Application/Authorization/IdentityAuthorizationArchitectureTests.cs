@@ -13,6 +13,7 @@ using Anonymizer.Identity.Application.Features.Login;
 using Anonymizer.Identity.Application.Features.Register;
 using Anonymizer.Identity.Application.Features.Setup;
 using Anonymizer.Identity.Infrastructure.DependencyInjection;
+using Anonymizer.Infrastructure.DependencyInjection;
 
 using Microsoft.Extensions.DependencyInjection;
 
@@ -135,6 +136,7 @@ public sealed class IdentityAuthorizationArchitectureTests
     {
         // Регистрируем модуль без подключения к PostgreSQL: анализ идёт по дескрипторам и графу DI.
         var services = new ServiceCollection();
+        services.AddIntegrationEvents();
         services.AddIdentityModule(UnusedConnectionString);
 
         (Type Request, Type Result)[] requests =

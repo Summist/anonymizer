@@ -17,6 +17,7 @@ using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Infrastructure.DependencyInjection;
 using Anonymizer.Identity.Infrastructure.Persistence;
 using Anonymizer.Identity.Tests.Application.Fakes;
+using Anonymizer.Infrastructure.DependencyInjection;
 
 using FluentValidation;
 
@@ -299,6 +300,7 @@ public sealed class IdentityServiceCollectionExtensionsTests
     {
         // Строгий контейнер проверяет отсутствие captive dependencies и разрешимость всех keyed-обработчиков.
         var services = new ServiceCollection();
+        services.AddIntegrationEvents();
         services.AddIdentityModule(UnusedConnectionString);
         var strictOptions = new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true };
         await using ServiceProvider provider = services.BuildServiceProvider(strictOptions);
@@ -335,6 +337,7 @@ public sealed class IdentityServiceCollectionExtensionsTests
     {
         // Заменяем только нужные порты после регистрации модуля: последняя регистрация побеждает.
         var services = new ServiceCollection();
+        services.AddIntegrationEvents();
         services.AddIdentityModule(UnusedConnectionString);
         var currentUser = new FakeCurrentUser();
         var fixedExpiresAtUtc = new DateTimeOffset(2026, 12, 27, 0, 0, 0, TimeSpan.Zero);

@@ -292,6 +292,7 @@ Anonymization; локальные `ScanTextResult`, `ValidationFailed` и `Field
 | Общая исходящая доставка и повторные попытки | `src/Infrastructure/Anonymizer.Infrastructure/Outbox/` |
 | Транзакционная обработка входящих событий | `src/Infrastructure/Anonymizer.Infrastructure/Inbox/` |
 | Контракт смены пароля | [PasswordChanged](../src/Modules/Identity/Contracts/Events/PasswordChanged.cs) |
+| Публикация при смене пароля | [ChangePasswordService](../src/Modules/Identity/Identity/Infrastructure/Passwords/ChangePasswordService.cs) и [проверки на PostgreSQL](../src/tests/Anonymizer.Integration.Tests/Identity/ChangePasswordTests.cs) |
 | Регистрация событий издателя | [Общая инфраструктура](../src/Infrastructure/Anonymizer.Infrastructure/DependencyInjection/IntegrationEventServiceCollectionExtensions.cs), [Identity](../src/Modules/Identity/Identity/Infrastructure/DependencyInjection/IdentityIntegrationEventExtensions.cs) |
 | Модульная исходящая очередь Identity | `src/Modules/Identity/Identity/Infrastructure/Outbox/` |
 | Health-check и композиция Web.Api | `src/Hosts/Anonymizer.Web.Api/` |

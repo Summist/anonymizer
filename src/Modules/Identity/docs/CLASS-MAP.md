@@ -150,8 +150,9 @@
 ### Infrastructure: Outbox
 
 - [`IdentityIntegrationEventPublisher`](../Identity/Infrastructure/Outbox/IdentityIntegrationEventPublisher.cs) —
-  реализация `IIntegrationEventPublisher`, использующая текущий scoped-контекст и сериализатор.
-  Регистрируется с ключом `identity`; не вызывает сохранение или отправку.
+  реализация `IIntegrationEventPublisher`, использующая переданный контекст и сериализатор.
+  Регистрация с ключом `identity` использует контекст запроса. При смене пароля
+  сервис создаёт издателя с контекстом операции. Сам издатель только подготавливает запись.
 - [`OutboxMessageConfiguration`](../Identity/Infrastructure/Persistence/Configurations/OutboxMessageConfiguration.cs) —
   отображение общей технической модели на таблицу `identity.outbox_messages`.
 - [`IdentityDbContext.OutboxMessages`](../Identity/Infrastructure/Persistence/IdentityDbContext.cs) —
@@ -208,7 +209,7 @@ Lifetime проверяются unit-тестом
 |---|---|---|---|
 | [`ICurrentUser`](../Identity/Application/Abstractions/Authentication/ICurrentUser.cs) | [`CurrentUser`](../Identity/Infrastructure/Authentication/CurrentUser.cs) (`internal sealed`) | Scoped | читает `UserId`, `SessionId`, `Role`, `IsAuthenticated` из основной аутентифицированной `ClaimsIdentity` через `IHttpContextAccessor`; ровно один claim каждого типа; без БД, cookie, setter-ов и кеша |
 | [`IPermissionChecker`](../../../BuildingBlocks/Anonymizer.BuildingBlocks/Authorization/IPermissionChecker.cs) (контракт `BuildingBlocks.Authorization`) | [`PermissionChecker`](../Identity/Infrastructure/Authorization/PermissionChecker.cs) (`internal sealed`) | Scoped | проверяет полный доверенный контекст `ICurrentUser` и системные разрешения по `RolePermissions`; без БД, `HttpContext`, `UserManager` и кеша |
-| [IChangePasswordService](../Identity/Application/Features/ChangePassword/IChangePasswordService.cs) | [ChangePasswordService](../Identity/Infrastructure/Passwords/ChangePasswordService.cs) | Scoped | Смена пароля и отзыв активных сессий владельца |
+| [IChangePasswordService](../Identity/Application/Features/ChangePassword/IChangePasswordService.cs) | [ChangePasswordService](../Identity/Infrastructure/Passwords/ChangePasswordService.cs) | Scoped | Смена пароля, отзыв активных сессий и запись события в Outbox |
 | [`IPasswordVerifier`](../Identity/Application/Abstractions/Authentication/IPasswordVerifier.cs) | [`PasswordVerifier`](../Identity/Infrastructure/Passwords/PasswordVerifier.cs) (`internal sealed`) | Scoped | проверяет пароль по сохранённому хешу через `IPasswordHasher<User>`; для `null`/пустого хеша — фиктивная проверка с результатом `false`; не пишет в БД |
 | [`ISessionTokenService`](../Identity/Application/Abstractions/Authentication/ISessionTokenService.cs) | [`SessionTokenService`](../Identity/Infrastructure/Sessions/SessionTokenService.cs) (`internal sealed`) | Singleton | генерирует 32 случайных байта base64url и SHA-256 нижний hex; не зависит от scoped-состояния |
 | [`ISessionIssuer`](../Identity/Application/Abstractions/Authentication/ISessionIssuer.cs) | [`SessionIssuer`](../Identity/Infrastructure/Sessions/SessionIssuer.cs) (`internal sealed`) | Scoped | создаёт и атомарно сохраняет сессию в явной транзакции с `FOR SHARE` на строке пользователя, сравнением `SecurityStamp` и commit до возврата `Issued` |
@@ -250,7 +251,7 @@ Lifetime проверяются unit-тестом
 | [ChangePasswordCommandValidator](../Identity/Application/Features/ChangePassword/ChangePasswordCommandValidator.cs) | Правила входа для текущего пароля и создания для нового. |
 | [ChangePasswordCommandHandler](../Identity/Application/Features/ChangePassword/ChangePasswordCommandHandler.cs) | Делегирует проверенные поля сервису. |
 | [IChangePasswordService](../Identity/Application/Features/ChangePassword/IChangePasswordService.cs) | Контракт атомарной смены пароля владельца сессии. |
-| [ChangePasswordService](../Identity/Infrastructure/Passwords/ChangePasswordService.cs) | Реализация на время запроса. Под блокировкой вызывает `User.ChangePassword` и `Session.Revoke` с причиной `PasswordChanged`. |
+| [ChangePasswordService](../Identity/Infrastructure/Passwords/ChangePasswordService.cs) | Под блокировкой вызывает `User.ChangePassword` и `Session.Revoke`, затем публикует `PasswordChanged` в транзакции операции. |
 
 ## Управление сессиями
 

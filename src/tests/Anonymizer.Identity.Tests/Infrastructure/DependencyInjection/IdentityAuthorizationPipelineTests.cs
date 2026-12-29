@@ -15,6 +15,7 @@ using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Infrastructure.DependencyInjection;
 using Anonymizer.Identity.Tests.Application.Fakes;
+using Anonymizer.Infrastructure.DependencyInjection;
 
 using Microsoft.Extensions.DependencyInjection;
 
@@ -606,6 +607,7 @@ public sealed class IdentityAuthorizationPipelineTests
     {
         // Строгий контейнер проверяет граф всех конвейеров, включая AuthorizationDecorator и IPermissionChecker.
         var services = new ServiceCollection();
+        services.AddIntegrationEvents();
         services.AddIdentityModule(UnusedConnectionString);
         services.AddSingleton<TimeProvider>(new FakeTimeProvider(_now));
         configure(services);

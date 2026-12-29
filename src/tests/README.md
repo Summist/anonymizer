@@ -36,6 +36,8 @@
 [Проверки первой версии события смены пароля](Anonymizer.Integration.Tests/Identity/PasswordChangedTests.cs)
 и [регистрации событий модулей](Anonymizer.Integration.Tests/IntegrationEventRegistrationTests.cs)
 выполняются в памяти в составе быстрой проверки.
+[Публикация при смене пароля](Anonymizer.Integration.Tests/Identity/ChangePasswordTests.cs)
+проверяется на PostgreSQL, включая откат при блокировке таблицы исходящей очереди.
 Проверки на PostgreSQL требуют Docker; реальные получатели пока заменены
 синтетическими схемами.
 

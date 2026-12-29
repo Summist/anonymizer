@@ -8,6 +8,7 @@ using Anonymizer.Identity.Application.Features.Setup;
 using Anonymizer.Identity.Application.Users.Profiles;
 using Anonymizer.Identity.Infrastructure.DependencyInjection;
 using Anonymizer.Identity.Infrastructure.Persistence;
+using Anonymizer.Infrastructure.DependencyInjection;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -24,26 +25,38 @@ namespace Anonymizer.Integration.Tests.Identity;
 /// </summary>
 public abstract class IdentityDatabaseTestBase : IClassFixture<PostgresDatabaseFixture>, IAsyncLifetime, IAsyncDisposable
 {
-    /// <summary>Адрес первого администратора в тестовой базе.</summary>
+    /// <summary>
+    /// Адрес первого администратора в тестовой базе.
+    /// </summary>
     protected const string OwnerEmail = "owner@example.test";
 
-    /// <summary>Синтетический пароль первичной настройки.</summary>
+    /// <summary>
+    /// Синтетический пароль первичной настройки.
+    /// </summary>
     protected const string OwnerPassword = "owner-test-password";
 
-    /// <summary>Отдельный секрет для первичной настройки изолированной базы теста.</summary>
+    /// <summary>
+    /// Отдельный секрет для первичной настройки изолированной базы теста.
+    /// </summary>
     protected string SetupSecret { get; } = RandomNumberGenerator.GetHexString(64);
 
-    /// <summary>Максимальная длительность операции с базой.</summary>
+    /// <summary>
+    /// Максимальная длительность операции с базой.
+    /// </summary>
     protected static readonly TimeSpan OperationTimeout = TimeSpan.FromSeconds(45);
 
     private readonly PostgresDatabaseFixture _fixture;
     private readonly string _databaseName = $"identity_test_{Guid.NewGuid():N}";
     private readonly CancellationTokenSource _limit = new(OperationTimeout);
 
-    /// <summary>Зависимости проверяемого экземпляра модуля.</summary>
+    /// <summary>
+    /// Зависимости проверяемого экземпляра модуля.
+    /// </summary>
     protected ServiceProvider Services { get; }
 
-    /// <summary>Общий предел времени выполнения сценария.</summary>
+    /// <summary>
+    /// Общий предел времени выполнения сценария.
+    /// </summary>
     protected CancellationToken TestToken => _limit.Token;
 
     /// <summary>
@@ -62,6 +75,7 @@ public abstract class IdentityDatabaseTestBase : IClassFixture<PostgresDatabaseF
         services.AddSingleton<IConfiguration>(_ => new ConfigurationManager { ["Identity:SetupSecret"] = SetupSecret });
         services.AddIdentityModule(ConnectionString);
         configure?.Invoke(services);
+        services.AddIntegrationEvents();
         Services = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
     }
 
