@@ -60,18 +60,28 @@ internal sealed class RazorEmailTemplateRenderer<TModel> : IEmailTemplateRendere
     /// <exception cref="OperationCanceledException">Формирование отменено.</exception>
     public async Task<RenderedEmail> RenderAsync(TModel model, CancellationToken cancellationToken)
     {
-        // Учитываем отмену до создания страницы.
+        // Проверяем входные данные до создания страницы.
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(model);
+
+        // Сначала формируем содержимое конкретного письма без общего оформления.
         EmailPage<TModel> page = _createPage();
-        string body = await ExecuteAsync(page, model).ConfigureAwait(false);
+        string bodyHtml = await ExecuteAsync(page, model).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
 
-        // Только результат работы Razor уже экранирован и может быть вставлен в макет как разметка.
-        var layout = new EmailLayout { BodyContent = new HtmlString(body), Preview = page.Message };
-        string html = await ExecuteAsync(layout, page.Subject).ConfigureAwait(false);
+        // Вставляем в макет только готовую разметку страницы, чтобы не экранировать её повторно.
+        var layout = new EmailLayout
+        {
+            BodyContent = new HtmlString(bodyHtml),
+            Preview = page.Message
+        };
+
+        string htmlBody = await ExecuteAsync(layout, page.Subject).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        return new RenderedEmail(page.Subject, $"{page.TextBody}\n\n{EmailLayout.Footer}", html);
+
+        // В текстовой версии добавляем ту же подпись, которую выводит макет.
+        string textBody = $"{page.TextBody}\n\n{EmailLayout.Footer}";
+        return new RenderedEmail(page.Subject, textBody, htmlBody);
     }
 
     /// <summary>
@@ -83,13 +93,25 @@ internal sealed class RazorEmailTemplateRenderer<TModel> : IEmailTemplateRendere
     /// <returns>Разметка страницы с экранированными значениями.</returns>
     private static async Task<string> ExecuteAsync<T>(RazorPage<T> page, T model)
     {
-        // Изолируем состояние одновременных вызовов одного обработчика.
+        // У каждой страницы собственные буфер и данные модели.
         using var writer = new StringWriter(CultureInfo.InvariantCulture);
-        var data = new ViewDataDictionary<T>(_metadata, new ModelStateDictionary()) { Model = model };
-        page.ViewContext = new ViewContext { Writer = writer, ViewData = data };
-        page.ViewData = data;
+        var viewData = new ViewDataDictionary<T>(_metadata, new ModelStateDictionary())
+        {
+            Model = model
+        };
+
+        // Страница и контекст должны видеть одну и ту же модель.
+        page.ViewContext = new ViewContext
+        {
+            Writer = writer,
+            ViewData = viewData
+        };
+
+        page.ViewData = viewData;
         page.HtmlEncoder = _encoder;
+
         await page.ExecuteAsync().ConfigureAwait(false);
+
         return writer.ToString();
     }
 }
