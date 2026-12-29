@@ -182,6 +182,7 @@ flowchart LR
     BlockTests["BuildingBlocks.Tests"] --> Blocks
     Integration --> Identity
     Integration --> IdentityContracts["Identity.Contracts"]
+    Identity --> IdentityContracts
     IdentityContracts --> Blocks
     Identity --> Blocks
     Identity --> Infra
@@ -191,7 +192,8 @@ flowchart LR
 
 [Identity.Contracts](src/Modules/Identity/Contracts/Anonymizer.Identity.Contracts.csproj)
 содержит [событие смены пароля](src/Modules/Identity/docs/ARCHITECTURE.md#событие-смены-пароля).
-Его формат проверяется через сериализатор Outbox. Публикация пока не подключена.
+При подключении Identity модуль [регистрирует свой тип события](src/Infrastructure/README.md#регистрация-событий)
+для общего сериализатора Outbox. Публикация пока не подключена.
 
 [Web.Api](src/Hosts/Anonymizer.Web.Api/README.md) использует
 [общую инфраструктуру](src/Infrastructure/README.md) для подключения к PostgreSQL.

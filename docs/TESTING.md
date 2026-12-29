@@ -18,6 +18,7 @@
 
 | Уровень | Что покрывает | Где | Когда |
 |---|---|---|---|
+| Unit | [Регистрация событий модулей](../src/tests/Anonymizer.Integration.Tests/IntegrationEventRegistrationTests.cs) и общий сериализатор без БД | `src/tests/Anonymizer.Integration.Tests` | Каждое изменение |
 | Unit | [Контракт смены пароля](../src/Modules/Identity/docs/TESTING.md#исходящая-очередь), формат и восстановление события через сериализатор Outbox без БД | `src/tests/Anonymizer.Integration.Tests/Identity/PasswordChangedTests.cs` | Каждое изменение |
 | Unit | [Notifications](../src/Modules/Notifications/docs/TESTING.md), ограничения письма, повторы, формирование текста и HTML, данные отправителя, исходы отправки | `src/tests/Anonymizer.Notifications.Tests` | Каждое изменение |
 | Unit | Контракты `IPipeline`, два адаптера, `AuthorizationPolicy`/`AuthorizationPolicyResolver` и атрибуты, `AuthorizationDecorator`, `ValidationDecorator`, `PipelineError`, DI-расширения, порядок декораторов, `GuidExtensions.TryGetNonEmpty` | `src/tests/Anonymizer.BuildingBlocks.Tests` | Каждое изменение |

@@ -45,6 +45,7 @@ src/
 ├── Infrastructure/
 │   ├── README.md
 │   └── Anonymizer.Infrastructure/
+│       ├── DependencyInjection/         AddIntegrationEvents, AddIntegrationEvent<TEvent>
 │       ├── Postgres/                    AddPostgresInfrastructure
 │       ├── Outbox/                      OutboxMessage, JSON-сериализатор, диспетчер,
 │       │                                 IOutboxStore, OutboxProcessor, OutboxWorker, метрики, retry policy
@@ -116,7 +117,7 @@ src/
 │               │   └── Repositories/     UserRepository, UserProfileReader, SessionRepository
 │               ├── Setup/                InitialSetupService
 │               ├── Registration/         UserRegistrationService, UserAccountWriter, UserAccountWriteResult
-│               └── DependencyInjection/  IdentityServiceCollectionExtensions (AddIdentityModule, AddIdentityOutboxWorker)
+│               └── DependencyInjection/  AddIdentityModule, AddIdentityIntegrationEvents, AddIdentityOutboxWorker
 ├── Hosts/
 │   └── Anonymizer.Web.Api/               Program.cs, Endpoints/Health/, README.md
 ├── benchmarks/
@@ -291,6 +292,7 @@ Anonymization; локальные `ScanTextResult`, `ValidationFailed` и `Field
 | Общая исходящая доставка и повторные попытки | `src/Infrastructure/Anonymizer.Infrastructure/Outbox/` |
 | Транзакционная обработка входящих событий | `src/Infrastructure/Anonymizer.Infrastructure/Inbox/` |
 | Контракт смены пароля | [PasswordChanged](../src/Modules/Identity/Contracts/Events/PasswordChanged.cs) |
+| Регистрация событий издателя | [Общая инфраструктура](../src/Infrastructure/Anonymizer.Infrastructure/DependencyInjection/IntegrationEventServiceCollectionExtensions.cs), [Identity](../src/Modules/Identity/Identity/Infrastructure/DependencyInjection/IdentityIntegrationEventExtensions.cs) |
 | Модульная исходящая очередь Identity | `src/Modules/Identity/Identity/Infrastructure/Outbox/` |
 | Health-check и композиция Web.Api | `src/Hosts/Anonymizer.Web.Api/` |
 | Бенчмарки `PersonNameRules` | `src/benchmarks/Anonymizer.Identity.Benchmarks/` |

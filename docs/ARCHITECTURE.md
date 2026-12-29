@@ -386,7 +386,9 @@ HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CS
   - `Infrastructure/DependencyInjection`: `AddIdentityModule`.
   - [Anonymizer.Identity.Contracts](../src/Modules/Identity/Contracts/Anonymizer.Identity.Contracts.csproj)
     содержит [PasswordChanged](../src/Modules/Identity/Contracts/Events/PasswordChanged.cs)
-    и ссылается только на `BuildingBlocks`. Слой `Presentation` пока отсутствует.
+    и ссылается только на `BuildingBlocks`. Identity подключает проект контрактов
+    и [объявляет события](../src/Infrastructure/README.md#регистрация-событий)
+    при регистрации модуля. Слой `Presentation` пока отсутствует.
 
 ### Порты, адаптеры и результаты
 

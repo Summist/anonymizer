@@ -139,6 +139,10 @@
 
 ### Контракты событий
 
+- [`IdentityIntegrationEventExtensions`](../Identity/Infrastructure/DependencyInjection/IdentityIntegrationEventExtensions.cs)
+  объявляет соответствия типов и имён для [общего сериализатора](../../../Infrastructure/Anonymizer.Infrastructure/DependencyInjection/IntegrationEventServiceCollectionExtensions.cs).
+  Вызывается отдельно или из `AddIdentityModule`.
+
 - [`PasswordChanged`](../Contracts/Events/PasswordChanged.cs) — контракт
   `identity.password-changed.v1` с идентификаторами события и пользователя
   и временем смены пароля. [Проверки формата](../../../tests/Anonymizer.Integration.Tests/Identity/PasswordChangedTests.cs).

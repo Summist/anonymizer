@@ -41,12 +41,40 @@
 [`IIntegrationEventSerializer`](Anonymizer.Infrastructure/Outbox/IIntegrationEventSerializer.cs)
 определяет преобразование события в логическое имя и содержимое.
 [`JsonIntegrationEventSerializer`](Anonymizer.Infrastructure/Outbox/JsonIntegrationEventSerializer.cs)
-использует JSON и явно переданную карту соответствий, например
-`identity.email-verification-requested.v1` → конкретный тип события.
+использует JSON и карту соответствий, например
+`identity.password-changed.v1` → `PasswordChanged`.
 Имя CLR-типа и версия сборки не используются как идентификатор в хранилище.
-Карта копируется в неизменяемые словари; произвольные типы и неоднозначные
-соответствия отклоняются. Конкретные события и их регистрация появятся
-вместе с модулями-производителями и получателями.
+Карта копируется в неизменяемые словари. Произвольные типы и неоднозначные
+соответствия отклоняются.
+
+### Регистрация событий
+
+Хост подключает [общий сериализатор](Anonymizer.Infrastructure/DependencyInjection/IntegrationEventServiceCollectionExtensions.cs)
+один раз. Каждый модуль добавляет свои события. Пример для точки сборки
+с Identity приведён ниже. Рабочий хост ещё не подключает Identity.
+
+```csharp
+services.AddIntegrationEvents();
+services.AddIdentityModule(connectionString);
+```
+
+Для хоста, которому нужны только события Identity, вместо `AddIdentityModule`
+достаточно вызвать `AddIdentityIntegrationEvents()`. Оба пути ведут к
+[одному списку событий издателя](../Modules/Identity/Identity/Infrastructure/DependencyInjection/IdentityIntegrationEventExtensions.cs).
+Новую версию регистрируют в этом списке через `AddIntegrationEvent<TEvent>(name)`.
+
+При регистрации проверяются имя и однозначность пары. Повтор той же пары
+допустим. Занятое имя для другого типа или второе имя для одного типа
+приводят к ошибке до сборки контейнера. Регистр букв имеет значение.
+
+При первом запросе сериализатора контейнер собирает описания всех модулей
+и создаёт один экземпляр для всех областей. Порядок вызовов расширений
+до сборки контейнера не важен. Явно заданный ранее `IIntegrationEventSerializer`
+сохраняется. Регистрация типа сама по себе не публикует событие и не создаёт
+обработчик. [Тесты регистрации](../tests/Anonymizer.Integration.Tests/IntegrationEventRegistrationTests.cs)
+выполняются без базы данных.
+
+### Проверка данных
 
 Настройки `RespectRequiredConstructorParameters` и `RespectNullableAnnotations`
 включены. Сериализатор проверяет непустой идентификатор и заданное время

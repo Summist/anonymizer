@@ -56,11 +56,15 @@ public static class IdentityServiceCollectionExtensions
     /// <exception cref="ArgumentException">
     /// <paramref name="connectionString"/> равен <see langword="null"/>, пустой строке или состоит из пробелов.
     /// </exception>
+    /// <exception cref="InvalidOperationException">Имя или тип события Identity уже заняты другой регистрацией.</exception>
     public static IServiceCollection AddIdentityModule(this IServiceCollection services, string connectionString)
     {
         // Проверяем входные зависимости до регистрации, чтобы ошибка конфигурации была явной.
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+
+        // Регистрируем контракты модуля до подключения его хранилища.
+        services.AddIdentityIntegrationEvents();
 
         // Фабрика создаёт независимые контексты операций, а обычный контекст остаётся scoped для Identity и репозиториев.
         services.AddDbContextFactory<IdentityDbContext>(options =>

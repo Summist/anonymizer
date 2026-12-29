@@ -40,6 +40,10 @@
 
 ## Транзакционная исходящая очередь
 
+`AddIdentityModule` объявляет [события Identity](Identity/Infrastructure/DependencyInjection/IdentityIntegrationEventExtensions.cs).
+Хост подключает общий сериализатор через `AddIntegrationEvents()`.
+[Пример подключения](../../Infrastructure/README.md#регистрация-событий).
+
 Модуль владеет таблицей `identity.outbox_messages`. Издатель событий
 добавляет сообщение в scoped-контекст текущей операции, не вызывая
 `SaveChangesAsync`. Бизнес-изменения и сообщение сохраняются атомарно.

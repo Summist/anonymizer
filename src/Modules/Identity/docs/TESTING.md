@@ -330,6 +330,11 @@ Identity-эндпоинты (их нет) и не описаны здесь по
 
 ## Исходящая очередь
 
+[`IntegrationEventRegistrationTests`](../../../tests/Anonymizer.Integration.Tests/IntegrationEventRegistrationTests.cs)
+проверяет подключение Identity целиком и отдельно, разрешение издателя,
+общий сериализатор для нескольких модулей, порядок и повтор регистрации,
+конфликты имён и типов, отклонение неверных имён. Проверки работают без БД.
+
 [`PasswordChangedTests`](../../../tests/Anonymizer.Integration.Tests/Identity/PasswordChangedTests.cs)
 проверяет имя и состав первой версии события, обратное преобразование
 через `JsonIntegrationEventSerializer`, обязательные поля, пустые идентификаторы,

@@ -12,6 +12,7 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\Contracts\Anonymizer.Identity.Contracts.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\Anonymizer.BuildingBlocks\Anonymizer.BuildingBlocks.csproj" />
     <ProjectReference Include="..\..\..\Infrastructure\Anonymizer.Infrastructure\Anonymizer.Infrastructure.csproj" />
   </ItemGroup>

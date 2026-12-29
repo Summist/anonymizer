@@ -17,11 +17,14 @@
 
 В [Anonymizer.Identity.Contracts](../src/Modules/Identity/Contracts/Anonymizer.Identity.Contracts.csproj)
 определено [событие смены пароля](../src/Modules/Identity/docs/ARCHITECTURE.md#событие-смены-пароля)
-`identity.password-changed.v1`. Реестр для этого события задан только в тестах.
-Публикация в транзакции смены пароля, обработчики событий,
+`identity.password-changed.v1`. Модуль объявляет его при вызове `AddIdentityModule`
+или `AddIdentityIntegrationEvents`. [Общий сериализатор](../src/Infrastructure/README.md#регистрация-событий)
+собирает регистрации модулей через DI. Подключение в рабочем хосте,
+публикация в транзакции смены пароля, обработчики событий,
 сохранение, SMTP и SignalR пока не подключены. [План обработки очереди](../src/Modules/Notifications/docs/ARCHITECTURE.md#план-обработки-очереди)
 описан отдельно. Быстрая проверка прошла без ошибок и предупреждений.
-Выполнены 1 279 тестов, включая 42 проверки Notifications и 10 проверок контракта.
+Выполнены 1 285 тестов, включая 42 проверки Notifications, 10 проверок
+контракта и 6 проверок регистрации событий.
 
 **T-0016. Docker-инфраструктура локальной разработки.**
 Добавлены Dockerfile Web.Api с многоэтапной сборкой и запуском не от root,
