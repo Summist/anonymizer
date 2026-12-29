@@ -4,7 +4,7 @@
 > и [Identity](../src/Modules/Identity/README.md). Общий конвейер
 > авторизации и валидации подключён к Identity и `Anonymization.ScanText`;
 > для `ScanText` нужны зарегистрированные детекторы и `IPermissionChecker`.
-> В [Notifications](../src/Modules/Notifications/README.md) есть домен письма и прикладные интерфейсы.
+> В [Notifications](../src/Modules/Notifications/README.md) есть домен письма, прикладные интерфейсы и шаблоны Razor.
 > Доступ к ресурсам описан в
 > [AUTHORIZATION.md](AUTHORIZATION.md). Каноническое описание архитектуры —
 > [ARCHITECTURE.md](ARCHITECTURE.md), ключевые решения —
@@ -63,11 +63,15 @@ src/
 │   │   ├── README.md
 │   │   ├── docs/                         Архитектура, сценарии, модель, карта классов, тесты
 │   │   └── Notifications/                Anonymizer.Notifications.csproj
-│   │       ├── Application/Abstractions/
-│   │       │   ├── Delivery/             IEmailSender, EmailSendResult, EmailDeliveryRequest
-│   │       │   ├── Persistence/          IEmailMessageRepository, INotificationsUnitOfWork
-│   │       │   └── Templates/            IEmailTemplateRenderer<TModel>, RenderedEmail
-│   │       └── Domain/                   Emails/ (EmailMessage, EmailMessageStatus), Errors/ (NotificationErrorCodes)
+│   │       ├── Application/
+│   │       │   ├── Abstractions/Emails/  IEmailSender, IEmailTemplateRenderer<TModel> и связанные типы
+│   │       │   ├── Abstractions/Persistence/ IEmailMessageRepository, INotificationsUnitOfWork
+│   │       │   └── Features/             Модели EmailConfirmation, PasswordChanged, PasswordReset
+│   │       ├── Domain/                   Emails/ (EmailMessage, EmailMessageStatus), Errors/ (NotificationErrorCodes)
+│   │       └── Infrastructure/
+│   │           ├── DependencyInjection/  Регистрация шаблонов
+│   │           ├── Emails/Rendering/      EmailPage<TModel>, RazorEmailTemplateRenderer<TModel>
+│   │           └── Emails/Templates/      Identity/ (три письма), Shared/ (общий макет)
 │   └── Identity/
 │       ├── README.md
 │       ├── docs/                         ARCHITECTURE.md, USE-CASES.md, AUTHENTICATION.md,
@@ -133,7 +137,7 @@ src/
     │                                     Users/Profiles},
     │                                     Infrastructure/{Authentication, Authorization,
     │                                     DependencyInjection, Passwords, Sessions}
-    ├── Anonymizer.Notifications.Tests/   Domain/EmailMessageTests, Application/{Delivery, Templates}
+    ├── Anonymizer.Notifications.Tests/   Domain/EmailMessageTests, Application/Emails, Infrastructure/Emails
     └── Anonymizer.Integration.Tests/     PostgresDatabaseFixture, Web.Api, Identity/
                                           (включая IdentityOutboxTests, IdentityOutboxProcessorTests,
                                           IdentityOutboxInboxTests), OutboxMessageTests, OutboxRetryPolicyTests,

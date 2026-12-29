@@ -1,4 +1,4 @@
-namespace Anonymizer.Notifications.Application.Emails.Templates;
+namespace Anonymizer.Notifications.Application.Features.PasswordChanged;
 
 /// <summary>
 /// Данные для уведомления о смене пароля.

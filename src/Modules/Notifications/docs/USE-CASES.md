@@ -11,6 +11,8 @@ services.AddNotificationEmailTemplates(
     new Uri("https://example.test/reset"));
 ```
 
+Модель смены пароля объявлена в `Application.Features.PasswordChanged`,
+интерфейс рендерера и результат — в `Application.Abstractions.Emails`.
 Для уведомления о смене пароля запросите у контейнера
 `IEmailTemplateRenderer<PasswordChangedEmailModel>`. Следующий фрагмент
 показывает передачу обеих версий в домен.

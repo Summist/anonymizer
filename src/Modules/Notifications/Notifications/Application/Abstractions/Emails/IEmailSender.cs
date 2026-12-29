@@ -1,6 +1,6 @@
 using Anonymizer.BuildingBlocks.Results;
 
-namespace Anonymizer.Notifications.Application.Abstractions.Delivery;
+namespace Anonymizer.Notifications.Application.Abstractions.Emails;
 
 /// <summary>
 /// Выполняет одну попытку передачи письма почтовому серверу.

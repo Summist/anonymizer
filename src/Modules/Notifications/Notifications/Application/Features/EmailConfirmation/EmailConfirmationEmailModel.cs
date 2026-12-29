@@ -1,12 +1,12 @@
-namespace Anonymizer.Notifications.Application.Emails.Templates;
+namespace Anonymizer.Notifications.Application.Features.EmailConfirmation;
 
 /// <summary>
-/// Данные для сброса пароля.
+/// Данные для подтверждения электронной почты.
 /// </summary>
 /// <param name="FirstName">Имя для приветствия.</param>
 /// <param name="Token">Одноразовое значение для ссылки без предварительного кодирования.</param>
 /// <param name="ExpiresAtUtc">Срок действия ссылки.</param>
-public sealed record PasswordResetEmailModel(string FirstName, string Token, DateTimeOffset ExpiresAtUtc)
+public sealed record EmailConfirmationEmailModel(string FirstName, string Token, DateTimeOffset ExpiresAtUtc)
 {
     /// <summary>
     /// Возвращает название модели без данных получателя.
@@ -15,6 +15,6 @@ public sealed record PasswordResetEmailModel(string FirstName, string Token, Dat
     public override string ToString()
     {
         // Скрываем данные письма при случайном выводе модели.
-        return nameof(PasswordResetEmailModel);
+        return nameof(EmailConfirmationEmailModel);
     }
 }

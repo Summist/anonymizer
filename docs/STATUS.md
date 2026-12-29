@@ -3,19 +3,23 @@
 **Обновлено:** 2026-12-29
 **Ветка:** `feat/T-0017-notifications` от `main`.
 
-**T-0017. Домен письма и прикладные интерфейсы уведомлений.**
+**T-0017. Домен письма, прикладные интерфейсы и шаблоны Razor.**
 В [Notifications](../src/Modules/Notifications/README.md) реализованы создание
 письма одному адресату, учёт попыток, проверка срока повтора и завершение
 отправки. В слое `Application` объявлены [интерфейсы сохранения](../src/Modules/Notifications/docs/ARCHITECTURE.md#сохранение-письма)
 `IEmailMessageRepository` и `INotificationsUnitOfWork`, а также
 [интерфейсы формирования и отправки](../src/Modules/Notifications/docs/ARCHITECTURE.md#формирование-и-отправка)
-`IEmailTemplateRenderer<TModel>` и `IEmailSender`. Реализаций пока нет.
+`IEmailTemplateRenderer<TModel>` и `IEmailSender`. Модели писем сгруппированы
+по сценариям в `Application/Features`, почтовые интерфейсы — в `Application/Abstractions/Emails`.
+[Шаблоны Razor](../src/Modules/Notifications/docs/ARCHITECTURE.md#шаблоны-razor)
+формируют текст и HTML для смены пароля, подтверждения почты и сброса пароля.
+У каждого письма своя страница и парный файл с текстом. Макет общий.
 
 Отдельный проект контрактов уведомлений убран. По плану Notifications будет
 формировать письма по событиям модулей-издателей. Обработчики событий,
-шаблоны, SMTP и SignalR пока не подключены. [План обработки очереди](../src/Modules/Notifications/docs/ARCHITECTURE.md#план-обработки-очереди)
+сохранение, SMTP и SignalR пока не подключены. [План обработки очереди](../src/Modules/Notifications/docs/ARCHITECTURE.md#план-обработки-очереди)
 описан отдельно. Быстрая проверка прошла без ошибок и предупреждений.
-Выполнены 1 253 теста, включая 21 проверку домена писем и 5 прикладных проверок.
+Выполнены 1 269 тестов, включая 42 проверки Notifications.
 
 **T-0016. Docker-инфраструктура локальной разработки.**
 Добавлены Dockerfile Web.Api с многоэтапной сборкой и запуском не от root,

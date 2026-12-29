@@ -1,8 +1,8 @@
-using Anonymizer.Notifications.Application.Abstractions.Delivery;
+using Anonymizer.Notifications.Application.Abstractions.Emails;
 
 using Xunit;
 
-namespace Anonymizer.Notifications.Tests.Application.Delivery;
+namespace Anonymizer.Notifications.Tests.Application.Emails;
 
 /// <summary>
 /// Проверяет данные, передаваемые отправителю для одной попытки.

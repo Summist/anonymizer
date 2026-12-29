@@ -7,7 +7,7 @@
 фабрика и методы сущности отвечают за её допустимые состояния. Ожидаемые
 отказы возвращаются через `Result<EmailMessage, OperationError>` из
 `BuildingBlocks`. Это единственная проектная зависимость модуля. Для сборки
-шаблона проект использует `Microsoft.NET.Sdk.Razor` и общую платформу
+шаблонов проект использует `Microsoft.NET.Sdk.Razor` и общую платформу
 `Microsoft.AspNetCore.App`. Она потребуется и в среде запуска будущего обработчика.
 
 Проверка адреса через `MailAddress.TryCreate` разбирает строку локально.
@@ -30,22 +30,30 @@ Notifications будет получать события через контра
 
 [Регистрация](../Notifications/Infrastructure/DependencyInjection/NotificationEmailServiceCollectionExtensions.cs)
 связывает три типа моделей с реализациями `IEmailTemplateRenderer<TModel>`.
-[Содержание писем](../Notifications/Infrastructure/Emails/Templates/AccountEmailTemplates.cs)
-определяет тему, приветствие, сообщение, дату, рекомендацию и при необходимости
-кнопку. Время отображается в UTC. Тексты и ссылки вычисляются один раз
-для обеих версий.
+Модели находятся в [Application/Features](../Notifications/Application/Features)
+по папкам сценариев. Прикладные интерфейсы сгруппированы по каналу
+в [Abstractions/Emails](../Notifications/Application/Abstractions/Emails).
+Группа [Templates/Identity](../Notifications/Infrastructure/Emails/Templates/Identity/) принадлежит Notifications.
+Зависимость от проекта Identity для формирования письма не нужна.
 
-Обычный текст формирует [AccountEmailContent.ToPlainText](../Notifications/Infrastructure/Emails/Templates/AccountEmailContent.cs).
-Разметку формирует [AccountEmail.cshtml](../Notifications/Infrastructure/Emails/Templates/AccountEmail.cshtml).
-Макет содержит встроенные стили и не загружает внешние ресурсы.
-Razor экранирует значения модели. Пользовательская разметка не принимается.
+У каждого письма есть страница `.cshtml` и её базовый класс в парном
+файле `.cshtml.cs`. Например, [разметка сброса пароля](../Notifications/Infrastructure/Emails/Templates/Identity/PasswordReset.cshtml)
+использует те же фразы и адрес действия, что и [текстовая версия](../Notifications/Infrastructure/Emails/Templates/Identity/PasswordReset.cshtml.cs).
+[EmailPage<TModel>](../Notifications/Infrastructure/Emails/Rendering/EmailPage%601.cs) проверяет имя и
+одноразовое значение, формирует ссылку и выводит время в UTC.
 
-[Рендерер](../Notifications/Infrastructure/Emails/Templates/RazorEmailTemplateRenderer%601.cs)
-создаёт отдельную страницу, словарь модели и буфер на каждый вызов. Для работы
-не нужны веб-сервер, текущий HTTP-запрос или каталог шаблонов на диске.
-Обработчики тегов MVC отключены в макете. Ссылка на тип сгенерированной
-страницы находится в псевдониме `AccountEmailPage`. При переименовании
-макета или смене его пути нужно проверить этот псевдоним и пересобрать проект.
+[Рендерер](../Notifications/Infrastructure/Emails/Rendering/RazorEmailTemplateRenderer%601.cs)
+создаёт страницу для одного вызова, выполняет её и передаёт полученную
+разметку в [общий макет](../Notifications/Infrastructure/Emails/Templates/Shared/_Layout.cshtml)
+через `BodyContent`. Только результат выполнения страницы передаётся как
+готовая разметка. Razor экранирует подставленные значения. Макет выводит
+тему, предварительный просмотр и результат `RenderBody()`. Одна подпись
+используется в обеих версиях.
+
+Шаблоны компилируются при сборке. Обработчики тегов MVC отключены.
+Для формирования письма не нужны веб-сервер, текущий HTTP-запрос или
+файлы на диске. При переносе страниц нужно обновить псевдонимы типов
+в регистрации, при переносе макета — в рендерере.
 
 **Одноразовые ссылки.** Хост должен передавать доверенные адреса действий из
 конфигурации. На этапе регистрации проверяются абсолютный адрес HTTPS,
@@ -60,20 +68,20 @@ Razor экранирует значения модели. Пользовател
 
 ## Формирование и отправка
 
-В `Application/Abstractions` объявлены два отдельных интерфейса. Ниже описано,
+В `Application/Abstractions/Emails` объявлены два отдельных интерфейса. Ниже описано,
 как будущие обработчики будут их использовать.
 
-1. [`IEmailTemplateRenderer<TModel>`](../Notifications/Application/Abstractions/Templates/IEmailTemplateRenderer%601.cs)
+1. [`IEmailTemplateRenderer<TModel>`](../Notifications/Application/Abstractions/Emails/IEmailTemplateRenderer%601.cs)
    принимает типизированную модель и токен отмены. Метод `RenderAsync` возвращает
-   [RenderedEmail](../Notifications/Application/Abstractions/Templates/IEmailTemplateRenderer%601.cs)
+   [RenderedEmail](../Notifications/Application/Abstractions/Emails/IEmailTemplateRenderer%601.cs)
    с темой, обычным текстом и HTML. Адрес определяет вызывающий сценарий.
 2. Сценарий передаёт адрес, тему, текст, время создания и разметку в `EmailMessage.Create`.
    Домен проверяет данные до постановки письма в очередь.
 3. Когда наступает срок отправки, обработчик очереди формирует
-   [EmailDeliveryRequest](../Notifications/Application/Abstractions/Delivery/IEmailSender.cs)
+   [EmailDeliveryRequest](../Notifications/Application/Abstractions/Emails/IEmailSender.cs)
    из идентификатора письма, адреса, темы и двух версий. Повтор использует тот же
    идентификатор и уже сохранённое содержимое.
-4. [IEmailSender.SendAsync](../Notifications/Application/Abstractions/Delivery/IEmailSender.cs)
+4. [IEmailSender.SendAsync](../Notifications/Application/Abstractions/Emails/IEmailSender.cs)
    выполняет одну попытку с ограничением времени и поддержкой отмены.
    Отправитель получает только данные письма. Управление состоянием
    `EmailMessage` остаётся у обработчика очереди.

@@ -1,8 +1,8 @@
-using Anonymizer.Notifications.Application.Abstractions.Templates;
+using Anonymizer.Notifications.Application.Abstractions.Emails;
 
 using Xunit;
 
-namespace Anonymizer.Notifications.Tests.Application.Templates;
+namespace Anonymizer.Notifications.Tests.Application.Emails;
 
 /// <summary>
 /// Проверяет результат формирования письма по шаблону.

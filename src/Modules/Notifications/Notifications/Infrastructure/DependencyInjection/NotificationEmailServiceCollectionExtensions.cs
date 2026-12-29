@@ -1,8 +1,14 @@
-using Anonymizer.Notifications.Application.Abstractions.Templates;
-using Anonymizer.Notifications.Application.Emails.Templates;
-using Anonymizer.Notifications.Infrastructure.Emails.Templates;
+using Anonymizer.Notifications.Application.Abstractions.Emails;
+using Anonymizer.Notifications.Application.Features.EmailConfirmation;
+using Anonymizer.Notifications.Application.Features.PasswordChanged;
+using Anonymizer.Notifications.Application.Features.PasswordReset;
+using Anonymizer.Notifications.Infrastructure.Emails.Rendering;
 
 using Microsoft.Extensions.DependencyInjection;
+
+using EmailConfirmationPage = Anonymizer.Notifications.Infrastructure.Emails.Templates.Identity.Infrastructure_Emails_Templates_Identity_EmailConfirmation;
+using PasswordChangedPage = Anonymizer.Notifications.Infrastructure.Emails.Templates.Identity.Infrastructure_Emails_Templates_Identity_PasswordChanged;
+using PasswordResetPage = Anonymizer.Notifications.Infrastructure.Emails.Templates.Identity.Infrastructure_Emails_Templates_Identity_PasswordReset;
 
 namespace Anonymizer.Notifications.Infrastructure.DependencyInjection;
 
@@ -30,13 +36,13 @@ public static class NotificationEmailServiceCollectionExtensions
 
         // Долгоживущие службы хранят только неизменяемые настройки и способ формирования письма.
         services.AddSingleton<IEmailTemplateRenderer<PasswordChangedEmailModel>>(
-            new RazorEmailTemplateRenderer<PasswordChangedEmailModel>(AccountEmailTemplates.PasswordChanged));
+            new RazorEmailTemplateRenderer<PasswordChangedEmailModel>(static () => new PasswordChangedPage()));
         services.AddSingleton<IEmailTemplateRenderer<EmailConfirmationEmailModel>>(
             new RazorEmailTemplateRenderer<EmailConfirmationEmailModel>(
-                model => AccountEmailTemplates.ConfirmEmail(model, confirmationEndpoint)));
+                () => new EmailConfirmationPage { ActionEndpoint = confirmationEndpoint }));
         services.AddSingleton<IEmailTemplateRenderer<PasswordResetEmailModel>>(
             new RazorEmailTemplateRenderer<PasswordResetEmailModel>(
-                model => AccountEmailTemplates.ResetPassword(model, passwordResetEndpoint)));
+                () => new PasswordResetPage { ActionEndpoint = passwordResetEndpoint }));
         return services;
     }
 

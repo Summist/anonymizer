@@ -1,8 +1,9 @@
 using System.Net;
 
-using Anonymizer.Notifications.Application.Abstractions.Delivery;
-using Anonymizer.Notifications.Application.Abstractions.Templates;
-using Anonymizer.Notifications.Application.Emails.Templates;
+using Anonymizer.Notifications.Application.Abstractions.Emails;
+using Anonymizer.Notifications.Application.Features.EmailConfirmation;
+using Anonymizer.Notifications.Application.Features.PasswordChanged;
+using Anonymizer.Notifications.Application.Features.PasswordReset;
 using Anonymizer.Notifications.Domain.Emails;
 using Anonymizer.Notifications.Infrastructure.DependencyInjection;
 
@@ -21,6 +22,41 @@ public sealed class EmailTemplateTests
     private static readonly Uri _reset = new Uri("https://example.test/reset");
     private static readonly DateTimeOffset _time = new DateTimeOffset(2026, 12, 29, 15, 5, 0, TimeSpan.FromHours(3));
     private const string SampleToken = "sample+value&next=/demo?#";
+
+    /// <summary>
+    /// Каждое письмо получает один общий макет и одинаковые сведения в обеих версиях.
+    /// </summary>
+    [Fact]
+    public async Task RenderAsync_AllTemplates_UseOneLayoutAndMatchingText()
+    {
+        // Используем разные имена, чтобы заметить подмену содержимого между шаблонами.
+        using ServiceProvider provider = CreateProvider();
+        RenderedEmail[] emails =
+        [
+            await RenderAsync(provider, new PasswordChangedEmailModel("Первый", _time)),
+            await RenderAsync(provider, new EmailConfirmationEmailModel("Второй", SampleToken, _time)),
+            await RenderAsync(provider, new PasswordResetEmailModel("Третий", SampleToken, _time))
+        ];
+
+        foreach (RenderedEmail email in emails)
+        {
+            // Повторное применение макета дублировало бы заголовок и подпись.
+            const string footer = "Это автоматическое письмо от сервиса «Анонимизатор». Отвечать на него не нужно.";
+            Assert.NotNull(email.HtmlBody);
+            string html = WebUtility.HtmlDecode(email.HtmlBody);
+            string[] lines = html.Split('\n');
+            Assert.Single(lines, line => line.Contains("<!doctype html>", StringComparison.Ordinal));
+            Assert.Contains($"<title>{email.Subject}</title>", html, StringComparison.Ordinal);
+            Assert.Single(lines, line => line.Contains(footer, StringComparison.Ordinal));
+            Assert.EndsWith(footer, email.TextBody, StringComparison.Ordinal);
+
+            // Полный адрес из текста находится в атрибуте ссылки, остальные строки видны в письме.
+            foreach (string line in email.TextBody.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            {
+                Assert.Contains(line, html, StringComparison.Ordinal);
+            }
+        }
+    }
 
     /// <summary>
     /// Уведомление о смене пароля содержит время события и безопасно выводит имя.

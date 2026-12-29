@@ -1,4 +1,4 @@
-namespace Anonymizer.Notifications.Application.Abstractions.Templates;
+namespace Anonymizer.Notifications.Application.Abstractions.Emails;
 
 /// <summary>
 /// Формирует тему и текст письма по типизированной модели шаблона.
