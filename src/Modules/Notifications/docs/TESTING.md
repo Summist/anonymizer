@@ -31,6 +31,12 @@ dotnet test src/tests/Anonymizer.Notifications.Tests/Anonymizer.Notifications.Te
 проверяют получение адреса, подготовку модели, порядок добавления и сохранения,
 пропуск, отказ домена, сбой записи и отмену. Внешние службы для них не нужны.
 
+[Тесты транспорта](../../../tests/Anonymizer.Notifications.Tests/Infrastructure/Emails/SmtpEmailSenderTests.cs)
+проверяют ограничения настроек, ответы 450 и 550, таймаут и отмену.
+[Интеграционный тест Mailpit](../../../tests/Anonymizer.Integration.Tests/Notifications/SmtpEmailSenderTests.cs)
+запускает отдельный контейнер, передаёт письмо через SMTP и сверяет адреса,
+идентификатор, тему, текст и HTML через интерфейс чтения Mailpit.
+
 ## Проверки на PostgreSQL
 
 Для интеграционных тестов нужен Docker с образом `postgres:18`.

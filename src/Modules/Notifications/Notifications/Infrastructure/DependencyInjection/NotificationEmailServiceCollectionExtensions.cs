@@ -3,6 +3,7 @@ using Anonymizer.Notifications.Application.Features.EmailConfirmation;
 using Anonymizer.Notifications.Application.Features.PasswordChanged;
 using Anonymizer.Notifications.Application.Features.PasswordReset;
 using Anonymizer.Notifications.Infrastructure.Emails.Rendering;
+using Anonymizer.Notifications.Infrastructure.Emails.Smtp;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -18,6 +19,25 @@ namespace Anonymizer.Notifications.Infrastructure.DependencyInjection;
 /// </summary>
 public static class NotificationEmailServiceCollectionExtensions
 {
+    /// <summary>
+    /// Проверяет подключение по настройкам и регистрирует отправителя без сетевого обращения.
+    /// </summary>
+    /// <param name="services">Службы приложения.</param>
+    /// <param name="options">Настройки транспорта.</param>
+    /// <param name="isDevelopment">Признак среды разработки из хоста.</param>
+    /// <returns>Исходная коллекция служб.</returns>
+    /// <exception cref="ArgumentNullException">Не переданы службы или настройки.</exception>
+    /// <exception cref="ArgumentException">Настройки не прошли проверку.</exception>
+    public static IServiceCollection AddSmtpEmailSender(this IServiceCollection services, SmtpOptions options, bool isDevelopment)
+    {
+        // Сетевой клиент создаётся независимо для каждой попытки.
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(options);
+        options.Validate(isDevelopment);
+        services.AddSingleton<IEmailSender>(new SmtpEmailSender(options));
+        return services;
+    }
+
     /// <summary>
     /// Подключает три типизированных шаблона писем о безопасности учётной записи.
     /// </summary>

@@ -6,6 +6,16 @@ namespace Anonymizer.Notifications.Domain.Errors;
 public static class NotificationErrorCodes
 {
     /// <summary>
+    /// Передачу можно повторить позже.
+    /// </summary>
+    public const string DeliveryUnavailable = "notifications.delivery_unavailable";
+
+    /// <summary>
+    /// Сервер окончательно отклонил письмо.
+    /// </summary>
+    public const string DeliveryRejected = "notifications.delivery_rejected";
+
+    /// <summary>
     /// Не указан один допустимый адрес.
     /// </summary>
     public const string InvalidRecipient = "notifications.invalid_recipient";

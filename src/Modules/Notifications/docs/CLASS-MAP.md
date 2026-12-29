@@ -2,6 +2,7 @@
 
 | Тип | Назначение |
 |---|---|
+| [SmtpEmailSender](../Notifications/Infrastructure/Emails/Smtp/SmtpEmailSender.cs) и [SmtpOptions](../Notifications/Infrastructure/Emails/Smtp/SmtpOptions.cs) | Подключение, безопасные настройки, обе версии письма и результат одной попытки. |
 | [EmailMessage](../Notifications/Domain/Emails/EmailMessage.cs) | Создание, проверки содержимого, регистрация успеха и отказа. Закрытый метод `RecordAttempt` проверяет сроки до изменения состояния. |
 | [EmailMessageStatus](../Notifications/Domain/Emails/EmailMessageStatus.cs) | Ожидание, приём сервером или окончательный отказ. |
 | [NotificationErrorCodes](../Notifications/Domain/Errors/NotificationErrorCodes.cs) | Стабильные коды отказов при создании письма и нарушении правил перехода. |
