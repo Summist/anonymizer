@@ -1,0 +1,101 @@
+using Anonymizer.BuildingBlocks.Results;
+using Anonymizer.BuildingBlocks.Timing;
+using Anonymizer.Notifications.Application.Abstractions.Emails;
+using Anonymizer.Notifications.Application.Abstractions.Persistence;
+using Anonymizer.Notifications.Domain.Emails;
+
+namespace Anonymizer.Notifications.Application.Features.EmailDelivery;
+
+/// <summary>
+/// Передаёт одно доступное письмо и учитывает результат попытки.
+/// </summary>
+/// <param name="store">Очередь с краткосрочной арендой писем.</param>
+/// <param name="sender">Отправитель одной попытки.</param>
+/// <param name="clock">Источник времени для контроля аренды.</param>
+internal sealed class EmailDeliveryProcessor(IEmailDeliveryStore store, IEmailSender sender, TimeProvider clock)
+{
+    private const int MaxAttempts = 5;
+
+    /// <summary>
+    /// Получает одно письмо и выполняет сетевую операцию вне транзакции.
+    /// </summary>
+    /// <param name="cancellationToken">Остановка обработчика.</param>
+    /// <returns>Признак наличия работы в очереди.</returns>
+    /// <exception cref="OperationCanceledException">Обработка отменена.</exception>
+    /// <exception cref="InvalidOperationException">Утрачено право записи результата.</exception>
+    public async Task<bool> ProcessNextAsync(CancellationToken cancellationToken)
+    {
+        // Завершаем пачку при отсутствии доступных записей.
+        EmailDeliveryLease? lease = await store.TryAcquireAsync(cancellationToken).ConfigureAwait(false);
+        if (lease is null)
+        {
+            return false;
+        }
+
+        // Резервируем последние пять секунд аренды для записи результата.
+        TimeSpan remaining = lease.ExpiresAtUtc - clock.GetUtcNow() - TimeSpan.FromSeconds(5);
+        if (remaining <= TimeSpan.Zero)
+        {
+            throw new InvalidOperationException("Недостаточно времени для отправки до окончания аренды.");
+        }
+
+        using var deadline = new CancellationTokenSource(remaining, clock);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, cancellationToken);
+        EmailSendResult result;
+        try
+        {
+            result = await sender.SendAsync(lease.Request, linked.Token).ConfigureAwait(false);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Ограничиваем число технических сбоев и сообщаем о проблеме владельцу цикла.
+            await CompleteAsync(lease, RetryOrFail, cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+
+        // Сбой сохранения после приёма сервером не превращаем во второй результат попытки.
+        Func<EmailMessage, DateTimeOffset, Result<EmailMessage, OperationError>> transition = result switch
+        {
+            EmailSendResult.Sent => static (mail, now) => mail.MarkAsSent(now),
+            EmailSendResult.TransientFailure => RetryOrFail,
+            EmailSendResult.PermanentFailure => static (mail, now) => mail.RegisterFailure(now, null)
+        };
+        await CompleteAsync(lease, transition, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>
+    /// Записывает результат, если письмо всё ещё принадлежит текущему обработчику.
+    /// </summary>
+    /// <param name="lease">Данные захвата.</param>
+    /// <param name="transition">Переход состояния письма.</param>
+    /// <param name="cancellationToken">Отмена сохранения.</param>
+    /// <returns>Задача фиксации результата.</returns>
+    /// <exception cref="InvalidOperationException">Аренда истекла или передана другому обработчику.</exception>
+    private async Task CompleteAsync(EmailDeliveryLease lease,
+        Func<EmailMessage, DateTimeOffset, Result<EmailMessage, OperationError>> transition,
+        CancellationToken cancellationToken)
+    {
+        // Потеря аренды после передачи требует внимания, поскольку возможна повторная отправка.
+        if (!await store.TryCompleteAsync(lease, transition, cancellationToken).ConfigureAwait(false))
+        {
+            throw new InvalidOperationException("Аренда письма утрачена до сохранения результата.");
+        }
+    }
+
+    /// <summary>
+    /// Назначает следующий срок или завершает письмо при исчерпании попыток.
+    /// </summary>
+    /// <param name="mail">Письмо под блокировкой.</param>
+    /// <param name="now">Момент учёта отказа.</param>
+    /// <returns>Изменённое письмо или причина отказа домена.</returns>
+    private static Result<EmailMessage, OperationError> RetryOrFail(EmailMessage mail, DateTimeOffset now)
+    {
+        // Счётчик включает только ранее сохранённые результаты.
+        int attempt = mail.AttemptCount + 1;
+        DateTimeOffset? next = attempt >= MaxAttempts
+            ? null
+            : now + RetryDelay.GetDelay(attempt, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(8));
+        return mail.RegisterFailure(now, next);
+    }
+}

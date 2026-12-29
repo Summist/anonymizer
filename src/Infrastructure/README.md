@@ -99,7 +99,7 @@ services.AddIdentityModule(connectionString);
 - [`OutboxOptions`](Anonymizer.Infrastructure/Outbox/OutboxOptions.cs) и
   [`OutboxRetryPolicy`](Anonymizer.Infrastructure/Outbox/OutboxRetryPolicy.cs) —
   положительные ограничения времени и числа попыток, ограниченная
-  экспоненциальная задержка. Нижняя граница `PollingInterval`
+  экспоненциальная задержка через общий [RetryDelay](../BuildingBlocks/Anonymizer.BuildingBlocks/Timing/RetryDelay.cs). Нижняя граница `PollingInterval`
   и `ProcessingTimeout` составляет 1 мс.
 - [`OutboxWorker<TStore>`](Anonymizer.Infrastructure/Outbox/OutboxWorker%601.cs) —
   одна общая реализация фонового цикла, отдельный экземпляр на модульное

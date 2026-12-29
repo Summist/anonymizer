@@ -31,6 +31,10 @@ dotnet test src/tests/Anonymizer.Notifications.Tests/Anonymizer.Notifications.Te
 проверяют получение адреса, подготовку модели, порядок добавления и сохранения,
 пропуск, отказ домена, сбой записи и отмену. Внешние службы для них не нужны.
 
+[Тесты обработки очереди](../../../tests/Anonymizer.Notifications.Tests/Application/Features/EmailDeliveryProcessorTests.cs)
+проверяют пустую очередь, успешный повтор, исчерпание попыток, окончательный
+отказ, техническую ошибку и отмену.
+
 [Тесты транспорта](../../../tests/Anonymizer.Notifications.Tests/Infrastructure/Emails/SmtpEmailSenderTests.cs)
 проверяют ограничения настроек, ответы 450 и 550, таймаут и отмену.
 [Интеграционный тест Mailpit](../../../tests/Anonymizer.Integration.Tests/Notifications/SmtpEmailSenderTests.cs)
