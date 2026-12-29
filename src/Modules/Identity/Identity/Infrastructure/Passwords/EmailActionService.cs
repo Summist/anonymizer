@@ -84,11 +84,50 @@ internal sealed class EmailActionService(
             return new Unit();
         }
 
+        // Заменяем прежнюю ссылку в той же транзакции, что и запись новой.
+        if (previous is not null)
+        {
+            await Tickets(db, user.Id, purpose).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await SaveRequestAsync(db, user, purpose, now, cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return new Unit();
+    }
+
+    /// <summary>
+    /// Создаёт первую ссылку подтверждения в транзакции самостоятельной регистрации.
+    /// </summary>
+    /// <param name="db">Контекст регистрации с назначенной ролью.</param>
+    /// <param name="user">Новый пользователь.</param>
+    /// <param name="cancellationToken">Отмена записи.</param>
+    /// <returns>Задача сохранения запроса и события до фиксации регистрации.</returns>
+    internal Task RequestConfirmationAsync(IdentityDbContext db, User user, CancellationToken cancellationToken)
+    {
+        // Новая запись ещё не видна другим транзакциям. Повторный поиск по адресу не нужен.
+        return SaveRequestAsync(db, user, Confirmation, clock.GetUtcNow(), cancellationToken);
+    }
+
+    /// <summary>
+    /// Сохраняет отпечаток запроса и событие в транзакции вызывающего сценария.
+    /// </summary>
+    /// <param name="db">Контекст операции.</param>
+    /// <param name="user">Владелец адреса.</param>
+    /// <param name="purpose">Назначение ссылки.</param>
+    /// <param name="now">Момент выдачи.</param>
+    /// <param name="cancellationToken">Отмена записи.</param>
+    /// <returns>Задача сохранения без фиксации транзакции.</returns>
+    private async Task SaveRequestAsync(
+        IdentityDbContext db,
+        User user,
+        string purpose,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        // Идентификатор события связывает письмо с запросом без передачи секрета.
         var requested = new EmailActionRequested(Guid.CreateVersion7(), now, user.Id);
         var ticket = new Ticket(now, Digest(user, requested.Id, purpose));
 
-        // На одно назначение у владельца остаётся только последний запрос.
-        await Tickets(db, user.Id, purpose).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
         db.UserTokens.Add(new IdentityUserToken<Guid>
         {
             UserId = user.Id,
@@ -100,8 +139,6 @@ internal sealed class EmailActionService(
         var publisher = new IdentityIntegrationEventPublisher(db, serializer);
         await publisher.PublishAsync(requested, cancellationToken).ConfigureAwait(false);
         await new IdentityUnitOfWork(db).SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return new Unit();
     }
 
     /// <summary>

@@ -660,12 +660,22 @@ sequenceDiagram
 `AddIdentityEmailActions()`. Это регистрирует четыре команды и службы
 защиты данных отдельно от фоновой обработки Outbox.
 
+При самостоятельной регистрации `UserRegistrationService` передаёт
+нового пользователя и контекст текущей транзакции в
+`EmailActionService.RequestConfirmationAsync`. Вложенной транзакции
+и повторного поиска по адресу нет. Для ручного запроса и регистрации
+`SaveRequestAsync` одинаково сохраняет отпечаток и событие.
+
 ```mermaid
 sequenceDiagram
     participant H as Web.Api
     participant I as Identity
     participant N as Notifications
-    H->>I: Запрос письма
+    alt Самостоятельная регистрация
+        I->>I: Создание пользователя и назначение роли
+    else Ручной запрос
+        H->>I: Запрос письма
+    end
     I->>I: Запрос и событие в одной транзакции
     I-->>N: EmailActionRequested через Outbox и Inbox
     N->>N: Сохранение задания без адреса и ссылки

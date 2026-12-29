@@ -1,6 +1,8 @@
 using Anonymizer.BuildingBlocks.CQRS;
 using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Features.EmailActions;
+using Anonymizer.Identity.Application.Features.Register;
+using Anonymizer.Identity.Application.Users.Creation;
 using Anonymizer.Identity.Application.Users.Profiles;
 using Anonymizer.Identity.Contracts.Events;
 using Anonymizer.Identity.Contracts.Users;
@@ -24,6 +26,76 @@ namespace Anonymizer.Integration.Tests.Identity;
 public sealed class EmailActionTests(PostgresDatabaseFixture fixture) : IdentityDatabaseTestBase(
     fixture, services => services.AddIdentityEmailActions().AddSingleton<TimeProvider>(new TestClock()))
 {
+    /// <summary>
+    /// Самостоятельная регистрация создаёт один запрос подтверждения для нового владельца.
+    /// </summary>
+    /// <returns>Задача проверки записи запроса и отсутствия повторов.</returns>
+    [Fact]
+    public async Task Register_CreatesSingleConfirmationRequest()
+    {
+        // Первичная настройка не должна отправлять письмо администратору.
+        await SetupAsync();
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        IdentityDbContext db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.Empty(await db.OutboxMessages.ToListAsync(TestToken));
+
+        var register = new RegisterCommand("member@example.test", "member", "member-test-password", "Анна", "Тестова");
+        RegisterResult result = await SendAsync<RegisterCommand, RegisterResult>(scope.ServiceProvider, register);
+        UserDto member = Assert.IsType<UserDto>(result.Value);
+
+        // Запрос доступен сразу после фиксации регистрации, без отдельной команды.
+        OutboxMessage message = await db.OutboxMessages.AsNoTracking().SingleAsync(TestToken);
+        Assert.Equal(EmailActionRequested.EventType, message.EventType);
+        Assert.Equal(member.Id, (await db.UserTokens.AsNoTracking().SingleAsync(TestToken)).UserId);
+        Assert.False(await db.Users.AnyAsync(user => user.EmailConfirmed, TestToken));
+
+        IEmailActionReader reader = scope.ServiceProvider.GetRequiredService<IEmailActionReader>();
+        EmailAction? action = await reader.GetAsync(member.Id, message.Id, TestToken);
+        Assert.NotNull(action);
+        Assert.Equal(register.Email, action.Email);
+        Assert.False(action.IsPasswordReset);
+
+        // Конфликт и немедленная повторная отправка сохраняют исходную ссылку.
+        RegisterResult duplicate = await SendAsync<RegisterCommand, RegisterResult>(scope.ServiceProvider, register);
+        Assert.IsType<RegistrationConflict>(duplicate.Value);
+        await ExecuteAsync(new RequestEmailConfirmationCommand(register.Email));
+        Assert.Single(await db.OutboxMessages.AsNoTracking().ToListAsync(TestToken));
+        Assert.IsType<Unit>((await ExecuteAsync(new ConfirmEmailCommand(action.Token))).Value);
+        Assert.True(await db.Users.AnyAsync(user => user.Id == member.Id && user.EmailConfirmed, TestToken));
+    }
+
+    /// <summary>
+    /// Ошибка записи запроса в исходящую очередь откатывает и регистрацию.
+    /// </summary>
+    /// <returns>Задача проверки отката и повторной попытки в той же области.</returns>
+    [Fact]
+    public async Task Register_OutboxFailure_RollsBackAccountRoleAndConfirmation()
+    {
+        // Отказ возникает уже после сохранения пользователя и назначения роли.
+        UserDto owner = await SetupAsync();
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        IdentityDbContext db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        await db.Database.ExecuteSqlRawAsync(
+            "ALTER TABLE identity.outbox_messages ADD CONSTRAINT reject_insert CHECK (false) NOT VALID", TestToken);
+
+        var register = new RegisterCommand("member@example.test", "member", "member-test-password", "Анна", "Тестова");
+        await Assert.ThrowsAsync<DbUpdateException>(() =>
+            SendAsync<RegisterCommand, RegisterResult>(scope.ServiceProvider, register));
+
+        Assert.Equal(owner.Id, await db.Users.Select(user => user.Id).SingleAsync(TestToken));
+        Assert.Equal(owner.Id, await db.UserRoles.Select(role => role.UserId).SingleAsync(TestToken));
+        Assert.False(await db.UserTokens.AnyAsync(TestToken));
+        Assert.False(await db.OutboxMessages.AnyAsync(TestToken));
+
+        // После отката отслеживаемые изменения первой попытки не должны сохраниться.
+        await db.Database.ExecuteSqlRawAsync(
+            "ALTER TABLE identity.outbox_messages DROP CONSTRAINT reject_insert", TestToken);
+        RegisterResult retry = await SendAsync<RegisterCommand, RegisterResult>(scope.ServiceProvider, register);
+        UserDto member = Assert.IsType<UserDto>(retry.Value);
+        Assert.Equal(member.Id, await db.UserTokens.Select(ticket => ticket.UserId).SingleAsync(TestToken));
+        Assert.Single(await db.OutboxMessages.AsNoTracking().ToListAsync(TestToken));
+    }
+
     /// <summary>
     /// Подтверждение и сброс нельзя перепутать или выполнить повторно.
     /// </summary>

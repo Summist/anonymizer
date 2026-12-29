@@ -63,6 +63,12 @@ public sealed class IdentityRegistrationTests : IdentityRegistrationTestBase
 
         await AssertCreatedAsync(created, UserRole.User, Email, Username);
         await AssertStateAsync(2, 2);
+
+        // Базовая регистрация без почтовых сценариев не оставляет недоставляемые ссылки.
+        await using AsyncServiceScope scope = CreateScope();
+        IdentityDbContext db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.False(await db.UserTokens.AnyAsync(TestToken));
+        Assert.False(await db.OutboxMessages.AnyAsync(TestToken));
     }
 
     /// <summary>

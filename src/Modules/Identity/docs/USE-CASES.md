@@ -304,8 +304,8 @@ sequenceDiagram
    открывает явную EF-транзакцию и проверяет `AnyAsync` по `identity.users`.
    Если пользователей нет, возвращает `SelfRegistrationResult.SetupRequired`;
    транзакция закрывается без commit, запись не начинается.
-5. Иначе вызывается общий `CreateAndCommitAsync(transaction, account, UserRole.User, createdAtUtc, ct)`:
-   доменная фабрика `User.Create` создаёт сущность (отказ после валидации —
+5. Иначе вызывается общий `CreateAndCommitAsync` с ролью `User` и сервисом подтверждения, если он подключён.
+   Доменная фабрика `User.Create` создаёт сущность (отказ после валидации —
    нарушение контракта, `InvalidOperationException`); затем
    `UserAccountWriter.CreateAsync` создаёт пользователя через
    `UserManager.CreateAsync` (хеширование пароля), читает роль `User` с
@@ -318,10 +318,17 @@ sequenceDiagram
    из `DuplicateEmail` и/или `DuplicateUserName`, также даёт
    `RegistrationConflict`. Смешанные или иные коды — `InvalidOperationException`
    только с кодами, без описаний и персональных данных.
-7. Только при `UserAccountWriteResult.Succeeded` выполняется
-   `transaction.CommitAsync`. При отказе роли или ином выходе без commit
-   транзакция откатывается, `finally` вызывает `ChangeTracker.Clear()`.
-8. Обработчик читает `SelfRegistrationResult`: созданный `User` превращается
+7. После назначения роли при подключённом `AddIdentityEmailActions`
+   сервис [EmailActionService](../Identity/Infrastructure/Passwords/EmailActionService.cs)
+   записывает первый запрос подтверждения и событие `EmailActionRequested`
+   в контексте регистрации. Они используют те же правила, что
+   [ручной запрос](#requestemailconfirmation), включая паузу в одну минуту
+   перед повторной выдачей.
+8. Сервис фиксирует транзакцию. Сбой записи запроса или события откатывает
+   всю регистрацию. При выходе без фиксации `finally` очищает контекст.
+   [Доставка](../../Notifications/docs/USE-CASES.md#одноразовые-ссылки)
+   начинается после фиксации. Ошибки SMTP не отменяют создание пользователя.
+9. Обработчик читает `SelfRegistrationResult`: созданный `User` превращается
    в `UserDto` через `UserProfileMapper.MapRegistered(user, UserRole.User)`;
    `SetupRequired`, `RegistrationConflict` и `RegistrationRoleUnavailable`
    становятся одноимёнными вариантами `RegisterResult`. Нарушение профиля у
@@ -363,6 +370,9 @@ sequenceDiagram
             Writer->>DB: SaveChangesAsync в транзакции
             alt запись успешна
                 Writer-->>Service: User
+                opt Подключены одноразовые ссылки
+                    Service->>DB: Запрос подтверждения и EmailActionRequested
+                end
                 Service->>DB: COMMIT
                 Service-->>Handler: User
                 Handler->>Handler: UserProfileMapper.MapRegistered
@@ -415,8 +425,9 @@ sequenceDiagram
 блокировка не берётся. Проверка наличия пользователей выполняется в этой
 транзакции; при отсутствии пользователей запись не начинается. В случае
 успеха в одной транзакции добавляются строка `identity.users` и строка
-`identity.user_roles`; строка целевой роли удерживается `FOR SHARE` до
-конца транзакции. При любом выходе без commit — откат; после начала записи
+`identity.user_roles`. При подключённых ссылках также добавляются записи
+в `identity.user_tokens` и `identity.outbox_messages`. Строка целевой роли
+удерживается `FOR SHARE` до конца транзакции. При откате после начала записи
 `ChangeTracker.Clear()` очищает контекст. `identity.sessions` не
 затрагивается. Ограничения уникальности и разбор ошибок — в
 [DATA-MODEL.md](DATA-MODEL.md#транзакционные-гарантии).
@@ -1202,6 +1213,9 @@ sequenceDiagram
 Следующий принятый запрос заменяет предыдущую ссылку.
 
 ### RequestEmailConfirmation
+
+После [самостоятельной регистрации](#register--самостоятельная-регистрация)
+первое письмо запрашивается автоматически. Команда доступна и для повторной отправки.
 
 Для активного владельца с неподтверждённым адресом команда сохраняет
 время и отпечаток запроса в `identity.user_tokens` и публикует

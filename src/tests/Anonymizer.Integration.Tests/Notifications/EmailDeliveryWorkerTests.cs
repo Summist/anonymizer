@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Text.Json;
 
+using Anonymizer.Identity.Application.Features.Register;
 using Anonymizer.Identity.Application.Users.Profiles;
 using Anonymizer.Identity.Infrastructure.Persistence;
 using Anonymizer.Integration.Tests.Identity;
@@ -89,6 +90,46 @@ public sealed class EmailDeliveryWorkerTests(PostgresDatabaseFixture fixture, Em
         Assert.Equal(OwnerEmail, message.GetProperty("To")[0].GetProperty("Address").GetString());
         Assert.Equal("Пароль изменён", message.GetProperty("Subject").GetString());
         Assert.Contains("Иван", message.GetProperty("HTML").GetString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// После регистрации письмо приходит новому пользователю без ручного запроса.
+    /// </summary>
+    /// <returns>Задача проверки доставки и погашения ссылки.</returns>
+    [Fact]
+    public async Task Host_Register_DeliversConfirmationToNewUser()
+    {
+        // Готовим базу до запуска фоновых обработчиков.
+        await SetupAsync();
+        var services = new ServiceCollection();
+        services.AddNotificationsModule(ConnectionString);
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        await using AsyncServiceScope verification = provider.CreateAsyncScope();
+        NotificationsDbContext db = verification.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+        await db.Database.MigrateAsync(TestToken);
+
+        await using var factory = new WebApiTestFactory(ConnectionString, "Development");
+        await using WebApplicationFactory<Program> host = CreateHost(factory, "https://example.test");
+        await using AsyncServiceScope scope = host.Services.CreateAsyncScope();
+
+        // Используем конвейер хоста, чтобы проверить реальную регистрацию зависимостей.
+        var register = new RegisterCommand("member@example.test", "member", "member-test-password", "Анна", "Тестова");
+        RegisterResult result = await SendAsync<RegisterCommand, RegisterResult>(scope.ServiceProvider, register);
+        UserDto member = Assert.IsType<UserDto>(result.Value);
+
+        const string path = "/account/confirm-email";
+        string token = await ReadTokenAsync(db, path, 1, register.Email);
+
+        // Подтверждаем адрес по ссылке из письма и читаем зафиксированное состояние.
+        using HttpClient client = host.CreateClient();
+        using HttpResponseMessage response = await client.PostAsJsonAsync(path, new { token }, TestToken);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+
+        IdentityDbContext identity = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.Equal(member.Id, await identity.Users.Where(user => user.EmailConfirmed)
+            .Select(user => user.Id).SingleAsync(TestToken));
+        Assert.False(await identity.UserTokens.AnyAsync(TestToken));
+        Assert.Single(await db.EmailMessages.AsNoTracking().ToListAsync(TestToken));
     }
 
     /// <summary>
@@ -193,8 +234,13 @@ public sealed class EmailDeliveryWorkerTests(PostgresDatabaseFixture fixture, Em
     /// <param name="db">Контекст очереди.</param>
     /// <param name="path">Путь страницы действия.</param>
     /// <param name="count">Ожидаемое число принятых писем.</param>
+    /// <param name="recipient">Ожидаемый адрес получателя.</param>
     /// <returns>Одноразовое значение из фрагмента адреса.</returns>
-    private async Task<string> ReadTokenAsync(NotificationsDbContext db, string path, int count)
+    private async Task<string> ReadTokenAsync(
+        NotificationsDbContext db,
+        string path,
+        int count,
+        string recipient = OwnerEmail)
     {
         // Ждём окончания доставки и сверяем обе версии письма.
         while (await db.EmailMessages.CountAsync(item => item.Status == EmailMessageStatus.Sent, TestToken) < count)
@@ -204,6 +250,7 @@ public sealed class EmailDeliveryWorkerTests(PostgresDatabaseFixture fixture, Em
 
         using JsonDocument document = await SmtpEmailSenderTests.ReadLatestAsync(mail.Container, TestToken);
         JsonElement message = document.RootElement;
+        Assert.Equal(recipient, message.GetProperty("To")[0].GetProperty("Address").GetString());
         string prefix = $"https://example.test{path}#token=";
         string line = message.GetProperty("Text").GetString()!.Split('\n')
             .Single(item => item.StartsWith(prefix, StringComparison.Ordinal)).Trim();

@@ -37,6 +37,7 @@ using Anonymizer.Identity.Infrastructure.Setup;
 using Anonymizer.Identity.Infrastructure.Users;
 using Anonymizer.Infrastructure.Outbox;
 
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -100,7 +101,10 @@ public static class IdentityServiceCollectionExtensions
 
         // Регистрируем реализации портов Application: первичную настройку и атомарную регистрацию пользователей.
         services.AddScoped<IInitialSetupService, InitialSetupService>();
-        services.AddScoped<IUserRegistrationService, UserRegistrationService>();
+        services.AddScoped<IUserRegistrationService>(provider => new UserRegistrationService(
+            provider.GetRequiredService<IdentityDbContext>(),
+            provider.GetRequiredService<UserManager<User>>(),
+            provider.GetService<EmailActionService>()));
 
         // Чтение учётной записи и профиля выполняют репозитории без отслеживания.
         services.AddScoped<IUserRepository, UserRepository>();
@@ -186,8 +190,10 @@ public static class IdentityServiceCollectionExtensions
     {
         // Секрет ссылки выдаётся только при подготовке письма.
         services.AddDataProtection();
-        services.AddScoped<IEmailActionService, EmailActionService>();
-        services.AddScoped<IEmailActionReader, EmailActionService>();
+        services.AddScoped<EmailActionService>();
+        services.AddScoped<IEmailActionService>(provider => provider.GetRequiredService<EmailActionService>());
+        services.AddScoped<IEmailActionReader>(provider => provider.GetRequiredService<EmailActionService>());
+
         services.AddValidatedCommandPipeline<
             RequestEmailConfirmationCommand, Result<Unit, OperationError>,
             RequestEmailConfirmationCommandHandler, RequestEmailConfirmationCommandValidator>();

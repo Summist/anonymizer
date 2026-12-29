@@ -207,7 +207,10 @@ EF-хранилища, `AddHttpContextAccessor()`, `TimeProvider` через
 lifetime (`ICurrentUser → CurrentUser` и `IPermissionChecker → PermissionChecker`
 — scoped) и четырнадцать конвейеров через `BuildingBlocks.DependencyInjection`.
 Для одноразовых ссылок `AddIdentityEmailActions()` добавляет ещё четыре
-конвейера и защиту данных. Внутренние обработчики скрыты keyed-регистрацией. Состав регистраций,
+конвейера и защиту данных. При этом [самостоятельная регистрация](docs/USE-CASES.md#register--самостоятельная-регистрация)
+автоматически запрашивает подтверждение адреса. Первичная настройка и
+создание пользователя администратором писем не вызывают. Внутренние
+обработчики скрыты keyed-регистрацией. Состав регистраций,
 lifetime, политики и обоснование — в [ARCHITECTURE.md](docs/ARCHITECTURE.md),
 [AUTHENTICATION.md](docs/AUTHENTICATION.md) и
 [AUTHORIZATION.md](docs/AUTHORIZATION.md).
