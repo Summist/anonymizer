@@ -101,10 +101,23 @@ public sealed class PasswordChangedEventHandlerTests
     /// <summary>
     /// Запоминает вызовы портов одного экземпляра обработчика.
     /// </summary>
-    /// <param name="expectedToken">Токен вызывающей стороны.</param>
-    private sealed class Scenario(CancellationToken expectedToken) : IUserEmailRecipientReader,
+    private sealed class Scenario : IUserEmailRecipientReader,
         IEmailTemplateRenderer<PasswordChangedEmailModel>, IEmailMessageRepository, INotificationsUnitOfWork
     {
+        /// <summary>
+        /// Ожидаемый токен вызывающей стороны.
+        /// </summary>
+        private readonly CancellationToken _expectedToken;
+
+        /// <summary>
+        /// Инициализирует подготовленные значения и зависимости сценария.
+        /// </summary>
+        /// <param name="expectedToken">Токен вызывающей стороны.</param>
+        public Scenario(CancellationToken expectedToken)
+        {
+            _expectedToken = expectedToken;
+        }
+
         public PasswordChangedEventHandler Handler => new(this, this, this, this, TimeProvider.System);
         public List<string> Calls { get; } = [];
         public EmailRecipient? Recipient { get; init; } = new("test@example.test", "Тест");
@@ -121,7 +134,7 @@ public sealed class PasswordChangedEventHandlerTests
         {
             // Адрес запрашивается для владельца события.
             Assert.Equal(_change.UserId, userId);
-            Assert.Equal(expectedToken, cancellationToken);
+            Assert.Equal(_expectedToken, cancellationToken);
             Calls.Add("read");
             return Task.FromResult(Recipient);
         }
@@ -137,7 +150,7 @@ public sealed class PasswordChangedEventHandlerTests
             // Время берётся из события, имя приходит от владельца учётной записи.
             Assert.Equal(_change.OccurredAtUtc, model.ChangedAtUtc);
             Assert.Equal("Тест", model.FirstName);
-            Assert.Equal(expectedToken, cancellationToken);
+            Assert.Equal(_expectedToken, cancellationToken);
             Calls.Add("render");
             return Task.FromResult(new RenderedEmail("Тема", "Текст", "<p>Текст</p>"));
         }
@@ -152,7 +165,7 @@ public sealed class PasswordChangedEventHandlerTests
         public Task AddAsync(EmailMessage message, CancellationToken cancellationToken)
         {
             // Отмечаем вызов и при отказе хранилища.
-            Assert.Equal(expectedToken, cancellationToken);
+            Assert.Equal(_expectedToken, cancellationToken);
             Calls.Add("add");
             if (FailOnAdd)
             {
@@ -171,7 +184,7 @@ public sealed class PasswordChangedEventHandlerTests
         public Task SaveChangesAsync(CancellationToken cancellationToken)
         {
             // Сохранять можно только после успешного добавления.
-            Assert.Equal(expectedToken, cancellationToken);
+            Assert.Equal(_expectedToken, cancellationToken);
             Calls.Add("save");
             return Task.CompletedTask;
         }

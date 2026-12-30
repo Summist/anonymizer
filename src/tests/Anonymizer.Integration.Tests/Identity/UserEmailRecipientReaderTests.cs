@@ -12,10 +12,18 @@ namespace Anonymizer.Integration.Tests.Identity;
 /// <summary>
 /// Проверяет выдачу почтового адреса через публичный контракт Identity.
 /// </summary>
-/// <param name="fixture">Контейнер с отдельной базой для каждого теста.</param>
 [Trait("Category", "Integration")]
-public sealed class UserEmailRecipientReaderTests(PostgresDatabaseFixture fixture) : IdentityDatabaseTestBase(fixture)
+public sealed class UserEmailRecipientReaderTests : IdentityDatabaseTestBase
 {
+    /// <summary>
+    /// Создаёт изолированный сценарий интеграционного тестирования.
+    /// </summary>
+    /// <param name="fixture">Контейнер с отдельной базой для каждого теста.</param>
+    public UserEmailRecipientReaderTests(PostgresDatabaseFixture fixture)
+        : base(fixture)
+    {
+    }
+
     /// <summary>
     /// Получатель доступен только для существующего пользователя с подтверждённой почтой.
     /// </summary>
@@ -31,13 +39,13 @@ public sealed class UserEmailRecipientReaderTests(PostgresDatabaseFixture fixtur
         Assert.Null(await reader.GetAsync(Guid.CreateVersion7(), TestToken));
 
         // Подготавливаем состояние базы, пока сценарий подтверждения почты ещё не реализован.
-        IdentityDbContext db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.Database.ExecuteSqlAsync($"UPDATE identity.users SET email_confirmed = true WHERE id = {owner.Id}", TestToken);
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        await dbContext.Database.ExecuteSqlAsync($"UPDATE identity.users SET email_confirmed = true WHERE id = {owner.Id}", TestToken);
 
         EmailRecipient recipient = Assert.IsType<EmailRecipient>(await reader.GetAsync(owner.Id, TestToken));
         Assert.Equal(OwnerEmail, recipient.Email);
         Assert.Equal("Иван", recipient.FirstName);
         Assert.Equal(nameof(EmailRecipient), recipient.ToString());
-        Assert.Empty(db.ChangeTracker.Entries());
+        Assert.Empty(dbContext.ChangeTracker.Entries());
     }
 }

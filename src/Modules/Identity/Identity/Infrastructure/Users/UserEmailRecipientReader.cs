@@ -8,9 +8,24 @@ namespace Anonymizer.Identity.Infrastructure.Users;
 /// <summary>
 /// Читает подтверждённую почту в контексте владельца учётных записей.
 /// </summary>
-/// <param name="factory">Фабрика независимых контекстов чтения.</param>
-internal sealed class UserEmailRecipientReader(IDbContextFactory<IdentityDbContext> factory) : IUserEmailRecipientReader
+internal sealed class UserEmailRecipientReader : IUserEmailRecipientReader
 {
+    /// <summary>
+    /// Фабрика независимых контекстов чтения.
+    /// </summary>
+    private readonly IDbContextFactory<IdentityDbContext> _factory;
+
+    /// <summary>
+    /// Создаёт экземпляр с переданными зависимостями.
+    /// </summary>
+    /// <param name="factory">Фабрика независимых контекстов чтения.</param>
+    public UserEmailRecipientReader(IDbContextFactory<IdentityDbContext> factory)
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+
+        _factory = factory;
+    }
+
     /// <summary>
     /// Получает имя и текущий подтверждённый адрес для одного уведомления.
     /// </summary>
@@ -21,10 +36,10 @@ internal sealed class UserEmailRecipientReader(IDbContextFactory<IdentityDbConte
     public async Task<EmailRecipient?> GetAsync(Guid userId, CancellationToken cancellationToken)
     {
         // Не используем контекст издателя, который может удерживать транзакцию исходящей очереди.
-        await using IdentityDbContext db = await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using IdentityDbContext dbContext = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
 
         // Загружаем только данные для письма без отслеживания пользователя.
-        return await db.Users.AsNoTracking()
+        return await dbContext.Users.AsNoTracking()
             .Where(user => user.Id == userId && user.EmailConfirmed && !string.IsNullOrWhiteSpace(user.Email))
             .Select(user => new EmailRecipient(user.Email!, user.FirstName))
             .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);

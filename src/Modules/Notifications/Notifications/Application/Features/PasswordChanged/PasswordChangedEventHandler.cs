@@ -11,18 +11,61 @@ namespace Anonymizer.Notifications.Application.Features.PasswordChanged;
 /// <summary>
 /// Ставит письмо о смене пароля в очередь при наличии подтверждённого адреса.
 /// </summary>
-/// <param name="recipients">Источник получателей в Identity.</param>
-/// <param name="renderer">Шаблон уведомления о смене пароля.</param>
-/// <param name="repository">Хранилище исходящих писем.</param>
-/// <param name="unitOfWork">Сохранение изменений в транзакции получателя.</param>
-/// <param name="timeProvider">Источник времени постановки в очередь.</param>
-internal sealed class PasswordChangedEventHandler(
-    IUserEmailRecipientReader recipients,
-    IEmailTemplateRenderer<PasswordChangedEmailModel> renderer,
-    IEmailMessageRepository repository,
-    INotificationsUnitOfWork unitOfWork,
-    TimeProvider timeProvider)
+internal sealed class PasswordChangedEventHandler
 {
+    /// <summary>
+    /// Источник подтверждённых получателей в модуле Identity.
+    /// </summary>
+    private readonly IUserEmailRecipientReader _recipients;
+
+    /// <summary>
+    /// Шаблон уведомления о смене пароля.
+    /// </summary>
+    private readonly IEmailTemplateRenderer<PasswordChangedEmailModel> _renderer;
+
+    /// <summary>
+    /// Хранилище исходящих уведомлений.
+    /// </summary>
+    private readonly IEmailMessageRepository _repository;
+
+    /// <summary>
+    /// Компонент сохранения изменений в транзакции получателя.
+    /// </summary>
+    private readonly INotificationsUnitOfWork _unitOfWork;
+
+    /// <summary>
+    /// Источник времени постановки письма в очередь.
+    /// </summary>
+    private readonly TimeProvider _timeProvider;
+
+    /// <summary>
+    /// Создаёт экземпляр с переданными зависимостями.
+    /// </summary>
+    /// <param name="recipients">Источник получателей в Identity.</param>
+    /// <param name="renderer">Шаблон уведомления о смене пароля.</param>
+    /// <param name="repository">Хранилище исходящих писем.</param>
+    /// <param name="unitOfWork">Сохранение изменений в транзакции получателя.</param>
+    /// <param name="timeProvider">Источник времени постановки в очередь.</param>
+    public PasswordChangedEventHandler(
+        IUserEmailRecipientReader recipients,
+        IEmailTemplateRenderer<PasswordChangedEmailModel> renderer,
+        IEmailMessageRepository repository,
+        INotificationsUnitOfWork unitOfWork,
+        TimeProvider timeProvider)
+    {
+        ArgumentNullException.ThrowIfNull(recipients);
+        ArgumentNullException.ThrowIfNull(renderer);
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(unitOfWork);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+
+        _recipients = recipients;
+        _renderer = renderer;
+        _repository = repository;
+        _unitOfWork = unitOfWork;
+        _timeProvider = timeProvider;
+    }
+
     /// <summary>
     /// Формирует письмо или завершает обработку без письма для недоступного получателя.
     /// </summary>
@@ -34,7 +77,7 @@ internal sealed class PasswordChangedEventHandler(
     {
         // Отсутствие подтверждённого адреса окончательно для этого события.
         cancellationToken.ThrowIfCancellationRequested();
-        EmailRecipient? recipient = await recipients.GetAsync(change.UserId, cancellationToken).ConfigureAwait(false);
+        EmailRecipient? recipient = await _recipients.GetAsync(change.UserId, cancellationToken).ConfigureAwait(false);
         if (recipient is null)
         {
             return new Unit();
@@ -42,9 +85,9 @@ internal sealed class PasswordChangedEventHandler(
 
         // В письме указываем время смены пароля, а в очереди учитываем время обработки.
         var model = new PasswordChangedEmailModel(recipient.FirstName, change.OccurredAtUtc);
-        RenderedEmail email = await renderer.RenderAsync(model, cancellationToken).ConfigureAwait(false);
+        RenderedEmail email = await _renderer.RenderAsync(model, cancellationToken).ConfigureAwait(false);
         Result<EmailMessage, OperationError> result = EmailMessage.Create(
-            recipient.Email, email.Subject, email.TextBody, timeProvider.GetUtcNow(), email.HtmlBody);
+            recipient.Email, email.Subject, email.TextBody, _timeProvider.GetUtcNow(), email.HtmlBody);
 
         // Ошибку домена передаём владельцу транзакции.
         return result switch
@@ -64,8 +107,8 @@ internal sealed class PasswordChangedEventHandler(
     private async Task<Unit> SaveAsync(EmailMessage message, CancellationToken cancellationToken)
     {
         // Фиксацией после сохранения письма управляет процессор входящей очереди.
-        await repository.AddAsync(message, cancellationToken).ConfigureAwait(false);
-        await unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await _repository.AddAsync(message, cancellationToken).ConfigureAwait(false);
+        await _unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return new Unit();
     }
 }

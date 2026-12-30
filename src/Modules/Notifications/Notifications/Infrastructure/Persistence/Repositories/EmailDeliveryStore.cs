@@ -11,14 +11,42 @@ namespace Anonymizer.Notifications.Infrastructure.Persistence.Repositories;
 /// <summary>
 /// Захватывает письма и фиксирует результаты в независимых коротких транзакциях.
 /// </summary>
-/// <param name="factory">Фабрика контекста одной операции.</param>
-/// <param name="clock">Источник времени захвата и завершения.</param>
-/// <param name="actionsEnabled">Можно ли формировать ссылки в этом хосте.</param>
-internal sealed class EmailDeliveryStore(
-    IDbContextFactory<NotificationsDbContext> factory,
-    TimeProvider clock,
-    bool actionsEnabled = false) : IEmailDeliveryStore
+internal sealed class EmailDeliveryStore : IEmailDeliveryStore
 {
+    /// <summary>
+    /// Фабрика контекста одной операции с очередью.
+    /// </summary>
+    private readonly IDbContextFactory<NotificationsDbContext> _factory;
+
+    /// <summary>
+    /// Источник времени захвата и завершения аренды.
+    /// </summary>
+    private readonly TimeProvider _clock;
+
+    /// <summary>
+    /// Признак поддержки формирования одноразовых ссылок в хосте.
+    /// </summary>
+    private readonly bool _actionsEnabled;
+
+    /// <summary>
+    /// Создаёт экземпляр с переданными зависимостями.
+    /// </summary>
+    /// <param name="factory">Фабрика контекста одной операции.</param>
+    /// <param name="clock">Источник времени захвата и завершения.</param>
+    /// <param name="actionsEnabled">Можно ли формировать ссылки в этом хосте.</param>
+    public EmailDeliveryStore(
+        IDbContextFactory<NotificationsDbContext> factory,
+        TimeProvider clock,
+        bool actionsEnabled = false)
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(clock);
+
+        _factory = factory;
+        _clock = clock;
+        _actionsEnabled = actionsEnabled;
+    }
+
     /// <summary>
     /// Получает показатели очереди одним запросом без загрузки писем.
     /// </summary>
@@ -27,8 +55,8 @@ internal sealed class EmailDeliveryStore(
     public async Task<EmailQueueSnapshot> ReadQueueAsync(CancellationToken cancellationToken)
     {
         // Готовность проверяем по тем же условиям, что и при захвате аренды.
-        await using NotificationsDbContext db = await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        DateTimeOffset now = clock.GetUtcNow();
+        await using NotificationsDbContext db = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        DateTimeOffset now = _clock.GetUtcNow();
 
         EmailQueueSnapshot? snapshot = await db.EmailMessages
             .AsNoTracking()
@@ -38,7 +66,7 @@ internal sealed class EmailDeliveryStore(
                 group.LongCount(),
                 group.LongCount(mail =>
                     mail.NextAttemptAtUtc <= now &&
-                    (mail.ActionUserId == null || actionsEnabled) &&
+                    (mail.ActionUserId == null || _actionsEnabled) &&
                     (mail.LeaseExpiresAtUtc == null || mail.LeaseExpiresAtUtc <= now)),
                 group.LongCount(mail => mail.LeaseExpiresAtUtc > now),
                 group.Min(mail => mail.CreatedAtUtc)))
@@ -56,13 +84,13 @@ internal sealed class EmailDeliveryStore(
     public async Task<EmailDeliveryLease?> TryAcquireAsync(CancellationToken cancellationToken)
     {
         // Блокировка сохраняется только до записи ключа и срока аренды.
-        await using NotificationsDbContext db = await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using NotificationsDbContext db = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        DateTimeOffset now = clock.GetUtcNow();
+        DateTimeOffset now = _clock.GetUtcNow();
         List<EmailMessage> rows = await db.EmailMessages.FromSql($"""
             SELECT * FROM notifications.email_messages
             WHERE status = 'Pending' AND next_attempt_at_utc <= {now}
-              AND (action_user_id IS NULL OR {actionsEnabled})
+              AND (action_user_id IS NULL OR {_actionsEnabled})
               AND (lease_expires_at_utc IS NULL OR lease_expires_at_utc <= {now})
             ORDER BY next_attempt_at_utc, id
             LIMIT 1 FOR UPDATE SKIP LOCKED
@@ -76,7 +104,7 @@ internal sealed class EmailDeliveryStore(
         // Для каждой попытки создаём новый ключ, сохраняя исходный идентификатор письма.
         EmailMessage mail = rows[0];
         var key = Guid.CreateVersion7();
-        DateTimeOffset expires = clock.GetUtcNow().AddMinutes(1);
+        DateTimeOffset expires = _clock.GetUtcNow().AddMinutes(1);
         mail.AcquireLease(key, expires);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -99,7 +127,7 @@ internal sealed class EmailDeliveryStore(
         CancellationToken cancellationToken)
     {
         // Проверяем срок после ожидания блокировки и только по данным базы.
-        await using NotificationsDbContext db = await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using NotificationsDbContext db = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         List<EmailMessage> rows = await db.EmailMessages.FromSql($"""
             SELECT * FROM notifications.email_messages
@@ -107,7 +135,7 @@ internal sealed class EmailDeliveryStore(
             FOR UPDATE
             """).ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        DateTimeOffset now = clock.GetUtcNow();
+        DateTimeOffset now = _clock.GetUtcNow();
         if (rows.Count == 0 || rows[0].LeaseExpiresAtUtc <= now)
         {
             return null;

@@ -14,10 +14,25 @@ namespace Anonymizer.Integration.Tests.Notifications;
 /// <summary>
 /// Проверяет конкурентный захват письма без удержания транзакции на время отправки.
 /// </summary>
-/// <param name="fixture">Отдельная база данных теста.</param>
 [Trait("Category", "Integration")]
-public sealed class EmailDeliveryStoreTests(PostgresDatabaseFixture fixture) : IClassFixture<PostgresDatabaseFixture>
+public sealed class EmailDeliveryStoreTests : IClassFixture<PostgresDatabaseFixture>
 {
+    /// <summary>
+    /// Контейнер PostgreSQL для сценариев проверки.
+    /// </summary>
+    private readonly PostgresDatabaseFixture _fixture;
+
+    /// <summary>
+    /// Создаёт изолированный сценарий интеграционного тестирования.
+    /// </summary>
+    /// <param name="fixture">Отдельная база данных теста.</param>
+    public EmailDeliveryStoreTests(PostgresDatabaseFixture fixture)
+    {
+        ArgumentNullException.ThrowIfNull(fixture);
+
+        _fixture = fixture;
+    }
+
     /// <summary>
     /// Только актуальный владелец аренды может сохранить результат отправки.
     /// </summary>
@@ -31,7 +46,7 @@ public sealed class EmailDeliveryStoreTests(PostgresDatabaseFixture fixture) : I
         var clock = new TestClock();
         var services = new ServiceCollection();
         services.AddSingleton<TimeProvider>(clock);
-        services.AddNotificationsModule(fixture.ConnectionString);
+        services.AddNotificationsModule(_fixture.ConnectionString);
         await using ServiceProvider provider = services.BuildServiceProvider();
         await using AsyncServiceScope first = provider.CreateAsyncScope();
         await using AsyncServiceScope second = provider.CreateAsyncScope();

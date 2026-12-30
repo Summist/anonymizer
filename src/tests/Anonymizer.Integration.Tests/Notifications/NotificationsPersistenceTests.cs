@@ -13,10 +13,25 @@ namespace Anonymizer.Integration.Tests.Notifications;
 /// <summary>
 /// Проверяет миграцию и материализацию писем на PostgreSQL.
 /// </summary>
-/// <param name="fixture">Изолированный сервер для проверки миграции.</param>
 [Trait("Category", "Integration")]
-public sealed class NotificationsPersistenceTests(PostgresDatabaseFixture fixture) : IClassFixture<PostgresDatabaseFixture>
+public sealed class NotificationsPersistenceTests : IClassFixture<PostgresDatabaseFixture>
 {
+    /// <summary>
+    /// Контейнер PostgreSQL для сценариев проверки.
+    /// </summary>
+    private readonly PostgresDatabaseFixture _fixture;
+
+    /// <summary>
+    /// Создаёт изолированный сценарий интеграционного тестирования.
+    /// </summary>
+    /// <param name="fixture">Изолированный сервер для проверки миграции.</param>
+    public NotificationsPersistenceTests(PostgresDatabaseFixture fixture)
+    {
+        ArgumentNullException.ThrowIfNull(fixture);
+
+        _fixture = fixture;
+    }
+
     /// <summary>
     /// Повторная миграция сохраняет письмо и квитанцию без изменения идентификаторов.
     /// </summary>
@@ -28,7 +43,7 @@ public sealed class NotificationsPersistenceTests(PostgresDatabaseFixture fixtur
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         CancellationToken token = limit.Token;
         var services = new ServiceCollection();
-        services.AddNotificationsModule(fixture.ConnectionString);
+        services.AddNotificationsModule(_fixture.ConnectionString);
         await using ServiceProvider provider = services.BuildServiceProvider();
         DateTimeOffset now = DateTimeOffset.UnixEpoch;
         EmailMessage message = Assert.IsType<EmailMessage>(

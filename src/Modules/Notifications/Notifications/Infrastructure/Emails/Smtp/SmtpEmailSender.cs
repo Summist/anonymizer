@@ -14,9 +14,24 @@ namespace Anonymizer.Notifications.Infrastructure.Emails.Smtp;
 /// <summary>
 /// Передаёт одно подготовленное письмо почтовому серверу.
 /// </summary>
-/// <param name="options">Проверенные настройки подключения.</param>
-internal sealed class SmtpEmailSender(SmtpOptions options) : IEmailSender
+internal sealed class SmtpEmailSender : IEmailSender
 {
+    /// <summary>
+    /// Проверенные настройки подключения к почтовому серверу.
+    /// </summary>
+    private readonly SmtpOptions _options;
+
+    /// <summary>
+    /// Создаёт экземпляр с переданными зависимостями.
+    /// </summary>
+    /// <param name="options">Проверенные настройки подключения.</param>
+    public SmtpEmailSender(SmtpOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        _options = options;
+    }
+
     /// <summary>
     /// Выполняет одну ограниченную по времени попытку без изменения очереди.
     /// </summary>
@@ -31,16 +46,16 @@ internal sealed class SmtpEmailSender(SmtpOptions options) : IEmailSender
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        limit.CancelAfter(TimeSpan.FromSeconds(options.TimeoutSeconds));
+        limit.CancelAfter(TimeSpan.FromSeconds(_options.TimeoutSeconds));
 
         using MimeMessage message = CreateMessage(request);
         using var client = new SmtpClient();
         try
         {
-            await client.ConnectAsync(options.Host, options.Port, options.SocketOptions, limit.Token).ConfigureAwait(false);
-            if (options.Username is not null)
+            await client.ConnectAsync(_options.Host, _options.Port, _options.SocketOptions, limit.Token).ConfigureAwait(false);
+            if (_options.Username is not null)
             {
-                await client.AuthenticateAsync(options.Username, options.Password!, limit.Token).ConfigureAwait(false);
+                await client.AuthenticateAsync(_options.Username, _options.Password!, limit.Token).ConfigureAwait(false);
             }
 
             // После положительного ответа закрытие соединения не должно запустить повтор отправки.
@@ -78,7 +93,7 @@ internal sealed class SmtpEmailSender(SmtpOptions options) : IEmailSender
     private MimeMessage CreateMessage(EmailDeliveryRequest request)
     {
         // Для повторов используем тот же идентификатор в домене отправителя.
-        string domain = options.FromAddress[(options.FromAddress.LastIndexOf('@') + 1)..];
+        string domain = _options.FromAddress[(_options.FromAddress.LastIndexOf('@') + 1)..];
         var body = new BodyBuilder { TextBody = request.TextBody, HtmlBody = request.HtmlBody };
         var message = new MimeMessage
         {
@@ -86,7 +101,7 @@ internal sealed class SmtpEmailSender(SmtpOptions options) : IEmailSender
             Subject = request.Subject,
             Body = body.ToMessageBody()
         };
-        message.From.Add(new MailboxAddress(options.FromName, options.FromAddress));
+        message.From.Add(new MailboxAddress(_options.FromName, _options.FromAddress));
         message.To.Add(new MailboxAddress(string.Empty, request.Recipient));
         return message;
     }

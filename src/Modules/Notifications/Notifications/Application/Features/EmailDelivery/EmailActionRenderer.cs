@@ -11,16 +11,52 @@ namespace Anonymizer.Notifications.Application.Features.EmailDelivery;
 /// <summary>
 /// Формирует письмо со ссылкой только на время одной попытки доставки.
 /// </summary>
-/// <param name="actions">Источник действующих ссылок.</param>
-/// <param name="confirmation">Шаблон подтверждения адреса.</param>
-/// <param name="reset">Шаблон сброса пароля.</param>
-/// <param name="clock">Время создания письма.</param>
-internal sealed class EmailActionRenderer(
-    IEmailActionReader actions,
-    IEmailTemplateRenderer<EmailConfirmationEmailModel> confirmation,
-    IEmailTemplateRenderer<PasswordResetEmailModel> reset,
-    TimeProvider clock)
+internal sealed class EmailActionRenderer
 {
+    /// <summary>
+    /// Источник действующих одноразовых ссылок.
+    /// </summary>
+    private readonly IEmailActionReader _actions;
+
+    /// <summary>
+    /// Шаблон письма подтверждения адреса.
+    /// </summary>
+    private readonly IEmailTemplateRenderer<EmailConfirmationEmailModel> _confirmation;
+
+    /// <summary>
+    /// Шаблон письма сброса пароля.
+    /// </summary>
+    private readonly IEmailTemplateRenderer<PasswordResetEmailModel> _reset;
+
+    /// <summary>
+    /// Источник времени создания письма.
+    /// </summary>
+    private readonly TimeProvider _clock;
+
+    /// <summary>
+    /// Создаёт экземпляр с переданными зависимостями.
+    /// </summary>
+    /// <param name="actions">Источник действующих ссылок.</param>
+    /// <param name="confirmation">Шаблон подтверждения адреса.</param>
+    /// <param name="reset">Шаблон сброса пароля.</param>
+    /// <param name="clock">Время создания письма.</param>
+    public EmailActionRenderer(
+        IEmailActionReader actions,
+        IEmailTemplateRenderer<EmailConfirmationEmailModel> confirmation,
+        IEmailTemplateRenderer<PasswordResetEmailModel> reset,
+        TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(actions);
+        ArgumentNullException.ThrowIfNull(confirmation);
+        ArgumentNullException.ThrowIfNull(reset);
+        ArgumentNullException.ThrowIfNull(clock);
+
+        _actions = actions;
+        _confirmation = confirmation;
+        _reset = reset;
+        _clock = clock;
+    }
+
     /// <summary>
     /// Проверяет актуальность ссылки, выбирает шаблон и валидирует письмо.
     /// </summary>
@@ -34,7 +70,7 @@ internal sealed class EmailActionRenderer(
         CancellationToken cancellationToken)
     {
         // Просроченное, заменённое или использованное действие не отправляем повторно.
-        EmailAction? action = await actions.GetAsync(userId, requestId, cancellationToken).ConfigureAwait(false);
+        EmailAction? action = await _actions.GetAsync(userId, requestId, cancellationToken).ConfigureAwait(false);
         if (action is null)
         {
             return new OperationError(NotificationErrorCodes.ActionUnavailable, "Ссылка больше недоступна.");
@@ -44,17 +80,17 @@ internal sealed class EmailActionRenderer(
         if (action.IsPasswordReset)
         {
             var model = new PasswordResetEmailModel(action.FirstName, action.Token, action.ExpiresAtUtc);
-            email = await reset.RenderAsync(model, cancellationToken).ConfigureAwait(false);
+            email = await _reset.RenderAsync(model, cancellationToken).ConfigureAwait(false);
         }
         else
         {
             var model = new EmailConfirmationEmailModel(action.FirstName, action.Token, action.ExpiresAtUtc);
-            email = await confirmation.RenderAsync(model, cancellationToken).ConfigureAwait(false);
+            email = await _confirmation.RenderAsync(model, cancellationToken).ConfigureAwait(false);
         }
 
         // Применяем те же ограничения, что для писем с сохранённым содержимым.
         Result<EmailMessage, OperationError> result = EmailMessage.Create(
-            action.Email, email.Subject, email.TextBody, clock.GetUtcNow(), email.HtmlBody);
+            action.Email, email.Subject, email.TextBody, _clock.GetUtcNow(), email.HtmlBody);
 
         return result switch
         {

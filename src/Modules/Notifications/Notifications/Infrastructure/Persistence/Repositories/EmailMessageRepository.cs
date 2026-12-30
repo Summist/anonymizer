@@ -6,9 +6,24 @@ namespace Anonymizer.Notifications.Infrastructure.Persistence.Repositories;
 /// <summary>
 /// Подготавливает письма для записи в очередь модуля.
 /// </summary>
-/// <param name="db">Контекст текущей обработки события.</param>
-internal sealed class EmailMessageRepository(NotificationsDbContext db) : IEmailMessageRepository
+internal sealed class EmailMessageRepository : IEmailMessageRepository
 {
+    /// <summary>
+    /// Контекст текущей обработки события.
+    /// </summary>
+    private readonly NotificationsDbContext _dbContext;
+
+    /// <summary>
+    /// Создаёт экземпляр с переданными зависимостями.
+    /// </summary>
+    /// <param name="dbContext">Контекст текущей обработки события.</param>
+    public EmailMessageRepository(NotificationsDbContext dbContext)
+    {
+        ArgumentNullException.ThrowIfNull(dbContext);
+
+        _dbContext = dbContext;
+    }
+
     /// <summary>
     /// Добавляет письмо в контекст до сохранения единицей работы.
     /// </summary>
@@ -22,7 +37,7 @@ internal sealed class EmailMessageRepository(NotificationsDbContext db) : IEmail
         // Идентификатор уже назначен доменом, обращение к базе здесь не требуется.
         ArgumentNullException.ThrowIfNull(message);
         cancellationToken.ThrowIfCancellationRequested();
-        db.EmailMessages.Add(message);
+        _dbContext.EmailMessages.Add(message);
         return Task.CompletedTask;
     }
 }

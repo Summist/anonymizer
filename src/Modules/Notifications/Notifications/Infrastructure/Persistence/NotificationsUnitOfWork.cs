@@ -5,9 +5,24 @@ namespace Anonymizer.Notifications.Infrastructure.Persistence;
 /// <summary>
 /// Сохраняет подготовленные изменения модуля уведомлений.
 /// </summary>
-/// <param name="db">Контекст текущей обработки события.</param>
-internal sealed class NotificationsUnitOfWork(NotificationsDbContext db) : INotificationsUnitOfWork
+internal sealed class NotificationsUnitOfWork : INotificationsUnitOfWork
 {
+    /// <summary>
+    /// Контекст текущей обработки события.
+    /// </summary>
+    private readonly NotificationsDbContext _dbContext;
+
+    /// <summary>
+    /// Создаёт экземпляр с переданными зависимостями.
+    /// </summary>
+    /// <param name="dbContext">Контекст текущей обработки события.</param>
+    public NotificationsUnitOfWork(NotificationsDbContext dbContext)
+    {
+        ArgumentNullException.ThrowIfNull(dbContext);
+
+        _dbContext = dbContext;
+    }
+
     /// <summary>
     /// Записывает изменения в действующей транзакции получателя.
     /// </summary>
@@ -17,6 +32,6 @@ internal sealed class NotificationsUnitOfWork(NotificationsDbContext db) : INoti
     public Task SaveChangesAsync(CancellationToken cancellationToken)
     {
         // Транзакцию зафиксирует процессор после обновления квитанции.
-        return db.SaveChangesAsync(cancellationToken);
+        return _dbContext.SaveChangesAsync(cancellationToken);
     }
 }

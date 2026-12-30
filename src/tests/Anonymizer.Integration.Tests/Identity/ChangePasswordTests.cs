@@ -34,17 +34,24 @@ namespace Anonymizer.Integration.Tests.Identity;
 /// <summary>
 /// Проверяет смену собственного пароля на PostgreSQL.
 /// </summary>
-/// <param name="fixture">Общий контейнер с отдельной базой для каждого теста.</param>
 [Trait("Category", "Integration")]
-public sealed class ChangePasswordTests(PostgresDatabaseFixture fixture)
-    : IdentityDatabaseTestBase(fixture, services =>
-    {
-        services.AddSingleton<CommitFailure>();
-        services.ConfigureDbContext<IdentityDbContext>((provider, options) =>
-            options.AddInterceptors(provider.GetRequiredService<CommitFailure>()));
-    })
+public sealed class ChangePasswordTests : IdentityDatabaseTestBase
 {
     private const string NewPassword = "replacement-test-password";
+
+    /// <summary>
+    /// Создаёт изолированный сценарий интеграционного тестирования.
+    /// </summary>
+    /// <param name="fixture">Общий контейнер с отдельной базой для каждого теста.</param>
+    public ChangePasswordTests(PostgresDatabaseFixture fixture)
+        : base(fixture, services =>
+        {
+            services.AddSingleton<CommitFailure>();
+            services.ConfigureDbContext<IdentityDbContext>((provider, options) =>
+                options.AddInterceptors(provider.GetRequiredService<CommitFailure>()));
+        })
+    {
+    }
 
     /// <summary>
     /// Успешная смена пароля сохраняет одно событие с владельцем и временем отзыва сессии.
@@ -60,8 +67,8 @@ public sealed class ChangePasswordTests(PostgresDatabaseFixture fixture)
 
         // Новый контекст видит только результат завершённой транзакции.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        OutboxMessage message = await db.OutboxMessages.AsNoTracking().SingleAsync(TestToken);
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        OutboxMessage message = await dbContext.OutboxMessages.AsNoTracking().SingleAsync(TestToken);
         Assert.Equal(PasswordChanged.EventType, message.EventType);
         Assert.Equal(0, message.AttemptCount);
         Assert.Null(message.ProcessedAtUtc);
@@ -75,7 +82,7 @@ public sealed class ChangePasswordTests(PostgresDatabaseFixture fixture)
         Assert.Equal(owner.Id, change.UserId);
 
         // В базе точность времени ограничена микросекундами, в содержимом события сохраняются доли микросекунды.
-        DateTimeOffset? revokedAt = await db.Sessions.AsNoTracking()
+        DateTimeOffset? revokedAt = await dbContext.Sessions.AsNoTracking()
             .Where(session => session.Id == current.SessionId)
             .Select(session => session.RevokedAtUtc)
             .SingleAsync(TestToken);
@@ -152,8 +159,8 @@ public sealed class ChangePasswordTests(PostgresDatabaseFixture fixture)
 
         // Отказ при проверке пароля не должен попадать в очередь успешных изменений.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        Assert.False(await db.OutboxMessages.AnyAsync(TestToken));
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.False(await dbContext.OutboxMessages.AnyAsync(TestToken));
         Assert.Equal(current, await ValidateAsync(login));
         Assert.Equal(current.UserId, (await LoginAsync()).User.Id);
     }
@@ -170,11 +177,11 @@ public sealed class ChangePasswordTests(PostgresDatabaseFixture fixture)
         UserDto owner = await SetupAsync();
         await using (AsyncServiceScope scope = Services.CreateAsyncScope())
         {
-            IdentityDbContext db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            User user = await db.Users.AsNoTracking().SingleAsync(TestToken);
+            IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            User user = await dbContext.Users.AsNoTracking().SingleAsync(TestToken);
             IPasswordHasher<User> hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>();
             string hash = hasher.HashPassword(user, legacy);
-            await db.Database.ExecuteSqlAsync($"UPDATE identity.users SET password_hash = {hash} WHERE id = {owner.Id}", TestToken);
+            await dbContext.Database.ExecuteSqlAsync($"UPDATE identity.users SET password_hash = {hash} WHERE id = {owner.Id}", TestToken);
         }
 
         ValidatedSession current = await ValidateAsync(await LoginAsync(password: legacy));
@@ -195,17 +202,17 @@ public sealed class ChangePasswordTests(PostgresDatabaseFixture fixture)
         ValidatedSession previous = await ValidateAsync(await LoginAsync());
         ValidatedSession current = await ValidateAsync(await LoginAsync());
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        Session old = await db.Sessions.SingleAsync(s => s.Id == previous.SessionId, TestToken);
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Session old = await dbContext.Sessions.SingleAsync(s => s.Id == previous.SessionId, TestToken);
         Assert.IsType<Session>(old.Revoke(DateTimeOffset.UtcNow, previous.UserId, SessionRevocationReason.Logout).Value);
-        await db.SaveChangesAsync(TestToken);
-        await db.Entry(old).ReloadAsync(TestToken);
+        await dbContext.SaveChangesAsync(TestToken);
+        await dbContext.Entry(old).ReloadAsync(TestToken);
 
         // Устаревший контекст не может менять пароль даже при верном вводе.
         Assert.IsType<OperationError>((await ChangeAsync(previous)).Value);
-        Assert.False(await db.OutboxMessages.AnyAsync(TestToken));
+        Assert.False(await dbContext.OutboxMessages.AnyAsync(TestToken));
         Assert.IsType<Unit>((await ChangeAsync(current)).Value);
-        Session[] rows = await db.Sessions.AsNoTracking().ToArrayAsync(TestToken);
+        Session[] rows = await dbContext.Sessions.AsNoTracking().ToArrayAsync(TestToken);
         Session preserved = Assert.Single(rows, row => row.Id == previous.SessionId);
         Assert.Equal(SessionRevocationReason.Logout, preserved.RevocationReason);
         Assert.Equal(old.RevokedAtUtc, preserved.RevokedAtUtc);
@@ -268,8 +275,8 @@ public sealed class ChangePasswordTests(PostgresDatabaseFixture fixture)
 
         // Даже успевшая зафиксироваться сессия входа должна попасть под отзыв.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        Session[] rows = await db.Sessions.AsNoTracking().ToArrayAsync(TestToken);
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Session[] rows = await dbContext.Sessions.AsNoTracking().ToArrayAsync(TestToken);
         Assert.Equal(loginFirst ? 2 : 1, rows.Length);
         Assert.All(rows, row => Assert.Equal(SessionRevocationReason.PasswordChanged, row.RevocationReason));
     }
@@ -288,9 +295,9 @@ public sealed class ChangePasswordTests(PostgresDatabaseFixture fixture)
 
         // Обе операции должны прочитать прежний хеш до первой записи.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await using IDbContextTransaction gate = await db.Database.BeginTransactionAsync(TestToken);
-        await db.Database.ExecuteSqlRawAsync("SELECT id FROM identity.users FOR UPDATE", TestToken);
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        await using IDbContextTransaction gate = await dbContext.Database.BeginTransactionAsync(TestToken);
+        await dbContext.Database.ExecuteSqlRawAsync("SELECT id FROM identity.users FOR UPDATE", TestToken);
         Task<Change> left = ChangeAsync(first);
         Task<Change> right = ChangeAsync(second, replacement: alternative);
         await WaitForLocksAsync(2);
@@ -301,7 +308,7 @@ public sealed class ChangePasswordTests(PostgresDatabaseFixture fixture)
         bool firstWon = results[0] switch { Unit => true, OperationError => false };
         Assert.IsType<Unit>(results[firstWon ? 0 : 1].Value);
         Assert.IsType<OperationError>(results[firstWon ? 1 : 0].Value);
-        Assert.Equal(1, await db.OutboxMessages.CountAsync(m => m.EventType == PasswordChanged.EventType, TestToken));
+        Assert.Equal(1, await dbContext.OutboxMessages.CountAsync(m => m.EventType == PasswordChanged.EventType, TestToken));
         Assert.IsType<LoginResult.InvalidCredentials>((await TryLoginAsync(firstWon ? alternative : NewPassword)).Value);
         Assert.Equal(first.UserId, (await LoginAsync(password: firstWon ? NewPassword : alternative)).User.Id);
     }
@@ -319,24 +326,24 @@ public sealed class ChangePasswordTests(PostgresDatabaseFixture fixture)
         await SetupAsync();
         ValidatedSession current = await ValidateAsync(await LoginAsync());
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
 
         // Незавершённое изменение видно только после ожидания блокировки.
-        await using IDbContextTransaction gate = await db.Database.BeginTransactionAsync(TestToken);
+        await using IDbContextTransaction gate = await dbContext.Database.BeginTransactionAsync(TestToken);
         if (deactivate)
         {
-            await db.Database.ExecuteSqlRawAsync("UPDATE identity.users SET is_active = false", TestToken);
+            await dbContext.Database.ExecuteSqlRawAsync("UPDATE identity.users SET is_active = false", TestToken);
         }
         else
         {
-            await db.Database.ExecuteSqlRawAsync("UPDATE identity.users SET security_stamp = 'changed'", TestToken);
+            await dbContext.Database.ExecuteSqlRawAsync("UPDATE identity.users SET security_stamp = 'changed'", TestToken);
         }
 
         Task<Change> change = ChangeAsync(current);
         await WaitForLocksAsync(1);
         await gate.CommitAsync(TestToken);
         Assert.IsType<OperationError>((await change).Value);
-        Assert.Null((await db.Sessions.AsNoTracking().SingleAsync(TestToken)).RevokedAtUtc);
+        Assert.Null((await dbContext.Sessions.AsNoTracking().SingleAsync(TestToken)).RevokedAtUtc);
     }
 
     /// <summary>
@@ -353,8 +360,8 @@ public sealed class ChangePasswordTests(PostgresDatabaseFixture fixture)
         LoginResult.Authenticated login = await LoginAsync();
         ValidatedSession current = await ValidateAsync(login);
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        User before = await db.Users.AsNoTracking().SingleAsync(TestToken);
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        User before = await dbContext.Users.AsNoTracking().SingleAsync(TestToken);
 
         // Прерываем фиксацию после записи пароля, отзывов сессий и события.
         CommitFailure failure = Services.GetRequiredService<CommitFailure>();
@@ -381,10 +388,10 @@ public sealed class ChangePasswordTests(PostgresDatabaseFixture fixture)
         }
 
         // Отдельный контекст должен по-прежнему видеть старые данные и активную сессию.
-        User after = await db.Users.AsNoTracking().SingleAsync(TestToken);
+        User after = await dbContext.Users.AsNoTracking().SingleAsync(TestToken);
         Assert.Equal(before.SecurityStamp, after.SecurityStamp);
         Assert.Equal(before.PasswordHash, after.PasswordHash);
-        Assert.False(await db.OutboxMessages.AnyAsync(TestToken));
+        Assert.False(await dbContext.OutboxMessages.AnyAsync(TestToken));
         Assert.Equal(current, await ValidateAsync(login));
         Assert.Equal(current.UserId, (await LoginAsync()).User.Id);
     }
@@ -401,9 +408,9 @@ public sealed class ChangePasswordTests(PostgresDatabaseFixture fixture)
         LoginResult.Authenticated login = await LoginAsync();
         ValidatedSession current = await ValidateAsync(login);
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await using IDbContextTransaction gate = await db.Database.BeginTransactionAsync(TestToken);
-        await db.Database.ExecuteSqlRawAsync("LOCK TABLE identity.outbox_messages IN ACCESS EXCLUSIVE MODE", TestToken);
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        await using IDbContextTransaction gate = await dbContext.Database.BeginTransactionAsync(TestToken);
+        await dbContext.Database.ExecuteSqlRawAsync("LOCK TABLE identity.outbox_messages IN ACCESS EXCLUSIVE MODE", TestToken);
 
         // Операция должна получить реальную ошибку записи от PostgreSQL.
         Services.GetRequiredService<CommitFailure>().LimitLockWait = true;
@@ -412,7 +419,7 @@ public sealed class ChangePasswordTests(PostgresDatabaseFixture fixture)
         await gate.RollbackAsync(TestToken);
 
         // После отката работают и текущая сессия, и вход со старым паролем.
-        Assert.False(await db.OutboxMessages.AnyAsync(TestToken));
+        Assert.False(await dbContext.OutboxMessages.AnyAsync(TestToken));
         Assert.Equal(current, await ValidateAsync(login));
         Assert.Equal(current.UserId, (await LoginAsync()).User.Id);
     }

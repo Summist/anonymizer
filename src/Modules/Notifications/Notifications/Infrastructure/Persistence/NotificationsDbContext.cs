@@ -9,9 +9,18 @@ namespace Anonymizer.Notifications.Infrastructure.Persistence;
 /// <summary>
 /// Хранит квитанции входящих событий и очередь писем модуля уведомлений.
 /// </summary>
-/// <param name="options">Параметры подключения к PostgreSQL.</param>
-public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbContext> options) : DbContext(options)
+public sealed class NotificationsDbContext : DbContext
 {
+    /// <summary>
+    /// Создаёт контекст уведомлений с переданными параметрами EF Core.
+    /// </summary>
+    /// <param name="options">Параметры подключения к PostgreSQL.</param>
+    public NotificationsDbContext(DbContextOptions<NotificationsDbContext> options)
+        : base(options)
+    {
+        // Параметры подключения передаём базовому контексту.
+    }
+
     /// <summary>
     /// Схема собственных таблиц и истории миграций.
     /// </summary>

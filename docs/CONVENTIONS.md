@@ -76,11 +76,15 @@
   `Application/Users/Profiles`, а `IUserProfileReader` вместе с `UserProfile` — в
   `Application/Abstractions/Persistence`. Каталога `Application/Common` в
   модуле нет: общие компоненты сгруппированы по назначению.
-- В Identity внедряемые зависимости сохраняются в приватных `readonly`-полях;
+- В обычных классах проекта первичные конструкторы не используются; они
+  допустимы только для событий и `record`-типов.
+  Внедряемые зависимости сохраняются в приватных `readonly`-полях;
   используется обычный конструктор с `ArgumentNullException.ThrowIfNull` для
   обязательных зависимостей. Каждое поле имеет трёхстрочный `summary` и
   отделено от соседних полей пустой строкой. XML-теги `<summary>` размещаются
   на отдельных строках, в том числе у коротких описаний.
+- Локальные переменные и параметры типа `IdentityDbContext` называются
+  `dbContext`, поля — `_dbContext`.
 - Контракты, нужные только одной фиче, располагаются рядом с ней
   (например, `Features/Setup/IInitialSetupService.cs` и
   `Features/ChangePassword/IChangePasswordService.cs`); общие контракты

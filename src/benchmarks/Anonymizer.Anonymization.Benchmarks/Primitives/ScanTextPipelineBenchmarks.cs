@@ -341,48 +341,67 @@ public class ScanTextPipelineBenchmarks
     /// <summary>
     /// Хранит подготовленные конвейеры обоих режимов, запрос и эталон одного сценария.
     /// </summary>
-    /// <param name="caseName">Безопасное имя сценария для диагностики.</param>
-    /// <param name="readyPipeline">Полный конвейер с готовым синтетическим детектором.</param>
-    /// <param name="creatingPipeline">Полный конвейер с создающим синтетическим детектором.</param>
-    /// <param name="query">Подготовленный запрос сканирования.</param>
-    /// <param name="expected">Независимый эталон упорядоченных DTO.</param>
-    /// <param name="detectorCount">Число детекторов, переданных обработчику каждого режима.</param>
-    internal sealed class PreparedPipeline(
-        string caseName,
-        AuthorizationDecorator<ScanTextQuery, ScannedTextDto> readyPipeline,
-        AuthorizationDecorator<ScanTextQuery, ScannedTextDto> creatingPipeline,
-        ScanTextQuery query,
-        FindingDto[] expected,
-        int detectorCount)
+    internal sealed class PreparedPipeline
     {
+        /// <summary>
+        /// Инициализирует подготовленные значения и зависимости сценария.
+        /// </summary>
+        /// <param name="caseName">Безопасное имя сценария для диагностики.</param>
+        /// <param name="readyPipeline">Полный конвейер с готовым синтетическим детектором.</param>
+        /// <param name="creatingPipeline">Полный конвейер с создающим синтетическим детектором.</param>
+        /// <param name="query">Подготовленный запрос сканирования.</param>
+        /// <param name="expected">Независимый эталон упорядоченных DTO.</param>
+        /// <param name="detectorCount">Число детекторов, переданных обработчику каждого режима.</param>
+        public PreparedPipeline(
+            string caseName,
+            AuthorizationDecorator<ScanTextQuery, ScannedTextDto> readyPipeline,
+            AuthorizationDecorator<ScanTextQuery, ScannedTextDto> creatingPipeline,
+            ScanTextQuery query,
+            FindingDto[] expected,
+            int detectorCount)
+        {
+            ArgumentNullException.ThrowIfNull(caseName);
+            ArgumentNullException.ThrowIfNull(readyPipeline);
+            ArgumentNullException.ThrowIfNull(creatingPipeline);
+            ArgumentNullException.ThrowIfNull(query);
+            ArgumentNullException.ThrowIfNull(expected);
+
+            CaseName = caseName;
+            ReadyPipeline = readyPipeline;
+            CreatingPipeline = creatingPipeline;
+            Query = query;
+            Expected = expected;
+            DetectorCount = detectorCount;
+        }
+
         /// <summary>
         /// Возвращает безопасное имя сценария.
         /// </summary>
-        public string CaseName { get; } = caseName;
+        public string CaseName { get; }
 
         /// <summary>
         /// Возвращает полный конвейер с готовым детектором.
         /// </summary>
-        public AuthorizationDecorator<ScanTextQuery, ScannedTextDto> ReadyPipeline { get; } = readyPipeline;
+        public AuthorizationDecorator<ScanTextQuery, ScannedTextDto> ReadyPipeline { get; }
 
         /// <summary>
         /// Возвращает полный конвейер с создающим детектором.
         /// </summary>
-        public AuthorizationDecorator<ScanTextQuery, ScannedTextDto> CreatingPipeline { get; } = creatingPipeline;
+        public AuthorizationDecorator<ScanTextQuery, ScannedTextDto> CreatingPipeline { get; }
 
         /// <summary>
         /// Возвращает подготовленный запрос сканирования.
         /// </summary>
-        public ScanTextQuery Query { get; } = query;
+        public ScanTextQuery Query { get; }
 
         /// <summary>
         /// Возвращает независимый эталон упорядоченных DTO.
         /// </summary>
-        public IReadOnlyList<FindingDto> Expected { get; } = expected;
+        public IReadOnlyList<FindingDto> Expected { get; }
 
         /// <summary>
         /// Возвращает число детекторов, переданных обработчику каждого режима.
         /// </summary>
-        public int DetectorCount { get; } = detectorCount;
+        public int DetectorCount { get; }
     }
 }

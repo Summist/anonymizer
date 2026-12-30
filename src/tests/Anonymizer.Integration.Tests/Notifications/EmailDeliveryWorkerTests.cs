@@ -27,13 +27,28 @@ namespace Anonymizer.Integration.Tests.Notifications;
 /// <summary>
 /// Проверяет обе фоновые службы в настоящей конфигурации веб-хоста.
 /// </summary>
-/// <param name="fixture">Изолированный сервер базы данных.</param>
-/// <param name="mail">Тестовый почтовый сервер.</param>
 [Trait("Category", "Integration")]
 [Collection("Identity Outbox Worker")]
-public sealed class EmailDeliveryWorkerTests(PostgresDatabaseFixture fixture, EmailDeliveryWorkerTests.MailServer mail)
-    : IdentityDatabaseTestBase(fixture), IClassFixture<EmailDeliveryWorkerTests.MailServer>
+public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassFixture<EmailDeliveryWorkerTests.MailServer>
 {
+    /// <summary>
+    /// Почтовый сервер для проверки фактической доставки.
+    /// </summary>
+    private readonly MailServer _mail;
+
+    /// <summary>
+    /// Создаёт изолированный сценарий интеграционного тестирования.
+    /// </summary>
+    /// <param name="fixture">Изолированный сервер базы данных.</param>
+    /// <param name="mail">Тестовый почтовый сервер.</param>
+    public EmailDeliveryWorkerTests(PostgresDatabaseFixture fixture, MailServer mail)
+        : base(fixture)
+    {
+        ArgumentNullException.ThrowIfNull(mail);
+
+        _mail = mail;
+    }
+
     /// <summary>
     /// При выключенной доставке хост не требует настройки почты и не обрабатывает события.
     /// </summary>
@@ -57,8 +72,8 @@ public sealed class EmailDeliveryWorkerTests(PostgresDatabaseFixture fixture, Em
         // Смену пароля выполняем до запуска обработчиков.
         UserDto user = await SetupAsync();
         await using AsyncServiceScope identityScope = Services.CreateAsyncScope();
-        IdentityDbContext identity = identityScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await identity.Database.ExecuteSqlAsync($"UPDATE identity.users SET email_confirmed = true WHERE id = {user.Id}", TestToken);
+        IdentityDbContext dbContext = identityScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        await dbContext.Database.ExecuteSqlAsync($"UPDATE identity.users SET email_confirmed = true WHERE id = {user.Id}", TestToken);
         await ChangeOwnerPasswordAsync();
 
         // Миграции применяются отдельно от запуска приложения.
@@ -87,10 +102,10 @@ public sealed class EmailDeliveryWorkerTests(PostgresDatabaseFixture fixture, Em
         Assert.Equal(1, stored.AttemptCount);
         Assert.Null(stored.LeaseId);
         Assert.NotNull(stored.CompletedAtUtc);
-        Assert.NotNull((await identity.OutboxMessages.AsNoTracking().SingleAsync(TestToken)).ProcessedAtUtc);
+        Assert.NotNull((await dbContext.OutboxMessages.AsNoTracking().SingleAsync(TestToken)).ProcessedAtUtc);
         Assert.Single(await db.InboxMessages.AsNoTracking().ToListAsync(TestToken));
 
-        using JsonDocument document = await SmtpEmailSenderTests.ReadLatestAsync(mail.Container, TestToken);
+        using JsonDocument document = await SmtpEmailSenderTests.ReadLatestAsync(_mail.Container, TestToken);
         JsonElement message = document.RootElement;
         Assert.Equal($"{stored.Id:N}@example.test", message.GetProperty("MessageID").GetString());
         Assert.Equal(OwnerEmail, message.GetProperty("To")[0].GetProperty("Address").GetString());
@@ -150,10 +165,10 @@ public sealed class EmailDeliveryWorkerTests(PostgresDatabaseFixture fixture, Em
         using HttpResponseMessage response = await client.PostAsJsonAsync(path, new { token }, TestToken);
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
 
-        IdentityDbContext identity = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        Assert.Equal(member.Id, await identity.Users.Where(user => user.EmailConfirmed)
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.Equal(member.Id, await dbContext.Users.Where(user => user.EmailConfirmed)
             .Select(user => user.Id).SingleAsync(TestToken));
-        Assert.False(await identity.UserTokens.AnyAsync(TestToken));
+        Assert.False(await dbContext.UserTokens.AnyAsync(TestToken));
         Assert.Single(await db.EmailMessages.AsNoTracking().ToListAsync(TestToken));
     }
 
@@ -237,7 +252,7 @@ public sealed class EmailDeliveryWorkerTests(PostgresDatabaseFixture fixture, Em
     private WebApplicationFactory<Program> CreateHost(WebApiTestFactory factory, string? origin = null)
     {
         // Отправку выполняет только обработчик очереди.
-        SmtpOptions smtp = SmtpEmailSenderTests.CreateOptions(mail.Container);
+        SmtpOptions smtp = SmtpEmailSenderTests.CreateOptions(_mail.Container);
         return factory.WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Notifications:Enabled", "true");
@@ -273,7 +288,7 @@ public sealed class EmailDeliveryWorkerTests(PostgresDatabaseFixture fixture, Em
             await Task.Delay(TimeSpan.FromMilliseconds(100), TestToken);
         }
 
-        using JsonDocument document = await SmtpEmailSenderTests.ReadLatestAsync(mail.Container, TestToken);
+        using JsonDocument document = await SmtpEmailSenderTests.ReadLatestAsync(_mail.Container, TestToken);
         JsonElement message = document.RootElement;
         Assert.Equal(recipient, message.GetProperty("To")[0].GetProperty("Address").GetString());
         string prefix = $"https://example.test{path}#token=";

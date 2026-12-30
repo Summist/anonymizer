@@ -26,10 +26,18 @@ namespace Anonymizer.Integration.Tests.Notifications;
 /// <summary>
 /// Проверяет доставку события смены пароля между модулями на PostgreSQL.
 /// </summary>
-/// <param name="fixture">Общий контейнер с отдельной базой для каждого теста.</param>
 [Trait("Category", "Integration")]
-public sealed class PasswordChangedInboxTests(PostgresDatabaseFixture fixture) : IdentityDatabaseTestBase(fixture)
+public sealed class PasswordChangedInboxTests : IdentityDatabaseTestBase
 {
+    /// <summary>
+    /// Создаёт изолированный сценарий интеграционного тестирования.
+    /// </summary>
+    /// <param name="fixture">Общий контейнер с отдельной базой для каждого теста.</param>
+    public PasswordChangedInboxTests(PostgresDatabaseFixture fixture)
+        : base(fixture)
+    {
+    }
+
     /// <summary>
     /// Реальная смена пароля приводит к одной квитанции и письму только для подтверждённого адреса.
     /// </summary>
@@ -48,12 +56,12 @@ public sealed class PasswordChangedInboxTests(PostgresDatabaseFixture fixture) :
         IServiceProvider services = scope.ServiceProvider;
         Assert.IsType<PostgresInboxEventHandler<PasswordChanged>>(
             Assert.Single(services.GetServices<IIntegrationEventHandler<PasswordChanged>>()));
-        IdentityDbContext identity = services.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = services.GetRequiredService<IdentityDbContext>();
         NotificationsDbContext notifications = services.GetRequiredService<NotificationsDbContext>();
         await notifications.Database.MigrateAsync(TestToken);
         if (confirmed)
         {
-            await ConfirmEmailAsync(identity, owner.Id);
+            await ConfirmEmailAsync(dbContext, owner.Id);
         }
 
         // Выполняем один шаг обработки очереди без запуска фоновой службы.
@@ -64,13 +72,13 @@ public sealed class PasswordChangedInboxTests(PostgresDatabaseFixture fixture) :
             new OutboxOptions(3, 1, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1),
                 TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15)));
         Assert.True(await processor.ProcessNextAsync(TestToken));
-        OutboxMessage message = await identity.OutboxMessages.AsNoTracking().SingleAsync(TestToken);
+        OutboxMessage message = await dbContext.OutboxMessages.AsNoTracking().SingleAsync(TestToken);
         Assert.NotNull(message.ProcessedAtUtc);
 
         // Даже подтверждение после пропуска не должно приводить к отправке старого уведомления.
         if (!confirmed)
         {
-            await ConfirmEmailAsync(identity, owner.Id);
+            await ConfirmEmailAsync(dbContext, owner.Id);
         }
 
         PasswordChanged change = Assert.IsType<PasswordChanged>(serializer.Deserialize(message.EventType, message.Payload));
@@ -141,8 +149,8 @@ public sealed class PasswordChangedInboxTests(PostgresDatabaseFixture fixture) :
         UserDto owner = await SetupAsync();
         await using ServiceProvider provider = CreateReceiver();
         await using AsyncServiceScope scope = provider.CreateAsyncScope();
-        IdentityDbContext identity = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await identity.Database.ExecuteSqlAsync(
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        await dbContext.Database.ExecuteSqlAsync(
             $"UPDATE identity.users SET email_confirmed = true, email = 'broken-address' WHERE id = {owner.Id}", TestToken);
         NotificationsDbContext db = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
         await db.Database.MigrateAsync(TestToken);
@@ -185,9 +193,24 @@ public sealed class PasswordChangedInboxTests(PostgresDatabaseFixture fixture) :
     /// <summary>
     /// Отменяет доставку после записи письма в транзакции получателя.
     /// </summary>
-    /// <param name="delivery">Источник отмены текущей доставки.</param>
-    private sealed class CancelAfterSave(CancellationTokenSource delivery) : SaveChangesInterceptor
+    private sealed class CancelAfterSave : SaveChangesInterceptor
     {
+        /// <summary>
+        /// Источник отмены текущей доставки.
+        /// </summary>
+        private readonly CancellationTokenSource _delivery;
+
+        /// <summary>
+        /// Настраивает отмену доставки после сохранения изменений.
+        /// </summary>
+        /// <param name="delivery">Источник отмены текущей доставки.</param>
+        public CancelAfterSave(CancellationTokenSource delivery)
+        {
+            ArgumentNullException.ThrowIfNull(delivery);
+
+            _delivery = delivery;
+        }
+
         /// <summary>
         /// Прерывает обработку до фиксации общей транзакции.
         /// </summary>
@@ -201,8 +224,8 @@ public sealed class PasswordChangedInboxTests(PostgresDatabaseFixture fixture) :
             // Сначала убеждаемся, что сохранение действительно выполнилось в нужной транзакции.
             Assert.NotNull(eventData.Context?.Database.CurrentTransaction);
             Assert.Equal(1, result);
-            Assert.Equal(delivery.Token, cancellationToken);
-            delivery.Cancel();
+            Assert.Equal(_delivery.Token, cancellationToken);
+            _delivery.Cancel();
             return ValueTask.FromResult(result);
         }
     }
@@ -232,12 +255,12 @@ public sealed class PasswordChangedInboxTests(PostgresDatabaseFixture fixture) :
     /// <summary>
     /// Подготавливает подтверждённый адрес в базе теста.
     /// </summary>
-    /// <param name="db">Контекст владельца адреса.</param>
+    /// <param name="dbContext">Контекст владельца адреса.</param>
     /// <param name="userId">Идентификатор пользователя.</param>
     /// <returns>Число изменённых записей.</returns>
-    private Task<int> ConfirmEmailAsync(IdentityDbContext db, Guid userId)
+    private Task<int> ConfirmEmailAsync(IdentityDbContext dbContext, Guid userId)
     {
         // Сценарий подтверждения почты пока отсутствует.
-        return db.Database.ExecuteSqlAsync($"UPDATE identity.users SET email_confirmed = true WHERE id = {userId}", TestToken);
+        return dbContext.Database.ExecuteSqlAsync($"UPDATE identity.users SET email_confirmed = true WHERE id = {userId}", TestToken);
     }
 }
