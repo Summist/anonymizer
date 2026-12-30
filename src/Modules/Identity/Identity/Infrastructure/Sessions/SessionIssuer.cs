@@ -30,7 +30,7 @@ internal sealed class SessionIssuer : ISessionIssuer
     /// <summary>
     /// Контекст EF Core для транзакции выпуска сессии.
     /// </summary>
-    private readonly IdentityDbContext _context;
+    private readonly IdentityDbContext _dbContext;
 
     /// <summary>
     /// Сервис выпуска токенов сессий и вычисления их хешей.
@@ -60,7 +60,7 @@ internal sealed class SessionIssuer : ISessionIssuer
     /// <summary>
     /// Создаёт выпуск сессий с общим контекстом, портами и источником времени.
     /// </summary>
-    /// <param name="context">Контекст EF Core для локальной транзакции и проверки отметки безопасности.</param>
+    /// <param name="dbContext">Контекст EF Core для локальной транзакции и проверки отметки безопасности.</param>
     /// <param name="tokens">Сервис выпуска непрозрачных токенов и вычисления хеша.</param>
     /// <param name="sessions">Репозиторий, подготавливающий новую сессию в контексте.</param>
     /// <param name="unitOfWork">Единица работы для сохранения подготовленной сессии.</param>
@@ -68,7 +68,7 @@ internal sealed class SessionIssuer : ISessionIssuer
     /// <param name="timeProvider">Источник текущего момента времени для срока жизни сессии.</param>
     /// <exception cref="ArgumentNullException">Хотя бы одна зависимость равна <see langword="null"/>.</exception>
     public SessionIssuer(
-        IdentityDbContext context,
+        IdentityDbContext dbContext,
         ISessionTokenService tokens,
         ISessionRepository sessions,
         IIdentityUnitOfWork unitOfWork,
@@ -76,7 +76,7 @@ internal sealed class SessionIssuer : ISessionIssuer
         IHttpContextAccessor http)
     {
         // Проверяем зависимости до сохранения, чтобы ошибка конфигурации была явной.
-        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(tokens);
         ArgumentNullException.ThrowIfNull(sessions);
         ArgumentNullException.ThrowIfNull(unitOfWork);
@@ -84,7 +84,7 @@ internal sealed class SessionIssuer : ISessionIssuer
         ArgumentNullException.ThrowIfNull(http);
 
         // Сохраняем инфраструктурные порты: транзакция и проверка отметки принадлежат этому компоненту.
-        _context = context;
+        _dbContext = dbContext;
         _tokens = tokens;
         _sessions = sessions;
         _unitOfWork = unitOfWork;
@@ -100,7 +100,7 @@ internal sealed class SessionIssuer : ISessionIssuer
         cancellationToken.ThrowIfCancellationRequested();
 
         // Сохранение затронет весь контекст. Не включаем изменения вызывающего кода в транзакцию входа.
-        if (_context.ChangeTracker.HasChanges())
+        if (_dbContext.ChangeTracker.HasChanges())
         {
             throw new InvalidOperationException(
                 "Перед выпуском сессии необходимо завершить предыдущую операцию с несохранёнными изменениями.");
@@ -137,14 +137,14 @@ internal sealed class SessionIssuer : ISessionIssuer
         try
         {
             // Локальная транзакция охватывает проверку SecurityStamp, вставку сессии и фиксацию.
-            await using IDbContextTransaction transaction = await _context.Database
+            await using IDbContextTransaction transaction = await _dbContext.Database
                 .BeginTransactionAsync(cancellationToken)
                 .ConfigureAwait(false);
 
             // Берём разделяемую блокировку строки владельца после проверки пароля.
             // Она не блокирует другие входы того же пользователя, но несовместима с UPDATE
             // строки при конкурентной смене пароля. Условие is_active проверяет актуальность учётной записи.
-            string? stamp = await _context.Database
+            string? stamp = await _dbContext.Database
                 .SqlQuery<string?>($"""
                     SELECT security_stamp AS "Value" FROM identity.users
                     WHERE id = {user.Id} AND is_active
@@ -200,7 +200,7 @@ internal sealed class SessionIssuer : ISessionIssuer
     private void DetachPreparedSession(Session session)
     {
         // Получаем запись отслеживания; для уже отсоединённой сущности изменение состояния не требуется.
-        EntityEntry<Session> entry = _context.Entry(session);
+        EntityEntry<Session> entry = _dbContext.Entry(session);
         if (entry.State is not EntityState.Detached)
         {
             // Снимаем только эту сессию, не очищая ChangeTracker целиком.

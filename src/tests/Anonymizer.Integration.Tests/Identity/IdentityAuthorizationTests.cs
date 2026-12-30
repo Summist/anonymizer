@@ -285,12 +285,12 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
             // Деактивируем владельца в другом контексте после успешного входа.
             await using (AsyncServiceScope mutationScope = Services.CreateAsyncScope())
             {
-                IdentityDbContext context =
+                IdentityDbContext dbContext =
                     mutationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
                 User user =
-                    await context.Users.SingleAsync(item => item.Id == owner.Id, TestToken);
+                    await dbContext.Users.SingleAsync(item => item.Id == owner.Id, TestToken);
                 user.Deactivate();
-                await context.SaveChangesAsync(TestToken);
+                await dbContext.SaveChangesAsync(TestToken);
             }
 
             // Следующая проверка токена обязана вернуть единый безопасный отказ.
@@ -615,8 +615,8 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
     {
         // Меняем только назначение роли, оставляя действующую серверную сессию для следующей проверки.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await context.Database.ExecuteSqlAsync(
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        await dbContext.Database.ExecuteSqlAsync(
             $"""
             DELETE FROM identity.user_roles WHERE user_id = {userId};
             INSERT INTO identity.user_roles (user_id, role_id)
@@ -635,10 +635,10 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
     {
         // Новый контекст читает только зафиксированное состояние базы.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        Assert.Equal(users, await context.Users.AsNoTracking().CountAsync(TestToken));
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.Equal(users, await dbContext.Users.AsNoTracking().CountAsync(TestToken));
         Assert.Equal(
             roleAssignments,
-            await context.UserRoles.AsNoTracking().CountAsync(TestToken));
+            await dbContext.UserRoles.AsNoTracking().CountAsync(TestToken));
     }
 }

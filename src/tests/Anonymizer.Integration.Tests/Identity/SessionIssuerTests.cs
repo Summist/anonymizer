@@ -104,8 +104,8 @@ public sealed class SessionIssuerTests : IdentityDatabaseTestBase
 
         // Схема таблицы сессий не содержит колонки для сырого токена: хранится только token_hash.
         await using AsyncServiceScope schemaScope = Services.CreateAsyncScope();
-        IdentityDbContext schemaContext = schemaScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        List<string> columns = await schemaContext.Database
+        IdentityDbContext dbContext = schemaScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        List<string> columns = await dbContext.Database
             .SqlQuery<string>($"""
                 SELECT column_name AS "Value" FROM information_schema.columns
                 WHERE table_schema = 'identity' AND table_name = 'sessions'
@@ -200,20 +200,20 @@ public sealed class SessionIssuerTests : IdentityDatabaseTestBase
         User owner = await ReadOwnerSnapshotAsync();
         await using (AsyncServiceScope deletionScope = Services.CreateAsyncScope())
         {
-            IdentityDbContext deletionContext = deletionScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            User persisted = await deletionContext.Users.SingleAsync(user => user.Id == owner.Id, TestToken);
-            deletionContext.Users.Remove(persisted);
-            await deletionContext.SaveChangesAsync(TestToken);
-            Assert.False(await deletionContext.Users.AnyAsync(user => user.Id == owner.Id, TestToken));
+            IdentityDbContext deletionDbContext = deletionScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            User persisted = await deletionDbContext.Users.SingleAsync(user => user.Id == owner.Id, TestToken);
+            deletionDbContext.Users.Remove(persisted);
+            await deletionDbContext.SaveChangesAsync(TestToken);
+            Assert.False(await deletionDbContext.Users.AnyAsync(user => user.Id == owner.Id, TestToken));
         }
 
         // Выпуск по устаревшему снимку обязан вернуть CredentialsChanged и ничего не сохранить.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         ISessionIssuer issuer = scope.ServiceProvider.GetRequiredService<ISessionIssuer>();
-        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         SessionIssueResult result = await issuer.IssueAsync(owner, TestToken);
         Assert.IsType<SessionIssueResult.CredentialsChanged>(result.Value);
-        Assert.Empty(context.ChangeTracker.Entries());
+        Assert.Empty(dbContext.ChangeTracker.Entries());
         Assert.Equal(0, await CountSessionsAsync());
     }
 
@@ -229,20 +229,20 @@ public sealed class SessionIssuerTests : IdentityDatabaseTestBase
         User owner = await ReadOwnerSnapshotAsync();
         await using (AsyncServiceScope deactivationScope = Services.CreateAsyncScope())
         {
-            IdentityDbContext deactivationContext = deactivationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            User persisted = await deactivationContext.Users.SingleAsync(user => user.Id == owner.Id, TestToken);
+            IdentityDbContext deactivationDbContext = deactivationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            User persisted = await deactivationDbContext.Users.SingleAsync(user => user.Id == owner.Id, TestToken);
             persisted.Deactivate();
-            await deactivationContext.SaveChangesAsync(TestToken);
+            await deactivationDbContext.SaveChangesAsync(TestToken);
             Assert.False(persisted.IsActive);
         }
 
         // Деактивированный владелец не получает сессию даже при совпадении снимка и отметки.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         ISessionIssuer issuer = scope.ServiceProvider.GetRequiredService<ISessionIssuer>();
-        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         SessionIssueResult result = await issuer.IssueAsync(owner, TestToken);
         Assert.IsType<SessionIssueResult.CredentialsChanged>(result.Value);
-        Assert.Empty(context.ChangeTracker.Entries());
+        Assert.Empty(dbContext.ChangeTracker.Entries());
         Assert.Equal(0, await CountSessionsAsync());
     }
 
@@ -258,8 +258,8 @@ public sealed class SessionIssuerTests : IdentityDatabaseTestBase
         User owner = await ReadOwnerSnapshotAsync();
         await using (AsyncServiceScope rotationScope = Services.CreateAsyncScope())
         {
-            IdentityDbContext rotationContext = rotationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            await rotationContext.Users.ExecuteUpdateAsync(
+            IdentityDbContext rotationDbContext = rotationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            await rotationDbContext.Users.ExecuteUpdateAsync(
                 setters => setters.SetProperty(user => user.SecurityStamp, "rotated-security-stamp"),
                 TestToken);
         }
@@ -267,10 +267,10 @@ public sealed class SessionIssuerTests : IdentityDatabaseTestBase
         // Снимок со старым SecurityStamp больше не актуален, поэтому сессия не добавляется.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         ISessionIssuer issuer = scope.ServiceProvider.GetRequiredService<ISessionIssuer>();
-        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         SessionIssueResult result = await issuer.IssueAsync(owner, TestToken);
         Assert.IsType<SessionIssueResult.CredentialsChanged>(result.Value);
-        Assert.Empty(context.ChangeTracker.Entries());
+        Assert.Empty(dbContext.ChangeTracker.Entries());
         Assert.Equal(0, await CountSessionsAsync());
     }
 
@@ -286,22 +286,22 @@ public sealed class SessionIssuerTests : IdentityDatabaseTestBase
         User owner = await ReadOwnerSnapshotAsync();
         User other = await CreateSecondUserAsync();
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         ISessionIssuer issuer = scope.ServiceProvider.GetRequiredService<ISessionIssuer>();
-        User tracked = await context.Users.SingleAsync(user => user.Id == other.Id, TestToken);
+        User tracked = await dbContext.Users.SingleAsync(user => user.Id == other.Id, TestToken);
         tracked.Deactivate();
 
         // Отказ сохраняет намерение вызывающего кода и не меняет ни одну строку в базе.
         await Assert.ThrowsAsync<InvalidOperationException>(() => issuer.IssueAsync(owner, TestToken));
-        Assert.True(context.ChangeTracker.HasChanges());
-        Assert.Equal(EntityState.Modified, context.Entry(tracked).State);
-        Assert.True(await context.Users.AsNoTracking().AnyAsync(user => user.Id == other.Id && user.IsActive, TestToken));
-        Assert.Empty(context.ChangeTracker.Entries<Session>());
+        Assert.True(dbContext.ChangeTracker.HasChanges());
+        Assert.Equal(EntityState.Modified, dbContext.Entry(tracked).State);
+        Assert.True(await dbContext.Users.AsNoTracking().AnyAsync(user => user.Id == other.Id && user.IsActive, TestToken));
+        Assert.Empty(dbContext.ChangeTracker.Entries<Session>());
         Assert.Equal(0, await CountSessionsAsync());
 
         // После явного сохранения другой операции допускается повтор с отслеживаемой, но неизменённой записью.
-        await context.SaveChangesAsync(TestToken);
-        Assert.False(await context.Users.AsNoTracking().AnyAsync(user => user.Id == other.Id && user.IsActive, TestToken));
+        await dbContext.SaveChangesAsync(TestToken);
+        Assert.False(await dbContext.Users.AsNoTracking().AnyAsync(user => user.Id == other.Id && user.IsActive, TestToken));
         SessionIssueResult retry = await issuer.IssueAsync(owner, TestToken);
         Assert.IsType<SessionIssueResult.Issued>(retry.Value);
         Assert.Equal(owner.Id, (await ReadSingleSessionAsync()).UserId);
@@ -320,12 +320,12 @@ public sealed class SessionIssuerTests : IdentityDatabaseTestBase
         IServiceProvider services = scope.ServiceProvider;
         IUserRepository users = services.GetRequiredService<IUserRepository>();
         ISessionIssuer issuer = services.GetRequiredService<ISessionIssuer>();
-        IdentityDbContext context = services.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = services.GetRequiredService<IdentityDbContext>();
         User owner = Assert.IsType<User>(await users.FindByEmailAsync(OwnerEmail, TestToken));
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
         await Assert.ThrowsAsync<OperationCanceledException>(() => issuer.IssueAsync(owner, cancellation.Token));
-        Assert.Empty(context.ChangeTracker.Entries());
+        Assert.Empty(dbContext.ChangeTracker.Entries());
         Assert.Equal(0, await CountSessionsAsync());
 
         // Тот же экземпляр порта и контекст остаются пригодными для успешного повтора.
@@ -350,33 +350,33 @@ public sealed class SessionIssuerTests : IdentityDatabaseTestBase
         IServiceProvider services = scope.ServiceProvider;
         IUserRepository users = services.GetRequiredService<IUserRepository>();
         ISessionIssuer issuer = services.GetRequiredService<ISessionIssuer>();
-        IdentityDbContext context = services.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = services.GetRequiredService<IdentityDbContext>();
         User owner = Assert.IsType<User>(await users.FindByEmailAsync(OwnerEmail, TestToken));
         using var cancellation = new CancellationTokenSource();
         bool sessionPrepared = false;
         EventHandler<SavingChangesEventArgs> cancelOnSave = (_, _) =>
         {
             // В SavingChanges сессия уже добавлена, но ещё не записана в БД: здесь имитируем отмену.
-            sessionPrepared = context.ChangeTracker.Entries<Session>().Any(entry => entry.State == EntityState.Added);
+            sessionPrepared = dbContext.ChangeTracker.Entries<Session>().Any(entry => entry.State == EntityState.Added);
             cancellation.Cancel();
         };
-        context.SavingChanges += cancelOnSave;
+        dbContext.SavingChanges += cancelOnSave;
         try
         {
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => issuer.IssueAsync(owner, cancellation.Token));
         }
         finally
         {
-            context.SavingChanges -= cancelOnSave;
+            dbContext.SavingChanges -= cancelOnSave;
         }
 
         // Отменённая подготовленная сессия не должна остаться ни в контексте, ни в БД.
         Assert.True(sessionPrepared);
-        Assert.Empty(context.ChangeTracker.Entries());
+        Assert.Empty(dbContext.ChangeTracker.Entries());
         Assert.Equal(0, await CountSessionsAsync());
 
         // Последующий ручной SaveChangesAsync не сохраняет отменённую сессию.
-        await context.SaveChangesAsync(TestToken);
+        await dbContext.SaveChangesAsync(TestToken);
         Assert.Equal(0, await CountSessionsAsync());
 
         // Повторный выпуск в том же контексте с новым токеном сохраняет только новую сессию.
@@ -401,17 +401,17 @@ public sealed class SessionIssuerTests : IdentityDatabaseTestBase
         IServiceProvider services = scope.ServiceProvider;
         IUserRepository users = services.GetRequiredService<IUserRepository>();
         ISessionIssuer issuer = services.GetRequiredService<ISessionIssuer>();
-        IdentityDbContext context = services.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = services.GetRequiredService<IdentityDbContext>();
         User owner = Assert.IsType<User>(await users.FindByEmailAsync(OwnerEmail, TestToken));
         var failure = new InvalidOperationException("Синтетический технический сбой сохранения сессии.");
         bool sessionPrepared = false;
         EventHandler<SavingChangesEventArgs> failOnSave = (_, _) =>
         {
             // Фиксируем, что сессия уже подготовлена, и прерываем сохранение техническим исключением.
-            sessionPrepared = context.ChangeTracker.Entries<Session>().Any(entry => entry.State == EntityState.Added);
+            sessionPrepared = dbContext.ChangeTracker.Entries<Session>().Any(entry => entry.State == EntityState.Added);
             throw failure;
         };
-        context.SavingChanges += failOnSave;
+        dbContext.SavingChanges += failOnSave;
         InvalidOperationException thrown;
         try
         {
@@ -419,17 +419,17 @@ public sealed class SessionIssuerTests : IdentityDatabaseTestBase
         }
         finally
         {
-            context.SavingChanges -= failOnSave;
+            dbContext.SavingChanges -= failOnSave;
         }
 
         // Исключение не замаскировано, подготовленная сессия отсоединена, строка в БД отсутствует.
         Assert.Same(failure, thrown);
         Assert.True(sessionPrepared);
-        Assert.Empty(context.ChangeTracker.Entries());
+        Assert.Empty(dbContext.ChangeTracker.Entries());
         Assert.Equal(0, await CountSessionsAsync());
 
         // Ручное сохранение после сбоя не должно записать отсоединённую сессию.
-        await context.SaveChangesAsync(TestToken);
+        await dbContext.SaveChangesAsync(TestToken);
         Assert.Equal(0, await CountSessionsAsync());
 
         // Повторный выпуск в том же контексте создаёт ровно одну новую сессию.
@@ -459,7 +459,7 @@ public sealed class SessionIssuerTests : IdentityDatabaseTestBase
         IServiceProvider services = scope.ServiceProvider;
         IUserRepository users = services.GetRequiredService<IUserRepository>();
         ISessionIssuer issuer = services.GetRequiredService<ISessionIssuer>();
-        IdentityDbContext context = services.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = services.GetRequiredService<IdentityDbContext>();
         User owner = Assert.IsType<User>(await users.FindByEmailAsync(OwnerEmail, TestToken));
         var failure = new InvalidOperationException("Синтетический технический сбой после вставки сессии.");
         bool insertExecuted = false;
@@ -469,7 +469,7 @@ public sealed class SessionIssuerTests : IdentityDatabaseTestBase
             insertExecuted = true;
             throw failure;
         };
-        context.SavedChanges += failAfterSave;
+        dbContext.SavedChanges += failAfterSave;
         InvalidOperationException thrown;
         try
         {
@@ -477,13 +477,13 @@ public sealed class SessionIssuerTests : IdentityDatabaseTestBase
         }
         finally
         {
-            context.SavedChanges -= failAfterSave;
+            dbContext.SavedChanges -= failAfterSave;
         }
 
         // Сбой пробрасывается, транзакция откатывается, а сущность не остаётся отслеживаемой.
         Assert.Same(failure, thrown);
         Assert.True(insertExecuted);
-        Assert.Empty(context.ChangeTracker.Entries());
+        Assert.Empty(dbContext.ChangeTracker.Entries());
         Assert.Equal(0, await CountSessionsAsync());
 
         // Повторный выпуск в том же контексте после отката сохраняет одну новую сессию.
@@ -508,19 +508,19 @@ public sealed class SessionIssuerTests : IdentityDatabaseTestBase
         IServiceProvider services = scope.ServiceProvider;
         IUserRepository users = services.GetRequiredService<IUserRepository>();
         ISessionIssuer issuer = services.GetRequiredService<ISessionIssuer>();
-        IdentityDbContext context = services.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = services.GetRequiredService<IdentityDbContext>();
         User stale = Assert.IsType<User>(await users.FindByEmailAsync(OwnerEmail, TestToken));
         const string rotatedStamp = "rotated-security-stamp";
         await using (AsyncServiceScope rotationScope = Services.CreateAsyncScope())
         {
-            IdentityDbContext rotationContext = rotationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            await rotationContext.Users.ExecuteUpdateAsync(
+            IdentityDbContext rotationDbContext = rotationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            await rotationDbContext.Users.ExecuteUpdateAsync(
                 setters => setters.SetProperty(user => user.SecurityStamp, rotatedStamp),
                 TestToken);
         }
         SessionIssueResult refusedResult = await issuer.IssueAsync(stale, TestToken);
         Assert.IsType<SessionIssueResult.CredentialsChanged>(refusedResult.Value);
-        Assert.Empty(context.ChangeTracker.Entries());
+        Assert.Empty(dbContext.ChangeTracker.Entries());
         Assert.Equal(0, await CountSessionsAsync());
 
         // Перечитываем снимок через тот же порт и успешно выпускаем сессию в прежней области.
@@ -554,15 +554,15 @@ public sealed class SessionIssuerTests : IdentityDatabaseTestBase
         const string rotatedStamp = "rotated-while-login-waits";
         DateTimeOffset revokedAtUtc = _clock.GetUtcNow().AddMinutes(5);
         await using AsyncServiceScope changerScope = Services.CreateAsyncScope();
-        IdentityDbContext changerContext = changerScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await using IDbContextTransaction transaction = await changerContext.Database.BeginTransactionAsync(TestToken);
-        Guid lockedUserId = await changerContext.Database
+        IdentityDbContext dbContext = changerScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        await using IDbContextTransaction transaction = await dbContext.Database.BeginTransactionAsync(TestToken);
+        Guid lockedUserId = await dbContext.Database
             .SqlQuery<Guid>($"SELECT id AS \"Value\" FROM identity.users WHERE id = {owner.Id} FOR UPDATE")
             .SingleAsync(TestToken);
         Assert.Equal(owner.Id, lockedUserId);
-        await changerContext.Database.ExecuteSqlAsync(
+        await dbContext.Database.ExecuteSqlAsync(
             $"UPDATE identity.users SET security_stamp = {rotatedStamp} WHERE id = {owner.Id}", TestToken);
-        await changerContext.Database.ExecuteSqlAsync(
+        await dbContext.Database.ExecuteSqlAsync(
             $"UPDATE identity.sessions SET revoked_at_utc = {revokedAtUtc} WHERE user_id = {owner.Id} AND revoked_at_utc IS NULL",
             TestToken);
 
@@ -587,8 +587,8 @@ public sealed class SessionIssuerTests : IdentityDatabaseTestBase
         Assert.Equal(revokedAtUtc, onlySession.RevokedAtUtc);
         Assert.False(onlySession.IsActiveAt(_clock.GetUtcNow()));
         await using AsyncServiceScope verificationScope = Services.CreateAsyncScope();
-        IdentityDbContext verificationContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        User storedOwner = await verificationContext.Users.AsNoTracking().SingleAsync(user => user.Id == owner.Id, TestToken);
+        IdentityDbContext verificationDbContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        User storedOwner = await verificationDbContext.Users.AsNoTracking().SingleAsync(user => user.Id == owner.Id, TestToken);
         Assert.Equal(rotatedStamp, storedOwner.SecurityStamp);
     }
 
@@ -613,8 +613,8 @@ public sealed class SessionIssuerTests : IdentityDatabaseTestBase
         Task<SessionIssueResult> loginTask = Task.Run(async () =>
         {
             await using AsyncServiceScope loginScope = Services.CreateAsyncScope();
-            IdentityDbContext loginContext = loginScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            loginContext.SavingChanges += (_, _) =>
+            IdentityDbContext dbContext = loginScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            dbContext.SavingChanges += (_, _) =>
             {
                 // Вход уже взял FOR SHARE и подготовил сессию: удерживаем транзакцию до разрешения теста.
                 saveStarted.TrySetResult();
@@ -632,12 +632,12 @@ public sealed class SessionIssuerTests : IdentityDatabaseTestBase
             changerTask = Task.Run(async () =>
             {
                 await using AsyncServiceScope changerScope = Services.CreateAsyncScope();
-                IdentityDbContext changerContext = changerScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-                await using IDbContextTransaction transaction = await changerContext.Database.BeginTransactionAsync(scenario.Token);
-                await changerContext.Database.ExecuteSqlAsync(
+                IdentityDbContext changerDbContext = changerScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+                await using IDbContextTransaction transaction = await changerDbContext.Database.BeginTransactionAsync(scenario.Token);
+                await changerDbContext.Database.ExecuteSqlAsync(
                     $"UPDATE identity.users SET security_stamp = {rotatedStamp} WHERE id = {owner.Id}", scenario.Token);
                 DateTimeOffset revokedAtUtc = _clock.GetUtcNow().AddMinutes(1);
-                await changerContext.Database.ExecuteSqlAsync(
+                await changerDbContext.Database.ExecuteSqlAsync(
                     $"UPDATE identity.sessions SET revoked_at_utc = {revokedAtUtc} WHERE user_id = {owner.Id} AND revoked_at_utc IS NULL",
                     scenario.Token);
                 await transaction.CommitAsync(scenario.Token);
@@ -655,17 +655,17 @@ public sealed class SessionIssuerTests : IdentityDatabaseTestBase
             // Выпущенная сессия существует, но уже отозвана сменой учётных данных: активных сессий нет.
             await using AsyncServiceScope verificationScope = Services.CreateAsyncScope();
             IServiceProvider verificationServices = verificationScope.ServiceProvider;
-            IdentityDbContext verificationContext = verificationServices.GetRequiredService<IdentityDbContext>();
+            IdentityDbContext dbContext = verificationServices.GetRequiredService<IdentityDbContext>();
             ISessionTokenService tokens = verificationServices.GetRequiredService<ISessionTokenService>();
-            Session stored = await verificationContext.Sessions.AsNoTracking().SingleAsync(TestToken);
+            Session stored = await dbContext.Sessions.AsNoTracking().SingleAsync(TestToken);
             Assert.Equal(tokens.Hash(issued.Token), stored.TokenHash);
             Assert.Equal(owner.Id, stored.UserId);
             Assert.NotNull(stored.RevokedAtUtc);
             Assert.False(stored.IsActiveAt(_clock.GetUtcNow()));
-            Assert.Equal(0, await verificationContext.Sessions.AsNoTracking().CountAsync(
+            Assert.Equal(0, await dbContext.Sessions.AsNoTracking().CountAsync(
                 session => session.RevokedAtUtc == null,
                 TestToken));
-            User storedOwner = await verificationContext.Users.AsNoTracking().SingleAsync(user => user.Id == owner.Id, TestToken);
+            User storedOwner = await dbContext.Users.AsNoTracking().SingleAsync(user => user.Id == owner.Id, TestToken);
             Assert.Equal(rotatedStamp, storedOwner.SecurityStamp);
         }
         finally
@@ -751,8 +751,8 @@ public sealed class SessionIssuerTests : IdentityDatabaseTestBase
         Task<SessionIssueResult> firstTask = Task.Run(async () =>
         {
             await using AsyncServiceScope firstScope = Services.CreateAsyncScope();
-            IdentityDbContext firstContext = firstScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            firstContext.SavingChanges += (_, _) =>
+            IdentityDbContext dbContext = firstScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            dbContext.SavingChanges += (_, _) =>
             {
                 // Первый вход уже удерживает строку своего пользователя и подготовил сессию к вставке.
                 holdStarted.TrySetResult();
@@ -847,8 +847,8 @@ public sealed class SessionIssuerTests : IdentityDatabaseTestBase
     {
         // Новый контекст видит только зафиксированное состояние базы.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        return await context.Sessions.AsNoTracking().SingleAsync(TestToken);
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        return await dbContext.Sessions.AsNoTracking().SingleAsync(TestToken);
     }
 
     /// <summary>
@@ -859,8 +859,8 @@ public sealed class SessionIssuerTests : IdentityDatabaseTestBase
     {
         // Новый контекст исключает попадание в результат незафиксированных изменений.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        return await context.Sessions.AsNoTracking().ToListAsync(TestToken);
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        return await dbContext.Sessions.AsNoTracking().ToListAsync(TestToken);
     }
 
     /// <summary>
@@ -871,8 +871,8 @@ public sealed class SessionIssuerTests : IdentityDatabaseTestBase
     {
         // Независимый контекст исключает влияние ChangeTracker на подсчёт строк.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        return await context.Sessions.AsNoTracking().CountAsync(TestToken);
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        return await dbContext.Sessions.AsNoTracking().CountAsync(TestToken);
     }
 
     /// <summary>

@@ -281,14 +281,14 @@ public sealed class IdentityServiceCollectionExtensionsTests
         await using AsyncServiceScope scope = provider.CreateAsyncScope();
 
         // Обычные репозитории сохраняют общий контекст scope, фабрика выдаёт самостоятельные экземпляры.
-        IdentityDbContext scoped = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         IDbContextFactory<IdentityDbContext> factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<IdentityDbContext>>();
-        await using IdentityDbContext first = await factory.CreateDbContextAsync();
-        await using IdentityDbContext second = await factory.CreateDbContextAsync();
-        Assert.Same(scoped, scope.ServiceProvider.GetRequiredService<IdentityDbContext>());
-        Assert.NotSame(scoped, first);
-        Assert.NotSame(first, second);
-        Assert.Equal(scoped.Database.GetConnectionString(), first.Database.GetConnectionString());
+        await using IdentityDbContext firstDbContext = await factory.CreateDbContextAsync();
+        await using IdentityDbContext secondDbContext = await factory.CreateDbContextAsync();
+        Assert.Same(dbContext, scope.ServiceProvider.GetRequiredService<IdentityDbContext>());
+        Assert.NotSame(dbContext, firstDbContext);
+        Assert.NotSame(firstDbContext, secondDbContext);
+        Assert.Equal(dbContext.Database.GetConnectionString(), firstDbContext.Database.GetConnectionString());
     }
 
     /// <summary>

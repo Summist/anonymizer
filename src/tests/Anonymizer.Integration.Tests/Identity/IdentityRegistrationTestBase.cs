@@ -190,8 +190,8 @@ public abstract class IdentityRegistrationTestBase : IdentityDatabaseTestBase
         // Новый контекст проверяет зафиксированное состояние независимо от исходной транзакции.
         using var limit = new CancellationTokenSource(OperationTimeout);
         await using AsyncServiceScope scope = CreateScope();
-        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        User user = await context.Users.AsNoTracking().SingleAsync(item => item.Id == created.Id, limit.Token);
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        User user = await dbContext.Users.AsNoTracking().SingleAsync(item => item.Id == created.Id, limit.Token);
         Assert.NotEqual(Guid.Empty, user.Id);
         Assert.True(user.IsActive);
         Assert.True(user.CanSignIn());
@@ -237,10 +237,10 @@ public abstract class IdentityRegistrationTestBase : IdentityDatabaseTestBase
         // Каждый сценарий читает только зафиксированное состояние в отдельном контексте.
         using var limit = new CancellationTokenSource(OperationTimeout);
         await using AsyncServiceScope scope = CreateScope();
-        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        Assert.Equal(expectedUsers, await context.Users.CountAsync(limit.Token));
-        Assert.Equal(expectedUserRoles, await context.UserRoles.CountAsync(limit.Token));
-        Assert.False(await context.Sessions.AnyAsync(limit.Token));
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.Equal(expectedUsers, await dbContext.Users.CountAsync(limit.Token));
+        Assert.Equal(expectedUserRoles, await dbContext.UserRoles.CountAsync(limit.Token));
+        Assert.False(await dbContext.Sessions.AnyAsync(limit.Token));
     }
 
     /// <summary>

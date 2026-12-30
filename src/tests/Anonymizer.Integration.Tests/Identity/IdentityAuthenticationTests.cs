@@ -51,8 +51,8 @@ public sealed class IdentityAuthenticationTests : IdentityDatabaseTestBase
         string passwordHashBefore;
         await using (AsyncServiceScope beforeScope = Services.CreateAsyncScope())
         {
-            IdentityDbContext beforeContext = beforeScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            User before = await beforeContext.Users.AsNoTracking().SingleAsync(user => user.Id == owner.Id, TestToken);
+            IdentityDbContext beforeDbContext = beforeScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            User before = await beforeDbContext.Users.AsNoTracking().SingleAsync(user => user.Id == owner.Id, TestToken);
             passwordHashBefore = before.PasswordHash!;
             Assert.False(string.IsNullOrWhiteSpace(passwordHashBefore));
         }
@@ -65,10 +65,10 @@ public sealed class IdentityAuthenticationTests : IdentityDatabaseTestBase
         // Проверяем сохранённую сессию в новом контексте без отслеживания.
         await using AsyncServiceScope readScope = Services.CreateAsyncScope();
         IServiceProvider services = readScope.ServiceProvider;
-        IdentityDbContext readContext = services.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = services.GetRequiredService<IdentityDbContext>();
         ISessionTokenService tokens = services.GetRequiredService<ISessionTokenService>();
         string expectedHash = tokens.Hash(login.SessionToken);
-        Session session = await readContext.Sessions.AsNoTracking().SingleAsync(item => item.TokenHash == expectedHash, TestToken);
+        Session session = await dbContext.Sessions.AsNoTracking().SingleAsync(item => item.TokenHash == expectedHash, TestToken);
         Assert.Equal(owner.Id, session.UserId);
         Assert.Null(session.RevokedAtUtc);
         Assert.Equal(SessionLifetime.Default, session.ExpiresAtUtc - session.CreatedAtUtc);
@@ -78,9 +78,9 @@ public sealed class IdentityAuthenticationTests : IdentityDatabaseTestBase
         Assert.Equal(64, session.TokenHash.Length);
 
         // Вход не выполняет неявный rehash: сохранённый хеш пароля остаётся прежним.
-        User ownerAfterLogin = await readContext.Users.AsNoTracking().SingleAsync(user => user.Id == owner.Id, TestToken);
+        User ownerAfterLogin = await dbContext.Users.AsNoTracking().SingleAsync(user => user.Id == owner.Id, TestToken);
         Assert.Equal(passwordHashBefore, ownerAfterLogin.PasswordHash);
-        Assert.Equal(1, await readContext.Sessions.CountAsync(TestToken));
+        Assert.Equal(1, await dbContext.Sessions.CountAsync(TestToken));
     }
 
     /// <summary>
@@ -94,7 +94,7 @@ public sealed class IdentityAuthenticationTests : IdentityDatabaseTestBase
         UserDto owner = await SetupAsync();
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IServiceProvider services = scope.ServiceProvider;
-        IdentityDbContext context = services.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = services.GetRequiredService<IdentityDbContext>();
         LoginResult missing = await SendAsync<LoginCommand, LoginResult>(
             services,
             new LoginCommand("none@example.test", OwnerPassword));
@@ -105,14 +105,14 @@ public sealed class IdentityAuthenticationTests : IdentityDatabaseTestBase
         Assert.IsType<LoginResult.InvalidCredentials>(wrong.Value);
 
         // После деактивации даже верный пароль не создаёт сессию.
-        User user = await context.Users.SingleAsync(item => item.Id == owner.Id, TestToken);
+        User user = await dbContext.Users.SingleAsync(item => item.Id == owner.Id, TestToken);
         user.Deactivate();
-        await context.SaveChangesAsync(TestToken);
+        await dbContext.SaveChangesAsync(TestToken);
         LoginResult disabled = await SendAsync<LoginCommand, LoginResult>(
             services,
             new LoginCommand(OwnerEmail, OwnerPassword));
         Assert.IsType<LoginResult.InvalidCredentials>(disabled.Value);
-        Assert.False(await context.Sessions.AsNoTracking().AnyAsync(TestToken));
+        Assert.False(await dbContext.Sessions.AsNoTracking().AnyAsync(TestToken));
     }
 
     /// <summary>
@@ -125,8 +125,8 @@ public sealed class IdentityAuthenticationTests : IdentityDatabaseTestBase
         // Портим сохранённое имя после нормальной регистрации, имитируя повреждённые данные БД.
         UserDto owner = await SetupAsync();
         await using AsyncServiceScope corruptScope = Services.CreateAsyncScope();
-        IdentityDbContext corruptContext = corruptScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await corruptContext.Database.ExecuteSqlAsync(
+        IdentityDbContext dbContext = corruptScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        await dbContext.Database.ExecuteSqlAsync(
             $"UPDATE identity.users SET first_name = {"   "} WHERE id = {owner.Id}",
             TestToken);
 
@@ -139,8 +139,8 @@ public sealed class IdentityAuthenticationTests : IdentityDatabaseTestBase
         Assert.Equal("Учётная запись не содержит имени.", failed.Message);
         Assert.DoesNotContain(OwnerEmail, failed.Message);
         Assert.DoesNotContain(OwnerPassword, failed.Message);
-        IdentityDbContext readContext = loginScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        Assert.False(await readContext.Sessions.AsNoTracking().AnyAsync(TestToken));
+        IdentityDbContext readDbContext = loginScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.False(await readDbContext.Sessions.AsNoTracking().AnyAsync(TestToken));
     }
 
     /// <summary>
@@ -209,10 +209,10 @@ public sealed class IdentityAuthenticationTests : IdentityDatabaseTestBase
             Assert.Equal("other@example.test", created.Email);
 
             // Созданная запись сохранена и активна, сессия для неё не выпускалась.
-            IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            User stored = await context.Users.AsNoTracking().SingleAsync(user => user.Id == created.Id, TestToken);
+            IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            User stored = await dbContext.Users.AsNoTracking().SingleAsync(user => user.Id == created.Id, TestToken);
             Assert.True(stored.IsActive);
-            Assert.False(await context.Sessions.AsNoTracking().AnyAsync(session => session.UserId == created.Id, TestToken));
+            Assert.False(await dbContext.Sessions.AsNoTracking().AnyAsync(session => session.UserId == created.Id, TestToken));
         }
         finally
         {

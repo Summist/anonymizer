@@ -77,9 +77,9 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         SetupResult result = Assert.IsType<SetupResult>(outer.Value);
         InitialSetupFailed failure = Assert.IsType<InitialSetupFailed>(result.Value);
         Assert.Equal(InitialSetupFailureReason.InvalidSetupSecret, failure.Reason);
-        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        Assert.False(await context.Users.AnyAsync(limit.Token));
-        Assert.False(await context.UserRoles.AnyAsync(limit.Token));
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.False(await dbContext.Users.AnyAsync(limit.Token));
+        Assert.False(await dbContext.UserRoles.AnyAsync(limit.Token));
 
         // Прямой вызов порта с другим секретом также не должен создать администратора.
         IInitialSetupService setup = scope.ServiceProvider.GetRequiredService<IInitialSetupService>();
@@ -112,8 +112,8 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
                 provider, AdminEmail, AdminUsername, AdminPassword, cancellationToken: limit.Token);
             Assert.IsType<User>(first.Value);
             await using AsyncServiceScope scope = provider.CreateAsyncScope();
-            IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            Assert.Equal(1, await context.Users.ExecuteDeleteAsync(limit.Token));
+            IdentityDbContext initialDbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            Assert.Equal(1, await initialDbContext.Users.ExecuteDeleteAsync(limit.Token));
         }
 
         // Новый экземпляр модуля с тем же верным секретом обязан увидеть завершённую настройку.
@@ -122,8 +122,8 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
             restarted, AdminEmail, AdminUsername, AdminPassword, cancellationToken: limit.Token);
         Assert.IsType<SetupAlreadyInitialized>(replay.Value);
         await using AsyncServiceScope verification = restarted.CreateAsyncScope();
-        IdentityDbContext database = verification.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        Assert.False(await database.Users.AnyAsync(limit.Token));
+        IdentityDbContext dbContext = verification.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.False(await dbContext.Users.AnyAsync(limit.Token));
     }
 
     /// <summary>
@@ -158,9 +158,9 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
 
         // Читаем сохранённого пользователя из нового скоупа, чтобы проверить именно состояние БД.
         await using AsyncServiceScope verificationScope = provider.CreateAsyncScope();
-        IdentityDbContext verificationContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         User persistedUser = Assert.IsType<User>(
-            await verificationContext.Users.AsNoTracking().SingleOrDefaultAsync(user => user.Id == createdUser.Id));
+            await dbContext.Users.AsNoTracking().SingleOrDefaultAsync(user => user.Id == createdUser.Id));
 
         Assert.Equal(AdminEmail, persistedUser.Email);
         Assert.Equal(AdminEmail.ToUpperInvariant(), persistedUser.NormalizedEmail);
@@ -179,12 +179,12 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         Assert.True(await userManager.CheckPasswordAsync(persistedUser, AdminPassword));
 
         // Проверяем, что создан ровно один пользователь и ему назначена ровно одна роль Admin.
-        int userCount = await verificationContext.Users.CountAsync();
+        int userCount = await dbContext.Users.CountAsync();
         Assert.Equal(1, userCount);
-        List<string> roles = await verificationContext.UserRoles
+        List<string> roles = await dbContext.UserRoles
             .Where(userRole => userRole.UserId == persistedUser.Id)
             .Join(
-                verificationContext.Roles,
+                dbContext.Roles,
                 userRole => userRole.RoleId,
                 role => role.Id,
                 (userRole, role) => role.Name!)
@@ -223,8 +223,8 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         User createdAdmin = Assert.IsType<User>(result.Value);
         Assert.Null(createdAdmin.Patronymic);
         await using AsyncServiceScope verificationScope = provider.CreateAsyncScope();
-        IdentityDbContext verificationContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        User persistedAdmin = await verificationContext.Users.AsNoTracking().SingleAsync();
+        IdentityDbContext dbContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        User persistedAdmin = await dbContext.Users.AsNoTracking().SingleAsync();
         Assert.Null(persistedAdmin.Patronymic);
         Assert.Equal(AdminFirstName, persistedAdmin.FirstName);
         Assert.Equal(AdminLastName, persistedAdmin.LastName);
@@ -261,17 +261,17 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
 
         // В БД остаётся тот же единственный администратор с ролью Admin.
         await using AsyncServiceScope verificationScope = provider.CreateAsyncScope();
-        IdentityDbContext verificationContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        int userCount = await verificationContext.Users.AsNoTracking().CountAsync();
+        IdentityDbContext dbContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        int userCount = await dbContext.Users.AsNoTracking().CountAsync();
         Assert.Equal(1, userCount);
-        User persistedAdmin = await verificationContext.Users.AsNoTracking().SingleAsync();
+        User persistedAdmin = await dbContext.Users.AsNoTracking().SingleAsync();
         Assert.Equal(administrator.Id, persistedAdmin.Id);
         Assert.Equal(AdminEmail, persistedAdmin.Email);
         Assert.Equal(AdminUsername, persistedAdmin.UserName);
-        List<string> roles = await verificationContext.UserRoles
+        List<string> roles = await dbContext.UserRoles
             .Where(userRole => userRole.UserId == persistedAdmin.Id)
             .Join(
-                verificationContext.Roles,
+                dbContext.Roles,
                 userRole => userRole.RoleId,
                 role => role.Id,
                 (userRole, role) => role.Name!)
@@ -293,10 +293,10 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         await MigrateAsync(provider);
         await using (AsyncServiceScope setupScope = provider.CreateAsyncScope())
         {
-            IdentityDbContext setupContext = setupScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            Role adminRole = await setupContext.Roles.SingleAsync(role => role.Name == nameof(UserRole.Admin));
-            setupContext.Roles.Remove(adminRole);
-            await setupContext.SaveChangesAsync();
+            IdentityDbContext setupDbContext = setupScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            Role adminRole = await setupDbContext.Roles.SingleAsync(role => role.Name == nameof(UserRole.Admin));
+            setupDbContext.Roles.Remove(adminRole);
+            await setupDbContext.SaveChangesAsync();
         }
 
         // Сервис создаёт пользователя внутри транзакции, но не может назначить роль и откатывает всё.
@@ -310,9 +310,9 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
 
         // После отката в БД не должно остаться ни пользователя, ни связи пользователь-роль.
         await using AsyncServiceScope verificationScope = provider.CreateAsyncScope();
-        IdentityDbContext verificationContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        int userCount = await verificationContext.Users.AsNoTracking().CountAsync();
-        int userRoleCount = await verificationContext.UserRoles.AsNoTracking().CountAsync();
+        IdentityDbContext dbContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        int userCount = await dbContext.Users.AsNoTracking().CountAsync();
+        int userRoleCount = await dbContext.UserRoles.AsNoTracking().CountAsync();
         Assert.Equal(0, userCount);
         Assert.Equal(0, userRoleCount);
     }
@@ -330,10 +330,10 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         await MigrateAsync(provider);
         await using (AsyncServiceScope setupScope = provider.CreateAsyncScope())
         {
-            IdentityDbContext setupContext = setupScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            Role adminRole = await setupContext.Roles.SingleAsync(role => role.Name == nameof(UserRole.Admin));
-            setupContext.Roles.Remove(adminRole);
-            await setupContext.SaveChangesAsync();
+            IdentityDbContext setupDbContext = setupScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            Role adminRole = await setupDbContext.Roles.SingleAsync(role => role.Name == nameof(UserRole.Admin));
+            setupDbContext.Roles.Remove(adminRole);
+            await setupDbContext.SaveChangesAsync();
         }
 
         // Доменная фабрика проверяется раньше назначения роли, поэтому возвращается именно InvalidEmail.
@@ -347,9 +347,9 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
 
         // Отказ доменной фабрики не создаёт строк и не оставляет следов неуспешной попытки.
         await using AsyncServiceScope verificationScope = provider.CreateAsyncScope();
-        IdentityDbContext verificationContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        Assert.Equal(0, await verificationContext.Users.AsNoTracking().CountAsync());
-        Assert.Equal(0, await verificationContext.UserRoles.AsNoTracking().CountAsync());
+        IdentityDbContext dbContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.Equal(0, await dbContext.Users.AsNoTracking().CountAsync());
+        Assert.Equal(0, await dbContext.UserRoles.AsNoTracking().CountAsync());
     }
 
     /// <summary>
@@ -366,11 +366,11 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         Guid adminRoleId;
         await using (AsyncServiceScope setupScope = provider.CreateAsyncScope())
         {
-            IdentityDbContext setupContext = setupScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            Role adminRole = await setupContext.Roles.SingleAsync(role => role.Name == nameof(UserRole.Admin));
+            IdentityDbContext setupDbContext = setupScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            Role adminRole = await setupDbContext.Roles.SingleAsync(role => role.Name == nameof(UserRole.Admin));
             adminRoleId = adminRole.Id;
             adminRole.Name = "admin";
-            await setupContext.SaveChangesAsync();
+            await setupDbContext.SaveChangesAsync();
         }
 
         // Нормализованное имя совпадает, но сохранённую роль не сможет прочитать доменная модель.
@@ -381,22 +381,22 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         // Проверяем откат в новом контексте и исправляем только имя существующей роли.
         await using (AsyncServiceScope verificationScope = provider.CreateAsyncScope())
         {
-            IdentityDbContext context = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            Assert.False(await context.Users.AnyAsync());
-            Assert.False(await context.UserRoles.AnyAsync());
-            Role role = await context.Roles.SingleAsync(item => item.Id == adminRoleId);
+            IdentityDbContext verificationDbContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            Assert.False(await verificationDbContext.Users.AnyAsync());
+            Assert.False(await verificationDbContext.UserRoles.AnyAsync());
+            Role role = await verificationDbContext.Roles.SingleAsync(item => item.Id == adminRoleId);
             Assert.Equal("admin", role.Name);
             Assert.Equal(nameof(UserRole.Admin).ToUpperInvariant(), role.NormalizedName);
             role.Name = nameof(UserRole.Admin);
-            await context.SaveChangesAsync();
+            await verificationDbContext.SaveChangesAsync();
         }
 
         // Незавершённая настройка не должна препятствовать повторной попытке.
         InitialSetupResult retry = await RunSetupAsync(provider, AdminEmail, AdminUsername, AdminPassword);
         User administrator = Assert.IsType<User>(retry.Value);
         await using AsyncServiceScope finalScope = provider.CreateAsyncScope();
-        IdentityDbContext finalContext = finalScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        IdentityUserRole<Guid> assignment = await finalContext.UserRoles.SingleAsync();
+        IdentityDbContext dbContext = finalScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        IdentityUserRole<Guid> assignment = await dbContext.UserRoles.SingleAsync();
         Assert.Equal(adminRoleId, assignment.RoleId);
         Assert.Equal(administrator.Id, assignment.UserId);
     }
@@ -474,9 +474,9 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         InitialSetupFailed failed = Assert.IsType<InitialSetupFailed>(result.Value);
         Assert.Equal(expectedReason, failed.Reason);
         await using AsyncServiceScope verificationScope = provider.CreateAsyncScope();
-        IdentityDbContext verificationContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        int userCount = await verificationContext.Users.AsNoTracking().CountAsync();
-        int userRoleCount = await verificationContext.UserRoles.AsNoTracking().CountAsync();
+        IdentityDbContext dbContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        int userCount = await dbContext.Users.AsNoTracking().CountAsync();
+        int userRoleCount = await dbContext.UserRoles.AsNoTracking().CountAsync();
         Assert.Equal(0, userCount);
         Assert.Equal(0, userRoleCount);
     }
@@ -506,8 +506,8 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         Assert.Equal(EmailWithApostrophe, administrator.Email);
         Assert.Equal("obrien", administrator.UserName);
         await using AsyncServiceScope verificationScope = provider.CreateAsyncScope();
-        IdentityDbContext verificationContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        User persistedAdmin = await verificationContext.Users.AsNoTracking().SingleAsync();
+        IdentityDbContext dbContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        User persistedAdmin = await dbContext.Users.AsNoTracking().SingleAsync();
         Assert.Equal(EmailWithApostrophe, persistedAdmin.Email);
         Assert.Equal("obrien", persistedAdmin.UserName);
     }
@@ -544,17 +544,17 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
 
         // В БД должен остаться ровно один пользователь и одна назначенная ему роль Admin.
         await using AsyncServiceScope verificationScope = provider.CreateAsyncScope();
-        IdentityDbContext verificationContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        int userCount = await verificationContext.Users.AsNoTracking().CountAsync();
+        IdentityDbContext dbContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        int userCount = await dbContext.Users.AsNoTracking().CountAsync();
         Assert.Equal(1, userCount);
-        User persistedAdmin = await verificationContext.Users.AsNoTracking().SingleAsync();
+        User persistedAdmin = await dbContext.Users.AsNoTracking().SingleAsync();
         Assert.Equal(createdAdministrator.Id, persistedAdmin.Id);
         Assert.Equal(createdAdministrator.Email, persistedAdmin.Email);
         Assert.Equal(createdAdministrator.UserName, persistedAdmin.UserName);
-        List<string> roles = await verificationContext.UserRoles
+        List<string> roles = await dbContext.UserRoles
             .Where(userRole => userRole.UserId == persistedAdmin.Id)
             .Join(
-                verificationContext.Roles,
+                dbContext.Roles,
                 userRole => userRole.RoleId,
                 role => role.Id,
                 (userRole, role) => role.Name!)
@@ -596,10 +596,10 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         // После невалидного вызова в БД не должно быть ни пользователя, ни связи с ролью.
         await using (AsyncServiceScope verificationScope = provider.CreateAsyncScope())
         {
-            IdentityDbContext verificationContext =
+            IdentityDbContext dbContext =
                 verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            Assert.Equal(0, await verificationContext.Users.AsNoTracking().CountAsync());
-            Assert.Equal(0, await verificationContext.UserRoles.AsNoTracking().CountAsync());
+            Assert.Equal(0, await dbContext.Users.AsNoTracking().CountAsync());
+            Assert.Equal(0, await dbContext.UserRoles.AsNoTracking().CountAsync());
         }
 
         // Валидная команда проходит через декоратор, адаптер и бизнес-обработчик до реальной транзакции.
@@ -631,14 +631,14 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
         // Публичный успешный сценарий сохраняет ровно одного администратора с ролью Admin.
         await using (AsyncServiceScope verificationScope = provider.CreateAsyncScope())
         {
-            IdentityDbContext verificationContext =
+            IdentityDbContext dbContext =
                 verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            User persistedAdmin = await verificationContext.Users.AsNoTracking().SingleAsync();
+            User persistedAdmin = await dbContext.Users.AsNoTracking().SingleAsync();
             Assert.Equal(AdminEmail, persistedAdmin.Email);
-            List<string> roles = await verificationContext.UserRoles
+            List<string> roles = await dbContext.UserRoles
                 .Where(userRole => userRole.UserId == persistedAdmin.Id)
                 .Join(
-                    verificationContext.Roles,
+                    dbContext.Roles,
                     userRole => userRole.RoleId,
                     role => role.Id,
                     (userRole, role) => role.Name!)
@@ -791,7 +791,7 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
     {
         // Берём контекст из отдельного скоупа, чтобы не держать его открытым на время сценария.
         await using AsyncServiceScope migrationScope = provider.CreateAsyncScope();
-        IdentityDbContext migrationContext = migrationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await migrationContext.Database.MigrateAsync();
+        IdentityDbContext dbContext = migrationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        await dbContext.Database.MigrateAsync();
     }
 }

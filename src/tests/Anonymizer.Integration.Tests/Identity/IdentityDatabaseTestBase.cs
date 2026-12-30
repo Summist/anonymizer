@@ -98,8 +98,8 @@ public abstract class IdentityDatabaseTestBase : IClassFixture<PostgresDatabaseF
 
         // Применяем миграции так же, как при первичной настройке.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await context.Database.MigrateAsync(limit.Token);
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        await dbContext.Database.MigrateAsync(limit.Token);
     }
 
     /// <summary>

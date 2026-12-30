@@ -35,8 +35,8 @@ internal sealed class IdentityOutboxStore : IOutboxStore
     internal async Task<(long Count, DateTimeOffset? Oldest)> ReadQueueAsync(CancellationToken cancellationToken)
     {
         // Снимок не захватывает строки для доставки и не загружает содержимое событий.
-        await using IdentityDbContext context = await _contextFactory.CreateDbContextAsync(cancellationToken);
-        var snapshot = await context.OutboxMessages
+        await using IdentityDbContext dbContext = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        var snapshot = await dbContext.OutboxMessages
             .Where(message => message.ProcessedAtUtc == null && message.FailedAtUtc == null)
             .GroupBy(_ => 1)
             .Select(group => new { Count = group.LongCount(), Oldest = group.Min(message => message.OccurredAtUtc) })
@@ -53,11 +53,11 @@ internal sealed class IdentityOutboxStore : IOutboxStore
         ArgumentNullException.ThrowIfNull(process);
         cancellationToken.ThrowIfCancellationRequested();
 
-        await using IdentityDbContext context = await _contextFactory.CreateDbContextAsync(cancellationToken);
-        await using IDbContextTransaction transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        await using IdentityDbContext dbContext = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        await using IDbContextTransaction transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
         // Пропускаем уже захваченные конкурентами строки и выбираем не более одной готовой записи.
-        List<OutboxMessage> messages = await context.OutboxMessages
+        List<OutboxMessage> messages = await dbContext.OutboxMessages
             .FromSql($"""
                 SELECT *
                 FROM identity.outbox_messages
@@ -89,7 +89,7 @@ internal sealed class IdentityOutboxStore : IOutboxStore
         }
 
         // При любом исключении незавершённая транзакция освобождает строку без фиксации.
-        await context.SaveChangesAsync(cancellationToken);
+        await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
         return true;

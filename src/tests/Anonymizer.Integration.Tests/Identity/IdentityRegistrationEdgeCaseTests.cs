@@ -123,10 +123,10 @@ public sealed class IdentityRegistrationEdgeCaseTests : IdentityRegistrationTest
         await SetupAsync();
         await using (AsyncServiceScope scope = CreateScope())
         {
-            IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            Role role = await context.Roles.SingleAsync(item => item.Name == nameof(UserRole.User));
+            IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            Role role = await dbContext.Roles.SingleAsync(item => item.Name == nameof(UserRole.User));
             role.Name = "user";
-            await context.SaveChangesAsync();
+            await dbContext.SaveChangesAsync();
 
             // Нормализованное имя остаётся правильным USER: проверка должна опираться и на исходное имя.
             Assert.Equal("USER", role.NormalizedName);
@@ -154,10 +154,10 @@ public sealed class IdentityRegistrationEdgeCaseTests : IdentityRegistrationTest
         UserDto administrator = await SetupAsync();
         await using (AsyncServiceScope scope = CreateScope())
         {
-            IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            Role role = await context.Roles.SingleAsync(item => item.Name == nameof(UserRole.User));
+            IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            Role role = await dbContext.Roles.SingleAsync(item => item.Name == nameof(UserRole.User));
             role.Name = "user";
-            await context.SaveChangesAsync();
+            await dbContext.SaveChangesAsync();
 
             // Нормализованное имя остаётся правильным USER: проверка должна опираться и на исходное имя.
             Assert.Equal("USER", role.NormalizedName);
@@ -184,10 +184,10 @@ public sealed class IdentityRegistrationEdgeCaseTests : IdentityRegistrationTest
         UserDto administrator = await SetupAsync();
         await using (AsyncServiceScope scope = CreateScope())
         {
-            IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            Role adminRole = await context.Roles.SingleAsync(role => role.Name == nameof(UserRole.Admin));
-            context.Roles.Remove(adminRole);
-            await context.SaveChangesAsync();
+            IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            Role adminRole = await dbContext.Roles.SingleAsync(role => role.Name == nameof(UserRole.Admin));
+            dbContext.Roles.Remove(adminRole);
+            await dbContext.SaveChangesAsync();
         }
 
         // После каскада администратор остаётся в системе, но назначенных ролей больше нет.
@@ -236,10 +236,10 @@ public sealed class IdentityRegistrationEdgeCaseTests : IdentityRegistrationTest
         UserDto administrator = await SetupAsync();
         await using (AsyncServiceScope scope = CreateScope())
         {
-            IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            Role userRole = await context.Roles.SingleAsync(role => role.Name == nameof(UserRole.User));
-            context.UserRoles.Add(new IdentityUserRole<Guid> { UserId = administrator.Id, RoleId = userRole.Id });
-            await context.SaveChangesAsync();
+            IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            Role userRole = await dbContext.Roles.SingleAsync(role => role.Name == nameof(UserRole.User));
+            dbContext.UserRoles.Add(new IdentityUserRole<Guid> { UserId = administrator.Id, RoleId = userRole.Id });
+            await dbContext.SaveChangesAsync();
         }
 
         // Фиксируем исходное состояние с двумя назначениями, чтобы проверить отсутствие роста после отказа.
@@ -267,7 +267,7 @@ public sealed class IdentityRegistrationEdgeCaseTests : IdentityRegistrationTest
         using var limit = new CancellationTokenSource(OperationTimeout);
         await using AsyncServiceScope scope = CreateScope(
             CallerAccount.Authenticated(administrator.Id, UserRole.Admin));
-        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await using var observer = new NpgsqlConnection(ConnectionString);
         await observer.OpenAsync(limit.Token);
 
@@ -283,9 +283,9 @@ public sealed class IdentityRegistrationEdgeCaseTests : IdentityRegistrationTest
         await using var probe = new NpgsqlCommand(sql, observer);
         probe.Parameters.AddWithValue(administrator.Id);
         string[]? available = null;
-        context.SavingChanges += (_, _) =>
+        dbContext.SavingChanges += (_, _) =>
         {
-            if (context.ChangeTracker.Entries<IdentityUserRole<Guid>>().Any(entry => entry.State == EntityState.Added))
+            if (dbContext.ChangeTracker.Entries<IdentityUserRole<Guid>>().Any(entry => entry.State == EntityState.Added))
             {
                 available = Assert.IsType<string[]>(probe.ExecuteScalar());
             }
@@ -347,20 +347,20 @@ public sealed class IdentityRegistrationEdgeCaseTests : IdentityRegistrationTest
         using var limit = new CancellationTokenSource(OperationTimeout);
         await using AsyncServiceScope scope = CreateScope(
             CallerAccount.Authenticated(administrator.Id, UserRole.Admin));
-        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         IPipeline<CreateUserCommand, Result<CreateUserResult, PipelineError>> pipeline =
             scope.ServiceProvider.GetRequiredService<IPipeline<CreateUserCommand, Result<CreateUserResult, PipelineError>>>();
         var command = new CreateUserCommand(Email, Username, Password, FirstName, LastName, UserRole.User);
         var failure = new DbUpdateException("Сбой записи.");
         EventHandler<SavingChangesEventArgs> fail = (_, _) => throw failure;
-        context.SavingChanges += fail;
+        dbContext.SavingChanges += fail;
         DbUpdateException thrown = await Assert.ThrowsAsync<DbUpdateException>(() => pipeline.ExecuteAsync(command, limit.Token));
-        context.SavingChanges -= fail;
+        dbContext.SavingChanges -= fail;
 
         // Повторная команда в том же контексте не должна повторно отправить неудачную вставку.
         Assert.Same(failure, thrown);
         await AssertStateAsync(1, 1);
-        Assert.Empty(context.ChangeTracker.Entries());
+        Assert.Empty(dbContext.ChangeTracker.Entries());
         Result<CreateUserResult, PipelineError> result = await pipeline.ExecuteAsync(command, limit.Token);
         Assert.IsType<UserDto>(Assert.IsType<CreateUserResult>(result.Value).Value);
         await AssertStateAsync(2, 2);
@@ -384,17 +384,17 @@ public sealed class IdentityRegistrationEdgeCaseTests : IdentityRegistrationTest
         // Событие подтверждает, что запись уже ушла в базу в рамках открытой транзакции.
         using var limit = new CancellationTokenSource(OperationTimeout);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
-        IdentityDbContext context = services.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = services.GetRequiredService<IdentityDbContext>();
         IPipeline<TCommand, Result<TResult, PipelineError>> pipeline =
             services.GetRequiredService<IPipeline<TCommand, Result<TResult, PipelineError>>>();
         EventHandler<SavedChangesEventArgs> cancel = (_, _) => cancellation.Cancel();
-        context.SavedChanges += cancel;
+        dbContext.SavedChanges += cancel;
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pipeline.ExecuteAsync(command, cancellation.Token));
-        context.SavedChanges -= cancel;
+        dbContext.SavedChanges -= cancel;
 
         // Сверяем состояние базы независимо от контекста, а затем проверяем сам контекст повторной командой.
         await AssertStateAsync(initialCount, initialCount);
-        Assert.Empty(context.ChangeTracker.Entries());
+        Assert.Empty(dbContext.ChangeTracker.Entries());
         await pipeline.ExecuteAsync(command, limit.Token);
         await AssertStateAsync(initialCount + 1, initialCount + 1);
     }

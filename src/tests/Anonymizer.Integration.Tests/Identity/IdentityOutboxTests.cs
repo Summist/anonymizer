@@ -52,18 +52,18 @@ public sealed class IdentityOutboxTests : IdentityDatabaseTestBase
 
         await using (AsyncServiceScope observer = Services.CreateAsyncScope())
         {
-            IdentityDbContext context = observer.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            Assert.Empty(await context.Sessions.AsNoTracking().ToListAsync(TestToken));
-            Assert.Empty(await context.OutboxMessages.AsNoTracking().ToListAsync(TestToken));
+            IdentityDbContext observerDbContext = observer.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            Assert.Empty(await observerDbContext.Sessions.AsNoTracking().ToListAsync(TestToken));
+            Assert.Empty(await observerDbContext.OutboxMessages.AsNoTracking().ToListAsync(TestToken));
         }
 
         // Единица работы фиксирует обе записи, не отправляя событие.
         await scope.ServiceProvider.GetRequiredService<IIdentityUnitOfWork>().SaveChangesAsync(TestToken);
 
         await using AsyncServiceScope verification = Services.CreateAsyncScope();
-        IdentityDbContext stored = verification.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        Assert.Equal(session.Id, (await stored.Sessions.AsNoTracking().SingleAsync(TestToken)).Id);
-        OutboxMessage message = await stored.OutboxMessages.AsNoTracking().SingleAsync(TestToken);
+        IdentityDbContext dbContext = verification.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.Equal(session.Id, (await dbContext.Sessions.AsNoTracking().SingleAsync(TestToken)).Id);
+        OutboxMessage message = await dbContext.OutboxMessages.AsNoTracking().SingleAsync(TestToken);
         Assert.Equal(integrationEvent.Id, message.Id);
         Assert.Equal("test.session-created.v1", message.EventType);
         Assert.Equal(integrationEvent.OccurredAtUtc, message.OccurredAtUtc);
@@ -83,26 +83,26 @@ public sealed class IdentityOutboxTests : IdentityDatabaseTestBase
         // Открываем транзакцию рядом с данными Identity.
         Guid ownerId = (await SetupAsync()).Id;
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await using IDbContextTransaction transaction = await context.Database.BeginTransactionAsync(TestToken);
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        await using IDbContextTransaction transaction = await dbContext.Database.BeginTransactionAsync(TestToken);
         await PrepareAsync(scope.ServiceProvider, ownerId, NewEvent());
         await scope.ServiceProvider.GetRequiredService<IIdentityUnitOfWork>().SaveChangesAsync(TestToken);
 
         // Даже после SaveChanges незавершённая транзакция не видна другим контекстам.
         await using (AsyncServiceScope beforeRollback = Services.CreateAsyncScope())
         {
-            IdentityDbContext uncommitted = beforeRollback.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            Assert.Empty(await uncommitted.Sessions.AsNoTracking().ToListAsync(TestToken));
-            Assert.Empty(await uncommitted.OutboxMessages.AsNoTracking().ToListAsync(TestToken));
+            IdentityDbContext uncommittedDbContext = beforeRollback.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            Assert.Empty(await uncommittedDbContext.Sessions.AsNoTracking().ToListAsync(TestToken));
+            Assert.Empty(await uncommittedDbContext.OutboxMessages.AsNoTracking().ToListAsync(TestToken));
         }
 
         // Отменяем оба изменения.
         await transaction.RollbackAsync(TestToken);
 
         await using AsyncServiceScope observer = Services.CreateAsyncScope();
-        IdentityDbContext stored = observer.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        Assert.Empty(await stored.Sessions.AsNoTracking().ToListAsync(TestToken));
-        Assert.Empty(await stored.OutboxMessages.AsNoTracking().ToListAsync(TestToken));
+        IdentityDbContext storedDbContext = observer.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.Empty(await storedDbContext.Sessions.AsNoTracking().ToListAsync(TestToken));
+        Assert.Empty(await storedDbContext.OutboxMessages.AsNoTracking().ToListAsync(TestToken));
     }
 
     /// <summary>
@@ -120,9 +120,9 @@ public sealed class IdentityOutboxTests : IdentityDatabaseTestBase
             scope.ServiceProvider.GetRequiredService<IIdentityUnitOfWork>().SaveChangesAsync(TestToken));
 
         await using AsyncServiceScope observer = Services.CreateAsyncScope();
-        IdentityDbContext stored = observer.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        Assert.Empty(await stored.Sessions.AsNoTracking().ToListAsync(TestToken));
-        Assert.Empty(await stored.OutboxMessages.AsNoTracking().ToListAsync(TestToken));
+        IdentityDbContext dbContext = observer.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.Empty(await dbContext.Sessions.AsNoTracking().ToListAsync(TestToken));
+        Assert.Empty(await dbContext.OutboxMessages.AsNoTracking().ToListAsync(TestToken));
     }
 
     /// <summary>
@@ -146,9 +146,9 @@ public sealed class IdentityOutboxTests : IdentityDatabaseTestBase
         Assert.Single(results, succeeded => succeeded);
         Assert.Single(results, succeeded => !succeeded);
         await using AsyncServiceScope observer = Services.CreateAsyncScope();
-        IdentityDbContext stored = observer.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        Assert.Single(await stored.Sessions.AsNoTracking().ToListAsync(TestToken));
-        Assert.Equal(integrationEvent.Id, (await stored.OutboxMessages.AsNoTracking().SingleAsync(TestToken)).Id);
+        IdentityDbContext dbContext = observer.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.Single(await dbContext.Sessions.AsNoTracking().ToListAsync(TestToken));
+        Assert.Equal(integrationEvent.Id, (await dbContext.OutboxMessages.AsNoTracking().SingleAsync(TestToken)).Id);
     }
 
     /// <summary>
@@ -172,9 +172,9 @@ public sealed class IdentityOutboxTests : IdentityDatabaseTestBase
             second.ServiceProvider.GetRequiredService<IIdentityUnitOfWork>().SaveChangesAsync(TestToken));
 
         await using AsyncServiceScope observer = Services.CreateAsyncScope();
-        IdentityDbContext stored = observer.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        Assert.Equal(2, await stored.Sessions.AsNoTracking().CountAsync(TestToken));
-        List<Guid> ids = await stored.OutboxMessages.AsNoTracking().Select(message => message.Id).ToListAsync(TestToken);
+        IdentityDbContext dbContext = observer.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.Equal(2, await dbContext.Sessions.AsNoTracking().CountAsync(TestToken));
+        List<Guid> ids = await dbContext.OutboxMessages.AsNoTracking().Select(message => message.Id).ToListAsync(TestToken);
         Assert.Equal(2, ids.Count);
         Assert.Contains(firstEvent.Id, ids);
         Assert.Contains(secondEvent.Id, ids);
@@ -195,8 +195,8 @@ public sealed class IdentityOutboxTests : IdentityDatabaseTestBase
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => publisher.PublishAsync(NewEvent(), cancellation.Token));
 
-        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        Assert.Empty(context.ChangeTracker.Entries<OutboxMessage>());
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.Empty(dbContext.ChangeTracker.Entries<OutboxMessage>());
     }
 
     /// <summary>
@@ -213,8 +213,8 @@ public sealed class IdentityOutboxTests : IdentityDatabaseTestBase
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => publisher.PublishAsync(unknownEvent, TestToken));
 
-        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        Assert.Empty(context.ChangeTracker.Entries<OutboxMessage>());
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.Empty(dbContext.ChangeTracker.Entries<OutboxMessage>());
     }
 
     /// <summary>
