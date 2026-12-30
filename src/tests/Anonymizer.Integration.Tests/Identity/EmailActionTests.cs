@@ -1,7 +1,10 @@
 using Anonymizer.BuildingBlocks.CQRS;
 using Anonymizer.BuildingBlocks.Results;
-using Anonymizer.Identity.Application.Features.EmailActions;
+using Anonymizer.Identity.Application.Features.ConfirmEmail;
 using Anonymizer.Identity.Application.Features.Register;
+using Anonymizer.Identity.Application.Features.RequestEmailConfirmation;
+using Anonymizer.Identity.Application.Features.RequestPasswordReset;
+using Anonymizer.Identity.Application.Features.ResetPassword;
 using Anonymizer.Identity.Application.Users.Creation;
 using Anonymizer.Identity.Application.Users.Profiles;
 using Anonymizer.Identity.Contracts.Events;
@@ -20,12 +23,21 @@ namespace Anonymizer.Integration.Tests.Identity;
 /// <summary>
 /// Проверяет одноразовые ссылки через конвейеры и настоящую базу данных.
 /// </summary>
-/// <param name="fixture">Изолированный сервер базы данных.</param>
 [Trait("Category", "Integration")]
 [Collection("Identity Outbox Worker")]
-public sealed class EmailActionTests(PostgresDatabaseFixture fixture) : IdentityDatabaseTestBase(
-    fixture, services => services.AddIdentityEmailActions().AddSingleton<TimeProvider>(new TestClock()))
+public sealed class EmailActionTests : IdentityDatabaseTestBase
 {
+    /// <summary>
+    /// Создаёт изолированный сценарий интеграционного тестирования.
+    /// </summary>
+    /// <param name="fixture">Изолированный сервер базы данных.</param>
+    public EmailActionTests(PostgresDatabaseFixture fixture)
+        : base(
+            fixture,
+            services => services.AddIdentityEmailActions().AddSingleton<TimeProvider>(new TestClock()))
+    {
+    }
+
     /// <summary>
     /// Самостоятельная регистрация создаёт один запрос подтверждения для нового владельца.
     /// </summary>
@@ -36,18 +48,18 @@ public sealed class EmailActionTests(PostgresDatabaseFixture fixture) : Identity
         // Первичная настройка не должна отправлять письмо администратору.
         await SetupAsync();
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        Assert.Empty(await db.OutboxMessages.ToListAsync(TestToken));
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.Empty(await dbContext.OutboxMessages.ToListAsync(TestToken));
 
         var register = new RegisterCommand("member@example.test", "member", "member-test-password", "Анна", "Тестова");
         RegisterResult result = await SendAsync<RegisterCommand, RegisterResult>(scope.ServiceProvider, register);
         UserDto member = Assert.IsType<UserDto>(result.Value);
 
         // Запрос доступен сразу после фиксации регистрации, без отдельной команды.
-        OutboxMessage message = await db.OutboxMessages.AsNoTracking().SingleAsync(TestToken);
+        OutboxMessage message = await dbContext.OutboxMessages.AsNoTracking().SingleAsync(TestToken);
         Assert.Equal("identity.email-confirmation-requested.v1", message.EventType);
-        Assert.Equal(member.Id, (await db.UserTokens.AsNoTracking().SingleAsync(TestToken)).UserId);
-        Assert.False(await db.Users.AnyAsync(user => user.EmailConfirmed, TestToken));
+        Assert.Equal(member.Id, (await dbContext.UserTokens.AsNoTracking().SingleAsync(TestToken)).UserId);
+        Assert.False(await dbContext.Users.AnyAsync(user => user.EmailConfirmed, TestToken));
 
         IEmailActionReader reader = scope.ServiceProvider.GetRequiredService<IEmailActionReader>();
         EmailAction? action = await reader.GetAsync(member.Id, message.Id, TestToken);
@@ -59,9 +71,9 @@ public sealed class EmailActionTests(PostgresDatabaseFixture fixture) : Identity
         RegisterResult duplicate = await SendAsync<RegisterCommand, RegisterResult>(scope.ServiceProvider, register);
         Assert.IsType<RegistrationConflict>(duplicate.Value);
         await ExecuteAsync(new RequestEmailConfirmationCommand(register.Email));
-        Assert.Single(await db.OutboxMessages.AsNoTracking().ToListAsync(TestToken));
+        Assert.Single(await dbContext.OutboxMessages.AsNoTracking().ToListAsync(TestToken));
         Assert.IsType<Unit>((await ExecuteAsync(new ConfirmEmailCommand(action.Token))).Value);
-        Assert.True(await db.Users.AnyAsync(user => user.Id == member.Id && user.EmailConfirmed, TestToken));
+        Assert.True(await dbContext.Users.AnyAsync(user => user.Id == member.Id && user.EmailConfirmed, TestToken));
     }
 
     /// <summary>
@@ -74,26 +86,26 @@ public sealed class EmailActionTests(PostgresDatabaseFixture fixture) : Identity
         // Отказ возникает уже после сохранения пользователя и назначения роли.
         UserDto owner = await SetupAsync();
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.Database.ExecuteSqlRawAsync(
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        await dbContext.Database.ExecuteSqlRawAsync(
             "ALTER TABLE identity.outbox_messages ADD CONSTRAINT reject_insert CHECK (false) NOT VALID", TestToken);
 
         var register = new RegisterCommand("member@example.test", "member", "member-test-password", "Анна", "Тестова");
         await Assert.ThrowsAsync<DbUpdateException>(() =>
             SendAsync<RegisterCommand, RegisterResult>(scope.ServiceProvider, register));
 
-        Assert.Equal(owner.Id, await db.Users.Select(user => user.Id).SingleAsync(TestToken));
-        Assert.Equal(owner.Id, await db.UserRoles.Select(role => role.UserId).SingleAsync(TestToken));
-        Assert.False(await db.UserTokens.AnyAsync(TestToken));
-        Assert.False(await db.OutboxMessages.AnyAsync(TestToken));
+        Assert.Equal(owner.Id, await dbContext.Users.Select(user => user.Id).SingleAsync(TestToken));
+        Assert.Equal(owner.Id, await dbContext.UserRoles.Select(role => role.UserId).SingleAsync(TestToken));
+        Assert.False(await dbContext.UserTokens.AnyAsync(TestToken));
+        Assert.False(await dbContext.OutboxMessages.AnyAsync(TestToken));
 
         // После отката отслеживаемые изменения первой попытки не должны сохраниться.
-        await db.Database.ExecuteSqlRawAsync(
+        await dbContext.Database.ExecuteSqlRawAsync(
             "ALTER TABLE identity.outbox_messages DROP CONSTRAINT reject_insert", TestToken);
         RegisterResult retry = await SendAsync<RegisterCommand, RegisterResult>(scope.ServiceProvider, register);
         UserDto member = Assert.IsType<UserDto>(retry.Value);
-        Assert.Equal(member.Id, await db.UserTokens.Select(ticket => ticket.UserId).SingleAsync(TestToken));
-        Assert.Single(await db.OutboxMessages.AsNoTracking().ToListAsync(TestToken));
+        Assert.Equal(member.Id, await dbContext.UserTokens.Select(ticket => ticket.UserId).SingleAsync(TestToken));
+        Assert.Single(await dbContext.OutboxMessages.AsNoTracking().ToListAsync(TestToken));
     }
 
     /// <summary>
@@ -106,24 +118,24 @@ public sealed class EmailActionTests(PostgresDatabaseFixture fixture) : Identity
         // Запрос неизвестного адреса и сброс до подтверждения не создают писем.
         UserDto user = await SetupAsync();
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         IEmailActionReader reader = scope.ServiceProvider.GetRequiredService<IEmailActionReader>();
 
         Assert.IsType<Unit>((await ExecuteAsync(new RequestEmailConfirmationCommand("missing@example.test"))).Value);
         Assert.IsType<Unit>((await ExecuteAsync(new RequestPasswordResetCommand(OwnerEmail))).Value);
-        Assert.Empty(await db.OutboxMessages.ToListAsync(TestToken));
+        Assert.Empty(await dbContext.OutboxMessages.ToListAsync(TestToken));
 
         // Повторный запрос в течение минуты не заменяет ссылку.
         await ExecuteAsync(new RequestEmailConfirmationCommand(OwnerEmail));
         await ExecuteAsync(new RequestEmailConfirmationCommand(OwnerEmail.ToUpperInvariant()));
-        OutboxMessage first = await db.OutboxMessages.SingleAsync(TestToken);
+        OutboxMessage first = await dbContext.OutboxMessages.SingleAsync(TestToken);
         Assert.Equal("identity.email-confirmation-requested.v1", first.EventType);
 
         EmailAction? confirmation = await reader.GetAsync(user.Id, first.Id, TestToken);
         Assert.NotNull(confirmation);
         Assert.DoesNotContain(confirmation.Token, first.Payload, StringComparison.Ordinal);
         Assert.DoesNotContain(OwnerEmail, first.Payload, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain(confirmation.Token, (await db.UserTokens.AsNoTracking().SingleAsync(TestToken)).Value!);
+        Assert.DoesNotContain(confirmation.Token, (await dbContext.UserTokens.AsNoTracking().SingleAsync(TestToken)).Value!);
 
         // Два одновременных подтверждения используют одну запись.
         const string password = "new-owner-test-password";
@@ -132,14 +144,14 @@ public sealed class EmailActionTests(PostgresDatabaseFixture fixture) : Identity
         Result<Unit, OperationError>[] results = await Task.WhenAll(ExecuteAsync(confirm), ExecuteAsync(confirm));
         Assert.Single(results, item => item.Value is Unit);
         Assert.Single(results, item => item.Value is OperationError);
-        Assert.True((await db.Users.AsNoTracking().SingleAsync(TestToken)).EmailConfirmed);
+        Assert.True((await dbContext.Users.AsNoTracking().SingleAsync(TestToken)).EmailConfirmed);
         Assert.Null(await reader.GetAsync(user.Id, first.Id, TestToken));
 
         // Сброс обновляет пароль, отзывает обе сессии и публикует одно уведомление.
         await LoginAsync();
         await LoginAsync();
         await ExecuteAsync(new RequestPasswordResetCommand(OwnerEmail));
-        OutboxMessage resetMessage = await db.OutboxMessages.SingleAsync(item => item.Id != first.Id, TestToken);
+        OutboxMessage resetMessage = await dbContext.OutboxMessages.SingleAsync(item => item.Id != first.Id, TestToken);
         Assert.Equal("identity.password-reset-requested.v1", resetMessage.EventType);
         Guid resetId = resetMessage.Id;
         EmailAction? reset = await reader.GetAsync(user.Id, resetId, TestToken);
@@ -149,9 +161,9 @@ public sealed class EmailActionTests(PostgresDatabaseFixture fixture) : Identity
         var command = new ResetPasswordCommand(reset.Token, password);
         Assert.IsType<Unit>((await ExecuteAsync(command)).Value);
         Assert.IsType<OperationError>((await ExecuteAsync(command)).Value);
-        Assert.Empty(await db.UserTokens.ToListAsync(TestToken));
-        Assert.Equal(2, await db.Sessions.CountAsync(item => item.RevokedAtUtc != null, TestToken));
-        Assert.Equal(1, await db.OutboxMessages.CountAsync(item => item.EventType == PasswordChanged.EventType, TestToken));
+        Assert.Empty(await dbContext.UserTokens.ToListAsync(TestToken));
+        Assert.Equal(2, await dbContext.Sessions.CountAsync(item => item.RevokedAtUtc != null, TestToken));
+        Assert.Equal(1, await dbContext.OutboxMessages.CountAsync(item => item.EventType == PasswordChanged.EventType, TestToken));
         await LoginAsync(password: password);
     }
 
@@ -165,18 +177,18 @@ public sealed class EmailActionTests(PostgresDatabaseFixture fixture) : Identity
         // Выпускаем две ссылки с интервалом в минуту.
         UserDto user = await SetupAsync();
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         IEmailActionReader reader = scope.ServiceProvider.GetRequiredService<IEmailActionReader>();
         TestClock clock = Assert.IsType<TestClock>(Services.GetRequiredService<TimeProvider>());
 
         await ExecuteAsync(new RequestEmailConfirmationCommand(OwnerEmail));
-        Guid firstId = await db.OutboxMessages.Select(item => item.Id).SingleAsync(TestToken);
+        Guid firstId = await dbContext.OutboxMessages.Select(item => item.Id).SingleAsync(TestToken);
         EmailAction? first = await reader.GetAsync(user.Id, firstId, TestToken);
         Assert.NotNull(first);
 
         clock.Now = clock.Now.AddMinutes(1);
         await ExecuteAsync(new RequestEmailConfirmationCommand(OwnerEmail));
-        Guid nextId = await db.OutboxMessages.Where(item => item.Id != firstId)
+        Guid nextId = await dbContext.OutboxMessages.Where(item => item.Id != firstId)
             .Select(item => item.Id).SingleAsync(TestToken);
         EmailAction? next = await reader.GetAsync(user.Id, nextId, TestToken);
         Assert.NotNull(next);
@@ -190,7 +202,7 @@ public sealed class EmailActionTests(PostgresDatabaseFixture fixture) : Identity
         clock.Now = next.ExpiresAtUtc;
         Assert.Null(await reader.GetAsync(user.Id, nextId, TestToken));
         Assert.IsType<OperationError>((await ExecuteAsync(new ConfirmEmailCommand(next.Token))).Value);
-        Assert.False((await db.Users.AsNoTracking().SingleAsync(TestToken)).EmailConfirmed);
+        Assert.False((await dbContext.Users.AsNoTracking().SingleAsync(TestToken)).EmailConfirmed);
     }
 
     /// <summary>
@@ -203,29 +215,29 @@ public sealed class EmailActionTests(PostgresDatabaseFixture fixture) : Identity
         // Подготавливаем подтверждённого владельца и действующую сессию.
         UserDto user = await SetupAsync();
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         IEmailActionReader reader = scope.ServiceProvider.GetRequiredService<IEmailActionReader>();
-        await db.Database.ExecuteSqlAsync($"UPDATE identity.users SET email_confirmed = true WHERE id = {user.Id}", TestToken);
+        await dbContext.Database.ExecuteSqlAsync($"UPDATE identity.users SET email_confirmed = true WHERE id = {user.Id}", TestToken);
         await LoginAsync();
 
         await ExecuteAsync(new RequestPasswordResetCommand(OwnerEmail));
-        Guid id = await db.OutboxMessages.Select(item => item.Id).SingleAsync(TestToken);
+        Guid id = await dbContext.OutboxMessages.Select(item => item.Id).SingleAsync(TestToken);
         EmailAction? reset = await reader.GetAsync(user.Id, id, TestToken);
         Assert.NotNull(reset);
         Assert.Equal(Services.GetRequiredService<TimeProvider>().GetUtcNow().AddMinutes(30), reset.ExpiresAtUtc);
 
         // Запрещаем вставку события только в изолированной базе этого теста.
-        await db.Database.ExecuteSqlRawAsync(
+        await dbContext.Database.ExecuteSqlRawAsync(
             "ALTER TABLE identity.outbox_messages ADD CONSTRAINT reject_insert CHECK (false) NOT VALID", TestToken);
         var command = new ResetPasswordCommand(reset.Token, "rollback-owner-password");
         await Assert.ThrowsAsync<DbUpdateException>(() => ExecuteAsync(command));
 
-        Assert.Null((await db.Sessions.AsNoTracking().SingleAsync(TestToken)).RevokedAtUtc);
+        Assert.Null((await dbContext.Sessions.AsNoTracking().SingleAsync(TestToken)).RevokedAtUtc);
         Assert.NotNull(await reader.GetAsync(user.Id, id, TestToken));
         await LoginAsync();
 
         // После устранения сбоя можно использовать исходное письмо.
-        await db.Database.ExecuteSqlRawAsync(
+        await dbContext.Database.ExecuteSqlRawAsync(
             "ALTER TABLE identity.outbox_messages DROP CONSTRAINT reject_insert", TestToken);
         Assert.IsType<Unit>((await ExecuteAsync(command)).Value);
     }

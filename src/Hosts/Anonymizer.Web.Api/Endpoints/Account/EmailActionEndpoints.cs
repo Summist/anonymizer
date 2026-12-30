@@ -3,7 +3,10 @@ using System.Threading.RateLimiting;
 using Anonymizer.BuildingBlocks.CQRS;
 using Anonymizer.BuildingBlocks.Pipeline;
 using Anonymizer.BuildingBlocks.Results;
-using Anonymizer.Identity.Application.Features.EmailActions;
+using Anonymizer.Identity.Application.Features.ConfirmEmail;
+using Anonymizer.Identity.Application.Features.RequestEmailConfirmation;
+using Anonymizer.Identity.Application.Features.RequestPasswordReset;
+using Anonymizer.Identity.Application.Features.ResetPassword;
 using Anonymizer.Identity.Infrastructure.DependencyInjection;
 using Anonymizer.Notifications.Infrastructure.DependencyInjection;
 

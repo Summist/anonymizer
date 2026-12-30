@@ -101,6 +101,7 @@ src/
 │           │   │   ├── Persistence/      IUserRepository, ISessionRepository, ISessionReader,
 │           │   │   │                     IIdentityUnitOfWork, IUserProfileReader (UserProfile)
 │           │   │   └── Services/         IUserRegistrationService (+ результаты), ISessionRevocationService
+│           │   │                         IEmailConfirmationService, IPasswordResetService
 │           │   ├── Authorization/        IdentityPermissions, RolePermissions
 │           │   ├── Sessions/             SessionLifetime, SessionTokenFormat, SessionDto
 │           │   ├── Users/
@@ -108,7 +109,8 @@ src/
 │           │   │   │                     RegistrationConflict, RegistrationRoleUnavailable
 │           │   │   └── Profiles/         UserDto, UserProfileMapper, UserProfileViolation
 │           │   └── Features/             Setup (+ IInitialSetupService и результаты),
-│           │                         ChangePassword (+ IChangePasswordService), EmailActions, Register,
+│           │                         ChangePassword (+ IChangePasswordService), Register,
+│           │                         ConfirmEmail, RequestEmailConfirmation, RequestPasswordReset, ResetPassword,
 │           │                         CreateUser, Login, GetCurrentUser, GetMySessions, GetUserSessions,
 │           │                         Logout, LogoutAll, LogoutOtherSessions, RevokeSession,
 │           │                         RevokeUserSession, RevokeUserSessions
@@ -117,7 +119,7 @@ src/
 │               ├── Authorization/        PermissionChecker
 │               ├── Sessions/             SessionIssuer, SessionValidator, SessionTokenService,
 │               │                     SessionReader, SessionRevocationService, SessionAccessGuard
-│               ├── Passwords/            PasswordVerifier, DummyPasswordHash, DummyPasswordHashCache, ChangePasswordService, EmailActionService
+│               ├── Passwords/            PasswordVerifier, DummyPasswordHash, DummyPasswordHashCache, ChangePasswordService, EmailConfirmationService, PasswordResetService, EmailActionWorkflow
 │               ├── Outbox/               IdentityIntegrationEventPublisher, IdentityOutboxStore
 │               ├── Persistence/          IdentityDbContext, IdentityDbContextFactory, конфигурации, миграции,
 │               │   │                     IdentityUnitOfWork
@@ -300,7 +302,7 @@ Anonymization; локальные `ScanTextResult`, `ValidationFailed` и `Field
 | Транзакционная обработка входящих событий | `src/Infrastructure/Anonymizer.Infrastructure/Inbox/` |
 | Контракт смены пароля | [PasswordChanged](../src/Modules/Identity/Contracts/Events/PasswordChanged.cs) |
 | Получатель письма | [UserEmailRecipientReader](../src/Modules/Identity/Identity/Infrastructure/Users/UserEmailRecipientReader.cs) |
-| Подтверждение адреса и сброс пароля | [Маршруты](../src/Hosts/Anonymizer.Web.Api/Endpoints/Account), [команды](../src/Modules/Identity/Identity/Application/Features/EmailActions) и [тесты](../src/tests/Anonymizer.Integration.Tests/Identity/EmailActionTests.cs) |
+| Подтверждение адреса и сброс пароля | [Маршруты](../src/Hosts/Anonymizer.Web.Api/Endpoints/Account), [команды](../src/Modules/Identity/Identity/Application/Features) и [тесты](../src/tests/Anonymizer.Integration.Tests/Identity/EmailActionTests.cs) |
 | Приём события смены пароля | [Подписка](../src/Modules/Notifications/Notifications/Infrastructure/DependencyInjection/NotificationsServiceCollectionExtensions.cs), [обработчик](../src/Modules/Notifications/Notifications/Application/Features/PasswordChanged/PasswordChangedEventHandler.cs) и [проверки](../src/tests/Anonymizer.Integration.Tests/Notifications) |
 | Публикация при смене пароля | [ChangePasswordService](../src/Modules/Identity/Identity/Infrastructure/Passwords/ChangePasswordService.cs) и [проверки на PostgreSQL](../src/tests/Anonymizer.Integration.Tests/Identity/ChangePasswordTests.cs) |
 | Регистрация событий издателя | [Общая инфраструктура](../src/Infrastructure/Anonymizer.Infrastructure/DependencyInjection/IntegrationEventServiceCollectionExtensions.cs), [Identity](../src/Modules/Identity/Identity/Infrastructure/DependencyInjection/IdentityIntegrationEventExtensions.cs) |

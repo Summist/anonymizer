@@ -15,10 +15,10 @@
 | [CreateUser](#createuser--административное-создание-пользователя) | команда, `[RequirePermission(Users.Create)]` | `IPipeline<CreateUserCommand, Result<CreateUserResult, PipelineError>>` | да, `UserRegistrationService` |
 | [Login](#login--вход-по-email-и-паролю) | команда, `[AllowAnonymous]` | `IPipeline<LoginCommand, Result<LoginResult, PipelineError>>` | да, `SessionIssuer`; проверка пароля вне транзакции |
 | [ChangePassword](#changepassword) | команда, `[RequireAuthentication]` | `IPipeline<ChangePasswordCommand, Result<Result<Unit, OperationError>, PipelineError>>` | да, `ChangePasswordService` |
-| [RequestEmailConfirmation](#requestemailconfirmation) | команда, `[AllowAnonymous]` | `IPipeline<RequestEmailConfirmationCommand, Result<Result<Unit, OperationError>, PipelineError>>` | да, `EmailActionService` |
-| [ConfirmEmail](#confirmemail) | команда, `[AllowAnonymous]` | `IPipeline<ConfirmEmailCommand, Result<Result<Unit, OperationError>, PipelineError>>` | да, `EmailActionService` |
-| [RequestPasswordReset](#requestpasswordreset) | команда, `[AllowAnonymous]` | `IPipeline<RequestPasswordResetCommand, Result<Result<Unit, OperationError>, PipelineError>>` | да, `EmailActionService` |
-| [ResetPassword](#resetpassword) | команда, `[AllowAnonymous]` | `IPipeline<ResetPasswordCommand, Result<Result<Unit, OperationError>, PipelineError>>` | да, `EmailActionService` |
+| [RequestEmailConfirmation](#requestemailconfirmation) | команда, `[AllowAnonymous]` | `IPipeline<RequestEmailConfirmationCommand, Result<Result<Unit, OperationError>, PipelineError>>` | да, `EmailConfirmationService` |
+| [ConfirmEmail](#confirmemail) | команда, `[AllowAnonymous]` | `IPipeline<ConfirmEmailCommand, Result<Result<Unit, OperationError>, PipelineError>>` | да, `EmailConfirmationService` |
+| [RequestPasswordReset](#requestpasswordreset) | команда, `[AllowAnonymous]` | `IPipeline<RequestPasswordResetCommand, Result<Result<Unit, OperationError>, PipelineError>>` | да, `PasswordResetService` |
+| [ResetPassword](#resetpassword) | команда, `[AllowAnonymous]` | `IPipeline<ResetPasswordCommand, Result<Result<Unit, OperationError>, PipelineError>>` | да, `PasswordResetService` |
 | [GetCurrentUser](#getcurrentuser--профиль-текущего-пользователя) | запрос, `[RequireAuthentication]` | `IPipeline<GetCurrentUserQuery, Result<GetCurrentUserResult, PipelineError>>` | нет, только чтение |
 
 Все сценарии проходят `AuthorizationDecorator` снаружи `ValidationDecorator`
@@ -319,7 +319,7 @@ sequenceDiagram
    `RegistrationConflict`. Смешанные или иные коды — `InvalidOperationException`
    только с кодами, без описаний и персональных данных.
 7. После назначения роли при подключённом `AddIdentityEmailActions`
-   сервис [EmailActionService](../Identity/Infrastructure/Passwords/EmailActionService.cs)
+   сервис [EmailConfirmationService](../Identity/Infrastructure/Passwords/EmailConfirmationService.cs)
    записывает первый запрос подтверждения и событие `EmailConfirmationRequested`
    в контексте регистрации. Они используют те же правила, что
    [ручной запрос](#requestemailconfirmation), включая паузу в одну минуту
@@ -1205,8 +1205,10 @@ sequenceDiagram
 
 ## Одноразовые ссылки
 
-[Команды](../Identity/Application/Features/EmailActions) используют общий
-[сервис](../Identity/Infrastructure/Passwords/EmailActionService.cs).
+[Команды](../Identity/Application/Features) используют
+[IEmailConfirmationService](../Identity/Application/Abstractions/Services/IEmailConfirmationService.cs) или
+[IPasswordResetService](../Identity/Application/Abstractions/Services/IPasswordResetService.cs). Их реализации — [EmailConfirmationService](../Identity/Infrastructure/Passwords/EmailConfirmationService.cs) и [PasswordResetService](../Identity/Infrastructure/Passwords/PasswordResetService.cs), использующие общий
+[механизм одноразовых ссылок](../Identity/Infrastructure/Passwords/EmailActionWorkflow.cs).
 Проверка полей выполняется перед началом транзакции. Для корректного адреса
 ответ на запрос письма одинаков независимо от наличия и состояния владельца.
 Повтор в течение минуты для того же назначения не создаёт второе событие.

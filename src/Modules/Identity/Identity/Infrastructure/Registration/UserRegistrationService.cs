@@ -46,7 +46,7 @@ public sealed class UserRegistrationService : IUserRegistrationService
     /// <summary>
     /// Выпуск ссылок при настроенной доставке писем.
     /// </summary>
-    private readonly EmailActionService? _emailActions;
+    private readonly EmailConfirmationService? _emailConfirmation;
 
     /// <summary>
     /// Создаёт сервис регистрации с общим для проверки и записи контекстом.
@@ -69,15 +69,15 @@ public sealed class UserRegistrationService : IUserRegistrationService
     /// </summary>
     /// <param name="dbContext">Контекст регистрации.</param>
     /// <param name="userManager">Менеджер пользователей.</param>
-    /// <param name="emailActions">Сервис ссылок или отсутствие почтовых сценариев.</param>
+    /// <param name="emailConfirmation">Сервис ссылок или отсутствие почтовых сценариев.</param>
     internal UserRegistrationService(
         IdentityDbContext dbContext,
         UserManager<User> userManager,
-        EmailActionService? emailActions)
+        EmailConfirmationService? emailConfirmation)
         : this(dbContext, userManager)
     {
         // Базовая регистрация продолжает работать без настройки почты.
-        _emailActions = emailActions;
+        _emailConfirmation = emailConfirmation;
     }
 
     /// <inheritdoc />
@@ -100,7 +100,7 @@ public sealed class UserRegistrationService : IUserRegistrationService
 
         // Роль самостоятельной регистрации задаётся сценарием и не зависит от входных данных.
         RegistrationWriteResult result = await CreateAndCommitAsync(
-                transaction, account, UserRole.User, createdAtUtc, _emailActions, cancellationToken)
+                transaction, account, UserRole.User, createdAtUtc, _emailConfirmation, cancellationToken)
             .ConfigureAwait(false);
 
         return result switch
@@ -213,7 +213,7 @@ public sealed class UserRegistrationService : IUserRegistrationService
         UserAccountInput account,
         UserRole role,
         DateTimeOffset createdAtUtc,
-        EmailActionService? confirmation,
+        EmailConfirmationService? confirmation,
         CancellationToken cancellationToken)
     {
         // После валидации отказ доменной фабрики означает расхождение правил, а не конфликт имён.

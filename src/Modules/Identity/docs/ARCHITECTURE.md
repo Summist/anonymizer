@@ -662,7 +662,7 @@ sequenceDiagram
 
 При самостоятельной регистрации `UserRegistrationService` передаёт
 нового пользователя и контекст текущей транзакции в
-`EmailActionService.RequestConfirmationAsync`. Вложенной транзакции
+`EmailConfirmationService.RequestConfirmationAsync`. Вложенной транзакции
 и повторного поиска по адресу нет. Для ручного запроса и регистрации
 `SaveRequestAsync` одинаково сохраняет отпечаток и событие.
 

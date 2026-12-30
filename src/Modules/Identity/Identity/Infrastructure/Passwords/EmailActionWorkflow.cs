@@ -4,7 +4,6 @@ using System.Text.Json;
 
 using Anonymizer.BuildingBlocks.Messaging;
 using Anonymizer.BuildingBlocks.Results;
-using Anonymizer.Identity.Application.Features.EmailActions;
 using Anonymizer.Identity.Contracts.Events;
 using Anonymizer.Identity.Contracts.Users;
 using Anonymizer.Identity.Domain.Errors;
@@ -24,23 +23,64 @@ namespace Anonymizer.Identity.Infrastructure.Passwords;
 /// <summary>
 /// Привязывает одноразовую ссылку к адресу, назначению и текущим учётным данным.
 /// </summary>
-/// <param name="factory">Фабрика независимых контекстов операций.</param>
-/// <param name="normalizer">Нормализация адреса для поиска.</param>
-/// <param name="protection">Защита ссылки от подделки.</param>
-/// <param name="hasher">Хеширование нового пароля.</param>
-/// <param name="clock">Источник времени.</param>
-/// <param name="serializer">Сериализатор исходящей очереди.</param>
-internal sealed class EmailActionService(
-    IDbContextFactory<IdentityDbContext> factory,
-    ILookupNormalizer normalizer,
-    IDataProtectionProvider protection,
-    IPasswordHasher<User> hasher,
-    TimeProvider clock,
-    IIntegrationEventSerializer serializer) : IEmailActionService, IEmailActionReader
+internal sealed class EmailActionWorkflow : IEmailActionReader
 {
+    /// <summary>
+    /// Фабрика независимых контекстов операций с учётными записями.
+    /// </summary>
+    private readonly IDbContextFactory<IdentityDbContext> _factory;
+
+    /// <summary>
+    /// Нормализует адрес для поиска владельца учётной записи.
+    /// </summary>
+    private readonly ILookupNormalizer _normalizer;
+
+    /// <summary>
+    /// Защищает одноразовые ссылки от подделки.
+    /// </summary>
+    private readonly IDataProtectionProvider _protection;
+
+    /// <summary>
+    /// Предоставляет текущее время для выдачи и проверки срока ссылок.
+    /// </summary>
+    private readonly TimeProvider _clock;
+
+    /// <summary>
+    /// Сериализует события для транзакционной исходящей очереди.
+    /// </summary>
+    private readonly IIntegrationEventSerializer _serializer;
+
+    /// <summary>
+    /// Создаёт сервис выпуска и применения одноразовых ссылок.
+    /// </summary>
+    /// <param name="factory">Фабрика независимых контекстов операций.</param>
+    /// <param name="normalizer">Нормализация адреса для поиска.</param>
+    /// <param name="protection">Защита ссылки от подделки.</param>
+    /// <param name="clock">Источник времени.</param>
+    /// <param name="serializer">Сериализатор исходящей очереди.</param>
+    public EmailActionWorkflow(
+        IDbContextFactory<IdentityDbContext> factory,
+        ILookupNormalizer normalizer,
+        IDataProtectionProvider protection,
+        TimeProvider clock,
+        IIntegrationEventSerializer serializer)
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(normalizer);
+        ArgumentNullException.ThrowIfNull(protection);
+        ArgumentNullException.ThrowIfNull(clock);
+        ArgumentNullException.ThrowIfNull(serializer);
+
+        _factory = factory;
+        _normalizer = normalizer;
+        _protection = protection;
+        _clock = clock;
+        _serializer = serializer;
+    }
+
     private const string Provider = "Anonymizer.Email.v1";
-    private const string Confirmation = "ConfirmEmail";
-    private const string Reset = "ResetPassword";
+    internal const string Confirmation = "ConfirmEmail";
+    internal const string Reset = "ResetPassword";
 
     /// <summary>
     /// Сохраняет только время выпуска и отпечаток запроса.
@@ -53,33 +93,32 @@ internal sealed class EmailActionService(
     /// Создаёт запрос и событие в одной транзакции.
     /// </summary>
     /// <param name="email">Адрес учётной записи.</param>
-    /// <param name="passwordReset">Признак сброса пароля.</param>
+    /// <param name="purpose">Назначение одноразовой ссылки.</param>
     /// <param name="cancellationToken">Отмена операции.</param>
     /// <returns>Одинаковое подтверждение при любом состоянии адреса.</returns>
-    public async Task<Result<Unit, OperationError>> RequestAsync(
+    internal async Task<Result<Unit, OperationError>> RequestAsync(
         string email,
-        bool passwordReset,
+        string purpose,
         CancellationToken cancellationToken)
     {
         // Блокировка сериализует выпуск, замену и погашение ссылок одного владельца.
-        string? normalized = normalizer.NormalizeEmail(EmailRules.Normalize(email));
-        await using IdentityDbContext db = await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        string? normalized = _normalizer.NormalizeEmail(EmailRules.Normalize(email));
+        await using IdentityDbContext dbContext = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using IDbContextTransaction transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
-        User? user = await db.Users
+        User? user = await dbContext.Users
             .FromSql($"SELECT * FROM identity.users WHERE normalized_email = {normalized} FOR UPDATE")
             .AsNoTracking()
             .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
 
-        if (user is null || !user.CanSignIn() || user.EmailConfirmed != passwordReset)
+        if (user is null || !user.CanSignIn() || user.EmailConfirmed != (purpose == Reset))
         {
             return new Unit();
         }
 
         // Повторный запрос в течение минуты не отменяет уже отправленную ссылку.
-        string purpose = passwordReset ? Reset : Confirmation;
-        DateTimeOffset now = clock.GetUtcNow();
-        Ticket? previous = await ReadTicketAsync(db, user.Id, purpose, cancellationToken).ConfigureAwait(false);
+        DateTimeOffset now = _clock.GetUtcNow();
+        Ticket? previous = await ReadTicketAsync(dbContext, user.Id, purpose, cancellationToken).ConfigureAwait(false);
         if (previous is not null && now < previous.IssuedAtUtc.AddMinutes(1))
         {
             return new Unit();
@@ -88,38 +127,43 @@ internal sealed class EmailActionService(
         // Заменяем прежнюю ссылку в той же транзакции, что и запись новой.
         if (previous is not null)
         {
-            await Tickets(db, user.Id, purpose).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+            await Tickets(dbContext, user.Id, purpose).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        await SaveRequestAsync(db, user, purpose, now, cancellationToken).ConfigureAwait(false);
+        await SaveRequestAsync(dbContext, user, purpose, now, cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         return new Unit();
     }
 
     /// <summary>
-    /// Создаёт первую ссылку подтверждения в транзакции самостоятельной регистрации.
+    /// Сохраняет запрос ссылки в транзакции вызывающего сценария.
     /// </summary>
-    /// <param name="db">Контекст регистрации с назначенной ролью.</param>
+    /// <param name="dbContext">Контекст регистрации с назначенной ролью.</param>
     /// <param name="user">Новый пользователь.</param>
     /// <param name="cancellationToken">Отмена записи.</param>
     /// <returns>Задача сохранения запроса и события до фиксации регистрации.</returns>
-    internal Task RequestConfirmationAsync(IdentityDbContext db, User user, CancellationToken cancellationToken)
+    /// <param name="purpose">Назначение ссылки.</param>
+    internal Task SaveRequestAsync(
+        IdentityDbContext dbContext,
+        User user,
+        string purpose,
+        CancellationToken cancellationToken)
     {
         // Новая запись ещё не видна другим транзакциям. Повторный поиск по адресу не нужен.
-        return SaveRequestAsync(db, user, Confirmation, clock.GetUtcNow(), cancellationToken);
+        return SaveRequestAsync(dbContext, user, purpose, _clock.GetUtcNow(), cancellationToken);
     }
 
     /// <summary>
     /// Сохраняет отпечаток запроса и событие в транзакции вызывающего сценария.
     /// </summary>
-    /// <param name="db">Контекст операции.</param>
+    /// <param name="dbContext">Контекст операции.</param>
     /// <param name="user">Владелец адреса.</param>
     /// <param name="purpose">Назначение ссылки.</param>
     /// <param name="now">Момент выдачи.</param>
     /// <param name="cancellationToken">Отмена записи.</param>
     /// <returns>Задача сохранения без фиксации транзакции.</returns>
     private async Task SaveRequestAsync(
-        IdentityDbContext db,
+        IdentityDbContext dbContext,
         User user,
         string purpose,
         DateTimeOffset now,
@@ -132,7 +176,7 @@ internal sealed class EmailActionService(
             : new PasswordResetRequested(requestId, now, user.Id);
         var ticket = new Ticket(now, Digest(user, requested.Id, purpose));
 
-        db.UserTokens.Add(new IdentityUserToken<Guid>
+        dbContext.UserTokens.Add(new IdentityUserToken<Guid>
         {
             UserId = user.Id,
             LoginProvider = Provider,
@@ -140,9 +184,9 @@ internal sealed class EmailActionService(
             Value = JsonSerializer.Serialize(ticket)
         });
 
-        var publisher = new IdentityIntegrationEventPublisher(db, serializer);
+        var publisher = new IdentityIntegrationEventPublisher(dbContext, _serializer);
         await publisher.PublishAsync(requested, cancellationToken).ConfigureAwait(false);
-        await new IdentityUnitOfWork(db).SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await new IdentityUnitOfWork(dbContext).SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -155,8 +199,8 @@ internal sealed class EmailActionService(
     public async Task<EmailAction?> GetAsync(Guid userId, Guid requestId, CancellationToken cancellationToken)
     {
         // Повторная доставка сверяется с текущим состоянием учётной записи.
-        await using IdentityDbContext db = await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        User? user = await db.Users.AsNoTracking()
+        await using IdentityDbContext dbContext = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        User? user = await dbContext.Users.AsNoTracking()
             .SingleOrDefaultAsync(item => item.Id == userId, cancellationToken).ConfigureAwait(false);
         if (user is null || string.IsNullOrWhiteSpace(user.Email))
         {
@@ -164,14 +208,14 @@ internal sealed class EmailActionService(
         }
 
         string purpose = user.EmailConfirmed ? Reset : Confirmation;
-        DateTimeOffset? expires = await CheckAsync(db, user, requestId, purpose, cancellationToken).ConfigureAwait(false);
+        DateTimeOffset? expires = await CheckAsync(dbContext, user, requestId, purpose, cancellationToken).ConfigureAwait(false);
         if (expires is null)
         {
             return null;
         }
 
         // Разные назначения используют независимую защиту. Все копии письма расходуют один запрос.
-        IDataProtector protector = protection.CreateProtector(Provider, purpose);
+        IDataProtector protector = _protection.CreateProtector(Provider, purpose);
         string token = protector.Protect($"{userId:N}.{requestId:N}");
         return new EmailAction(user.Email, user.FirstName, user.EmailConfirmed, token, expires.Value);
     }
@@ -180,26 +224,27 @@ internal sealed class EmailActionService(
     /// Погашает запрос вместе с подтверждением адреса или сменой пароля.
     /// </summary>
     /// <param name="token">Секрет из письма.</param>
-    /// <param name="newPassword">Пароль для сброса либо отсутствие пароля при подтверждении.</param>
+    /// <param name="purpose">Назначение ссылки.</param>
+    /// <param name="apply">Изменение учётной записи в общей транзакции.</param>
     /// <param name="cancellationToken">Отмена транзакции.</param>
     /// <returns>Успех либо единый отказ для недействительной ссылки.</returns>
-    public async Task<Result<Unit, OperationError>> RedeemAsync(
+    internal async Task<Result<Unit, OperationError>> RedeemAsync(
         string token,
-        string? newPassword,
+        string purpose,
+        Func<IdentityDbContext, User, CancellationToken, Task<Result<Unit, OperationError>>> apply,
         CancellationToken cancellationToken)
     {
         // Отбрасываем неподлинные ссылки до обращения к базе.
         cancellationToken.ThrowIfCancellationRequested();
-        string purpose = newPassword is null ? Confirmation : Reset;
         var invalid = new OperationError(IdentityErrorCodes.InvalidEmailAction, "Ссылка недействительна или устарела.");
         if (!TryReadToken(token, purpose, out Guid userId, out Guid requestId))
         {
             return invalid;
         }
 
-        await using IdentityDbContext db = await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        User? user = await db.Users
+        await using IdentityDbContext dbContext = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using IDbContextTransaction transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        User? user = await dbContext.Users
             .FromSql($"SELECT * FROM identity.users WHERE id = {userId} FOR UPDATE")
             .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
 
@@ -209,32 +254,23 @@ internal sealed class EmailActionService(
             return invalid;
         }
 
-        DateTimeOffset? expires = await CheckAsync(db, user, requestId, purpose, cancellationToken).ConfigureAwait(false);
+        DateTimeOffset? expires = await CheckAsync(dbContext, user, requestId, purpose, cancellationToken).ConfigureAwait(false);
         if (expires is null)
         {
             return invalid;
         }
 
-        if (newPassword is null)
+        switch (await apply(dbContext, user, cancellationToken).ConfigureAwait(false))
         {
-            user.ConfirmEmail();
-        }
-        else
-        {
-            string hash = hasher.HashPassword(user, newPassword);
-            switch (await ChangePasswordService.ApplyAsync(
-                db, user, hash, null, clock.GetUtcNow(), serializer, cancellationToken).ConfigureAwait(false))
-            {
-                case OperationError error:
-                    return error;
-                case Unit:
-                    break;
-            }
+            case OperationError error:
+                return error;
+            case Unit:
+                break;
         }
 
         // При ошибке сохранения транзакция восстановит и одноразовый запрос.
-        await Tickets(db, userId, purpose).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
-        await new IdentityUnitOfWork(db).SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await Tickets(dbContext, userId, purpose).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+        await new IdentityUnitOfWork(dbContext).SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         return new Unit();
     }
@@ -242,14 +278,14 @@ internal sealed class EmailActionService(
     /// <summary>
     /// Проверяет назначение, привязку и срок запроса.
     /// </summary>
-    /// <param name="db">Контекст чтения.</param>
+    /// <param name="dbContext">Контекст чтения.</param>
     /// <param name="user">Текущий владелец.</param>
     /// <param name="requestId">Идентификатор запроса.</param>
     /// <param name="purpose">Назначение ссылки.</param>
     /// <param name="cancellationToken">Отмена чтения.</param>
     /// <returns>Конец срока действия или отсутствие действующего запроса.</returns>
     private async Task<DateTimeOffset?> CheckAsync(
-        IdentityDbContext db,
+        IdentityDbContext dbContext,
         User user,
         Guid requestId,
         string purpose,
@@ -261,7 +297,7 @@ internal sealed class EmailActionService(
             return null;
         }
 
-        Ticket? ticket = await ReadTicketAsync(db, user.Id, purpose, cancellationToken).ConfigureAwait(false);
+        Ticket? ticket = await ReadTicketAsync(dbContext, user.Id, purpose, cancellationToken).ConfigureAwait(false);
         if (ticket is null || ticket.Digest != Digest(user, requestId, purpose))
         {
             return null;
@@ -269,7 +305,7 @@ internal sealed class EmailActionService(
 
         TimeSpan lifetime = purpose == Reset ? TimeSpan.FromMinutes(30) : TimeSpan.FromHours(24);
         DateTimeOffset expires = ticket.IssuedAtUtc + lifetime;
-        return clock.GetUtcNow() < expires ? expires : null;
+        return _clock.GetUtcNow() < expires ? expires : null;
     }
 
     /// <summary>
@@ -286,7 +322,7 @@ internal sealed class EmailActionService(
         userId = requestId = Guid.Empty;
         try
         {
-            string value = protection.CreateProtector(Provider, purpose).Unprotect(token);
+            string value = _protection.CreateProtector(Provider, purpose).Unprotect(token);
             return value.Split('.') is [string owner, string request]
                 && Guid.TryParseExact(owner, "N", out userId)
                 && Guid.TryParseExact(request, "N", out requestId);
@@ -314,33 +350,33 @@ internal sealed class EmailActionService(
     /// <summary>
     /// Выбирает единственную запись заданного назначения.
     /// </summary>
-    /// <param name="db">Контекст операции.</param>
+    /// <param name="dbContext">Контекст операции.</param>
     /// <param name="userId">Владелец запроса.</param>
     /// <param name="purpose">Назначение ссылки.</param>
     /// <returns>Запрос по первичному ключу.</returns>
-    private static IQueryable<IdentityUserToken<Guid>> Tickets(IdentityDbContext db, Guid userId, string purpose)
+    private static IQueryable<IdentityUserToken<Guid>> Tickets(IdentityDbContext dbContext, Guid userId, string purpose)
     {
         // Остальные токены стандартного хранилища не затрагиваем.
-        return db.UserTokens.Where(item =>
+        return dbContext.UserTokens.Where(item =>
             item.UserId == userId && item.LoginProvider == Provider && item.Name == purpose);
     }
 
     /// <summary>
     /// Восстанавливает время и отпечаток последнего запроса.
     /// </summary>
-    /// <param name="db">Контекст чтения.</param>
+    /// <param name="dbContext">Контекст чтения.</param>
     /// <param name="userId">Владелец запроса.</param>
     /// <param name="purpose">Назначение ссылки.</param>
     /// <param name="cancellationToken">Отмена запроса.</param>
     /// <returns>Сохранённая запись либо её отсутствие.</returns>
     private static async Task<Ticket?> ReadTicketAsync(
-        IdentityDbContext db,
+        IdentityDbContext dbContext,
         Guid userId,
         string purpose,
         CancellationToken cancellationToken)
     {
         // Для проверки достаточно одного поля.
-        string? value = await Tickets(db, userId, purpose)
+        string? value = await Tickets(dbContext, userId, purpose)
             .Select(item => item.Value)
             .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
 
