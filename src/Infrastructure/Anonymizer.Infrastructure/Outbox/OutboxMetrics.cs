@@ -7,26 +7,8 @@ namespace Anonymizer.Infrastructure.Outbox;
 /// <summary>
 /// Собирает метрики одного воркера и регистрирует отказы без содержимого события и текста исключения.
 /// </summary>
-internal sealed class OutboxMetrics : IDisposable
+internal sealed partial class OutboxMetrics : IDisposable
 {
-    /// <summary>
-    /// Подготовленный делегат журналирования назначенного повтора доставки.
-    /// </summary>
-    private static readonly Action<ILogger, Guid, int, string, string, Exception?> _logRetry =
-        LoggerMessage.Define<Guid, int, string, string>(
-            LogLevel.Warning,
-            new EventId(2, "OutboxRetryScheduled"),
-            "Назначен повтор доставки события {MessageId}. Попытка {Attempt}, причина {ErrorCode}, тип ошибки {ExceptionType}.");
-
-    /// <summary>
-    /// Подготовленный делегат журналирования окончательного отказа доставки.
-    /// </summary>
-    private static readonly Action<ILogger, Guid, int, string, string, Exception?> _logFailure =
-        LoggerMessage.Define<Guid, int, string, string>(
-            LogLevel.Error,
-            new EventId(3, "OutboxDeliveryFailed"),
-            "Доставка события {MessageId} прекращена. Попытка {Attempt}, причина {ErrorCode}, тип ошибки {ExceptionType}.");
-
     /// <summary>
     /// Журнал текущего воркера, в который записываются безопасные сведения об отказах.
     /// </summary>
@@ -63,29 +45,81 @@ internal sealed class OutboxMetrics : IDisposable
     /// <param name="exceptionType">Только имя типа исключения, если оно было.</param>
     internal void RecordAttempt(OutboxMessage message, TimeSpan elapsed, string? exceptionType)
     {
-        // Идентификатор нужен для поиска отказа в журнале, но не попадает в метки.
+        // Сначала определяем исход попытки по сохранённому состоянию сообщения.
         bool failed = message.FailedAtUtc.HasValue;
+        string outcome;
 
-        string outcome = failed
-            ? "failed"
-            : message.ProcessedAtUtc.HasValue
-                ? "processed"
-                : "retry";
+        if (failed)
+        {
+            outcome = "failed";
+        }
+        else if (message.ProcessedAtUtc.HasValue)
+        {
+            outcome = "processed";
+        }
+        else
+        {
+            outcome = "retry";
+        }
 
         Queue.RecordAttempt(outcome, elapsed);
 
-        if (message.LastErrorCode is { } code)
+        // Успешная попытка не записывает ошибку в журнал.
+        if (message.LastErrorCode is not { } code)
         {
-            // В журнал передаём только код, установленный процессором, без исходного исключения.
-            (failed ? _logFailure : _logRetry)(
+            return;
+        }
+
+        // В журнал передаём только безопасные сведения об отказе.
+        if (failed)
+        {
+            LogFailure(
                 _logger,
                 message.Id,
                 message.AttemptCount,
                 code,
-                exceptionType ?? "—",
-                null);
+                exceptionType ?? "—");
+        }
+        else
+        {
+            LogRetry(
+                _logger,
+                message.Id,
+                message.AttemptCount,
+                code,
+                exceptionType ?? "—");
         }
     }
+
+    /// <summary>
+    /// Записывает назначенный повтор доставки в журнал.
+    /// </summary>
+    [LoggerMessage(
+        EventId = 2,
+        EventName = "OutboxRetryScheduled",
+        Level = LogLevel.Warning,
+        Message = "Назначен повтор доставки события {MessageId}. Попытка {Attempt}, причина {ErrorCode}, тип ошибки {ExceptionType}.")]
+    private static partial void LogRetry(
+        ILogger logger,
+        Guid messageId,
+        int attempt,
+        string errorCode,
+        string exceptionType);
+
+    /// <summary>
+    /// Записывает окончательный отказ доставки в журнал.
+    /// </summary>
+    [LoggerMessage(
+        EventId = 3,
+        EventName = "OutboxDeliveryFailed",
+        Level = LogLevel.Error,
+        Message = "Доставка события {MessageId} прекращена. Попытка {Attempt}, причина {ErrorCode}, тип ошибки {ExceptionType}.")]
+    private static partial void LogFailure(
+        ILogger logger,
+        Guid messageId,
+        int attempt,
+        string errorCode,
+        string exceptionType);
 
     /// <summary>
     /// Освобождает инструменты после остановки воркера.

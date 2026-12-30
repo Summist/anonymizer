@@ -10,27 +10,9 @@ namespace Anonymizer.Infrastructure.Outbox;
 /// Фоновый процессор исходящей очереди одного модуля.
 /// </summary>
 /// <typeparam name="TStore">Конкретное хранилище модуля.</typeparam>
-public sealed class OutboxWorker<TStore> : BackgroundService
+public sealed partial class OutboxWorker<TStore> : BackgroundService
     where TStore : class, IOutboxStore
 {
-    /// <summary>
-    /// Структурированное сообщение об ошибке цикла без содержимого события.
-    /// </summary>
-    private static readonly Action<ILogger, string, Exception?> _logFailure =
-        LoggerMessage.Define<string>(
-            LogLevel.Error,
-            new EventId(1, "OutboxCycleFailed"),
-            "Сбой цикла Outbox: {ExceptionType}.");
-
-    /// <summary>
-    /// Предупреждение о сбое измерения без остановки доставки.
-    /// </summary>
-    private static readonly Action<ILogger, string, Exception?> _logMeasurementFailure =
-        LoggerMessage.Define<string>(
-            LogLevel.Warning,
-            new EventId(4, "OutboxMeasurementFailed"),
-            "Сбой чтения показателей исходящей очереди. Тип ошибки {ExceptionType}.");
-
     /// <summary>
     /// Фабрика независимых областей обработки.
     /// </summary>
@@ -152,17 +134,64 @@ public sealed class OutboxWorker<TStore> : BackgroundService
             _timeProvider);
 
         await QueuePolling.RunAsync(
-            _scopeFactory,
-            _timeProvider,
-            _options.BatchSize,
-            _options.PollingInterval,
-            (services, token) => CreateProcessor(services)
-                .ProcessNextAsync(metrics, token),
-            type => _logFailure(_logger, type, null),
-            stoppingToken,
-            beforeBatch: token => metrics.Queue.MeasureAsync(
-                cancellation => RecordQueueAsync(metrics.Queue, cancellation),
-                type => _logMeasurementFailure(_logger, type, null),
-                token));
+            scopeFactory: _scopeFactory,
+            clock: _timeProvider,
+            batchSize: _options.BatchSize,
+            interval: _options.PollingInterval,
+            processNext: (services, token) => ProcessNextAsync(services, metrics, token),
+            reportFailure: LogCycleFailure,
+            stoppingToken: stoppingToken,
+            beforeBatch: token => MeasureQueueAsync(metrics.Queue, token));
     }
+
+    /// <summary>
+    /// Создаёт процессор из текущей области и выполняет одну попытку доставки.
+    /// </summary>
+    /// <param name="services">Сервисы отдельной попытки.</param>
+    /// <param name="metrics">Метрики текущего воркера.</param>
+    /// <param name="cancellationToken">Токен отмены обработки.</param>
+    /// <returns>Признак обработки доступного сообщения.</returns>
+    private Task<bool> ProcessNextAsync(
+        IServiceProvider services,
+        OutboxMetrics metrics,
+        CancellationToken cancellationToken)
+    {
+        OutboxProcessor processor = CreateProcessor(services);
+
+        return processor.ProcessNextAsync(metrics, cancellationToken);
+    }
+
+    /// <summary>
+    /// Запускает измерение очереди перед очередной пачкой сообщений.
+    /// </summary>
+    /// <param name="metrics">Метрики текущей очереди.</param>
+    /// <param name="cancellationToken">Сигнал остановки воркера.</param>
+    /// <returns>Задача измерения очереди.</returns>
+    private Task MeasureQueueAsync(QueueMetrics metrics, CancellationToken cancellationToken)
+    {
+        return metrics.MeasureAsync(
+            token => RecordQueueAsync(metrics, token),
+            LogMeasurementFailure,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Записывает технический сбой цикла исходящей очереди без содержимого события.
+    /// </summary>
+    [LoggerMessage(
+        EventId = 1,
+        EventName = "OutboxCycleFailed",
+        Level = LogLevel.Error,
+        Message = "Сбой цикла Outbox: {ExceptionType}.")]
+    private partial void LogCycleFailure(string exceptionType);
+
+    /// <summary>
+    /// Предупреждает о сбое измерения, не останавливая доставку.
+    /// </summary>
+    [LoggerMessage(
+        EventId = 4,
+        EventName = "OutboxMeasurementFailed",
+        Level = LogLevel.Warning,
+        Message = "Сбой чтения показателей исходящей очереди. Тип ошибки {ExceptionType}.")]
+    private partial void LogMeasurementFailure(string exceptionType);
 }
