@@ -6,18 +6,18 @@ using Anonymizer.BuildingBlocks.Messaging;
 namespace Anonymizer.Identity.Contracts.Events;
 
 /// <summary>
-/// Сообщает о запросе одноразовой ссылки без передачи адреса и секрета.
+/// Сообщает о запросе ссылки сброса пароля без передачи адреса и секрета.
 /// </summary>
 /// <param name="Id">Идентификатор события, неизменный при повторной доставке.</param>
 /// <param name="OccurredAtUtc">Время запроса в UTC.</param>
 /// <param name="UserId">Идентификатор пользователя.</param>
-public sealed record EmailActionRequested(Guid Id, DateTimeOffset OccurredAtUtc, Guid UserId)
+public sealed record PasswordResetRequested(Guid Id, DateTimeOffset OccurredAtUtc, Guid UserId)
     : IIntegrationEvent, IJsonOnSerializing, IJsonOnDeserialized
 {
     /// <summary>
     /// Стабильное имя первой версии события в исходящей очереди.
     /// </summary>
-    public const string EventType = "identity.email-action-requested.v1";
+    public const string EventType = "identity.password-reset-requested.v1";
 
     /// <summary>
     /// Проверяет пользователя до записи события в исходящую очередь.
@@ -46,7 +46,7 @@ public sealed record EmailActionRequested(Guid Id, DateTimeOffset OccurredAtUtc,
     public override string ToString()
     {
         // Исключаем идентификаторы из строкового представления записи.
-        return nameof(EmailActionRequested);
+        return nameof(PasswordResetRequested);
     }
 
     /// <summary>

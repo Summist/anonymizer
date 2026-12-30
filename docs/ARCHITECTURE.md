@@ -90,7 +90,7 @@ flowchart LR
 
 В [Notifications](../src/Modules/Notifications/README.md) реализован домен
 исходящего письма с учётом попыток. Модели сгруппированы по сценариям,
-три шаблона Razor формируют текст и HTML. Приём `PasswordChanged` и `EmailActionRequested` через
+три шаблона Razor формируют текст и HTML. Приём `PasswordChanged`, `EmailConfirmationRequested` и `PasswordResetRequested` через
 Inbox и постановка письма в очередь используют собственную схему `notifications`.
 Доставка через SMTP включается в `Web.Api`. Модуль и его тесты не входили
 в приведённый выше исходный состав из 25 проектов.

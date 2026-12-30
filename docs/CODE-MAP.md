@@ -84,7 +84,7 @@ src/
 │       ├── docs/                         ARCHITECTURE.md, USE-CASES.md, AUTHENTICATION.md,
 │       │                                 AUTHORIZATION.md, DATA-MODEL.md, CLASS-MAP.md, TESTING.md
 │       ├── Contracts/                    Anonymizer.Identity.Contracts.csproj
-│       │   ├── Events/                   PasswordChanged, EmailActionRequested
+│       │   ├── Events/                   PasswordChanged, EmailConfirmationRequested, PasswordResetRequested
 │       │   └── Users/                    IUserEmailRecipientReader, EmailRecipient, IEmailActionReader, EmailAction
 │       └── Identity/                     Anonymizer.Identity.csproj
 │           ├── Domain/

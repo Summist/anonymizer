@@ -82,13 +82,25 @@ public static class NotificationsServiceCollectionExtensions
         services.AddPasswordChangedTemplate();
 
         services.AddScoped<EmailActionInboxHandler>();
-        services.AddScoped<IIntegrationEventHandler<EmailActionRequested>>(provider =>
-            new PostgresInboxEventHandler<EmailActionRequested>(
+        services.AddScoped<IIntegrationEventHandler<EmailConfirmationRequested>>(provider =>
+            new PostgresInboxEventHandler<EmailConfirmationRequested>(
                 provider.GetRequiredKeyedService<NpgsqlDataSource>(NotificationsDbContext.Schema),
                 new PostgresInboxProcessor(new PostgresInboxStore(NotificationsDbContext.Schema),
                     provider.GetRequiredService<TimeProvider>()),
-                "notifications.email-action-requested.v1",
-                provider.GetRequiredService<EmailActionInboxHandler>().ProcessAsync));
+                "notifications.email-confirmation-requested.v1",
+                (request, transaction, cancellationToken) =>
+                    provider.GetRequiredService<EmailActionInboxHandler>().ProcessAsync(
+                        request.Id, request.UserId, transaction, cancellationToken)));
+
+        services.AddScoped<IIntegrationEventHandler<PasswordResetRequested>>(provider =>
+            new PostgresInboxEventHandler<PasswordResetRequested>(
+                provider.GetRequiredKeyedService<NpgsqlDataSource>(NotificationsDbContext.Schema),
+                new PostgresInboxProcessor(new PostgresInboxStore(NotificationsDbContext.Schema),
+                    provider.GetRequiredService<TimeProvider>()),
+                "notifications.password-reset-requested.v1",
+                (request, transaction, cancellationToken) =>
+                    provider.GetRequiredService<EmailActionInboxHandler>().ProcessAsync(
+                        request.Id, request.UserId, transaction, cancellationToken)));
 
         services.AddScoped<PasswordChangedInboxHandler>();
         services.AddScoped<IIntegrationEventHandler<PasswordChanged>>(provider =>

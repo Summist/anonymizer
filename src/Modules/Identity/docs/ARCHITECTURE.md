@@ -677,7 +677,7 @@ sequenceDiagram
         H->>I: Запрос письма
     end
     I->>I: Запрос и событие в одной транзакции
-    I-->>N: EmailActionRequested через Outbox и Inbox
+    I-->>N: EmailConfirmationRequested или PasswordResetRequested через Outbox и Inbox
     N->>N: Сохранение задания без адреса и ссылки
     N->>I: IEmailActionReader.GetAsync перед SMTP
     I-->>N: Действующая ссылка и получатель либо отказ

@@ -286,5 +286,6 @@ Lifetime проверяются unit-тестом
 - [EmailActionService](../Identity/Infrastructure/Passwords/EmailActionService.cs)
   реализует этот порт и [IEmailActionReader](../Contracts/Users/IEmailActionReader.cs).
   Метод `RequestConfirmationAsync` принимает контекст регистрации для записи первого запроса.
-- [EmailActionRequested](../Contracts/Events/EmailActionRequested.cs) передаёт
+- [EmailConfirmationRequested](../Contracts/Events/EmailConfirmationRequested.cs) и
+  [PasswordResetRequested](../Contracts/Events/PasswordResetRequested.cs) передают
   идентификаторы запроса и владельца, время выдачи.

@@ -71,8 +71,8 @@ Notifications пока нет. В журнал нельзя выводить а�
 использовать для выбора узла. Шаблон добавляет фрагмент `#token=…`, кодируя
 значение только один раз. Токен и срок передаёт вызывающая сторона.
 
-Для события `identity.email-action-requested.v1` зарегистрирован потребитель
-`notifications.email-action-requested.v1`. Квитанция и задание фиксируются
+Для событий `identity.email-confirmation-requested.v1` и `identity.password-reset-requested.v1` зарегистрированы потребители
+`notifications.email-confirmation-requested.v1` и `notifications.password-reset-requested.v1`. Общий обработчик сохраняет задание. Квитанция и задание фиксируются
 вместе. После захвата задания [EmailActionRenderer](../Notifications/Application/Features/EmailDelivery/EmailActionRenderer.cs)
 запрашивает у [IEmailActionReader](../../Identity/Contracts/Users/IEmailActionReader.cs)
 данные для текущей попытки. Ссылка попадает в текст и HTML только в памяти.

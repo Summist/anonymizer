@@ -45,7 +45,7 @@ public sealed class EmailActionTests(PostgresDatabaseFixture fixture) : Identity
 
         // Запрос доступен сразу после фиксации регистрации, без отдельной команды.
         OutboxMessage message = await db.OutboxMessages.AsNoTracking().SingleAsync(TestToken);
-        Assert.Equal(EmailActionRequested.EventType, message.EventType);
+        Assert.Equal("identity.email-confirmation-requested.v1", message.EventType);
         Assert.Equal(member.Id, (await db.UserTokens.AsNoTracking().SingleAsync(TestToken)).UserId);
         Assert.False(await db.Users.AnyAsync(user => user.EmailConfirmed, TestToken));
 
@@ -117,7 +117,7 @@ public sealed class EmailActionTests(PostgresDatabaseFixture fixture) : Identity
         await ExecuteAsync(new RequestEmailConfirmationCommand(OwnerEmail));
         await ExecuteAsync(new RequestEmailConfirmationCommand(OwnerEmail.ToUpperInvariant()));
         OutboxMessage first = await db.OutboxMessages.SingleAsync(TestToken);
-        Assert.Equal(EmailActionRequested.EventType, first.EventType);
+        Assert.Equal("identity.email-confirmation-requested.v1", first.EventType);
 
         EmailAction? confirmation = await reader.GetAsync(user.Id, first.Id, TestToken);
         Assert.NotNull(confirmation);
@@ -139,8 +139,9 @@ public sealed class EmailActionTests(PostgresDatabaseFixture fixture) : Identity
         await LoginAsync();
         await LoginAsync();
         await ExecuteAsync(new RequestPasswordResetCommand(OwnerEmail));
-        Guid resetId = await db.OutboxMessages.Where(item => item.Id != first.Id)
-            .Select(item => item.Id).SingleAsync(TestToken);
+        OutboxMessage resetMessage = await db.OutboxMessages.SingleAsync(item => item.Id != first.Id, TestToken);
+        Assert.Equal("identity.password-reset-requested.v1", resetMessage.EventType);
+        Guid resetId = resetMessage.Id;
         EmailAction? reset = await reader.GetAsync(user.Id, resetId, TestToken);
         Assert.NotNull(reset);
         Assert.IsType<OperationError>((await ExecuteAsync(new ConfirmEmailCommand(reset.Token))).Value);

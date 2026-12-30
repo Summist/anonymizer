@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
+using Anonymizer.BuildingBlocks.Messaging;
 using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Features.EmailActions;
 using Anonymizer.Identity.Contracts.Events;
@@ -125,7 +126,10 @@ internal sealed class EmailActionService(
         CancellationToken cancellationToken)
     {
         // Идентификатор события связывает письмо с запросом без передачи секрета.
-        var requested = new EmailActionRequested(Guid.CreateVersion7(), now, user.Id);
+        var requestId = Guid.CreateVersion7();
+        IIntegrationEvent requested = purpose == Confirmation
+            ? new EmailConfirmationRequested(requestId, now, user.Id)
+            : new PasswordResetRequested(requestId, now, user.Id);
         var ticket = new Ticket(now, Digest(user, requested.Id, purpose));
 
         db.UserTokens.Add(new IdentityUserToken<Guid>

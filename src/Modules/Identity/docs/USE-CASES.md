@@ -320,7 +320,7 @@ sequenceDiagram
    только с кодами, без описаний и персональных данных.
 7. После назначения роли при подключённом `AddIdentityEmailActions`
    сервис [EmailActionService](../Identity/Infrastructure/Passwords/EmailActionService.cs)
-   записывает первый запрос подтверждения и событие `EmailActionRequested`
+   записывает первый запрос подтверждения и событие `EmailConfirmationRequested`
    в контексте регистрации. Они используют те же правила, что
    [ручной запрос](#requestemailconfirmation), включая паузу в одну минуту
    перед повторной выдачей.
@@ -371,7 +371,7 @@ sequenceDiagram
             alt запись успешна
                 Writer-->>Service: User
                 opt Подключены одноразовые ссылки
-                    Service->>DB: Запрос подтверждения и EmailActionRequested
+                    Service->>DB: Запрос подтверждения и EmailConfirmationRequested
                 end
                 Service->>DB: COMMIT
                 Service-->>Handler: User
@@ -1219,7 +1219,7 @@ sequenceDiagram
 
 Для активного владельца с неподтверждённым адресом команда сохраняет
 время и отпечаток запроса в `identity.user_tokens` и публикует
-`EmailActionRequested` одной транзакцией. Срок действия составляет 24 часа.
+`EmailConfirmationRequested` одной транзакцией. Срок действия составляет 24 часа.
 [Notifications](../../Notifications/docs/USE-CASES.md#одноразовые-ссылки)
 получает данные перед отправкой. В событии нет адреса и секрета.
 
@@ -1234,7 +1234,7 @@ sequenceDiagram
 ### RequestPasswordReset
 
 Запрос доступен только активному владельцу подтверждённого адреса.
-Он проходит тот же путь, что запрос подтверждения. Срок действия составляет
+Он проходит тот же путь, что запрос подтверждения, но публикует событие `PasswordResetRequested`. Срок действия составляет
 30 минут. Подмена назначения, смена адреса или версии учётных данных
 делают ссылку непригодной.
 

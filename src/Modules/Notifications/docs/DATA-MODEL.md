@@ -21,7 +21,7 @@
 [Миграция AddEmailActions](../Notifications/Infrastructure/Persistence/Migrations/20261229230235_AddEmailActions.cs)
 добавляет необязательный столбец `action_user_id`. Для обычного письма он пуст.
 В задании со ссылкой это владелец, а `id` совпадает с идентификатором события.
-Обработчик `notifications.email-action-requested.v1` оставляет поля адреса,
+Обработчики `notifications.email-confirmation-requested.v1` и `notifications.password-reset-requested.v1` оставляют поля адреса,
 темы и текста пустыми строками, разметку — `null`. При каждой попытке
 содержимое проходит обычные проверки в памяти и не записывается в таблицу.
 

@@ -49,7 +49,7 @@ Identity фиксирует новый хеш, отзыв активных се�
 доступны после миграции `AddEmailActions` и настройки
 [`Notifications:PublicOrigin`](../src/Hosts/Anonymizer.Web.Api/README.md#одноразовые-ссылки).
 Четыре анонимные команды подключаются через `AddIdentityEmailActions`.
-Событие `identity.email-action-requested.v1` передаёт только идентификаторы
+События `identity.email-confirmation-requested.v1` и `identity.password-reset-requested.v1` передают только идентификаторы
 и время. Ссылка выдаётся перед отправкой. Сброс отзывает активные сессии
 и публикует `PasswordChanged`. Уведомления через SignalR остаются в плане.
 

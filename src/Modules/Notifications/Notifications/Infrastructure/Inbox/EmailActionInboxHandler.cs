@@ -1,4 +1,3 @@
-using Anonymizer.Identity.Contracts.Events;
 using Anonymizer.Notifications.Domain.Emails;
 using Anonymizer.Notifications.Infrastructure.Persistence;
 
@@ -18,13 +17,15 @@ internal sealed class EmailActionInboxHandler(IDbContextFactory<NotificationsDbC
     /// <summary>
     /// Сохраняет идентификаторы без получения адреса и секрета.
     /// </summary>
-    /// <param name="request">Событие запроса ссылки.</param>
+    /// <param name="requestId">Идентификатор события запроса ссылки.</param>
+    /// <param name="userId">Идентификатор владельца ссылки.</param>
     /// <param name="transaction">Транзакция квитанции.</param>
     /// <param name="cancellationToken">Отмена обработки.</param>
     /// <returns>Задача записи задания.</returns>
     /// <exception cref="InvalidOperationException">Транзакция уже завершена.</exception>
     public async Task ProcessAsync(
-        EmailActionRequested request,
+        Guid requestId,
+        Guid userId,
         NpgsqlTransaction transaction,
         CancellationToken cancellationToken)
     {
@@ -36,7 +37,7 @@ internal sealed class EmailActionInboxHandler(IDbContextFactory<NotificationsDbC
         db.Database.SetDbConnection(connection);
         await db.Database.UseTransactionAsync(transaction, cancellationToken).ConfigureAwait(false);
 
-        var message = EmailMessage.ScheduleAction(request.Id, request.UserId, clock.GetUtcNow());
+        var message = EmailMessage.ScheduleAction(requestId, userId, clock.GetUtcNow());
         db.EmailMessages.Add(message);
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
