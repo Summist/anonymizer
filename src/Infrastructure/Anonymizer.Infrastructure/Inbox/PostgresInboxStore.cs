@@ -99,12 +99,22 @@ public sealed class PostgresInboxStore
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(message);
+
         cancellationToken.ThrowIfCancellationRequested();
 
         // Сверяем ключ фактически вставленной строки до вызова получателя.
-        await using NpgsqlCommand command = CreateCommand(_insertSql, transaction, message);
-        command.Parameters.AddWithValue("processed_at_utc", NpgsqlDbType.TimestampTz, message.ProcessedAtUtc);
+        await using NpgsqlCommand command = CreateCommand(
+            _insertSql,
+            transaction,
+            message);
+
+        command.Parameters.AddWithValue(
+            "processed_at_utc",
+            NpgsqlDbType.TimestampTz,
+            message.ProcessedAtUtc);
+
         object? inserted = await command.ExecuteScalarAsync(cancellationToken);
+
         if (inserted is true)
         {
             return true;
@@ -114,7 +124,11 @@ public sealed class PostgresInboxStore
         // Отдельный запрос видит и конкурента, зафиксировавшегося за время ожидания ключа.
         if (inserted is null)
         {
-            await using NpgsqlCommand exists = CreateCommand(_existsSql, transaction, message);
+            await using NpgsqlCommand exists = CreateCommand(
+                _existsSql,
+                transaction,
+                message);
+
             if (await exists.ExecuteScalarAsync(cancellationToken) is true)
             {
                 return false;
@@ -139,11 +153,20 @@ public sealed class PostgresInboxStore
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(message);
+
         cancellationToken.ThrowIfCancellationRequested();
 
         // При удалении квитанции или подмене её ключа откатываем и бизнес-изменения.
-        await using NpgsqlCommand command = CreateCommand(_completeSql, transaction, message);
-        command.Parameters.AddWithValue("processed_at_utc", NpgsqlDbType.TimestampTz, message.ProcessedAtUtc);
+        await using NpgsqlCommand command = CreateCommand(
+            _completeSql,
+            transaction,
+            message);
+
+        command.Parameters.AddWithValue(
+            "processed_at_utc",
+            NpgsqlDbType.TimestampTz,
+            message.ProcessedAtUtc);
+
         if (await command.ExecuteScalarAsync(cancellationToken) is not true)
         {
             throw new InvalidOperationException("Не удалось подтвердить ключ квитанции после обработки события.");
@@ -158,15 +181,29 @@ public sealed class PostgresInboxStore
     /// <param name="message">Параметры квитанции.</param>
     /// <returns>Команда с типизированными параметрами.</returns>
     /// <exception cref="InvalidOperationException">Транзакция завершена.</exception>
-    private static NpgsqlCommand CreateCommand(string sql, NpgsqlTransaction transaction, InboxMessage message)
+    private static NpgsqlCommand CreateCommand(
+        string sql,
+        NpgsqlTransaction transaction,
+        InboxMessage message)
     {
         // Все операции с ключом выполняются в той же транзакции получателя.
         NpgsqlConnection connection = transaction.Connection
             ?? throw new InvalidOperationException("Для записи квитанции необходима активная транзакция получателя.");
 
-        var command = new NpgsqlCommand(sql, connection, transaction);
-        command.Parameters.AddWithValue("event_id", NpgsqlDbType.Uuid, message.EventId);
-        command.Parameters.AddWithValue("consumer_id", NpgsqlDbType.Varchar, message.ConsumerId);
+        var command = new NpgsqlCommand(
+            sql,
+            connection,
+            transaction);
+
+        command.Parameters.AddWithValue(
+            "event_id",
+            NpgsqlDbType.Uuid,
+            message.EventId);
+
+        command.Parameters.AddWithValue(
+            "consumer_id",
+            NpgsqlDbType.Varchar,
+            message.ConsumerId);
 
         return command;
     }

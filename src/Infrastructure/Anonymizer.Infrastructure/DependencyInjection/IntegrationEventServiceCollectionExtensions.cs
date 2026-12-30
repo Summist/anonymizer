@@ -24,8 +24,12 @@ public static class IntegrationEventServiceCollectionExtensions
         // Читаем регистрации после сборки контейнера, когда все модули объявили свои события.
         services.TryAddSingleton<IIntegrationEventSerializer>(provider =>
         {
-            var eventTypes = provider.GetServices<IntegrationEventRegistration>()
-                .ToDictionary(item => item.Name, item => item.EventType, StringComparer.Ordinal);
+            var eventTypes = provider
+                .GetServices<IntegrationEventRegistration>()
+                .ToDictionary(
+                    item => item.Name,
+                    item => item.EventType,
+                    StringComparer.Ordinal);
 
             return new JsonIntegrationEventSerializer(eventTypes);
         });
@@ -54,6 +58,7 @@ public static class IntegrationEventServiceCollectionExtensions
 
         // Сравниваем только описания событий, не создавая сервисы из контейнера.
         var registration = new IntegrationEventRegistration(name, typeof(TEvent));
+
         IntegrationEventRegistration? existing = services
             .Select(descriptor => descriptor.ImplementationInstance)
             .OfType<IntegrationEventRegistration>()

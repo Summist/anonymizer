@@ -22,9 +22,13 @@ public static class QueuePolling
     /// <exception cref="ArgumentNullException">Не передана обязательная зависимость.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Недопустимый размер пачки или интервал.</exception>
     public static async Task RunAsync(
-        IServiceScopeFactory scopeFactory, TimeProvider clock, int batchSize, TimeSpan interval,
+        IServiceScopeFactory scopeFactory,
+        TimeProvider clock,
+        int batchSize,
+        TimeSpan interval,
         Func<IServiceProvider, CancellationToken, Task<bool>> processNext,
-        Action<string> reportFailure, CancellationToken stoppingToken,
+        Action<string> reportFailure,
+        CancellationToken stoppingToken,
         Func<CancellationToken, Task>? beforeBatch = null)
     {
         // Некорректные настройки не должны приводить к непрерывному опросу.
@@ -32,6 +36,7 @@ public static class QueuePolling
         ArgumentNullException.ThrowIfNull(clock);
         ArgumentNullException.ThrowIfNull(processNext);
         ArgumentNullException.ThrowIfNull(reportFailure);
+
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
         ArgumentOutOfRangeException.ThrowIfLessThan(interval, TimeSpan.FromMilliseconds(1));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(interval, TimeSpan.FromMilliseconds(uint.MaxValue - 1));
@@ -49,7 +54,9 @@ public static class QueuePolling
                 for (int index = 0; index < batchSize; index++)
                 {
                     stoppingToken.ThrowIfCancellationRequested();
+
                     await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
+
                     if (!await processNext(scope.ServiceProvider, stoppingToken).ConfigureAwait(false))
                     {
                         break;

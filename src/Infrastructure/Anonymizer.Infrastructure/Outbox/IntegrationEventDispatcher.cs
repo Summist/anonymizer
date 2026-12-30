@@ -30,6 +30,7 @@ public sealed class IntegrationEventDispatcher : IIntegrationEventDispatcher
     {
         // Обработчики разрешаются из текущей области, а не из общего кеша.
         ArgumentNullException.ThrowIfNull(services);
+
         _services = services;
     }
 
@@ -38,10 +39,17 @@ public sealed class IntegrationEventDispatcher : IIntegrationEventDispatcher
     {
         // На горячем пути используем кешированный делегат для точного CLR-типа.
         ArgumentNullException.ThrowIfNull(integrationEvent);
+
         cancellationToken.ThrowIfCancellationRequested();
 
-        return _invokers.GetOrAdd(integrationEvent.GetType(), CreateInvoker)(
-            _services, integrationEvent, cancellationToken);
+        Func<IServiceProvider, IIntegrationEvent, CancellationToken, Task> invoker = _invokers.GetOrAdd(
+            integrationEvent.GetType(),
+            CreateInvoker);
+
+        return invoker(
+            _services,
+            integrationEvent,
+            cancellationToken);
     }
 
     /// <summary>
@@ -53,10 +61,13 @@ public sealed class IntegrationEventDispatcher : IIntegrationEventDispatcher
     {
         // Рефлексия нужна только при построении делегата, экземпляры обработчиков не кешируются.
         MethodInfo method = typeof(IntegrationEventDispatcher)
-            .GetMethod(nameof(DispatchCoreAsync), BindingFlags.Static | BindingFlags.NonPublic)
+            .GetMethod(
+                nameof(DispatchCoreAsync),
+                BindingFlags.Static | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("Не найден метод доставки события.");
 
-        return method.MakeGenericMethod(type)
+        return method
+            .MakeGenericMethod(type)
             .CreateDelegate<Func<IServiceProvider, IIntegrationEvent, CancellationToken, Task>>();
     }
 
@@ -69,7 +80,9 @@ public sealed class IntegrationEventDispatcher : IIntegrationEventDispatcher
     /// <param name="cancellationToken">Токен отмены.</param>
     /// <returns>Задача доставки события всем зарегистрированным обработчикам.</returns>
     private static async Task DispatchCoreAsync<TEvent>(
-        IServiceProvider services, IIntegrationEvent integrationEvent, CancellationToken cancellationToken)
+        IServiceProvider services,
+        IIntegrationEvent integrationEvent,
+        CancellationToken cancellationToken)
         where TEvent : IIntegrationEvent
     {
         // Не считаем отсутствие подписчиков успешной доставкой.
@@ -78,7 +91,11 @@ public sealed class IntegrationEventDispatcher : IIntegrationEventDispatcher
         foreach (IIntegrationEventHandler<TEvent> handler in services.GetServices<IIntegrationEventHandler<TEvent>>())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await handler.HandleAsync((TEvent)integrationEvent, cancellationToken);
+
+            await handler.HandleAsync(
+                (TEvent)integrationEvent,
+                cancellationToken);
+
             handled = true;
         }
 

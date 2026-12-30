@@ -21,7 +21,14 @@ namespace Anonymizer.BuildingBlocks.Pipeline.Decorators;
 public sealed class ValidationDecorator<TRequest, TResult>
     : IPipeline<TRequest, Result<TResult, PipelineError>>
 {
+    /// <summary>
+    /// Следующий этап конвейера, вызываемый только при успешной валидации запроса.
+    /// </summary>
     private readonly IPipeline<TRequest, Result<TResult, PipelineError>> _next;
+
+    /// <summary>
+    /// Зафиксированный набор валидаторов, последовательно проверяющих входной запрос.
+    /// </summary>
     private readonly IReadOnlyList<IValidator<TRequest>> _validators;
 
     /// <summary>

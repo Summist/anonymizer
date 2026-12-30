@@ -84,19 +84,27 @@ public sealed class OutboxProcessor
     {
         // Состояние ограничено одним вызовом, даже если процессор используется конкурентно.
         cancellationToken.ThrowIfCancellationRequested();
+
         OutboxMessage? attempted = null;
         string? exceptionType = null;
         long started = _timeProvider.GetTimestamp();
-        bool processed = await _store.ProcessNextAsync(_timeProvider.GetUtcNow(), async (message, token) =>
-        {
-            attempted = message;
-            exceptionType = await ProcessAsync(message, token);
-        }, cancellationToken);
+
+        bool processed = await _store.ProcessNextAsync(
+            _timeProvider.GetUtcNow(),
+            async (message, token) =>
+            {
+                attempted = message;
+                exceptionType = await ProcessAsync(message, token);
+            },
+            cancellationToken);
 
         // При откате выполнение сюда не доходит, пустой опрос не считается попыткой.
         if (processed && attempted is not null)
         {
-            metrics?.RecordAttempt(attempted, _timeProvider.GetElapsedTime(started), exceptionType);
+            metrics?.RecordAttempt(
+                attempted,
+                _timeProvider.GetElapsedTime(started),
+                exceptionType);
         }
 
         return processed;
@@ -115,10 +123,17 @@ public sealed class OutboxProcessor
 
         try
         {
-            integrationEvent = _serializer.Deserialize(message.EventType, message.Payload);
+            integrationEvent = _serializer.Deserialize(
+                message.EventType,
+                message.Payload);
+
             if (integrationEvent.Id != message.Id)
             {
-                message.RegisterFailure("outbox.invalid_event", _timeProvider.GetUtcNow(), null);
+                message.RegisterFailure(
+                    "outbox.invalid_event",
+                    _timeProvider.GetUtcNow(),
+                    null);
+
                 return null;
             }
         }
@@ -126,27 +141,41 @@ public sealed class OutboxProcessor
         {
             // При поэтапном обновлении приложения издатель может опередить воркер.
             cancellationToken.ThrowIfCancellationRequested();
+
             RegisterFailure(message, "outbox.unknown_event_type");
+
             return exception.GetType().Name;
         }
         catch (JsonException exception)
         {
             // Нарушение обязательной структуры события не исправится при повторном чтении.
             cancellationToken.ThrowIfCancellationRequested();
-            message.RegisterFailure("outbox.invalid_event", _timeProvider.GetUtcNow(), null);
+
+            message.RegisterFailure(
+                "outbox.invalid_event",
+                _timeProvider.GetUtcNow(),
+                null);
+
             return exception.GetType().Name;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             // Сбой преобразователя не должен удерживать начало очереди. Отмена хоста по-прежнему откатывает попытку.
             cancellationToken.ThrowIfCancellationRequested();
+
             RegisterFailure(message, "outbox.deserialization_failed");
+
             return exception.GetType().Name;
         }
 
         // Лимит времени доставки не отменяет всю транзакцию фиксации неудачной попытки.
-        using var timeout = new CancellationTokenSource(_options.ProcessingTimeout, _timeProvider);
-        using var delivery = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+        using var timeout = new CancellationTokenSource(
+            _options.ProcessingTimeout,
+            _timeProvider);
+
+        using var delivery = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken,
+            timeout.Token);
 
         try
         {
@@ -156,13 +185,17 @@ public sealed class OutboxProcessor
         {
             // Отмена хоста требует отката, а таймаут доставки или ошибка требуют повтора.
             cancellationToken.ThrowIfCancellationRequested();
+
             RegisterFailure(message, "outbox.dispatch_failed");
+
             return exception.GetType().Name;
         }
 
         // Отметка успеха сохраняется только после завершения всех получателей.
         cancellationToken.ThrowIfCancellationRequested();
+
         message.MarkAsProcessed(_timeProvider.GetUtcNow());
+
         return null;
     }
 
@@ -176,6 +209,7 @@ public sealed class OutboxProcessor
         // Считаем задержку от конца попытки, чтобы время обработки её не сокращало.
         DateTimeOffset failedAtUtc = _timeProvider.GetUtcNow();
         int attempt = message.AttemptCount + 1;
+
         DateTimeOffset? nextAttemptAtUtc = attempt >= _options.MaxAttempts
             ? null
             : failedAtUtc.Add(OutboxRetryPolicy.GetDelay(attempt, _options));

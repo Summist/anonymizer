@@ -18,6 +18,10 @@ public static class OutboxRetryPolicy
         // Параметры и внешний контракт исходящей очереди остаются прежними.
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(attemptNumber);
         ArgumentNullException.ThrowIfNull(options);
-        return RetryDelay.GetDelay(attemptNumber, options.RetryBaseDelay, options.RetryMaxDelay);
+
+        return RetryDelay.GetDelay(
+            attemptNumber,
+            options.RetryBaseDelay,
+            options.RetryMaxDelay);
     }
 }

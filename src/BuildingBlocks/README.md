@@ -108,7 +108,7 @@
   Коллекция разрешений только для чтения и копируется при создании.
 - Статический `AuthorizationPolicyResolver` предоставляет `Resolve<TRequest>()` и
   `Resolve(Type)`. Оба метода строят политику по **собственным** атрибутам типа
-  (`GetCustomAttributes(inherit: false)`). Отсутствие атрибута, сочетание
+  (`GetCustomAttributesData()`, без вызова конструкторов). Отсутствие атрибута, сочетание
   `[AllowAnonymous]` с ограничивающими атрибутами, пустое или пробельное
   имя разрешения — `InvalidOperationException`. Общий статический кеш
   `Type → AuthorizationPolicy` хранит только метаданные политик и не хранит

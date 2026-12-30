@@ -8,12 +8,39 @@ namespace Anonymizer.Infrastructure.Queues;
 /// </summary>
 public sealed class QueueMetrics : IDisposable
 {
+    /// <summary>
+    /// Источник времени для расчёта возраста и интервала чтения очереди.
+    /// </summary>
     private readonly TimeProvider _clock;
+
+    /// <summary>
+    /// Общие метки показателей конкретной очереди.
+    /// </summary>
     private readonly TagList _tags;
+
+    /// <summary>
+    /// Счётчик зафиксированных попыток обработки.
+    /// </summary>
     private readonly Counter<long> _attempts;
+
+    /// <summary>
+    /// Распределение длительности попыток в секундах.
+    /// </summary>
     private readonly Histogram<double> _duration;
+
+    /// <summary>
+    /// Текущее число незавершённых сообщений.
+    /// </summary>
     private readonly Gauge<long> _pending;
+
+    /// <summary>
+    /// Возраст старейшего незавершённого сообщения в секундах.
+    /// </summary>
     private readonly Gauge<double> _oldestAge;
+
+    /// <summary>
+    /// Отметка монотонного времени последнего чтения снимка очереди.
+    /// </summary>
     private long? _lastMeasurement;
 
     /// <summary>
@@ -23,16 +50,22 @@ public sealed class QueueMetrics : IDisposable
     /// <param name="prefix">Общая часть имён показателей очереди.</param>
     /// <param name="clock">Часы для расчёта возраста и интервала чтения.</param>
     /// <param name="store">Имя хранилища для очередей нескольких модулей.</param>
-    public QueueMetrics(string meterName, string prefix, TimeProvider clock, string? store = null)
+    public QueueMetrics(
+        string meterName,
+        string prefix,
+        TimeProvider clock,
+        string? store = null)
     {
         // Метка хранилища нужна только при общем источнике для нескольких очередей.
         _clock = clock;
+
         if (store is not null)
         {
             _tags.Add("store", store);
         }
 
         Meter = new Meter(meterName);
+
         _attempts = Meter.CreateCounter<long>($"{prefix}.attempts", "{attempt}");
         _duration = Meter.CreateHistogram<double>($"{prefix}.attempt.duration", "s");
         _pending = Meter.CreateGauge<long>($"{prefix}.pending", "{message}");
@@ -54,6 +87,7 @@ public sealed class QueueMetrics : IDisposable
         // Метка исхода относится только к попыткам.
         TagList tags = _tags;
         tags.Add("outcome", outcome);
+
         _attempts.Add(1, in tags);
         _duration.Record(elapsed.TotalSeconds, in tags);
     }
@@ -100,8 +134,14 @@ public sealed class QueueMetrics : IDisposable
         }
 
         _lastMeasurement = _clock.GetTimestamp();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5), _clock);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, stoppingToken);
+
+        using var timeout = new CancellationTokenSource(
+            TimeSpan.FromSeconds(5),
+            _clock);
+
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+            timeout.Token,
+            stoppingToken);
 
         try
         {

@@ -18,6 +18,9 @@ public sealed class QueryHandlerAdapter<TQuery, TResult>
     : IPipeline<TQuery, Result<TResult, PipelineError>>
     where TQuery : IQuery<TResult>
 {
+    /// <summary>
+    /// Бизнес-обработчик запроса, который адаптер вызывает для получения прикладного результата.
+    /// </summary>
     private readonly IQueryHandler<TQuery, TResult> _handler;
 
     /// <summary>

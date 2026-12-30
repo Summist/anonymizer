@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Reflection;
 
 namespace Anonymizer.BuildingBlocks.Authorization;
 
@@ -11,6 +12,9 @@ namespace Anonymizer.BuildingBlocks.Authorization;
 /// </remarks>
 public static class AuthorizationPolicyResolver
 {
+    /// <summary>
+    /// Потокобезопасный кеш неизменяемых политик по типу запроса, исключающий повторное чтение его атрибутов после построения политики.
+    /// </summary>
     private static readonly ConcurrentDictionary<Type, AuthorizationPolicy> _policies = new();
 
     /// <summary>
@@ -55,27 +59,28 @@ public static class AuthorizationPolicyResolver
     /// <exception cref="InvalidOperationException">Метаданные типа не задают корректную политику доступа.</exception>
     private static AuthorizationPolicy BuildPolicy(Type requestType)
     {
-        // Читаем только собственные атрибуты конкретного типа: inherit: false исключает базовые классы и унаследованную политику.
-        object[] attributes = requestType.GetCustomAttributes(inherit: false);
+        // Читаем собственные метаданные без вызова конструкторов атрибутов.
+        IList<CustomAttributeData> attributes = requestType.GetCustomAttributesData();
 
         // Собираем только атрибуты авторизации; посторонние метаданные типа не влияют на доступ.
         bool allowAnonymous = false;
         bool requireAuthentication = false;
         var permissions = new List<string>();
-        foreach (object attribute in attributes)
+
+        foreach (CustomAttributeData attribute in attributes)
         {
-            switch (attribute)
+            if (attribute.AttributeType == typeof(AllowAnonymousAttribute))
             {
-                case AllowAnonymousAttribute:
-                    allowAnonymous = true;
-                    break;
-                case RequireAuthenticationAttribute:
-                    requireAuthentication = true;
-                    break;
-                case RequirePermissionAttribute permissionAttribute:
-                    // Атрибут пассивно хранит строку, поэтому null или пробельное значение проверим ниже.
-                    permissions.Add(permissionAttribute.Permission);
-                    break;
+                allowAnonymous = true;
+            }
+            else if (attribute.AttributeType == typeof(RequireAuthenticationAttribute))
+            {
+                requireAuthentication = true;
+            }
+            else if (attribute.AttributeType == typeof(RequirePermissionAttribute))
+            {
+                // Проверяем исходное значение метаданных ниже, с указанием типа запроса.
+                permissions.Add(attribute.ConstructorArguments[0].Value as string ?? string.Empty);
             }
         }
 
@@ -83,6 +88,7 @@ public static class AuthorizationPolicyResolver
         if (allowAnonymous && (requireAuthentication || permissions.Count > 0))
         {
             var conflicts = new List<string>(capacity: 2);
+
             if (requireAuthentication)
             {
                 conflicts.Add("[RequireAuthentication]");

@@ -87,6 +87,7 @@ public sealed class OutboxWorker<TStore> : BackgroundService
     {
         // Отдельная область проверяет фактические фабрики зависимостей без обращения к очереди.
         cancellationToken.ThrowIfCancellationRequested();
+
         await using (AsyncServiceScope scope = _scopeFactory.CreateAsyncScope())
         {
             _ = CreateProcessor(scope.ServiceProvider);
@@ -123,6 +124,7 @@ public sealed class OutboxWorker<TStore> : BackgroundService
     {
         // Хранилище может не предоставлять отдельное чтение статистики.
         await using AsyncServiceScope scope = _scopeFactory.CreateAsyncScope();
+
         Func<CancellationToken, Task<(long Count, DateTimeOffset? Oldest)>>? read = scope.ServiceProvider
             .GetKeyedService<Func<CancellationToken, Task<(long Count, DateTimeOffset? Oldest)>>>(typeof(TStore));
 
@@ -132,6 +134,7 @@ public sealed class OutboxWorker<TStore> : BackgroundService
         }
 
         (long count, DateTimeOffset? oldest) = await read(cancellationToken);
+
         metrics.RecordQueue(count, oldest);
     }
 
@@ -143,14 +146,18 @@ public sealed class OutboxWorker<TStore> : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // Метрики принадлежат конкретному запуску, обработчики создаются на каждую попытку.
-        using var metrics = new OutboxMetrics(typeof(TStore).Name, _logger, _timeProvider);
+        using var metrics = new OutboxMetrics(
+            typeof(TStore).Name,
+            _logger,
+            _timeProvider);
 
         await QueuePolling.RunAsync(
             _scopeFactory,
             _timeProvider,
             _options.BatchSize,
             _options.PollingInterval,
-            (services, token) => CreateProcessor(services).ProcessNextAsync(metrics, token),
+            (services, token) => CreateProcessor(services)
+                .ProcessNextAsync(metrics, token),
             type => _logFailure(_logger, type, null),
             stoppingToken,
             beforeBatch: token => metrics.Queue.MeasureAsync(

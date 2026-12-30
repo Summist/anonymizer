@@ -12,6 +12,9 @@ namespace Anonymizer.BuildingBlocks.Authorization;
 /// </remarks>
 public sealed class AuthorizationPolicy
 {
+    /// <summary>
+    /// Общая неизменяемая пустая коллекция для политик, не требующих системных разрешений.
+    /// </summary>
     private static readonly IReadOnlyList<string> _noPermissions = Array.AsReadOnly(Array.Empty<string>());
 
     /// <summary>
