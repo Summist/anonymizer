@@ -117,30 +117,22 @@ public sealed class OutboxWorker<TStore> : BackgroundService
     /// Читает показатели модуля с отдельным ограничением времени вне транзакции доставки.
     /// </summary>
     /// <param name="metrics">Инструменты текущего воркера.</param>
-    /// <param name="stoppingToken">Токен остановки воркера.</param>
-    private async Task RecordQueueAsync(OutboxMetrics metrics, CancellationToken stoppingToken)
+    /// <param name="cancellationToken">Отмена чтения или истечение срока измерения.</param>
+    /// <returns>Задача чтения и публикации показателей.</returns>
+    private async Task RecordQueueAsync(QueueMetrics metrics, CancellationToken cancellationToken)
     {
-        // Ошибка сбора статистики не должна отменять обработку пачки.
-        try
-        {
-            await using AsyncServiceScope scope = _scopeFactory.CreateAsyncScope();
-            Func<CancellationToken, Task<(long Count, DateTimeOffset? Oldest)>>? read = scope.ServiceProvider
-                .GetKeyedService<Func<CancellationToken, Task<(long Count, DateTimeOffset? Oldest)>>>(typeof(TStore));
-            if (read is null)
-            {
-                return;
-            }
+        // Хранилище может не предоставлять отдельное чтение статистики.
+        await using AsyncServiceScope scope = _scopeFactory.CreateAsyncScope();
+        Func<CancellationToken, Task<(long Count, DateTimeOffset? Oldest)>>? read = scope.ServiceProvider
+            .GetKeyedService<Func<CancellationToken, Task<(long Count, DateTimeOffset? Oldest)>>>(typeof(TStore));
 
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5), _timeProvider);
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, stoppingToken);
-            (long count, DateTimeOffset? oldest) = await read(linked.Token);
-            metrics.RecordQueue(count, oldest, _timeProvider.GetUtcNow());
-        }
-        catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
+        if (read is null)
         {
-            // Обрабатываем сбой измерения отдельно и не передаём журналу данные запроса.
-            _logMeasurementFailure(_logger, exception.GetType().Name, null);
+            return;
         }
+
+        (long count, DateTimeOffset? oldest) = await read(cancellationToken);
+        metrics.RecordQueue(count, oldest);
     }
 
     /// <summary>
@@ -151,19 +143,19 @@ public sealed class OutboxWorker<TStore> : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // Метрики принадлежат конкретному запуску, обработчики создаются на каждую попытку.
-        using var metrics = new OutboxMetrics(typeof(TStore).Name, _logger);
-        long? sampledAt = null;
-        await QueuePolling.RunAsync(_scopeFactory, _timeProvider, _options.BatchSize, _options.PollingInterval,
+        using var metrics = new OutboxMetrics(typeof(TStore).Name, _logger, _timeProvider);
+
+        await QueuePolling.RunAsync(
+            _scopeFactory,
+            _timeProvider,
+            _options.BatchSize,
+            _options.PollingInterval,
             (services, token) => CreateProcessor(services).ProcessNextAsync(metrics, token),
-            type => _logFailure(_logger, type, null), stoppingToken,
-            beforeBatch: async token =>
-            {
-                // Частота измерений не зависит от числа попыток в пачке.
-                if (metrics.QueueEnabled && (sampledAt is null || _timeProvider.GetElapsedTime(sampledAt.Value) >= TimeSpan.FromSeconds(30)))
-                {
-                    sampledAt = _timeProvider.GetTimestamp();
-                    await RecordQueueAsync(metrics, token);
-                }
-            });
+            type => _logFailure(_logger, type, null),
+            stoppingToken,
+            beforeBatch: token => metrics.Queue.MeasureAsync(
+                cancellation => RecordQueueAsync(metrics.Queue, cancellation),
+                type => _logMeasurementFailure(_logger, type, null),
+                token));
     }
 }

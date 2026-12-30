@@ -33,7 +33,8 @@ dotnet test src/tests/Anonymizer.Notifications.Tests/Anonymizer.Notifications.Te
 
 [Тесты обработки очереди](../../../tests/Anonymizer.Notifications.Tests/Application/Features/EmailDeliveryProcessorTests.cs)
 проверяют пустую очередь, успешный повтор, исчерпание попыток, окончательный
-отказ, техническую ошибку и отмену.
+отказ, техническую ошибку и отмену. При потере аренды или сбое фиксации
+проверяется отсутствие измерения, даже если сервер принял письмо.
 
 [Тесты транспорта](../../../tests/Anonymizer.Notifications.Tests/Infrastructure/Emails/SmtpEmailSenderTests.cs)
 проверяют ограничения настроек, ответы 450 и 550, таймаут и отмену.
@@ -54,7 +55,8 @@ dotnet test src/tests/Anonymizer.Integration.Tests/Anonymizer.Integration.Tests.
 
 - [Проверка хоста](../../../tests/Anonymizer.Integration.Tests/Notifications/EmailDeliveryWorkerTests.cs)
   проверяет выключенный режим и доставку от смены пароля до Mailpit без ручного
-  вызова процессоров. Для одноразовых ссылок проверяются запрос, доставка
+  вызова процессоров, публикацию четырёх показателей очереди и одной успешной
+  попытки с её длительностью. Для одноразовых ссылок проверяются запрос, доставка
   обеих версий в Mailpit, отсутствие секретов в очереди, отказ при повторном
   подтверждении и слабом пароле, вход после сброса и ограничение частоты.
   Сценарий `Host_Register_DeliversConfirmationToNewUser` запускает команду
@@ -62,11 +64,16 @@ dotnet test src/tests/Anonymizer.Integration.Tests/Anonymizer.Integration.Tests.
   адрес нового пользователя по ссылке из письма.
   Тесты экземпляров воркера Identity объединены в одну
   коллекцию, поскольку слушатель метрик видит все экземпляры внутри процесса.
+- [Проверки метрик](../../../tests/Anonymizer.Integration.Tests/Notifications/EmailDeliveryMetricsTests.cs)
+  проверяют метки отказов, безопасные записи в журнале, значения и обнуление
+  снимка, пропуск чтения без подписки и восстановление после ошибки через 30 секунд.
 - [Чтение получателя](../../../tests/Anonymizer.Integration.Tests/Identity/UserEmailRecipientReaderTests.cs)
   проверяет отсутствие пользователя и выдачу адреса только после подтверждения.
 - [Аренда](../../../tests/Anonymizer.Integration.Tests/Notifications/EmailDeliveryStoreTests.cs)
   проверяет два конкурентных захвата, срок первой попытки, восстановление после
-  истечения аренды и защиту от записи прежним владельцем.
+  истечения аренды и защиту от записи прежним владельцем. Снимки сверяются
+  с выдачей писем на границе срока аренды, при отложенном повторе и при
+  включении одноразовых ссылок.
 - [Хранилище](../../../tests/Anonymizer.Integration.Tests/Notifications/NotificationsPersistenceTests.cs)
   проверяет повторное применение миграций, соответствие модели и чтение записей новым контекстом.
 - [Приём события](../../../tests/Anonymizer.Integration.Tests/Notifications/PasswordChangedInboxTests.cs)

@@ -25,12 +25,16 @@ internal sealed class EmailDeliveryProcessor(
     /// Получает одно письмо и выполняет сетевую операцию вне транзакции.
     /// </summary>
     /// <param name="cancellationToken">Остановка обработчика.</param>
+    /// <param name="recordAttempt">Учёт результата и длительности после фиксации попытки.</param>
     /// <returns>Признак наличия работы в очереди.</returns>
     /// <exception cref="OperationCanceledException">Обработка отменена.</exception>
     /// <exception cref="InvalidOperationException">Утрачено право записи результата.</exception>
-    public async Task<bool> ProcessNextAsync(CancellationToken cancellationToken)
+    public async Task<bool> ProcessNextAsync(
+        CancellationToken cancellationToken,
+        Action<Guid, EmailMessageStatus, TimeSpan>? recordAttempt = null)
     {
         // Завершаем пачку при отсутствии доступных записей.
+        long started = clock.GetTimestamp();
         EmailDeliveryLease? lease = await store.TryAcquireAsync(cancellationToken).ConfigureAwait(false);
         if (lease is null)
         {
@@ -54,7 +58,7 @@ internal sealed class EmailDeliveryProcessor(
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
             // Ограничиваем число технических сбоев и сообщаем о проблеме владельцу цикла.
-            await CompleteAsync(lease, RetryOrFail, cancellationToken).ConfigureAwait(false);
+            await CompleteAsync(lease, RetryOrFail, started, recordAttempt, cancellationToken).ConfigureAwait(false);
             throw;
         }
 
@@ -65,7 +69,7 @@ internal sealed class EmailDeliveryProcessor(
             EmailSendResult.TransientFailure => RetryOrFail,
             EmailSendResult.PermanentFailure => static (mail, now) => mail.RegisterFailure(now, null)
         };
-        await CompleteAsync(lease, transition, cancellationToken).ConfigureAwait(false);
+        await CompleteAsync(lease, transition, started, recordAttempt, cancellationToken).ConfigureAwait(false);
         return true;
     }
 
@@ -103,18 +107,29 @@ internal sealed class EmailDeliveryProcessor(
     /// </summary>
     /// <param name="lease">Данные захвата.</param>
     /// <param name="transition">Переход состояния письма.</param>
+    /// <param name="started">Метка времени перед захватом письма.</param>
+    /// <param name="recordAttempt">Получатель подтверждённого результата.</param>
     /// <param name="cancellationToken">Отмена сохранения.</param>
     /// <returns>Задача фиксации результата.</returns>
     /// <exception cref="InvalidOperationException">Аренда истекла или передана другому обработчику.</exception>
-    private async Task CompleteAsync(EmailDeliveryLease lease,
+    private async Task CompleteAsync(
+        EmailDeliveryLease lease,
         Func<EmailMessage, DateTimeOffset, Result<EmailMessage, OperationError>> transition,
+        long started,
+        Action<Guid, EmailMessageStatus, TimeSpan>? recordAttempt,
         CancellationToken cancellationToken)
     {
         // Потеря аренды после передачи требует внимания, поскольку возможна повторная отправка.
-        if (!await store.TryCompleteAsync(lease, transition, cancellationToken).ConfigureAwait(false))
+        EmailMessageStatus? status = await store.TryCompleteAsync(lease, transition, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (status is null)
         {
             throw new InvalidOperationException("Аренда письма утрачена до сохранения результата.");
         }
+
+        // Последний временный отказ уже может быть окончательным.
+        recordAttempt?.Invoke(lease.Request.MessageId, status.Value, clock.GetElapsedTime(started));
     }
 
     /// <summary>

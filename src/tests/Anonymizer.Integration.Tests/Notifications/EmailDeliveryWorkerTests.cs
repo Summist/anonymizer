@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics.Metrics;
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
@@ -67,6 +69,10 @@ public sealed class EmailDeliveryWorkerTests(PostgresDatabaseFixture fixture, Em
         NotificationsDbContext db = verification.ServiceProvider.GetRequiredService<NotificationsDbContext>();
         await db.Database.MigrateAsync(TestToken);
 
+        // Подписываемся до первого опроса очереди.
+        var measurements = new ConcurrentQueue<EmailMeasurement>();
+        using MeterListener listener = EmailMeasurement.Subscribe(measurements);
+
         await using var factory = new WebApiTestFactory(ConnectionString, "Development");
         await using WebApplicationFactory<Program> host = CreateHost(factory);
         Assert.NotNull(host.Services.GetService<IEmailSender>());
@@ -90,6 +96,25 @@ public sealed class EmailDeliveryWorkerTests(PostgresDatabaseFixture fixture, Em
         Assert.Equal(OwnerEmail, message.GetProperty("To")[0].GetProperty("Address").GetString());
         Assert.Equal("Пароль изменён", message.GetProperty("Subject").GetString());
         Assert.Contains("Иван", message.GetProperty("HTML").GetString(), StringComparison.Ordinal);
+
+        // Дожидаемся завершения обработки после фиксации результата в базе.
+        await host.DisposeAsync();
+        const string prefix = "notifications.email.";
+        EmailMeasurement attempt = Assert.Single(measurements, item => item.Name == prefix + "attempts");
+        EmailMeasurement duration = Assert.Single(measurements, item => item.Name == prefix + "attempt.duration");
+        Assert.Equal(1, attempt.Value);
+        Assert.True(duration.Value >= 0);
+
+        var outcome = new KeyValuePair<string, object?>("outcome", "sent");
+        Assert.Equal(outcome, Assert.Single(attempt.Tags));
+        Assert.Equal(outcome, Assert.Single(duration.Tags));
+
+        // Первый снимок может предшествовать постановке письма в очередь.
+        foreach (string gauge in new[] { "pending", "oldest.age", "ready", "leased" })
+        {
+            Assert.Contains(measurements, item =>
+                item.Name == prefix + gauge && item.Value >= 0 && item.Tags.Length == 0);
+        }
     }
 
     /// <summary>

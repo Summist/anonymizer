@@ -1,4 +1,5 @@
 using Anonymizer.Infrastructure.Queues;
+using Anonymizer.Notifications.Application.Abstractions.Persistence;
 using Anonymizer.Notifications.Application.Features.EmailDelivery;
 
 using Microsoft.Extensions.DependencyInjection;
@@ -24,11 +25,33 @@ internal sealed class EmailDeliveryWorker(
     /// </summary>
     /// <param name="stoppingToken">Сигнал остановки хоста.</param>
     /// <returns>Задача фонового опроса.</returns>
-    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        // Служба не удерживает контекст базы данных между попытками.
-        return QueuePolling.RunAsync(scopes, clock, 10, TimeSpan.FromSeconds(1),
-            static (services, token) => services.GetRequiredService<EmailDeliveryProcessor>().ProcessNextAsync(token),
-            type => _logFailure(logger, type, null), stoppingToken);
+        // Измерения общие для всех пачек, а область зависимостей своя у каждой попытки.
+        using var metrics = new EmailDeliveryMetrics(clock, logger);
+
+        await QueuePolling.RunAsync(
+            scopes,
+            clock,
+            10,
+            TimeSpan.FromSeconds(1),
+            (services, token) => services.GetRequiredService<EmailDeliveryProcessor>()
+                .ProcessNextAsync(token, metrics.RecordAttempt),
+            type => _logFailure(logger, type, null),
+            stoppingToken,
+            beforeBatch: token => metrics.MeasureAsync(ReadQueueAsync, token));
+    }
+
+    /// <summary>
+    /// Читает показатели вне транзакции обработки отдельного письма.
+    /// </summary>
+    /// <param name="cancellationToken">Отмена чтения или истечение срока измерения.</param>
+    /// <returns>Сводные показатели очереди.</returns>
+    private async Task<EmailQueueSnapshot> ReadQueueAsync(CancellationToken cancellationToken)
+    {
+        // Создаём область только по запросу подписчиков на снимок.
+        await using AsyncServiceScope scope = scopes.CreateAsyncScope();
+        IEmailDeliveryStore store = scope.ServiceProvider.GetRequiredService<IEmailDeliveryStore>();
+        return await store.ReadQueueAsync(cancellationToken).ConfigureAwait(false);
     }
 }

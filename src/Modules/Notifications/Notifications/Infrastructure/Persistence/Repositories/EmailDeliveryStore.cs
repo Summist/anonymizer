@@ -20,6 +20,35 @@ internal sealed class EmailDeliveryStore(
     bool actionsEnabled = false) : IEmailDeliveryStore
 {
     /// <summary>
+    /// Получает показатели очереди одним запросом без загрузки писем.
+    /// </summary>
+    /// <param name="cancellationToken">Отмена чтения.</param>
+    /// <returns>Снимок очереди с нулевыми счётчиками при отсутствии писем.</returns>
+    public async Task<EmailQueueSnapshot> ReadQueueAsync(CancellationToken cancellationToken)
+    {
+        // Готовность проверяем по тем же условиям, что и при захвате аренды.
+        await using NotificationsDbContext db = await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        DateTimeOffset now = clock.GetUtcNow();
+
+        EmailQueueSnapshot? snapshot = await db.EmailMessages
+            .AsNoTracking()
+            .Where(mail => mail.Status == EmailMessageStatus.Pending)
+            .GroupBy(_ => 1)
+            .Select(group => new EmailQueueSnapshot(
+                group.LongCount(),
+                group.LongCount(mail =>
+                    mail.NextAttemptAtUtc <= now &&
+                    (mail.ActionUserId == null || actionsEnabled) &&
+                    (mail.LeaseExpiresAtUtc == null || mail.LeaseExpiresAtUtc <= now)),
+                group.LongCount(mail => mail.LeaseExpiresAtUtc > now),
+                group.Min(mail => mail.CreatedAtUtc)))
+            .SingleOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return snapshot ?? new EmailQueueSnapshot(0, 0, 0, null);
+    }
+
+    /// <summary>
     /// Выбирает ближайшее доступное письмо, пропуская заблокированные строки.
     /// </summary>
     /// <param name="cancellationToken">Отмена захвата.</param>
@@ -62,9 +91,9 @@ internal sealed class EmailDeliveryStore(
     /// <param name="lease">Ключ и письмо исходной попытки.</param>
     /// <param name="recordAttempt">Доменная операция завершения попытки.</param>
     /// <param name="cancellationToken">Отмена записи.</param>
-    /// <returns>Ложь, если аренда утрачена.</returns>
+    /// <returns>Сохранённое состояние или отсутствие результата при потере аренды.</returns>
     /// <exception cref="InvalidOperationException">Домен отклонил изменение состояния.</exception>
-    public async Task<bool> TryCompleteAsync(
+    public async Task<EmailMessageStatus?> TryCompleteAsync(
         EmailDeliveryLease lease,
         Func<EmailMessage, DateTimeOffset, Result<EmailMessage, OperationError>> recordAttempt,
         CancellationToken cancellationToken)
@@ -81,7 +110,7 @@ internal sealed class EmailDeliveryStore(
         DateTimeOffset now = clock.GetUtcNow();
         if (rows.Count == 0 || rows[0].LeaseExpiresAtUtc <= now)
         {
-            return false;
+            return null;
         }
 
         // При нарушении инварианта транзакция откатится без изменения записи.
@@ -93,6 +122,6 @@ internal sealed class EmailDeliveryStore(
 
         await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return true;
+        return rows[0].Status;
     }
 }

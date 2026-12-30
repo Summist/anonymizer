@@ -1,4 +1,4 @@
-using System.Diagnostics.Metrics;
+using Anonymizer.Infrastructure.Queues;
 
 using Microsoft.Extensions.Logging;
 
@@ -19,12 +19,6 @@ internal sealed class OutboxMetrics : IDisposable
             LogLevel.Error, new EventId(3, "OutboxDeliveryFailed"),
             "Доставка события {MessageId} прекращена. Попытка {Attempt}, причина {ErrorCode}, тип ошибки {ExceptionType}.");
 
-    private readonly Meter _meter = new("Anonymizer.Outbox");
-    private readonly Counter<long> _attempts;
-    private readonly Histogram<double> _duration;
-    private readonly Gauge<long> _pending;
-    private readonly Gauge<double> _oldestAge;
-    private readonly KeyValuePair<string, object?> _store;
     private readonly ILogger _logger;
 
     /// <summary>
@@ -32,32 +26,18 @@ internal sealed class OutboxMetrics : IDisposable
     /// </summary>
     /// <param name="store">Имя типа хранилища.</param>
     /// <param name="logger">Журнал воркера.</param>
-    internal OutboxMetrics(string store, ILogger logger)
+    /// <param name="clock">Часы фоновой службы.</param>
+    internal OutboxMetrics(string store, ILogger logger, TimeProvider clock)
     {
-        // Используем только метки с ограниченным числом значений.
-        _store = new("store", store);
+        // Все хранилища исходящих событий используют общий набор имён.
+        Queue = new QueueMetrics("Anonymizer.Outbox", "outbox", clock, store);
         _logger = logger;
-        _attempts = _meter.CreateCounter<long>("outbox.attempts", "{attempt}");
-        _duration = _meter.CreateHistogram<double>("outbox.attempt.duration", "s");
-        _pending = _meter.CreateGauge<long>("outbox.pending", "{message}");
-        _oldestAge = _meter.CreateGauge<double>("outbox.oldest.age", "s");
     }
-
-    /// <summary>Признак подписки на показатели, для которых нужно отдельное обращение к базе.</summary>
-    internal bool QueueEnabled => _pending.Enabled || _oldestAge.Enabled;
 
     /// <summary>
-    /// Публикует снимок незавершённых сообщений, включая отложенные повторы.
+    /// Показатели очереди текущего хранилища.
     /// </summary>
-    /// <param name="count">Количество сообщений.</param>
-    /// <param name="oldest">Время возникновения самого старого сообщения или отсутствие записей.</param>
-    /// <param name="now">Момент измерения.</param>
-    internal void RecordQueue(long count, DateTimeOffset? oldest, DateTimeOffset now)
-    {
-        // Пустой очереди и событиям с часами впереди соответствует нулевой возраст.
-        _pending.Record(count, _store);
-        _oldestAge.Record(Math.Max(0, (now - (oldest ?? now)).TotalSeconds), _store);
-    }
+    internal QueueMetrics Queue { get; }
 
     /// <summary>
     /// Учитывает попытку после подтверждения транзакции хранилищем.
@@ -70,9 +50,7 @@ internal sealed class OutboxMetrics : IDisposable
         // Идентификатор нужен для поиска отказа в журнале, но не попадает в метки.
         bool failed = message.FailedAtUtc.HasValue;
         string outcome = failed ? "failed" : message.ProcessedAtUtc.HasValue ? "processed" : "retry";
-        var tag = new KeyValuePair<string, object?>("outcome", outcome);
-        _attempts.Add(1, _store, tag);
-        _duration.Record(elapsed.TotalSeconds, _store, tag);
+        Queue.RecordAttempt(outcome, elapsed);
 
         if (message.LastErrorCode is { } code)
         {
@@ -87,6 +65,6 @@ internal sealed class OutboxMetrics : IDisposable
     public void Dispose()
     {
         // Измерения принадлежат конкретному запуску воркера.
-        _meter.Dispose();
+        Queue.Dispose();
     }
 }

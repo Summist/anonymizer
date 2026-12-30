@@ -36,6 +36,15 @@ Identity фиксирует новый хеш, отзыв активных се�
 [обработку очередей](../src/Modules/Notifications/docs/ARCHITECTURE.md#обработка-очереди)
 при `Notifications:Enabled=true`. По умолчанию доставка выключена.
 Миграции применяются отдельно.
+
+[Метрики почтовой очереди](OBSERVABILITY.md#почтовая-очередь) доступны через
+`Anonymizer.Notifications`. Воркеры событий и писем используют общий
+[QueueMetrics](../src/Infrastructure/Anonymizer.Infrastructure/Queues/QueueMetrics.cs).
+Для писем измеряются число и длительность зафиксированных попыток,
+размер очереди, возраст старейшего письма, число доступных и арендованных
+писем. Воркер читает снимок только при наличии подписчика на состояние
+очереди. Экспортёр не подключён.
+
 [Одноразовые ссылки](../src/Modules/Identity/docs/USE-CASES.md#одноразовые-ссылки)
 доступны после миграции `AddEmailActions` и настройки
 [`Notifications:PublicOrigin`](../src/Hosts/Anonymizer.Web.Api/README.md#одноразовые-ссылки).
@@ -50,9 +59,12 @@ Identity фиксирует новый хеш, отзыв активных се�
 после фиксации. `Setup` и `CreateUser` не запрашивают письма. Условия входа
 не изменились.
 
-Полная проверка `pwsh ./scripts/check.ps1 -Full` прошла за 258,2 секунды.
-Прошли все 1 529 тестов без пропусков, включая 61 модульную проверку
-Notifications и 298 тестов интеграционного проекта. Проверены
+Полная проверка `pwsh ./scripts/check.ps1 -Full` прошла за 248,3 секунды.
+После ошибок очистки тестовых контейнеров в первом прогоне для повторного
+запуска задали `DOTNET_PROCESSOR_COUNT=8` только в окружении процесса.
+Прошли все 1 535 тестов без пропусков, включая 63 модульные проверки
+Notifications и 302 теста интеграционного проекта. Проверены
+[метрики очереди и восстановление после ошибки чтения](../src/tests/Anonymizer.Integration.Tests/Notifications/EmailDeliveryMetricsTests.cs),
 автоматическое письмо при регистрации, откат при отказе Outbox,
 [доставка трёх видов писем до Mailpit](../src/tests/Anonymizer.Integration.Tests/Notifications/EmailDeliveryWorkerTests.cs),
 [замена и срок ссылок, конкурентное подтверждение и откат сброса](../src/tests/Anonymizer.Integration.Tests/Identity/EmailActionTests.cs),
