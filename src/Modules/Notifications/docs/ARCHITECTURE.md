@@ -152,8 +152,9 @@ Notifications пока нет. В журнал нельзя выводить а�
 
 По [ADR-0007](../../../../docs/decisions/ADR-0007-transactional-messaging.md)
 получатель фиксирует письмо и квитанцию независимо от транзакции издателя.
-[Хост](../../../Hosts/Anonymizer.Web.Api/Program.cs) при `Notifications:Enabled=true`
-регистрирует оба модуля, общий сериализатор и две фоновые службы.
+[Хост](../../../Hosts/Anonymizer.Web.Api/Program.cs) всегда регистрирует Identity
+и общий сериализатор. При `Notifications:Enabled=true` он подключает
+Notifications и запускает обработку исходящих событий и отправку писем.
 По умолчанию доставка выключена. Миграции применяются отдельно.
 
 При [явном включении очистки](../../../Hosts/Anonymizer.Web.Api/README.md#очистка-почтовой-очереди)

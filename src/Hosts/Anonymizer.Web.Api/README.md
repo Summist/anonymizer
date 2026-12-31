@@ -11,9 +11,10 @@
 в целевой базе, включая `AddEmailDeliveryLease`, `AddEmailActions` и `AddEmailCleanupIndex`.
 Хост не изменяет схему.
 
-При `Notifications:Enabled=true` [точка сборки](Program.cs) подключает
-Identity, Notifications, общий сериализатор, обработку Outbox и отправку
-из очереди писем. При запуске в обработку попадут и ранее накопленные записи.
+[Точка сборки](Program.cs) всегда подключает Identity, его HTTP-слой
+и сериализатор событий. При `Notifications:Enabled=true` хост дополнительно
+подключает Notifications, обработку Outbox и отправку из очереди писем.
+При запуске в обработку попадут и ранее накопленные записи.
 Для уведомления о смене пароля нужна подтверждённая почта к моменту обработки.
 Обработка не требует активного запроса или сессии.
 
@@ -143,7 +144,9 @@ Health-маршруты регистрируются отдельной груп
 
 `AddOpenApi()` и `MapOpenApi()` вызываются только при
 `builder.Environment.IsDevelopment()` / `app.Environment.IsDevelopment()`.
-Документ доступен по `/openapi/v1.json` и содержит health-маршруты.
+Документ доступен по `/openapi/v1.json` и содержит проверки доступности.
+При настройке одноразовых ссылок в нём появляются две страницы и четыре
+команды Identity с именами операций и кодами ответов.
 Scalar/Swagger UI не подключены.
 
 ## Тесты
@@ -163,8 +166,10 @@ dotnet test src/Anonymizer.slnx --no-build -v:q --filter "Category=Integration"
 ## Границы
 
 В хосте пока нет аутентификации по сессии, маршрутов входа и регистрации,
-MVC-контроллеров и SPA. Страницы действий по почте и ограничение частоты
-их запросов подключаются в [EmailActionEndpoints](Endpoints/Account/EmailActionEndpoints.cs).
+MVC-контроллеров и SPA. [EmailActionEndpoints](Endpoints/Account/EmailActionEndpoints.cs)
+проверяет публичный адрес, передаёт адреса страниц в Notifications и подключает
+два маршрута GET. [HTTP-слой Identity](../../Modules/Identity/docs/ARCHITECTURE.md#почтовые-формы)
+отвечает за четыре маршрута POST и общий лимит их вызовов.
 
 ## Одноразовые ссылки
 

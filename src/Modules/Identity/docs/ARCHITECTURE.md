@@ -16,7 +16,9 @@
 Основная реализация находится в `Anonymizer.Identity.csproj`. Публичные
 события вынесены в [Anonymizer.Identity.Contracts](../Contracts/Anonymizer.Identity.Contracts.csproj).
 Это позволяет получателю подключить контракты без реализации Identity.
-`Web.Api` подключает модуль при включении доставки и публикует [операции по почте](USE-CASES.md#одноразовые-ссылки) при настроенном публичном адресе.
+`Web.Api` всегда регистрирует Identity и сериализатор событий. Для
+[операций по почте](USE-CASES.md#одноразовые-ссылки) нужны включённая
+доставка и настроенный публичный адрес.
 
 ## Слои и зависимости
 
@@ -25,9 +27,11 @@
 | Домен | `Domain/` | сущности `User`, `Role`, `Session`, правила email, username, ФИО и пароля, коды ошибок | `Anonymizer.BuildingBlocks.Results`; для `User` и `Role` — базовые типы ASP.NET Core Identity (`IdentityUser<Guid>`, `IdentityRole<Guid>`) | EF Core, `DbContext`, FluentValidation, HTTP, `UserManager`, `Application` |
 | Приложение | `Application/` | команды и запросы, бизнес-обработчики, валидаторы, порты, DTO, маппер профиля, константы сессий, системные permissions и карта ролей | `Domain`, `BuildingBlocks` (`ICommand`, `IQuery`, `IPipeline`, `Result`, `OperationError`, `ValidationFailed`, `PipelineError`, `IPermissionChecker`, атрибуты доступа), FluentValidation | EF Core, Npgsql, `Infrastructure`, `HttpContext`, `ClaimsPrincipal`, `UserManager`, `IPasswordHasher` |
 | Инфраструктура | `Infrastructure/` | реализация портов средствами EF Core, Npgsql и ASP.NET Core Identity, конфигурации EF, миграции, DI, адаптер `CurrentUser` и `PermissionChecker`, исходящая очередь Outbox | `Application`, `Domain`, `BuildingBlocks`, `Anonymizer.Infrastructure`, ASP.NET Core Identity, EF Core, Npgsql, `IHttpContextAccessor` только в `Authentication` | — |
+| Представление | `Presentation/` | маршруты почтовых форм, лимит запросов, HTTP-ответы | `Application`, `IPipeline`, `BuildingBlocks.AspNetCore`, Minimal API | EF Core, хранилища и реализации служб Notifications |
 
-Направление зависимостей: `Infrastructure → Application → Domain`;
-`Application` и `Domain` ничего не знают об `Infrastructure`.
+Направление зависимостей — `Infrastructure → Application → Domain`
+и `Presentation → Application`. Слои `Application` и `Domain` не зависят
+от `Infrastructure` и `Presentation`.
 `Domain` не зависит от `Application`. Единственное исключение для домена —
 осознанное наследование `User` и `Role` от типов ASP.NET Core Identity:
 оно нужно, чтобы штатные `UserManager<User>`, `RoleManager<Role>` и
@@ -45,6 +49,9 @@ flowchart BT
     DATA["EF Core, Npgsql, PostgreSQL"]
     COMMON_INFRA["Anonymizer.Infrastructure<br/>Outbox"]
     HTTP["ASP.NET Core HTTP<br/>IHttpContextAccessor, ClaimsPrincipal"]
+    PRESENTATION["Presentation<br/>Почтовые формы"] --> APP
+    PRESENTATION --> HTTP
+    PRESENTATION --> HTTPBLOCKS["BuildingBlocks.AspNetCore"] --> BB
     DOMAIN --> BB
     DOMAIN --> IDENTITY
     APP --> DOMAIN
@@ -121,8 +128,8 @@ middleware аутентификации, ни эндпоинты входа, н�
 
 ```mermaid
 flowchart TB
-    subgraph Presentation["Web.Api и планируемая аутентификация"]
-        HTTP["Действия по почте<br/>остальные маршруты в плане"]
+    subgraph Presentation["Identity.Presentation"]
+        HTTP["Четыре команды почтовых форм"]
         AUTHH["SessionAuthenticationHandler<br/>будущий этап"]
     end
     subgraph Application["Application"]
@@ -186,10 +193,25 @@ flowchart TB
     DI -.->|"регистрирует"| CHECKER
 ```
 
-Подграф `Presentation` помечен как нереализованный, а пунктирные связи
-показывают будущее использование или регистрацию. Остальные сплошные узлы
-реализованы в модуле. `AddIdentityModule` регистрирует только реализованные
-компоненты; `Presentation` в коде отсутствует.
+В `Presentation` реализованы команды почтовых форм. Обработчик аутентификации
+по серверной сессии остаётся в плане.
+
+## Почтовые формы
+
+1. [AddIdentityPresentation](../Identity/Presentation/DependencyInjection/IdentityPresentationExtensions.cs)
+   регистрирует общую политику для четырёх команд. Лимит составляет 15 запросов
+   в минуту с одного сетевого адреса.
+2. При включённой доставке и настроенном публичном адресе хост вызывает
+   `AddIdentityEmailActions` для регистрации конвейеров и передаёт адреса
+   страниц в Notifications. Пути берутся из [EmailActionRoutes](../Identity/Presentation/Endpoints/EmailActionRoutes.cs).
+3. [MapIdentityEndpoints](../Identity/Presentation/DependencyInjection/IdentityEndpointExtensions.cs)
+   явно подключает четыре маршрута POST при том же условии. Хост отдельно
+   отдаёт страницы GET. Открытие страницы не расходует лимит команд.
+4. [EmailActionEndpoint](../Identity/Presentation/Endpoints/EmailActionEndpoint.cs)
+   передаёт команду и отмену запроса в `IPipeline`. Запрос письма возвращает
+   `202`, применение ссылки — `204`. Ошибки полей и бизнес-отказы сохраняют
+   прежний пустой ответ `400`. Для отказов авторизации используется
+   `PipelineError.ToProblem()`. Все четыре команды объявлены анонимными.
 
 ## CQRS и конвейер IPipeline
 
@@ -202,7 +224,7 @@ flowchart TB
   `Task<TResult>`; `CancellationToken` обязателен.
 - Публичный контракт сценария — `IPipeline<TRequest, TResponse>` с методом
   `Task<TResponse> ExecuteAsync(TRequest request, CancellationToken cancellationToken)`.
-  Потребитель (будущий HTTP-слой или тест) получает из DI только конвейер.
+  Потребитель (HTTP-слой или тест) получает из DI только конвейер.
   Для **всех** четырнадцати сценариев `TResponse` —
   `Result<TResult, PipelineError>`; `PipelineError` объединяет
   `ValidationFailed`, `Unauthenticated` и `Forbidden`.

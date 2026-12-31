@@ -4,9 +4,11 @@ using System.Globalization;
 using System.Net;
 using System.Text.Json;
 
+using Anonymizer.Identity.Application.Abstractions.Authentication;
 using Anonymizer.Identity.Application.Features.Register;
 using Anonymizer.Identity.Application.Users.Profiles;
 using Anonymizer.Identity.Infrastructure.Persistence;
+using Anonymizer.Infrastructure.Outbox;
 using Anonymizer.Integration.Tests.Identity;
 using Anonymizer.Notifications.Application.Abstractions.Emails;
 using Anonymizer.Notifications.Domain.Emails;
@@ -18,6 +20,7 @@ using Anonymizer.Notifications.Infrastructure.Workers;
 using DotNet.Testcontainers.Containers;
 
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -62,6 +65,86 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
         await using var host = new WebApiTestFactory(ConnectionString);
         Assert.Null(host.Services.GetService<IEmailSender>());
         Assert.Null(host.Services.GetService<IDbContextFactory<NotificationsDbContext>>());
+
+        // Проверка сессий и публикация событий нужны Identity даже при выключенной доставке.
+        await using AsyncServiceScope scope = host.Services.CreateAsyncScope();
+        Assert.NotNull(scope.ServiceProvider.GetService<ISessionValidator>());
+        Assert.NotNull(scope.ServiceProvider.GetService<IIntegrationEventSerializer>());
+    }
+
+    /// <summary>
+    /// Проверяет доступность страниц и команд только при включённой доставке с публичным адресом.
+    /// </summary>
+    /// <param name="enabled">Включена ли доставка писем.</param>
+    /// <param name="origin">Публичный адрес приложения.</param>
+    /// <returns>Задача проверки маршрутов и их описания в OpenAPI.</returns>
+    [Theory]
+    [InlineData(false, "https://example.test")]
+    [InlineData(true, null)]
+    [InlineData(true, "https://example.test")]
+    public async Task Host_EmailActions_RegistersRoutesOnceWhenConfigured(bool enabled, string? origin)
+    {
+        // Запущенным службам нужна схема почтовой очереди даже без запросов к формам.
+        if (enabled)
+        {
+            var services = new ServiceCollection();
+            services.AddNotificationsModule(ConnectionString);
+            await using ServiceProvider provider = services.BuildServiceProvider();
+            await using AsyncServiceScope scope = provider.CreateAsyncScope();
+            NotificationsDbContext db = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+            await db.Database.MigrateAsync(TestToken);
+        }
+
+        await using var factory = new WebApiTestFactory(ConnectionString, "Development");
+        await using WebApplicationFactory<Program> host = enabled
+            ? CreateHost(factory, origin)
+            : factory.WithWebHostBuilder(builder => builder.UseSetting("Notifications:PublicOrigin", origin));
+
+        using HttpClient client = host.CreateClient();
+        JsonElement document = await client.GetFromJsonAsync<JsonElement>("/openapi/v1.json", TestToken);
+        JsonElement paths = document.GetProperty("paths");
+
+        // Проверяем фактические маршруты отдельно от документа, где дубликаты могут быть скрыты.
+        EndpointDataSource source = host.Services.GetRequiredService<EndpointDataSource>();
+        RouteEndpoint[] routes = source.Endpoints.OfType<RouteEndpoint>()
+            .Where(endpoint => endpoint.RoutePattern.RawText?.StartsWith("/account/", StringComparison.Ordinal) == true)
+            .ToArray();
+
+        if (!enabled || origin is null)
+        {
+            Assert.Empty(routes);
+            Assert.DoesNotContain(paths.EnumerateObject(), path => path.Name.StartsWith("/account/", StringComparison.Ordinal));
+            return;
+        }
+
+        // Две страницы и четыре команды. Для каждого действия проверяем публичное имя и код успеха.
+        Assert.Equal(6, routes.Length);
+        Assert.True(paths.GetProperty("/account/confirm-email").TryGetProperty("get", out _));
+        Assert.True(paths.GetProperty("/account/reset-password").TryGetProperty("get", out _));
+
+        AssertEmailOperation(paths, "/account/confirm-email/request", "Identity.RequestEmailConfirmation", "202");
+        AssertEmailOperation(paths, "/account/confirm-email", "Identity.ConfirmEmail", "204");
+        AssertEmailOperation(paths, "/account/reset-password/request", "Identity.RequestPasswordReset", "202");
+        AssertEmailOperation(paths, "/account/reset-password", "Identity.ResetPassword", "204");
+    }
+
+    /// <summary>
+    /// Сверяет имя команды и набор ответов почтовой формы в документе OpenAPI.
+    /// </summary>
+    /// <param name="paths">Описание маршрутов приложения.</param>
+    /// <param name="path">Путь команды.</param>
+    /// <param name="name">Имя операции.</param>
+    /// <param name="success">Код успешного ответа.</param>
+    private static void AssertEmailOperation(JsonElement paths, string path, string name, string success)
+    {
+        // У всех четырёх команд одинаковые отказы при ошибке ввода и превышении лимита.
+        JsonElement operation = paths.GetProperty(path).GetProperty("post");
+        Assert.Equal(name, operation.GetProperty("operationId").GetString());
+
+        JsonElement responses = operation.GetProperty("responses");
+        Assert.True(responses.TryGetProperty(success, out _));
+        Assert.True(responses.TryGetProperty("400", out _));
+        Assert.True(responses.TryGetProperty("429", out _));
     }
 
     /// <summary>
@@ -288,9 +371,11 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
         using HttpResponseMessage unknown = await client.PostAsJsonAsync(
             confirm + "/request", new { email = "unknown@example.test" }, TestToken);
         Assert.Equal(HttpStatusCode.Accepted, unknown.StatusCode);
+        Assert.Empty(await unknown.Content.ReadAsByteArrayAsync(TestToken));
 
         using HttpResponseMessage request = await client.PostAsJsonAsync(confirm + "/request", address, TestToken);
         Assert.Equal(HttpStatusCode.Accepted, request.StatusCode);
+        Assert.Empty(await request.Content.ReadAsByteArrayAsync(TestToken));
         string confirmation = await ReadTokenAsync(db, confirm, 1);
         using HttpResponseMessage page = await client.GetAsync(confirm, TestToken);
         Assert.Equal(HttpStatusCode.OK, page.StatusCode);
@@ -299,6 +384,7 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
         Assert.Equal(HttpStatusCode.NoContent, result.StatusCode);
         using HttpResponseMessage replay = await client.PostAsJsonAsync(confirm, new { token = confirmation }, TestToken);
         Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
+        Assert.Empty(await replay.Content.ReadAsByteArrayAsync(TestToken));
 
         // Ошибка политики пароля не должна расходовать вторую ссылку.
         using HttpResponseMessage forgot = await client.PostAsJsonAsync(reset + "/request", address, TestToken);
@@ -306,6 +392,7 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
         string token = await ReadTokenAsync(db, reset, 2);
         using HttpResponseMessage weak = await client.PostAsJsonAsync(reset, new { token, newPassword = "short" }, TestToken);
         Assert.Equal(HttpStatusCode.BadRequest, weak.StatusCode);
+        Assert.Empty(await weak.Content.ReadAsByteArrayAsync(TestToken));
 
         using HttpResponseMessage changed = await client.PostAsJsonAsync(reset, new { token, newPassword }, TestToken);
         Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
@@ -321,6 +408,12 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
 
         using HttpResponseMessage limited = await client.PostAsJsonAsync(reset + "/request", address, TestToken);
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+
+        // Исчерпанный лимит команд не мешает открыть страницу и проверить состояние хоста.
+        using HttpResponseMessage resetPage = await client.GetAsync(reset, TestToken);
+        using HttpResponseMessage live = await client.GetAsync("/health/live", TestToken);
+        Assert.Equal(HttpStatusCode.OK, resetPage.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, live.StatusCode);
     }
 
     /// <summary>

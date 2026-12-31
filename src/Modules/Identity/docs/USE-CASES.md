@@ -707,8 +707,8 @@ sequenceDiagram
 **Назначение.** Проверить email и пароль, убедиться в активности учётной
 записи и согласованности её ролей и профиля, затем выпустить новую
 непрозрачную серверную сессию. Сырой токен возвращается вызывающему коду в
-`LoginResult.Authenticated`; установка cookie и HTTP-ответ — задача будущего
-слоя Presentation, которого сейчас нет.
+`LoginResult.Authenticated`. Установка cookie и HTTP-ответ остаются задачей
+будущего маршрута входа.
 
 **Входные данные.** `LoginCommand` (файл
 [LoginCommand.cs](../Identity/Application/Features/Login/LoginCommand.cs)):

@@ -10,7 +10,7 @@
 
 Модуль владеет схемой PostgreSQL `identity`. Для подтверждения почты и
 сброса пароля [Web.Api](../../Hosts/Anonymizer.Web.Api/README.md#одноразовые-ссылки)
-предоставляет страницы и маршруты. Письма формирует Notifications.
+отдаёт страницы, а Identity принимает данные форм. Письма формирует Notifications.
 Доступ к проектам и документам определяет будущая ресурсная модель
 модулей-владельцев, а не `Identity`: проектные роли, дополнительные и
 документные permissions — **план**, описанный в
@@ -28,8 +28,8 @@
 | Атрибуты сценариев и `AuthorizationDecorator` в общем конвейере | реализовано: `Setup`/`Register`/`Login` анонимны, `GetCurrentUser` требует личность, `CreateUser` требует `Users.Create` и условно `Users.CreateAdmin` |
 | Вход, выпуск и проверка серверной сессии (с актуальной ролью) | реализовано в `Application` и `Infrastructure`; HTTP-входа нет |
 | Чтение профиля текущего пользователя | реализовано; личность и роль берутся из доверенных claims адаптера `CurrentUser` |
-| Регистрация модуля в DI (`AddIdentityModule`) | подключается в `Web.Api` при включении уведомлений |
-| HTTP-вход, `SessionAuthenticationHandler`, cookie, CSRF, JWT/Bearer, маппинг `PipelineError` в HTTP-статусы | не реализовано (целевая архитектура) |
+| Регистрация модуля в DI (`AddIdentityModule`) | подключается в `Web.Api` независимо от настройки почты |
+| HTTP-вход, `SessionAuthenticationHandler`, cookie, CSRF, JWT/Bearer | не реализовано |
 | Просмотр и завершение сессий | шесть команд и два запроса через `IPipeline`, без HTTP |
 | [Смена собственного пароля](docs/USE-CASES.md#changepassword) | реализовано через `IPipeline` с отзывом всех активных сессий |
 | Подтверждение почты и сброс пароля | [четыре команды](docs/USE-CASES.md#одноразовые-ссылки) и отправка через Notifications |
@@ -37,7 +37,7 @@
 | Сценарий смены системной роли (`ChangeRole`) | не реализовано; разрешение `Users.ChangeRole` зарезервировано |
 | Проектные и документные разрешения, `IProjectPermissionChecker`, `IDocumentPermissionChecker`, будущие атрибуты | не реализовано (только план в общем [AUTHORIZATION.md](../../../docs/AUTHORIZATION.md)) |
 | [Контракты событий](Contracts/Anonymizer.Identity.Contracts.csproj) | Успешная смена пароля сохраняет [PasswordChanged](Contracts/Events/PasswordChanged.cs) в Outbox |
-| Слой `Presentation` | отсутствует |
+| [Слой Presentation](docs/ARCHITECTURE.md#почтовые-формы) | регистрация почтовых команд, ограничение частоты запросов и формирование HTTP-ответов |
 
 ## Транзакционная исходящая очередь
 

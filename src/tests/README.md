@@ -433,21 +433,19 @@ span-профили — в `BufferLease<char>` до буфера/`Normalize`; д
   `SessionValidator`, репозитории и единицу работы, а также системную
   авторизацию: реальную цепочку «сессия → роль → `PermissionChecker` →
   конвейер», смену и деактивацию роли, устаревшие claims против
-  транзакционной проверки `LockAndCheckAdministratorAsync`. `Web.Api`
-  по-прежнему не подключает ни Identity, ни Anonymization
-  (`AddAnonymizationModule` существует только в модуле и тестах композиции);
-  HTTP-эндпоинтов и HTTP-маппинга `PipelineError` нет.
-- Чего нет и что не покрыто: HTTP-эндпоинтов (включая вход, выход, `/me`,
-  регистрацию), cookie-слоя, CSRF, `SessionAuthenticationHandler`, смены и
-  восстановления пароля, подтверждения email и реальной отправки писем по
-  SMTP, аудита, rate limiting/lockout, защиты последнего администратора,
-  фоновой очистки сессий и внешних декораторов. Производственного сценария
+  транзакционной проверки `LockAndCheckAdministratorAsync`.
+- [Проверки Web.Api](Anonymizer.Integration.Tests/Notifications/EmailDeliveryWorkerTests.cs)
+  охватывают регистрацию Identity без SMTP, условия публикации почтовых
+  форм, OpenAPI, ограничение частоты запросов, подтверждение адреса
+  и сброс пароля с доставкой писем в Mailpit.
+- В плане остаются вход, выход, `/me` и регистрация по HTTP,
+  cookie, CSRF, `SessionAuthenticationHandler`, аудит, защита последнего администратора,
+  фоновая очистка сессий и внешние декораторы. Производственного сценария
   смены роли (`ChangeRole`) нет: роль в `IdentityAuthorizationTests` меняется
   прямым SQL; пять зарезервированных permissions не проверяются сценариями.
   Ресурсная модель (проектные и документные permissions, будущие контракты,
   Worker-проверки) не реализована и не тестируется. Конкурентная ротация
-  `SecurityStamp` в `SessionIssuerTests` моделируется вручную, поскольку
-  production-сценария смены пароля ещё нет.
+  `SecurityStamp` в `SessionIssuerTests` моделируется вручную.
 - `Anonymizer.Integration.Tests` требует запущенного Docker Desktop и образа
   `postgres:18`; `Anonymizer.BuildingBlocks.Tests` и
   `Anonymizer.Identity.Tests` работают без Docker и PostgreSQL. Документ не

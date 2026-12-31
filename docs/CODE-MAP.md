@@ -89,6 +89,9 @@ src/
 │       │   ├── Events/                   PasswordChanged, EmailConfirmationRequested, PasswordResetRequested
 │       │   └── Users/                    IUserEmailRecipientReader, EmailRecipient, IEmailActionReader, EmailAction
 │       └── Identity/                     Anonymizer.Identity.csproj
+│           ├── Presentation/
+│           │   ├── DependencyInjection/  AddIdentityPresentation, MapIdentityEndpoints
+│           │   └── Endpoints/            EmailActionRoutes, EmailActionEndpoint, Emails/, Passwords/
 │           ├── Domain/
 │           │   ├── Users/                User
 │           │   │   └── Rules/           EmailRules, UsernameRules, PersonNameRules, PasswordPolicy
@@ -305,7 +308,7 @@ Anonymization; локальные `ScanTextResult`, `ValidationFailed` и `Field
 | Транзакционная обработка входящих событий | `src/Infrastructure/Anonymizer.Infrastructure/Inbox/` |
 | Контракт смены пароля | [PasswordChanged](../src/Modules/Identity/Contracts/Events/PasswordChanged.cs) |
 | Получатель письма | [UserEmailRecipientReader](../src/Modules/Identity/Identity/Infrastructure/Users/UserEmailRecipientReader.cs) |
-| Подтверждение адреса и сброс пароля | [Маршруты](../src/Hosts/Anonymizer.Web.Api/Endpoints/Account), [команды](../src/Modules/Identity/Identity/Application/Features) и [тесты](../src/tests/Anonymizer.Integration.Tests/Identity/EmailActionTests.cs) |
+| Подтверждение адреса и сброс пароля | [Маршруты POST](../src/Modules/Identity/Identity/Presentation/Endpoints), [команды](../src/Modules/Identity/Identity/Application/Features) и [тесты](../src/tests/Anonymizer.Integration.Tests/Identity/EmailActionTests.cs) |
 | Формы из писем | [Разметка и обработка ссылки](../src/Hosts/Anonymizer.Web.Api/Endpoints/Account/EmailActionPage.cs), [проверка в браузере](../src/Modules/Notifications/docs/TESTING.md#проверка-форм-в-браузере) |
 | Сквозная проверка почты | [Запуск стенда](../scripts/check-docker-notifications.ps1), [сценарии](../src/tests/Anonymizer.Notifications.E2E/Scenarios), [сверка очередей и журналов](../src/tests/Anonymizer.Notifications.E2E/QueueChecks.cs) |
 | Приём события смены пароля | [Подписка](../src/Modules/Notifications/Notifications/Infrastructure/DependencyInjection/NotificationsServiceCollectionExtensions.cs), [обработчик](../src/Modules/Notifications/Notifications/Application/Features/PasswordChanged/PasswordChangedEventHandler.cs) и [проверки](../src/tests/Anonymizer.Integration.Tests/Notifications) |
@@ -434,11 +437,10 @@ IPipeline<CreateUserCommand, Result<CreateUserResult, PipelineError>>
   → критичное изменение подтверждается в транзакции владельца (LockAndCheckAdministratorAsync)
 ```
 
-`Web.Api` вызывает `AddIdentityModule` при включении доставки уведомлений.
-HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie, CSRF и
-HTTP-маппинга `PipelineError` нет. `SessionIssuer`/`SessionValidator`,
-`CurrentUser`, `PermissionChecker`, `AuthorizationDecorator` и конвейеры
-готовы как production-порты и адаптеры, а не как готовый HTTP-сценарий.
+`Web.Api` всегда вызывает `AddIdentityModule` и `AddIdentityPresentation`.
+Метод `MapIdentityEndpoints` подключает [почтовые формы](../src/Modules/Identity/docs/ARCHITECTURE.md#почтовые-формы)
+при настроенных доставке и публичном адресе. HTTP-вход, `SessionAuthenticationHandler`,
+cookie и CSRF остаются в плане.
 Проектные/документные проверки, таблицы `projects.*` и будущие контракты —
 только план в [AUTHORIZATION.md](AUTHORIZATION.md). Подробности — в
 документации модуля.

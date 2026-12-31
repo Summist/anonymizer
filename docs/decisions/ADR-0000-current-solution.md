@@ -573,10 +573,11 @@ extension-методов преобразования ошибок. `IJobQueue` 
     `Infrastructure/Registration`: `UserRegistrationService`,
     `UserAccountWriter`, `UserAccountWriteResult`;
   - `Infrastructure/DependencyInjection`: `AddIdentityModule`.
-- `Identity.Contracts` содержит событие смены пароля и контракт получателя письма.
-  Слой `Presentation`, HTTP-эндпоинты,
-  `SessionAuthenticationHandler`, cookie-слой и CSRF не реализованы.
-  `Web.Api` подключает Identity и Notifications при `Notifications:Enabled=true`.
+- `Identity.Contracts` содержит события и контракты чтения данных для писем.
+  Хост всегда регистрирует Identity и сериализатор событий.
+  [Слой Presentation](../../src/Modules/Identity/docs/ARCHITECTURE.md#почтовые-формы)
+  подключает команды форм при включённой доставке и настроенном публичном адресе.
+  HTTP-вход, `SessionAuthenticationHandler`, cookie и CSRF остаются в плане.
 
 ### Контракты, обработчики и результаты
 

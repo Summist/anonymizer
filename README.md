@@ -197,6 +197,7 @@ flowchart LR
     Identity --> IdentityContracts
     IdentityContracts --> Blocks
     Identity --> Blocks
+    Identity --> HttpBlocks
     Identity --> Infra
     Infra --> Blocks
     Api --> Infra

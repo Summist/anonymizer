@@ -541,6 +541,12 @@ dotnet test src/Anonymizer.slnx --no-build -v:q --filter FullyQualifiedName~Chan
 
 ## Одноразовые ссылки
 
+В [EmailDeliveryWorkerTests](../../../tests/Anonymizer.Integration.Tests/Notifications/EmailDeliveryWorkerTests.cs)
+проверяются регистрация Identity без доставки, отсутствие почтовых маршрутов
+без доставки или публичного адреса, состав маршрутов и документ OpenAPI.
+При включённых формах проверяются пустые ответы, общий лимит четырёх команд
+и доступность страниц и проверки состояния после исчерпания лимита.
+
 [EmailActionTests](../../../tests/Anonymizer.Integration.Tests/Identity/EmailActionTests.cs)
 проверяют неизвестный адрес, ограничения выдачи, подмену назначения,
 формат, срок действия, замену запроса, одновременное погашение,

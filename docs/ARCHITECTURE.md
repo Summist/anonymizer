@@ -311,9 +311,10 @@ Identity владеет исходящей таблицей, миграциям�
 административное создание пользователя, вход с выпуском серверной сессии,
 проверка сессии с актуальной ролью, системная авторизация сценариев и чтение
 текущего профиля. Production-адаптеры портов входа, сессий, проверки пароля,
-`ICurrentUser` и `IPermissionChecker` находятся в `Infrastructure`;
-HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CSRF в ветке
-нет. Подробности по слоям, сценариям, модели данных и классам — в
+`ICurrentUser` и `IPermissionChecker` находятся в `Infrastructure`.
+Слой `Presentation` обслуживает подтверждение почты и сброс пароля.
+Вход по HTTP, `SessionAuthenticationHandler`, cookie и CSRF пока в плане.
+Подробности по слоям, сценариям, модели данных и классам — в
 документации модуля:
 [README](../src/Modules/Identity/README.md),
 [ARCHITECTURE](../src/Modules/Identity/docs/ARCHITECTURE.md),
@@ -401,7 +402,9 @@ HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CS
     и [IUserEmailRecipientReader](../src/Modules/Identity/Contracts/Users/IUserEmailRecipientReader.cs)
     и ссылается только на `BuildingBlocks`. Identity подключает проект контрактов
     и [объявляет события](../src/Infrastructure/README.md#регистрация-событий)
-    при регистрации модуля. Слой `Presentation` пока отсутствует.
+    при регистрации модуля.
+  - [Presentation](../src/Modules/Identity/docs/ARCHITECTURE.md#почтовые-формы)
+    связывает почтовые формы с конвейерами команд и ограничивает частоту запросов.
 
 ### Порты, адаптеры и результаты
 
@@ -571,12 +574,11 @@ HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CS
   Setup/Register/CreateUser/Login/GetCurrentUser через общие расширения
   `BuildingBlocks.DependencyInjection`; внутренние обработчики скрыты
   keyed-регистрацией. Регистрация без подмен проходит `ValidateOnBuild` и
-  `ValidateScopes`; тестовая подмена портов работает. `Web.Api` подключает модуль при включении уведомлений.
+  `ValidateScopes`. Хост подключает модуль независимо от включения уведомлений.
 - Регистрация не создаёт сессий, cookie и автовхода; пароль обрабатывает
   `UserManager` при создании записи, а вход проверяет пароль через
   `IPasswordVerifier`. Схема БД и миграции не менялись; в `BuildingBlocks` и
-  Identity добавлена описанная выше системная авторизация. До подключения к
-  HTTP остаются
+  Identity добавлена описанная выше системная авторизация. Для входа по HTTP нужны
   `SessionAuthenticationHandler`, cookie/CSRF, ограничение частоты запросов,
   аудит и HTTP-маппинг `PipelineError` для входа. Защита
   последнего администратора пока отсутствует; проектная модель владельцев —
@@ -599,9 +601,10 @@ HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CS
 
 `Anonymizer.Web.Api` — минимальный запускаемый HTTP-хост и композиционный
 корень. Он поддерживает проверки состояния, регистрацию
-PostgreSQL-инфраструктуры и отдачу OpenAPI-документа в Development. При `Notifications:Enabled=true` хост
-подключает Identity и Notifications, обработку Outbox и отправку почты.
-При наличии `Notifications:PublicOrigin` доступны [маршруты по почте](../src/Hosts/Anonymizer.Web.Api/README.md#одноразовые-ссылки)
+PostgreSQL-инфраструктуры и отдачу OpenAPI-документа в Development.
+Хост всегда подключает Identity и сериализатор событий. При `Notifications:Enabled=true`
+он добавляет Notifications, обработку Outbox и отправку почты.
+Если при этом задан `Notifications:PublicOrigin`, доступны [маршруты по почте](../src/Hosts/Anonymizer.Web.Api/README.md#одноразовые-ссылки)
 с ограничением частоты запросов. Anonymization, MVC-контроллеры,
 Carter/FastEndpoints и Scalar/Swagger UI не подключены. `AddAnonymizationModule`
 существует в модуле и проверяется тестами композиции, но не вызывается из
@@ -609,7 +612,7 @@ Carter/FastEndpoints и Scalar/Swagger UI не подключены. `AddAnonymi
 
 - `Program.cs` содержит только композицию: чтение `ConnectionStrings:Postgres`,
   `AddPostgresInfrastructure`, условную регистрацию доставки и `AddOpenApi()`/`MapOpenApi()` в
-  Development, `MapHealthEndpoints`, условный вызов `MapEmailActionEndpoints` и запуск.
+  Development, `MapHealthEndpoints`, `MapIdentityEndpoints`, условный вызов `MapEmailActionPages` и запуск.
 - Строка подключения обязательна. При её отсутствии или пробельном значении
   хост падает на старте с `InvalidOperationException`, которая называет ключ и
   способы настройки, но не печатает значение. Секретов в репозитории нет:
@@ -928,4 +931,4 @@ sequenceDiagram
   документных permissions, правила владения и делегирования, связь
   `EditFindings` с исходными значениями, судьба `Restore__Scope`
   (`company` действует исторически, `own_projects` не согласован).
-- HTTP-маппинг `PipelineError` и аудит отказов (HTTP-слой не реализован).
+- HTTP-аутентификация по серверной сессии и аудит отказов.

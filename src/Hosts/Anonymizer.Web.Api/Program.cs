@@ -1,4 +1,5 @@
 using Anonymizer.Identity.Infrastructure.DependencyInjection;
+using Anonymizer.Identity.Presentation.DependencyInjection;
 using Anonymizer.Infrastructure.DependencyInjection;
 using Anonymizer.Infrastructure.Outbox;
 using Anonymizer.Infrastructure.Postgres.DependencyInjection;
@@ -25,6 +26,11 @@ if (string.IsNullOrWhiteSpace(connectionString))
 // Регистрируем инфраструктуру PostgreSQL; источник данных создаёт DI-контейнер.
 builder.Services.AddPostgresInfrastructure(connectionString);
 
+// Сессии и публикация событий доступны независимо от отправки писем.
+builder.Services.AddIdentityModule(connectionString);
+builder.Services.AddIntegrationEvents();
+builder.Services.AddIdentityPresentation();
+
 // Доставку включаем явно после применения миграций обеих схем.
 bool notificationsEnabled = builder.Configuration.GetValue<bool>("Notifications:Enabled");
 string? publicOrigin = builder.Configuration["Notifications:PublicOrigin"];
@@ -38,14 +44,13 @@ if (notificationsEnabled)
     SmtpOptions smtp = builder.Configuration.GetRequiredSection("Notifications:Smtp").Get<SmtpOptions>()
         ?? throw new InvalidOperationException("Не заданы параметры почтового сервера.");
 
-    builder.Services.AddIdentityModule(connectionString);
     builder.Services.AddNotificationsModule(connectionString);
-    builder.Services.AddIntegrationEvents();
 
     // Без публичного адреса сохраняется доставка обычных уведомлений.
     if (publicOrigin is not null)
     {
-        builder.Services.AddEmailActionEndpoints(publicOrigin);
+        builder.Services.AddIdentityEmailActions();
+        builder.Services.AddEmailActionLinks(publicOrigin);
     }
 
     // У исходящих событий и отправки писем независимые попытки и сроки повторов.
@@ -81,13 +86,15 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 }
 
-// Health-маршруты подключаются отдельной группой и не зависят от будущих политик rate limiting.
+// Ограничение частоты применяется только к маршрутам с назначенной политикой.
+app.UseRateLimiter();
+
 app.MapHealthEndpoints();
+app.MapIdentityEndpoints(emailActionsEnabled);
 
 if (emailActionsEnabled)
 {
-    app.UseRateLimiter();
-    app.MapEmailActionEndpoints();
+    app.MapEmailActionPages();
 }
 
 // Запускаем хост и передаём управление жизненным циклом ASP.NET Core.

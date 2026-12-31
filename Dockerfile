@@ -3,6 +3,7 @@ WORKDIR /src
 
 COPY global.json Directory.Build.props Directory.Packages.props .editorconfig ./
 COPY src/BuildingBlocks/Anonymizer.BuildingBlocks/Anonymizer.BuildingBlocks.csproj src/BuildingBlocks/Anonymizer.BuildingBlocks/
+COPY src/BuildingBlocks/Anonymizer.BuildingBlocks.AspNetCore/Anonymizer.BuildingBlocks.AspNetCore.csproj src/BuildingBlocks/Anonymizer.BuildingBlocks.AspNetCore/
 COPY src/Infrastructure/Anonymizer.Infrastructure/Anonymizer.Infrastructure.csproj src/Infrastructure/Anonymizer.Infrastructure/
 COPY src/Modules/Identity/Contracts/Anonymizer.Identity.Contracts.csproj src/Modules/Identity/Contracts/
 COPY src/Modules/Identity/Identity/Anonymizer.Identity.csproj src/Modules/Identity/Identity/

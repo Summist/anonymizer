@@ -517,6 +517,11 @@ Microsoft.AspNetCore.App` только ради DI-контейнера; product
 `WebApplicationFactory<Program>` (`WebApiTestFactory`), а PostgreSQL для
 readiness и DI поднимается той же фикстурой `PostgresDatabaseFixture`:
 
+- [EmailDeliveryWorkerTests](../src/tests/Anonymizer.Integration.Tests/Notifications/EmailDeliveryWorkerTests.cs)
+  проверяют доступность служб Identity без доставки, условия подключения
+  почтовых форм, отсутствие дубликатов маршрутов и описание ответов в OpenAPI.
+  После исчерпания общего лимита отправки форм проверяется доступность
+  страницы сброса пароля и `/health/live`.
 - `HealthEndpointsTests`: `GET /health/live` отвечает `200` и
   `{"status":"ok"}` при заведомо недоступной БД (закрытый loopback-порт);
   `GET /health/ready` отвечает `200` при доступном контейнере и `503` с телом

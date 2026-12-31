@@ -278,6 +278,19 @@ Lifetime проверяются unit-тестом
 - [SessionRevocationReason](../Identity/Domain/Sessions/SessionRevocationReason.cs) задаёт основания отзыва для [Session](../Identity/Domain/Sessions/Session.cs).
 - [SessionManagementTests](../../../tests/Anonymizer.Integration.Tests/Identity/SessionManagementTests.cs) проверяет все восемь сценариев.
 
+## Presentation
+
+| Тип | Назначение |
+|---|---|
+| [IdentityPresentationExtensions](../Identity/Presentation/DependencyInjection/IdentityPresentationExtensions.cs) | Регистрирует политику ограничения частоты запросов. |
+| [IdentityEndpointExtensions](../Identity/Presentation/DependencyInjection/IdentityEndpointExtensions.cs) | Подключает группу команд и назначает ей политику. |
+| [EmailActionRoutes](../Identity/Presentation/Endpoints/EmailActionRoutes.cs) | Задаёт общие пути страниц, команд и ссылок из писем. |
+| [EmailActionEndpoint](../Identity/Presentation/Endpoints/EmailActionEndpoint.cs) | Связывает почтовую форму с `IPipeline`, формирует ответ и описывает коды в OpenAPI. |
+| [RequestEmailConfirmationEndpoint](../Identity/Presentation/Endpoints/Emails/RequestEmailConfirmationEndpoint.cs) | Запрос письма подтверждения. |
+| [ConfirmEmailEndpoint](../Identity/Presentation/Endpoints/Emails/ConfirmEmailEndpoint.cs) | Подтверждение электронной почты. |
+| [RequestPasswordResetEndpoint](../Identity/Presentation/Endpoints/Passwords/RequestPasswordResetEndpoint.cs) | Запрос письма сброса пароля. |
+| [ResetPasswordEndpoint](../Identity/Presentation/Endpoints/Passwords/ResetPasswordEndpoint.cs) | Сброс пароля по ссылке. |
+
 ## Одноразовые ссылки
 
 - Сценарии [RequestEmailConfirmation](../Identity/Application/Features/RequestEmailConfirmation),
