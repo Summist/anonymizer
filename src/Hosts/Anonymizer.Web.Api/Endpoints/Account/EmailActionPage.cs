@@ -66,6 +66,9 @@ internal static class EmailActionPage
                 <p role="status" aria-live="polite"></p>
               </main>
               <script nonce="{{nonce}}">
+                // При переходе по новой ссылке в той же вкладке меняется только фрагмент.
+                window.addEventListener('hashchange', () => location.reload());
+
                 const token = new URLSearchParams(location.hash.slice(1)).get('token');
                 history.replaceState(null, '', location.pathname);
 
