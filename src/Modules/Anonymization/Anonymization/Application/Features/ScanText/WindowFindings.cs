@@ -8,7 +8,7 @@ namespace Anonymizer.Anonymization.Application.Features.ScanText;
 internal ref struct WindowFindings
 {
     // Сохраняем ограниченную первичную аренду для плотных окон без цепочки удвоений.
-    private const int _initialCapacity = 4096;
+    private const int InitialCapacity = 4096;
 
     /// <summary>
     /// Первое начало находки, принадлежащее основному участку.
@@ -79,7 +79,7 @@ internal ref struct WindowFindings
     private void Grow()
     {
         // Первичный размер ограничен. Пустая выдача вовсе не арендует память.
-        Finding[] next = ArrayPool<Finding>.Shared.Rent(_items is null ? Math.Min(_windowLength, _initialCapacity) : checked(_count + 1));
+        Finding[] next = ArrayPool<Finding>.Shared.Rent(_items is null ? Math.Min(_windowLength, InitialCapacity) : checked(_count + 1));
         if (_items is not null)
         {
             _items.AsSpan(0, _count).CopyTo(next);

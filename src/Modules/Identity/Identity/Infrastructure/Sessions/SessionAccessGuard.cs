@@ -1,5 +1,5 @@
-using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.BuildingBlocks.Extensions;
+using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Abstractions.Authentication;
 using Anonymizer.Identity.Application.Authorization;
 using Anonymizer.Identity.Domain.Errors;
