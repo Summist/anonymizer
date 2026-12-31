@@ -544,9 +544,9 @@ xUnit-коллекцию `PostgresWebApiCollectionDefinition` и делят од
 
 ### Что не покрыто
 
-- HTTP-эндпоинты входа, выхода, `/me`, регистрации и CSRF;
-  `SessionAuthenticationHandler`, cookie-слой и `Presentation` не реализованы,
-  поэтому сквозные HTTP-сценарии с cookie не проверяются.
+- HTTP-эндпоинты входа, выхода, `/me`, регистрации и CSRF. Для проверки
+  [аутентификации по cookie](../src/Modules/Identity/docs/TESTING.md#аутентификация-http-запроса)
+  тесты получают токен через прикладную команду входа.
   `IdentityAuthenticationTests` и `IdentityAuthorizationTests` проверяют
   вход/чтение профиля/создание пользователя/авторизацию на уровне реальных
   адаптеров, конвейеров, `PermissionChecker`, PostgreSQL и доверенных claims,

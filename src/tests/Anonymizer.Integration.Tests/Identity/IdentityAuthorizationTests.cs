@@ -28,7 +28,7 @@ namespace Anonymizer.Integration.Tests.Identity;
 /// </summary>
 /// <remarks>
 /// Доверенный <see cref="ClaimsPrincipal"/> строится тестом только из успешного результата
-/// <see cref="ISessionValidator"/>, как это будет делать будущий HTTP-обработчик после проверки cookie.
+/// <see cref="ISessionValidator"/>, как это делает HTTP-обработчик при проверке cookie.
 /// Это интеграционная проверка слоёв без HTTP-эндпоинтов, cookie и <c>AuthenticationHandler</c>.
 /// </remarks>
 [Trait("Category", "Integration")]

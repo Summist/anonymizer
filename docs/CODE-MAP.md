@@ -120,7 +120,7 @@ src/
 │           │                         Logout, LogoutAll, LogoutOtherSessions, RevokeSession,
 │           │                         RevokeUserSession, RevokeUserSessions
 │           └── Infrastructure/
-│               ├── Authentication/       CurrentUser, IdentityClaimTypes
+│               ├── Authentication/       CurrentUser, IdentityClaimTypes, SessionAuthenticationHandler, SessionCookie
 │               ├── Authorization/        PermissionChecker
 │               ├── Sessions/             SessionIssuer, SessionValidator, SessionTokenService,
 │               │                     SessionReader, SessionRevocationService, SessionAccessGuard
@@ -420,7 +420,7 @@ IPipeline<CreateUserCommand, Result<CreateUserResult, PipelineError>>
 Проверка сессии и системной авторизации:
 
 ```text
-Будущий SessionAuthenticationHandler (Infrastructure/Authentication, не реализован)
+SessionAuthenticationHandler (Infrastructure/Authentication)
   → ISessionValidator.ValidateAsync(токен из cookie, ct)
       → SessionTokenFormat.IsValid (43 символа base64url)
       → ISessionTokenService.Hash (SHA-256 hex)
@@ -437,10 +437,10 @@ IPipeline<CreateUserCommand, Result<CreateUserResult, PipelineError>>
   → критичное изменение подтверждается в транзакции владельца (LockAndCheckAdministratorAsync)
 ```
 
-`Web.Api` всегда вызывает `AddIdentityModule` и `AddIdentityPresentation`.
+`Web.Api` всегда вызывает `AddIdentityModule`, `AddIdentityAuthentication` и `AddIdentityPresentation`.
 Метод `MapIdentityEndpoints` подключает [почтовые формы](../src/Modules/Identity/docs/ARCHITECTURE.md#почтовые-формы)
-при настроенных доставке и публичном адресе. HTTP-вход, `SessionAuthenticationHandler`,
-cookie и CSRF остаются в плане.
+при настроенных доставке и публичном адресе. HTTP-вход, выдача cookie
+и CSRF остаются в плане.
 Проектные/документные проверки, таблицы `projects.*` и будущие контракты —
 только план в [AUTHORIZATION.md](AUTHORIZATION.md). Подробности — в
 документации модуля.

@@ -29,7 +29,8 @@
 | Вход, выпуск и проверка серверной сессии (с актуальной ролью) | реализовано в `Application` и `Infrastructure`; HTTP-входа нет |
 | Чтение профиля текущего пользователя | реализовано; личность и роль берутся из доверенных claims адаптера `CurrentUser` |
 | Регистрация модуля в DI (`AddIdentityModule`) | подключается в `Web.Api` независимо от настройки почты |
-| HTTP-вход, `SessionAuthenticationHandler`, cookie, CSRF, JWT/Bearer | не реализовано |
+| [Аутентификация HTTP-запроса](docs/AUTHENTICATION.md#аутентификация-http-запроса) | `SessionAuthenticationHandler` проверяет сессию из cookie, формирует личность и удаляет недействительную cookie |
+| HTTP-вход, выдача cookie, выход по HTTP и CSRF | не реализовано |
 | Просмотр и завершение сессий | шесть команд и два запроса через `IPipeline`, без HTTP |
 | [Смена собственного пароля](docs/USE-CASES.md#changepassword) | реализовано через `IPipeline` с отзывом всех активных сессий |
 | Подтверждение почты и сброс пароля | [четыре команды](docs/USE-CASES.md#одноразовые-ссылки) и отправка через Notifications |
@@ -251,7 +252,7 @@ Unit-тесты `Anonymizer.Identity.Tests` не требуют PostgreSQL и Do
 |---|---|
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | слои, зависимости, CQRS и `IPipeline`, системная авторизация, репозитории, UnitOfWork, транзакции, обработка результатов |
 | [USE-CASES.md](docs/USE-CASES.md) | сценарии, атрибуты, ошибки, тесты и порядок изменения учётных данных |
-| [AUTHENTICATION.md](docs/AUTHENTICATION.md) | хеширование и проверка пароля, фиктивный хеш, выпуск и проверка серверной сессии с ролью, `CurrentUser`, целевая HTTP-интеграция |
+| [AUTHENTICATION.md](docs/AUTHENTICATION.md) | хеширование и проверка пароля, фиктивный хеш, выпуск и проверка серверной сессии с ролью, `CurrentUser`, аутентификация HTTP-запроса |
 | [AUTHORIZATION.md](docs/AUTHORIZATION.md) | фактическая реализация системной авторизации Identity: permissions, `RolePermissions`, `PermissionChecker`, claims, `SessionValidator`, `AuthorizationDecorator`, `PipelineError`, порядок конвейера и тесты |
 | [DATA-MODEL.md](docs/DATA-MODEL.md) | таблицы, ключи, индексы, ограничения, `SecurityStamp` и `ConcurrencyStamp`, транзакционные гарантии и миграции |
 | [CLASS-MAP.md](docs/CLASS-MAP.md) | карта типов по слоям и соответствие интерфейсов реализациям с lifetime |

@@ -40,6 +40,7 @@ using Anonymizer.Identity.Infrastructure.Setup;
 using Anonymizer.Identity.Infrastructure.Users;
 using Anonymizer.Infrastructure.Outbox;
 
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -53,6 +54,24 @@ namespace Anonymizer.Identity.Infrastructure.DependencyInjection;
 /// </summary>
 public static class IdentityServiceCollectionExtensions
 {
+    /// <summary>
+    /// Подключает проверку серверной сессии как основную схему аутентификации HTTP-запросов.
+    /// </summary>
+    /// <param name="services">Службы веб-приложения.</param>
+    /// <returns>Исходная коллекция служб.</returns>
+    /// <exception cref="ArgumentNullException">Коллекция служб не задана.</exception>
+    public static IServiceCollection AddIdentityAuthentication(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        // Схему подключает только веб-приложение. Фоновые службы используют модуль без неё.
+        services.AddAuthentication(SessionAuthenticationHandler.SchemeName)
+            .AddScheme<AuthenticationSchemeOptions, SessionAuthenticationHandler>(
+                SessionAuthenticationHandler.SchemeName, configureOptions: null);
+
+        return services;
+    }
+
     /// <summary>
     /// Добавляет инфраструктуру Identity: контекст PostgreSQL, <c>UserManager</c>, роли и сервисы модуля.
     /// </summary>
@@ -79,7 +98,7 @@ public static class IdentityServiceCollectionExtensions
                 connectionString,
                 npgsql => npgsql.MigrationsHistoryTable("__EFMigrationsHistory", "identity")));
 
-        // Подключаем Identity Core без cookie-аутентификации; HTTP-слой и cookie будут отдельным этапом.
+        // Службы учётных записей не зависят от схемы аутентификации веб-приложения.
         services.AddIdentityCore<User>(options =>
             {
                 // Политика создания паролей использует единые границы PasswordPolicy и не требует special-символов.

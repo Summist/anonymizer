@@ -470,15 +470,23 @@ dotnet run -c Release --project src/benchmarks/Anonymizer.Identity.Benchmarks/An
 Матрица описывает состав проверок, а не процент покрытия; утверждение о
 100% покрытии не делается.
 
+## Аутентификация HTTP-запроса
+
+[SessionAuthenticationHandlerTests](../../../tests/Anonymizer.Integration.Tests/Identity/SessionAuthenticationHandlerTests.cs)
+проверяют схему по умолчанию, отсутствие токена, пустую, повреждённую
+и повторную cookie, параметры удаления, отмену и недоступность хранилища.
+Оба маршрута `/health` проверяются с cookie и недоступным валидатором.
+
+[SessionAuthenticationTests](../../../tests/Anonymizer.Integration.Tests/Identity/SessionAuthenticationTests.cs)
+получают токен через `LoginCommand` и отправляют запросы в `Web.Api`.
+При смене роли меняются личность и разрешения на следующем запросе.
+После смены пароля прежняя cookie удаляется, публичный маршрут остаётся
+доступен. Тесты сверяют состав личности и отсутствие токена в журналах.
+
 ## Что не покрыто
 
-- Нет HTTP-эндпоинтов, `AuthenticationHandler`, cookie, CSRF и middleware,
-  поэтому нет интеграционных тестов HTTP-входа, выхода, `/me` и установки
-  cookie. `IdentityAuthenticationTests` проверяет адаптер `CurrentUser` с
-  синтетическим `DefaultHttpContext`, а не реальный HTTP-конвейер.
-- HTTP-маппинг `PipelineError` (`Unauthenticated → 401`, `Forbidden → 403`,
-  `ValidationFailed → 400`) не реализован и не тестируется; сквозные
-  HTTP-сценарии авторизации отсутствуют.
+- Выдача cookie при входе, выход и `/me` по HTTP, защита от CSRF.
+- Защищённые HTTP-сценарии с проверкой полномочий конкретного пользователя.
 - Производственного сценария смены системной роли (`ChangeRole`) нет: в
   `IdentityAuthorizationTests` роль меняется прямым SQL. Четыре
   зарезервированных permissions (`Users.Read`, `Users.Deactivate`,

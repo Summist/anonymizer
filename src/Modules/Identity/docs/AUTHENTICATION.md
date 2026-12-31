@@ -1,17 +1,12 @@
 # Аутентификация и серверные сессии Identity
 
-Документ описывает, как модуль создаёт и проверяет пароли, выпускает и
-проверяет непрозрачные серверные сессии, читает личность и роль текущего
-пользователя из доверенных claims и как в будущем с этим должен работать
-HTTP-слой. Фактическое состояние: пароли, выпуск сессии, проверка сессии с
-актуальной ролью и адаптер `CurrentUser` (`UserId?`, `SessionId?`, `Role?`,
-`IsAuthenticated`) реализованы в `Domain`, `Application` и `Infrastructure`;
-системная авторизация конвейера и `PermissionChecker` описаны в
-[AUTHORIZATION.md](AUTHORIZATION.md) и общей
-[docs/AUTHORIZATION.md](../../../../docs/AUTHORIZATION.md).
-HTTP-обработчик аутентификации, cookie, middleware и эндпоинты
-**не реализованы**. Все пароли, токены и идентификаторы ниже — синтетические
-плейсхолдеры.
+Identity выпускает непрозрачный токен при входе и проверяет его по
+актуальному состоянию серверной сессии. В HTTP-запросе [обработчик сессии](../Identity/Infrastructure/Authentication/SessionAuthenticationHandler.cs)
+устанавливает личность, а `CurrentUser` передаёт её прикладным сценариям.
+Системные разрешения описаны в [AUTHORIZATION.md](AUTHORIZATION.md).
+
+Чтение и удаление недействительной cookie реализованы. HTTP-вход, выдача
+cookie браузеру, выход по HTTP и защита от CSRF остаются в плане.
 
 ## Пароли
 
@@ -383,7 +378,7 @@ cookie и не вызывает `SaveChanges`. Поскольку чтение �
 
 ```mermaid
 sequenceDiagram
-    participant Caller as Будущий HTTP-обработчик или вызывающий код
+    participant Caller as SessionAuthenticationHandler или вызывающий код
     participant Validator as SessionValidator
     participant Tokens as ISessionTokenService
     participant DB as PostgreSQL
@@ -441,9 +436,8 @@ sequenceDiagram
   проверяет оба nullable GUID через `TryGetNonEmpty` и роль через
   `TryGetKnownRole`; пустой GUID и неизвестная роль не подтверждают личность;
 - не обращается к БД, не читает токены и cookie, не проверяет сессию, не
-  вызывает `SessionValidator`. Доверенную личность должен сформировать
-  только будущий обработчик аутентификации после успешной проверки
-  `ISessionValidator`; до этого и при повреждённых claims значения пусты.
+  вызывает `SessionValidator`. Личность формирует обработчик аутентификации
+  после успешного вызова `ISessionValidator`. Без неё значения пусты.
 
 `Role` и `IsAuthenticated` нужны для системной авторизации:
 `PermissionChecker` требует полный доверенный контекст и берёт разрешения
@@ -545,86 +539,57 @@ T-0013. Сервис проверяет текущий пароль и вычи�
 В дополнение к моделям на SQL тесты `ChangePasswordTests` проверяют оба
 порядка через реальные конвейеры входа и смены пароля.
 
-## Целевая интеграция с HTTP
+## Аутентификация HTTP-запроса
 
-> **Целевая архитектура, не реализовано.** В модуле нет
-> `SessionAuthenticationHandler`, cookie-аутентификации, middleware,
-> `UseAuthentication`/`UseAuthorization`, HTTP-входа, antiforgery/CSRF и
-> JWT/Bearer. Готовы только контракты и адаптеры: `ISessionValidator` /
-> `SessionValidator`, `ICurrentUser` / `CurrentUser`, `IdentityClaimTypes`,
-> а также `ISessionIssuer`, возвращающий сырой токен и срок для будущей
-> cookie. Системная авторизация конвейера (`AuthorizationDecorator`,
-> `PermissionChecker`, атрибуты сценариев) реализована отдельно; HTTP-
-> маппинг `PipelineError` в статусы — план.
+В [Web.Api](../../../Hosts/Anonymizer.Web.Api/Program.cs) вызов
+`AddIdentityAuthentication()` регистрирует схему `Session` по умолчанию.
+После ограничения частоты запросов `UseAuthentication()` вызывает
+[SessionAuthenticationHandler](../Identity/Infrastructure/Authentication/SessionAuthenticationHandler.cs).
 
-Целевая цепочка:
-
-```text
-Браузер (cookie) → будущий SessionAuthenticationHandler
-  → ISessionValidator.ValidateAsync(rawToken)
-      → ValidatedSession(UserId, SessionId, Role)
-  → ClaimsPrincipal: ClaimTypes.NameIdentifier = UserId, "session_id" = SessionId, ClaimTypes.Role = каноническое имя роли
-  → HttpContext.User = principal
-  → CurrentUser (IHttpContextAccessor) → ICurrentUser (UserId?, SessionId?, Role?, IsAuthenticated)
-  → PermissionChecker (IPermissionChecker: полный контекст + RolePermissions)
-  → AuthorizationDecorator проверяет политику сценария
-  → ValidationDecorator (если есть) → адаптер → бизнес-обработчик
-       (LoginCommandHandler / CreateUserCommandHandler / GetCurrentUserQueryHandler)
-```
-
-Предполагаемые элементы HTTP-слоя (план из ADR-0002, в коде отсутствуют):
-
-- cookie `__Host-anonymizer.session` с флагами `HttpOnly`, `Secure`,
-  `SameSite=Strict`, `Path=/`, без `Domain`; `Expires`/`MaxAge` совпадают с
-  `ExpiresAtUtc` сессии (абсолютный срок 12 часов, без скользящего
-  продления);
-- обработчик аутентификации на каждом запросе читает cookie, вызывает
-  `ISessionValidator` и при успехе формирует `ClaimsPrincipal` с claims
-  `IdentityClaimTypes.UserId`, `IdentityClaimTypes.SessionId` и
-  `IdentityClaimTypes.Role` (каноническое имя роли из `ValidatedSession`); при
-  отказе запрос остаётся анонимным, а недействительная cookie удаляется;
-- будущий HTTP-эндпоинт входа получает `LoginResult.Authenticated` с
-  `SessionToken` и `ExpiresAtUtc` и устанавливает cookie; сам
-  `LoginCommandHandler` cookie не трогает;
-- после успешного `Logout` или `LogoutAll` будущий обработчик удаляет cookie текущей сессии, если она отозвана.
-- CSRF-защита изменяющих запросов (Antiforgery) и rate limiting в модуле не
-  реализованы.
+1. Маршруты с явной пометкой ASP.NET Core `AllowAnonymous()` пропускают
+   проверку сессии. Так отмечены `/health/live` и `/health/ready`.
+   Атрибуты доступа команд и запросов действуют отдельно в конвейере.
+2. [SessionCookie](../Identity/Infrastructure/Authentication/SessionCookie.cs)
+   ищет точное имя `__Host-anonymizer.session` в типизированных заголовках.
+   При отсутствии cookie обработчик возвращает `NoResult` без вызова
+   валидатора. Пустое или повторное значение считается недействительным.
+3. `ISessionValidator.ValidateAsync` получает токен и `RequestAborted`.
+   По результату `ValidatedSession` обработчик создаёт одну личность
+   с тремя значениями из `IdentityClaimTypes`. Это идентификатор владельца,
+   идентификатор сессии и каноническое имя роли. Токен и профиль в личность
+   не входят. Срок сессии не продлевается.
+4. При отказе обработчик возвращает `Fail` и удаляет cookie с параметрами
+   `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`, без `Domain`.
+   Публичные маршруты остаются доступны. На защищённом сценарии решение
+   принимает `AuthorizationDecorator`. При отмене запроса или ошибке
+   хранилища исключение передаётся дальше, cookie сохраняется.
 
 ```mermaid
 sequenceDiagram
     actor Browser as Браузер
-    participant Handler as SessionAuthenticationHandler, не реализовано
-    participant Validator as ISessionValidator, реализовано
+    participant Web as Web.Api
+    participant Handler as SessionAuthenticationHandler
+    participant Validator as ISessionValidator
     participant DB as PostgreSQL
-    participant Principal as ClaimsPrincipal, не реализовано
-    participant Current as CurrentUser, реализовано
-    participant App as IPipeline Identity, реализовано
-    Browser->>Handler: HTTP-запрос с cookie сессии
-    Handler->>Handler: извлечь сырой токен из cookie
-    Handler->>Validator: ValidateAsync(rawToken, ct)
-    Validator->>DB: один запрос: сессия, активность владельца и роли (LEFT JOIN), AsNoTracking
-    alt сессия недействительна
-        DB-->>Validator: нет действующей сессии
-        Validator-->>Handler: OperationError identity.invalid_session
-        Handler-->>Browser: анонимный запрос, cookie удаляется
-    else сессия действует
-        DB-->>Validator: ровно одна строка с известной точной ролью и активным владельцем
-        Validator-->>Handler: ValidatedSession(UserId, SessionId, Role)
-        Handler->>Principal: claims NameIdentifier, session_id, ClaimTypes.Role
-        Handler->>Handler: HttpContext.User = principal
-        Handler->>App: вызов сценария через IPipeline&lt;TRequest, Result&lt;TResult, PipelineError&gt;&gt;
-        App->>Current: UserId, SessionId, Role, IsAuthenticated из HttpContext.User
-        Current-->>App: значения или null/false
-        App->>App: AuthorizationDecorator → PermissionChecker → ValidationDecorator → handler
-        App-->>Handler: Result&lt;TResult, PipelineError&gt; (бизнес-результат или ошибка конвейера)
-        Handler-->>Browser: HTTP-ответ без деталей внутренних причин
+    Browser->>Web: Запрос с токеном сессии
+    Web->>Handler: Проверить личность
+    Handler->>Validator: ValidateAsync(token, RequestAborted)
+    Validator->>DB: Прочитать состояние сессии, владельца и роль
+    alt Сессия действует
+        Validator-->>Handler: ValidatedSession
+        Handler-->>Web: Успех, ClaimsPrincipal
+        Web->>Web: Установить HttpContext.User
+    else Сессия недействительна
+        Validator-->>Handler: OperationError
+        Handler-->>Web: Отказ и удаление cookie
     end
+    Web->>Web: Выполнить маршрут с учётом правил доступа
+    Web-->>Browser: Ответ маршрута
 ```
 
-В этой диаграмме `ISessionValidator`, `CurrentUser`, `PermissionChecker`,
-`AuthorizationDecorator`, `ValidationDecorator` и `IPipeline`
-соответствуют реализованным компонентам; обработчик аутентификации, чтение
-cookie, заполнение `ClaimsPrincipal` в реальном запросе, HTTP-маппинг и
-HTTP-ответы — целевая архитектура, которой в коде нет. JWT, Bearer-токены и
-подписанные самостоятельные токены не используются: сессия — случайный
-непрозрачный токен, проверяемый по БД.
+### Выдача cookie в будущем
+
+Маршрут входа получит `SessionToken` и `ExpiresAtUtc` из
+`LoginResult.Authenticated`. Срок действия cookie должен совпадать с
+абсолютным сроком сессии в 12 часов. После выхода HTTP-слой должен удалить
+cookie отозванной сессии. Обработчики команд остаются независимыми от HTTP.

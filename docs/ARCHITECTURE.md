@@ -313,7 +313,8 @@ Identity владеет исходящей таблицей, миграциям�
 текущего профиля. Production-адаптеры портов входа, сессий, проверки пароля,
 `ICurrentUser` и `IPermissionChecker` находятся в `Infrastructure`.
 Слой `Presentation` обслуживает подтверждение почты и сброс пароля.
-Вход по HTTP, `SessionAuthenticationHandler`, cookie и CSRF пока в плане.
+[Проверка сессии из cookie](../src/Modules/Identity/docs/AUTHENTICATION.md#аутентификация-http-запроса)
+подключена. Вход по HTTP, выдача cookie и CSRF пока в плане.
 Подробности по слоям, сценариям, модели данных и классам — в
 документации модуля:
 [README](../src/Modules/Identity/README.md),
@@ -381,8 +382,8 @@ Identity владеет исходящей таблицей, миграциям�
     полном корректном контексте); без БД, setter-ов и кеша. Это единственное
     место модуля, где читается `ClaimsIdentity`; `SessionIssuer` использует
     `IHttpContextAccessor` только для IP-адреса и User-Agent;
-    будущий `SessionAuthenticationHandler` также относится к этому слою и
-    будет вызывать `ISessionValidator` и формировать claims, включая `Role`;
+    `SessionAuthenticationHandler` читает токен через `SessionCookie`,
+    вызывает `ISessionValidator` и формирует личность с актуальной ролью.
   - `Infrastructure/Authorization`: `PermissionChecker` (`internal`, scoped)
     — реализация `IPermissionChecker` поверх `ICurrentUser` и
     `RolePermissions`, без БД, `HttpContext`, `UserManager` и кеша;
@@ -579,7 +580,7 @@ Identity владеет исходящей таблицей, миграциям�
   `UserManager` при создании записи, а вход проверяет пароль через
   `IPasswordVerifier`. Схема БД и миграции не менялись; в `BuildingBlocks` и
   Identity добавлена описанная выше системная авторизация. Для входа по HTTP нужны
-  `SessionAuthenticationHandler`, cookie/CSRF, ограничение частоты запросов,
+  выдача cookie, защита от CSRF, ограничение частоты запросов,
   аудит и HTTP-маппинг `PipelineError` для входа. Защита
   последнего администратора пока отсутствует; проектная модель владельцев —
   только план в [AUTHORIZATION.md](AUTHORIZATION.md).
@@ -602,7 +603,10 @@ Identity владеет исходящей таблицей, миграциям�
 `Anonymizer.Web.Api` — минимальный запускаемый HTTP-хост и композиционный
 корень. Он поддерживает проверки состояния, регистрацию
 PostgreSQL-инфраструктуры и отдачу OpenAPI-документа в Development.
-Хост всегда подключает Identity и сериализатор событий. При `Notifications:Enabled=true`
+Хост всегда подключает Identity, проверку сессий и сериализатор событий.
+После ограничения частоты запросов `UseAuthentication` устанавливает личность
+текущего запроса. Для диагностики хоста сессия не проверяется.
+При `Notifications:Enabled=true`
 он добавляет Notifications, обработку Outbox и отправку почты.
 Если при этом задан `Notifications:PublicOrigin`, доступны [маршруты по почте](../src/Hosts/Anonymizer.Web.Api/README.md#одноразовые-ссылки)
 с ограничением частоты запросов. Anonymization, MVC-контроллеры,

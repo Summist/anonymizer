@@ -28,6 +28,7 @@ builder.Services.AddPostgresInfrastructure(connectionString);
 
 // Сессии и публикация событий доступны независимо от отправки писем.
 builder.Services.AddIdentityModule(connectionString);
+builder.Services.AddIdentityAuthentication();
 builder.Services.AddIntegrationEvents();
 builder.Services.AddIdentityPresentation();
 
@@ -88,6 +89,9 @@ if (app.Environment.IsDevelopment())
 
 // Ограничение частоты применяется только к маршрутам с назначенной политикой.
 app.UseRateLimiter();
+
+// Устанавливаем личность запроса до обращения к конвейерам модулей.
+app.UseAuthentication();
 
 app.MapHealthEndpoints();
 app.MapIdentityEndpoints(emailActionsEnabled);

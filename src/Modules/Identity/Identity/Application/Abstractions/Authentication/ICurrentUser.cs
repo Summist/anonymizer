@@ -8,8 +8,8 @@ namespace Anonymizer.Identity.Application.Abstractions.Authentication;
 /// </summary>
 /// <remarks>
 /// Application не знает об HTTP, <c>HttpContext</c> и <c>ClaimsPrincipal</c>: порт только отдаёт<br/>
-/// доверенные значения, сформированные внешним слоем. В будущем HTTP-обработчик проверит сессию<br/>
-/// через <see cref="ISessionValidator"/> и сформирует аутентифицированную личность; до этого и при<br/>
+/// доверенные значения, сформированные внешним слоем. HTTP-обработчик проверяет сессию<br/>
+/// через <see cref="ISessionValidator"/> и формирует аутентифицированную личность. До этого и при<br/>
 /// отсутствии или повреждении claims идентификаторы и роль равны <see langword="null"/>, а<br/>
 /// <see cref="IsAuthenticated"/> — <see langword="false"/>. Роль отражает актуальную системную роль<br/>
 /// из проверяемой сессии и используется для проверки системных разрешений; в критичных сценариях<br/>

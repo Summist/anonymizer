@@ -110,19 +110,14 @@ flowchart BT
 - **Ожидаемые отказы — значения, а не исключения.** Исключения остаются для
   технических сбоев, отмены и ошибок контракта.
 
-### Будущий HTTP-слой
+### Аутентификация HTTP-запроса
 
-Целевая цепочка: HTTP-обработчик аутентификации (например, будущий
-`SessionAuthenticationHandler`) читает cookie, вызывает `ISessionValidator`,
-формирует `ClaimsPrincipal` с доверенными claims `UserId`, `session_id`,
-`Role` (`IdentityClaimTypes`) и помещает его в
-`HttpContext.User`; `CurrentUser` читает этот principal и отдаёт
-идентификаторы и роль через `ICurrentUser`; `PermissionChecker` и
-`AuthorizationDecorator` выполняют системную авторизацию, а обработчики и
-запросы `Application` работают только с `ICurrentUser` и общими
-контрактами. Ни `AuthenticationHandler`, ни cookie, ни
-middleware аутентификации, ни эндпоинты входа, ни JWT/Bearer в текущем коде не реализованы.
-Подробности — в [AUTHENTICATION.md](AUTHENTICATION.md#целевая-интеграция-с-http).
+`SessionAuthenticationHandler` проверяет cookie через `ISessionValidator`
+и формирует `ClaimsPrincipal` с идентификаторами пользователя и сессии
+и текущей системной ролью. ASP.NET Core устанавливает `HttpContext.User`.
+Адаптер `CurrentUser` передаёт эти данные через `ICurrentUser`.
+За доступ к сценарию отвечают `PermissionChecker` и `AuthorizationDecorator`.
+Подробности — в [описании аутентификации](AUTHENTICATION.md#аутентификация-http-запроса).
 
 ### Общая схема модуля
 
@@ -130,7 +125,6 @@ middleware аутентификации, ни эндпоинты входа, н�
 flowchart TB
     subgraph Presentation["Identity.Presentation"]
         HTTP["Четыре команды почтовых форм"]
-        AUTHH["SessionAuthenticationHandler<br/>будущий этап"]
     end
     subgraph Application["Application"]
         PIPE["IPipeline: Setup, Register,<br/>CreateUser, Login, GetCurrentUser,<br/>ChangePassword, EmailActions, управление сессиями<br/>+ AuthorizationDecorator / ValidationDecorator"]
@@ -144,7 +138,8 @@ flowchart TB
         RULES["EmailRules, UsernameRules,<br/>PersonNameRules, PasswordPolicy,<br/>UserRoleExtensions"]
     end
     subgraph Infrastructure["Infrastructure — реализовано"]
-        DI["AddIdentityModule"]
+        DI["AddIdentityModule, AddIdentityAuthentication"]
+        AUTHH["SessionAuthenticationHandler, SessionCookie"]
         REG["InitialSetupService,<br/>UserRegistrationService,<br/>UserAccountWriter"]
         SESS["SessionIssuer, SessionValidator,<br/>SessionTokenService, SessionReader,<br/>SessionRevocationService, SessionAccessGuard"]
         CHANGE["ChangePasswordService"]
@@ -156,7 +151,9 @@ flowchart TB
     end
     DB[("PostgreSQL, схема identity")]
     HTTP --> PIPE
-    AUTHH -.-> SESS
+    AUTHH --> SESS
+    AUTHH -->|"Личность запроса"| ADAPTER
+    DI -.->|"регистрирует"| AUTHH
     PIPE --> PORTS
     PORTS -.->|"реализуют"| REG
     PORTS -.->|"реализуют"| SESS
@@ -193,8 +190,8 @@ flowchart TB
     DI -.->|"регистрирует"| CHECKER
 ```
 
-В `Presentation` реализованы команды почтовых форм. Обработчик аутентификации
-по серверной сессии остаётся в плане.
+Почтовые команды доступны анонимно. Проверка сессии подключена независимо
+от доставки. Выдача cookie при входе по HTTP остаётся в плане.
 
 ## Почтовые формы
 
