@@ -5,6 +5,9 @@
 | [EmailActionInboxHandler](../Notifications/Infrastructure/Inbox/EmailActionInboxHandler.cs) | Запись задания со ссылкой вместе с квитанцией. |
 | [EmailActionRenderer](../Notifications/Application/Features/EmailDelivery/EmailActionRenderer.cs) | Получение действующей ссылки, выбор шаблона и подготовка к передаче. |
 | [EmailDeliveryWorker](../Notifications/Infrastructure/Workers/EmailDeliveryWorker.cs) | Запускает [общий цикл](../../../Infrastructure/Anonymizer.Infrastructure/Queues/QueuePolling.cs) с обработчиком одного письма. |
+| [EmailCleanupOptions](../Notifications/Infrastructure/Workers/EmailCleanupOptions.cs) | Сроки хранения, интервал и размер пачки. Проверяет настройки при включении очистки. |
+| [EmailCleanupWorker](../Notifications/Infrastructure/Workers/EmailCleanupWorker.cs) | Периодическое удаление завершённых писем с отдельным лимитом на каждый статус. |
+| [EmailMessageCleanup](../Notifications/Infrastructure/Persistence/EmailMessageCleanup.cs) | Удаление одной пачки по статусу и времени завершения. |
 | [EmailDeliveryMetrics](../Notifications/Infrastructure/Workers/EmailDeliveryMetrics.cs) | Измерения сохранённых попыток, публикация снимка и журнал отказов. |
 | [EmailQueueSnapshot](../Notifications/Application/Abstractions/Persistence/IEmailDeliveryStore.cs) | Число незавершённых, готовых и арендованных писем и время создания старейшего. |
 | [EmailDeliveryProcessor](../Notifications/Application/Features/EmailDelivery/EmailDeliveryProcessor.cs) | Одна попытка отправки, ограничение времени и переход состояния. |

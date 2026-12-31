@@ -13,19 +13,21 @@ using Anonymizer.Notifications.Domain.Emails;
 using Anonymizer.Notifications.Infrastructure.DependencyInjection;
 using Anonymizer.Notifications.Infrastructure.Emails.Smtp;
 using Anonymizer.Notifications.Infrastructure.Persistence;
+using Anonymizer.Notifications.Infrastructure.Workers;
 
 using DotNet.Testcontainers.Containers;
 
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 using Xunit;
 
 namespace Anonymizer.Integration.Tests.Notifications;
 
 /// <summary>
-/// Проверяет обе фоновые службы в настоящей конфигурации веб-хоста.
+/// Проверяет фоновые службы в настоящей конфигурации веб-хоста.
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("Identity Outbox Worker")]
@@ -63,6 +65,33 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
     }
 
     /// <summary>
+    /// Хост передаёт сроки хранения в службу только при явном включении очистки.
+    /// </summary>
+    /// <returns>Задача проверки настроек хоста.</returns>
+    [Fact]
+    public async Task Host_CleanupEnabled_RegistersConfiguredWorker()
+    {
+        // До запуска служб применяем миграции в изолированной базе.
+        var services = new ServiceCollection();
+        services.AddNotificationsModule(ConnectionString);
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        await using AsyncServiceScope scope = provider.CreateAsyncScope();
+        NotificationsDbContext dbContext = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+        await dbContext.Database.MigrateAsync(TestToken);
+
+        await using var factory = new WebApiTestFactory(ConnectionString, "Development");
+        await using WebApplicationFactory<Program> delivery = CreateHost(factory);
+        await using WebApplicationFactory<Program> host = delivery.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Notifications:Cleanup:Enabled", "true");
+            builder.UseSetting("Notifications:Cleanup:SentRetentionDays", "14");
+        });
+
+        Assert.Single(host.Services.GetServices<IHostedService>().OfType<EmailCleanupWorker>());
+        Assert.Equal(14, host.Services.GetRequiredService<EmailCleanupOptions>().SentRetentionDays);
+    }
+
+    /// <summary>
     /// Фоновые службы доставляют одно событие из исходящей очереди до почтового сервера.
     /// </summary>
     /// <returns>Задача проверки принятого письма и обеих очередей.</returns>
@@ -91,6 +120,7 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
         await using var factory = new WebApiTestFactory(ConnectionString, "Development");
         await using WebApplicationFactory<Program> host = CreateHost(factory);
         Assert.NotNull(host.Services.GetService<IEmailSender>());
+        Assert.Empty(host.Services.GetServices<IHostedService>().OfType<EmailCleanupWorker>());
 
         // Ждём фактическую фиксацию результата, а не произвольное время запуска службы.
         while (!await db.EmailMessages.AnyAsync(item => item.Status == EmailMessageStatus.Sent, TestToken))

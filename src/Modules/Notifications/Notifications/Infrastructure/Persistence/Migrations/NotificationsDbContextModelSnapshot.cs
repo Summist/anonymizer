@@ -16,7 +16,7 @@ partial class NotificationsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229230235_AddEmailActions";
+    public override string LastMigrationId => "20261231120120_AddEmailCleanupIndex";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -117,6 +117,10 @@ partial class NotificationsDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("NextAttemptAtUtc", "Id")
                     .HasDatabaseName("ix_email_messages_pending")
                     .HasFilter("status = 'Pending'");
+
+                b.HasIndex("Status", "CompletedAtUtc", "Id")
+                    .HasDatabaseName("ix_email_messages_completed")
+                    .HasFilter("status IN ('Sent', 'Failed')");
 
                 b.ToTable("email_messages", "notifications", t =>
                     {

@@ -40,6 +40,32 @@ public static class NotificationsServiceCollectionExtensions
     }
 
     /// <summary>
+    /// Регистрирует очистку завершённых писем только при явном разрешении удаления.
+    /// </summary>
+    /// <param name="services">Службы хоста.</param>
+    /// <param name="options">Настройки хранения писем.</param>
+    /// <returns>Исходная коллекция служб.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">Недопустимые параметры очистки.</exception>
+    public static IServiceCollection AddEmailCleanupWorker(this IServiceCollection services, EmailCleanupOptions options)
+    {
+        // Запуск отправки сам по себе не даёт разрешения удалять письма.
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(options);
+
+        if (!options.Enabled)
+        {
+            return services;
+        }
+
+        options.Validate();
+        services.AddSingleton(options);
+        services.AddSingleton<EmailMessageCleanup>();
+        services.AddHostedService<EmailCleanupWorker>();
+
+        return services;
+    }
+
+    /// <summary>
     /// Подключает отложенное формирование писем с одноразовыми ссылками.
     /// </summary>
     /// <param name="services">Службы приложения.</param>

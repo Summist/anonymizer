@@ -49,5 +49,10 @@ internal sealed class EmailMessageConfiguration : IEntityTypeConfiguration<Email
         builder.HasIndex(mail => new { mail.NextAttemptAtUtc, mail.Id })
             .HasDatabaseName("ix_email_messages_pending")
             .HasFilter("status = 'Pending'");
+
+        // Очистка выбирает самые старые письма отдельно для каждого конечного состояния.
+        builder.HasIndex(mail => new { mail.Status, mail.CompletedAtUtc, mail.Id })
+            .HasDatabaseName("ix_email_messages_completed")
+            .HasFilter("status IN ('Sent', 'Failed')");
     }
 }

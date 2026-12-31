@@ -4,6 +4,7 @@ using Anonymizer.Infrastructure.Outbox;
 using Anonymizer.Infrastructure.Postgres.DependencyInjection;
 using Anonymizer.Notifications.Infrastructure.DependencyInjection;
 using Anonymizer.Notifications.Infrastructure.Emails.Smtp;
+using Anonymizer.Notifications.Infrastructure.Workers;
 using Anonymizer.Web.Api.Endpoints.Account;
 using Anonymizer.Web.Api.Endpoints.Health;
 
@@ -47,6 +48,13 @@ if (notificationsEnabled)
         retryBaseDelay: TimeSpan.FromSeconds(10), retryMaxDelay: TimeSpan.FromMinutes(5),
         processingTimeout: TimeSpan.FromSeconds(30)));
     builder.Services.AddEmailDeliveryWorker(smtp, builder.Environment.IsDevelopment());
+
+    // Удаление завершённых писем требует отдельного включения.
+    EmailCleanupOptions cleanup = builder.Configuration
+        .GetSection("Notifications:Cleanup")
+        .Get<EmailCleanupOptions>() ?? new EmailCleanupOptions();
+
+    builder.Services.AddEmailCleanupWorker(cleanup);
 }
 
 // OpenAPI-документ формируется только в Development; в остальных окружениях сервисы не добавляются.
