@@ -1,7 +1,17 @@
 # Статус
 
-**Обновлено:** 2026-12-31
-**Ветка:** `feat/T-0017-notifications` от `main`.
+**Обновлено:** 2027-01-01
+**Ветка:** `feat/T-0018-identity-http-api` от `main`.
+
+**T-0018. Общие HTTP-ответы для ошибок конвейера.**
+В [Anonymizer.BuildingBlocks.AspNetCore](../src/BuildingBlocks/README.md#ошибки-конвейера-в-http)
+добавлен метод `PipelineError.ToProblem()`. Он возвращает `ProblemDetails`
+для ошибок валидации, отсутствия аутентификации и отказа в доступе.
+Маршруты Web.Api не менялись. Подключение расширения к Identity, обработка
+бизнес-ошибок и аутентификация по серверной сессии остаются следующими шагами.
+
+Команда `pwsh ./scripts/check.ps1 -Quick` прошла без ошибок и предупреждений.
+Пройдены все 1 313 быстрых тестов, включая три [проверки HTTP-ответов](../src/tests/Anonymizer.BuildingBlocks.Tests/AspNetCore/Errors/PipelineErrorExtensionsTests.cs).
 
 **T-0017. Уведомления, подтверждение почты и сброс пароля.**
 В [Notifications](../src/Modules/Notifications/README.md) реализованы создание
@@ -193,7 +203,7 @@ UTC (`Z` или `+00:00`). Интервал опроса и таймаут до�
 отметка фиксируется вместе с первым администратором.
 [Настройка секрета](../src/Modules/Identity/README.md#одноразовый-секрет-первичной-настройки).
 
-В [решении из 15 проектов](../README.md#архитектура) есть отдельная проверка
+В [решении из 16 проектов](../README.md#архитектура) есть отдельная проверка
 `Anonymizer.Notifications.E2E`. Хост предоставляет проверки доступности.
 При включённой доставке и заданном `Notifications:PublicOrigin` доступны
 [страницы подтверждения почты и сброса пароля](../src/Hosts/Anonymizer.Web.Api/README.md#одноразовые-ссылки).
@@ -681,11 +691,9 @@ T-0010 сохранил оконный путь: строки длиннее 250
   - `SessionAuthenticationHandler`, который вызывает `ISessionValidator`,
     формирует `ClaimsPrincipal` с claims `UserId`, `session_id`, `Role` и
     ставит cookie сессии;
-  - эндпоинты регистрации, входа, выхода, `/me` и CSRF; маппинг
-    `Result<TResult, PipelineError>` (`Unauthenticated → 401`,
-    `Forbidden → 403`, `ValidationFailed → 400`), бизнес-отказов и
-    конфликтов (`409` при соответствующем контракте) в `ProblemDetails` без
-    PII; аудит отказов;
+  - эндпоинты регистрации, входа, выхода, `/me` и CSRF, подключение
+    `ToProblem()`, обработка бизнес-отказов, конфликтов и аудит отказов
+    без персональных данных;
   - подключение `MapIdentityEndpoints` и регистрация Identity независимо от флага доставки.
 - Добавить внутренние уведомления в WebUI.
 - HTTP-эндпоинты для управления сессиями; очистка
@@ -759,8 +767,7 @@ T-0010 сохранил оконный путь: строки длиннее 250
    `SessionAuthenticationHandler` (по `ISessionValidator`, `ValidatedSession`
    и claims `IdentityClaimTypes` с `Role`), cookie с
    `HttpOnly`/`Secure`/`SameSite`, CSRF, Presentation и подключение
-   Identity для HTTP в `Web.Api`, маппинг `PipelineError`
-   (`Unauthenticated → 401`, `Forbidden → 403`, `ValidationFailed → 400`) и
+   Identity для HTTP в `Web.Api`, применение `ToProblem()` и преобразование
    бизнес-отказов/конфликтов в `ProblemDetails` без PII. До публикации
    самостоятельной регистрации по HTTP добавить rate limiting, подтверждение
    email и аудит.

@@ -16,5 +16,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\BuildingBlocks\Anonymizer.BuildingBlocks\Anonymizer.BuildingBlocks.csproj" />
+    <ProjectReference Include="..\..\BuildingBlocks\Anonymizer.BuildingBlocks.AspNetCore\Anonymizer.BuildingBlocks.AspNetCore.csproj" />
   </ItemGroup>
 </Project>

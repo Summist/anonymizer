@@ -172,7 +172,13 @@ dotnet run --project src/benchmarks/Anonymizer.Anonymization.Benchmarks -c Relea
 ## Тесты Pipeline, авторизации и BuildingBlocks
 
 `Anonymizer.BuildingBlocks.Tests` не ссылается на Identity и не требует
-PostgreSQL. После T-0006 в нём проверяются:
+PostgreSQL. В T-0018 добавлены [проверки HTTP-ответов](../src/tests/Anonymizer.BuildingBlocks.Tests/AspNetCore/Errors/PipelineErrorExtensionsTests.cs).
+Тесты выполняют `IResult` в `DefaultHttpContext` и читают JSON из потока
+ответа. Проверяются статусы 400, 401 и 403, тип содержимого, коды и заголовки
+ошибок, группировка сообщений по полям и отсутствие подробностей отказа
+в доступе. Сетевой сервер для этого не нужен.
+
+В основном проекте проверяются:
 
 - `CQRS`: контракты `ICommand`/`IQuery`/handler-ов не менялись; два адаптера
   (`CommandHandlerAdapter`, `QueryHandlerAdapter`) помещают бизнес-результат

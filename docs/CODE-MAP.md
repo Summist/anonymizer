@@ -26,6 +26,8 @@ src/
 ├── Anonymizer.slnx
 ├── BuildingBlocks/
 │   ├── README.md
+│   ├── Anonymizer.BuildingBlocks.AspNetCore/
+│   │   └── Errors/                       PipelineErrorExtensions
 │   └── Anonymizer.BuildingBlocks/
 │       ├── Authorization/                IPermissionChecker, AllowAnonymousAttribute,
 │       │                                 RequireAuthenticationAttribute,
@@ -142,7 +144,7 @@ src/
     ├── Anonymizer.BuildingBlocks.Tests/  Authorization/ (атрибуты, политика, resolver),
     │                                     Pipeline/ (адаптеры, ValidationDecorator,
     │                                     AuthorizationDecorator), DependencyInjection/,
-    │                                     Results/ (PipelineErrorTests)
+    │                                     Results/ (PipelineErrorTests), AspNetCore/Errors/ (PipelineErrorExtensionsTests)
     ├── Anonymizer.Identity.Tests/        Domain/ (включая PersonNameRulesTests),
     │                                     Application/{Abstractions/Authentication,
     │                                     Authorization, Fakes, Features, Sessions,

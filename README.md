@@ -170,7 +170,7 @@ flowchart LR
 ## Архитектура
 
 Проект строится как модульный монолит. В [решении](src/Anonymizer.slnx)
-сейчас 15 проектов. Стрелки показывают ссылки между проектами.
+сейчас 16 проектов. Стрелки показывают ссылки между проектами.
 
 ```mermaid
 flowchart LR
@@ -190,6 +190,8 @@ flowchart LR
     Integration --> Notifications
     IdentityBench["Identity.Benchmarks"] --> Identity
     BlockTests["BuildingBlocks.Tests"] --> Blocks
+    BlockTests --> HttpBlocks["BuildingBlocks.AspNetCore"]
+    HttpBlocks --> Blocks
     Integration --> Identity
     Integration --> IdentityContracts["Identity.Contracts"]
     Identity --> IdentityContracts

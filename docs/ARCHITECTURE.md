@@ -75,7 +75,7 @@ flowchart LR
 | Бенчмарки | `Anonymizer.Anonymization.Benchmarks` | 1 |
 
 Целевой набор — 25 проектов (15 production, 9 тестовых и 1 бенчмарк).
-Фактически в решении 15 проектов. Семь основных библиотек и хостов,
+Фактически в решении 16 проектов. Восемь основных библиотек и хостов,
 пять проектов с тестами xUnit, [консольная проверка почты в Docker](../src/Modules/Notifications/docs/TESTING.md#сквозная-проверка-в-docker)
 и два стенда замеров показаны на
 [схеме](../README.md#архитектура). Отдельный стенд
@@ -241,6 +241,11 @@ IL-анализатор не реализован. Стендовые профи
 [ADR-0004](decisions/ADR-0004-cqrs-validation-pipeline.md),
 [ADR-0005](decisions/ADR-0005-authorization-and-permissions.md),
 [AUTHORIZATION.md](AUTHORIZATION.md) и `src/BuildingBlocks/README.md`.
+
+Проект [Anonymizer.BuildingBlocks.AspNetCore](../src/BuildingBlocks/README.md#ошибки-конвейера-в-http)
+зависит от `Anonymizer.BuildingBlocks` и общей платформы `Microsoft.AspNetCore.App`.
+Он преобразует ошибки общего конвейера в HTTP-ответы. Базовые контракты
+остаются независимыми от ASP.NET Core.
 
 Общего UnitOfWork в `BuildingBlocks` нет. Транзакциями и сохранением управляют
 средства доступа к данным в инфраструктуре конкретного модуля. Для основного
