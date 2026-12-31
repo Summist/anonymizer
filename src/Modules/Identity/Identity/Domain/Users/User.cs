@@ -153,6 +153,16 @@ public sealed class User : IdentityUser<Guid>
     }
 
     /// <summary>
+    /// Отмечает текущий адрес подтверждённым после проверки ссылки.
+    /// </summary>
+    internal void ConfirmEmail()
+    {
+        // Сохраняем действующие сессии, но исключаем перезапись устаревшей копией.
+        EmailConfirmed = true;
+        ConcurrencyStamp = Guid.NewGuid().ToString();
+    }
+
+    /// <summary>
     /// Устанавливает подготовленный хеш и обновляет версии учётных данных и записи.
     /// </summary>
     /// <param name="passwordHash">Непустой хеш нового пароля.</param>

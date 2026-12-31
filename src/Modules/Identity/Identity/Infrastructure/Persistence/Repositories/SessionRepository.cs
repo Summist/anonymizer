@@ -19,17 +19,17 @@ internal sealed class SessionRepository : ISessionRepository
     /// <summary>
     /// Контекст EF Core для чтения и добавления серверных сессий.
     /// </summary>
-    private readonly IdentityDbContext _context;
+    private readonly IdentityDbContext _dbContext;
 
     /// <summary>
     /// Создаёт репозиторий сессий.
     /// </summary>
-    /// <param name="context">Общий для сценария контекст модуля.</param>
-    public SessionRepository(IdentityDbContext context)
+    /// <param name="dbContext">Общий для сценария контекст модуля.</param>
+    public SessionRepository(IdentityDbContext dbContext)
     {
         // Сохранение выполняет модульная единица работы в том же контексте.
-        ArgumentNullException.ThrowIfNull(context);
-        _context = context;
+        ArgumentNullException.ThrowIfNull(dbContext);
+        _dbContext = dbContext;
     }
 
     /// <inheritdoc />
@@ -40,7 +40,7 @@ internal sealed class SessionRepository : ISessionRepository
         cancellationToken.ThrowIfCancellationRequested();
 
         // Идентификатор уже создан доменом, для подготовки вставки обращение к базе не требуется.
-        _context.Sessions.Add(session);
+        _dbContext.Sessions.Add(session);
         return Task.CompletedTask;
     }
 
@@ -48,6 +48,6 @@ internal sealed class SessionRepository : ISessionRepository
     public Task<Session?> FindByIdAsync(Guid sessionId, CancellationToken cancellationToken)
     {
         // Намеренно не используем AsNoTracking: вызывающий может изменить сессию доменным методом.
-        return _context.Sessions.SingleOrDefaultAsync(item => item.Id == sessionId, cancellationToken);
+        return _dbContext.Sessions.SingleOrDefaultAsync(item => item.Id == sessionId, cancellationToken);
     }
 }

@@ -7,6 +7,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\Infrastructure\Anonymizer.Infrastructure\Anonymizer.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\Identity\Identity\Anonymizer.Identity.csproj" />
+    <ProjectReference Include="..\..\Modules\Notifications\Notifications\Anonymizer.Notifications.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Anonymizer.Integration.Tests" />

@@ -18,8 +18,19 @@ namespace Anonymizer.BuildingBlocks.Pipeline.Decorators;
 public sealed class AuthorizationDecorator<TRequest, TResult>
     : IPipeline<TRequest, Result<TResult, PipelineError>>
 {
+    /// <summary>
+    /// Следующий этап конвейера, вызываемый только при успешной проверке доступа.
+    /// </summary>
     private readonly IPipeline<TRequest, Result<TResult, PipelineError>> _next;
+
+    /// <summary>
+    /// Сервис проверки личности и системных разрешений; для анонимной политики не требуется.
+    /// </summary>
     private readonly IPermissionChecker? _permissionChecker;
+
+    /// <summary>
+    /// Неизменяемые требования к авторизации текущего типа запроса.
+    /// </summary>
     private readonly AuthorizationPolicy _policy;
 
     /// <summary>

@@ -21,6 +21,7 @@ namespace Anonymizer.Integration.Tests.Identity;
 /// Проверяет доставку исходящих событий Identity, блокировки, повторы и восстановление на PostgreSQL.
 /// </summary>
 [Trait("Category", "Integration")]
+[Collection("Identity Outbox Worker")]
 public sealed class IdentityOutboxProcessorTests : IdentityDatabaseTestBase
 {
     /// <summary>
@@ -295,11 +296,11 @@ public sealed class IdentityOutboxProcessorTests : IdentityDatabaseTestBase
     {
         var integrationEvent = new TestEvent(Guid.CreateVersion7(), _now);
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         SerializedIntegrationEvent serialized = scope.ServiceProvider.GetRequiredService<IIntegrationEventSerializer>().Serialize(integrationEvent);
         var id = Guid.CreateVersion7();
-        context.OutboxMessages.Add(OutboxMessage.Create(id, serialized.EventType, serialized.Payload, _now));
-        await context.SaveChangesAsync(TestToken);
+        dbContext.OutboxMessages.Add(OutboxMessage.Create(id, serialized.EventType, serialized.Payload, _now));
+        await dbContext.SaveChangesAsync(TestToken);
 
         Assert.True(await ProcessNextAsync(TestToken));
         OutboxMessage message = await ReadAsync(id);
@@ -565,8 +566,8 @@ public sealed class IdentityOutboxProcessorTests : IdentityDatabaseTestBase
     private async Task<OutboxMessage> ReadAsync(Guid id)
     {
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        return await context.OutboxMessages.AsNoTracking().SingleAsync(message => message.Id == id, TestToken);
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        return await dbContext.OutboxMessages.AsNoTracking().SingleAsync(message => message.Id == id, TestToken);
     }
 
     /// <summary>

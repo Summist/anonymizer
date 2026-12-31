@@ -63,6 +63,12 @@ public sealed class IdentityRegistrationTests : IdentityRegistrationTestBase
 
         await AssertCreatedAsync(created, UserRole.User, Email, Username);
         await AssertStateAsync(2, 2);
+
+        // Базовая регистрация без почтовых сценариев не оставляет недоставляемые ссылки.
+        await using AsyncServiceScope scope = CreateScope();
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.False(await dbContext.UserTokens.AnyAsync(TestToken));
+        Assert.False(await dbContext.OutboxMessages.AnyAsync(TestToken));
     }
 
     /// <summary>
@@ -166,10 +172,10 @@ public sealed class IdentityRegistrationTests : IdentityRegistrationTestBase
         UserDto first = await SetupAsync();
         await using (AsyncServiceScope scope = CreateScope())
         {
-            IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            User administrator = await context.Users.SingleAsync(user => user.Id == first.Id);
+            IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            User administrator = await dbContext.Users.SingleAsync(user => user.Id == first.Id);
             administrator.Deactivate();
-            await context.SaveChangesAsync();
+            await dbContext.SaveChangesAsync();
         }
 
         // Claims ещё утверждают Admin, но деактивация уже зафиксирована в БД и проверяется транзакционно.
@@ -245,10 +251,10 @@ public sealed class IdentityRegistrationTests : IdentityRegistrationTestBase
         UserDto first = await SetupAsync();
         await using (AsyncServiceScope scope = CreateScope())
         {
-            IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            Role role = await context.Roles.SingleAsync(item => item.Name == nameof(UserRole.User));
-            context.Roles.Remove(role);
-            await context.SaveChangesAsync();
+            IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            Role role = await dbContext.Roles.SingleAsync(item => item.Name == nameof(UserRole.User));
+            dbContext.Roles.Remove(role);
+            await dbContext.SaveChangesAsync();
         }
 
         RegisterResult registration = await RegisterAsync();

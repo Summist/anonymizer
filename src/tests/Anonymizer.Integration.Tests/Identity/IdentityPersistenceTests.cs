@@ -70,7 +70,7 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
         UserDto owner = await SetupAsync();
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IServiceProvider services = scope.ServiceProvider;
-        IdentityDbContext context = services.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = services.GetRequiredService<IdentityDbContext>();
         ISessionRepository sessions = services.GetRequiredService<ISessionRepository>();
         ISessionTokenService tokens = services.GetRequiredService<ISessionTokenService>();
         IIdentityUnitOfWork unitOfWork = services.GetRequiredService<IIdentityUnitOfWork>();
@@ -84,22 +84,22 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
 
         // После AddAsync сущность отслеживается как добавленная, но независимый контекст её не видит.
         await sessions.AddAsync(session, TestToken);
-        EntityEntry<Session> entry = Assert.Single(context.ChangeTracker.Entries<Session>());
+        EntityEntry<Session> entry = Assert.Single(dbContext.ChangeTracker.Entries<Session>());
         Assert.Same(session, entry.Entity);
         Assert.Equal(EntityState.Added, entry.State);
         await using (AsyncServiceScope observerScope = Services.CreateAsyncScope())
         {
-            IdentityDbContext observerContext = observerScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            Assert.Equal(0, await observerContext.Sessions.AsNoTracking().CountAsync(TestToken));
+            IdentityDbContext observerDbContext = observerScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            Assert.Equal(0, await observerDbContext.Sessions.AsNoTracking().CountAsync(TestToken));
         }
 
         // Единица работы фиксирует подготовленную сессию, сохраняя в БД только хеш токена и точные моменты.
         await unitOfWork.SaveChangesAsync(TestToken);
-        Assert.Equal(EntityState.Unchanged, Assert.Single(context.ChangeTracker.Entries<Session>()).State);
+        Assert.Equal(EntityState.Unchanged, Assert.Single(dbContext.ChangeTracker.Entries<Session>()).State);
         await using (AsyncServiceScope verificationScope = Services.CreateAsyncScope())
         {
-            IdentityDbContext verificationContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            Session stored = await verificationContext.Sessions.AsNoTracking().SingleAsync(TestToken);
+            IdentityDbContext verificationDbContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            Session stored = await verificationDbContext.Sessions.AsNoTracking().SingleAsync(TestToken);
             Assert.Equal(session.Id, stored.Id);
             Assert.Equal(owner.Id, stored.UserId);
             Assert.Equal(tokens.Hash(rawToken), stored.TokenHash);
@@ -123,22 +123,22 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
         LoginResult.Authenticated secondLogin = await LoginAsync();
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IServiceProvider services = scope.ServiceProvider;
-        IdentityDbContext context = services.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = services.GetRequiredService<IdentityDbContext>();
         ISessionRepository sessions = services.GetRequiredService<ISessionRepository>();
         ISessionTokenService tokens = services.GetRequiredService<ISessionTokenService>();
         IIdentityUnitOfWork unitOfWork = services.GetRequiredService<IIdentityUnitOfWork>();
         string firstHash = tokens.Hash(firstLogin.SessionToken);
         string secondHash = tokens.Hash(secondLogin.SessionToken);
-        List<Session> loaded = await context.Sessions.AsNoTracking().ToListAsync(TestToken);
+        List<Session> loaded = await dbContext.Sessions.AsNoTracking().ToListAsync(TestToken);
         Assert.Equal(2, loaded.Count);
         Session firstStored = Assert.Single(loaded, session => session.TokenHash == firstHash);
         Session secondStored = Assert.Single(loaded, session => session.TokenHash == secondHash);
         Assert.NotEqual(firstStored.Id, secondStored.Id);
-        Assert.Empty(context.ChangeTracker.Entries<Session>());
+        Assert.Empty(dbContext.ChangeTracker.Entries<Session>());
 
         // FindByIdAsync возвращает именно отслеживаемую сущность в состоянии Unchanged.
         Session tracked = Assert.IsType<Session>(await sessions.FindByIdAsync(firstStored.Id, TestToken));
-        EntityEntry<Session> entry = Assert.Single(context.ChangeTracker.Entries<Session>());
+        EntityEntry<Session> entry = Assert.Single(dbContext.ChangeTracker.Entries<Session>());
         Assert.Same(tracked, entry.Entity);
         Assert.Equal(EntityState.Unchanged, entry.State);
 
@@ -150,10 +150,10 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
         Assert.Equal(firstRevocation, tracked.RevokedAtUtc);
         await using (AsyncServiceScope observerScope = Services.CreateAsyncScope())
         {
-            IdentityDbContext observerContext = observerScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            Session beforeSave = await observerContext.Sessions.AsNoTracking()
+            IdentityDbContext observerDbContext = observerScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            Session beforeSave = await observerDbContext.Sessions.AsNoTracking()
                 .SingleAsync(session => session.Id == firstStored.Id, TestToken);
-            Session otherBeforeSave = await observerContext.Sessions.AsNoTracking()
+            Session otherBeforeSave = await observerDbContext.Sessions.AsNoTracking()
                 .SingleAsync(session => session.Id == secondStored.Id, TestToken);
             Assert.Null(beforeSave.RevokedAtUtc);
             Assert.Null(otherBeforeSave.RevokedAtUtc);
@@ -163,16 +163,16 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
         await unitOfWork.SaveChangesAsync(TestToken);
         await using (AsyncServiceScope verificationScope = Services.CreateAsyncScope())
         {
-            IdentityDbContext verificationContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            Session afterSave = await verificationContext.Sessions.AsNoTracking()
+            IdentityDbContext verificationDbContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            Session afterSave = await verificationDbContext.Sessions.AsNoTracking()
                 .SingleAsync(session => session.Id == firstStored.Id, TestToken);
-            Session otherAfterSave = await verificationContext.Sessions.AsNoTracking()
+            Session otherAfterSave = await verificationDbContext.Sessions.AsNoTracking()
                 .SingleAsync(session => session.Id == secondStored.Id, TestToken);
             Assert.Equal(firstRevocation, afterSave.RevokedAtUtc);
             Assert.False(afterSave.IsActiveAt(firstRevocation));
             Assert.Null(otherAfterSave.RevokedAtUtc);
             Assert.True(otherAfterSave.IsActiveAt(firstRevocation));
-            Assert.Equal(2, await verificationContext.Sessions.AsNoTracking().CountAsync(TestToken));
+            Assert.Equal(2, await verificationDbContext.Sessions.AsNoTracking().CountAsync(TestToken));
         }
 
         // Повторный отзыв другим моментом идемпотентен и не переписывает сохранённое время первого отзыва.
@@ -183,8 +183,8 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
         await unitOfWork.SaveChangesAsync(TestToken);
         await using (AsyncServiceScope repeatedScope = Services.CreateAsyncScope())
         {
-            IdentityDbContext repeatedContext = repeatedScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            Session reloaded = await repeatedContext.Sessions.AsNoTracking()
+            IdentityDbContext repeatedDbContext = repeatedScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            Session reloaded = await repeatedDbContext.Sessions.AsNoTracking()
                 .SingleAsync(session => session.Id == firstStored.Id, TestToken);
             Assert.Equal(firstRevocation, reloaded.RevokedAtUtc);
         }
@@ -200,7 +200,7 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
         // Создаём доменную сессию для произвольного непустого владельца: запись в БД не потребуется.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IServiceProvider services = scope.ServiceProvider;
-        IdentityDbContext context = services.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = services.GetRequiredService<IdentityDbContext>();
         ISessionRepository sessions = services.GetRequiredService<ISessionRepository>();
         ISessionTokenService tokens = services.GetRequiredService<ISessionTokenService>();
         Session session = Assert.IsType<Session>(Session.Create(
@@ -213,7 +213,7 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
 
         // Отмена проверяется до изменения состояния контекста.
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sessions.AddAsync(session, cancellation.Token));
-        Assert.Empty(context.ChangeTracker.Entries());
+        Assert.Empty(dbContext.ChangeTracker.Entries());
     }
 
     /// <summary>
@@ -246,7 +246,7 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
         UserDto owner = await SetupAsync();
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IServiceProvider services = scope.ServiceProvider;
-        IdentityDbContext context = services.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = services.GetRequiredService<IdentityDbContext>();
         IUserRepository users = services.GetRequiredService<IUserRepository>();
         User? found = await users.FindByEmailAsync("  OWNER@EXAMPLE.TEST  ", TestToken);
         User user = Assert.IsType<User>(found);
@@ -259,8 +259,8 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
         Assert.False(string.IsNullOrWhiteSpace(user.PasswordHash));
         Assert.NotEqual(OwnerPassword, user.PasswordHash);
         Assert.False(string.IsNullOrWhiteSpace(user.SecurityStamp));
-        Assert.Empty(context.ChangeTracker.Entries());
-        Assert.Empty(context.ChangeTracker.Entries<User>());
+        Assert.Empty(dbContext.ChangeTracker.Entries());
+        Assert.Empty(dbContext.ChangeTracker.Entries<User>());
 
         // Неизвестный email не является ошибкой: порт возвращает null.
         Assert.Null(await users.FindByEmailAsync("missing@example.test", TestToken));
@@ -278,16 +278,16 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
         User member = await CreateUserAsync("member@example.test", "member-role", nameof(UserRole.User));
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IServiceProvider services = scope.ServiceProvider;
-        IdentityDbContext context = services.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = services.GetRequiredService<IdentityDbContext>();
         IUserRepository users = services.GetRequiredService<IUserRepository>();
 
         // Возвращаются исходные имена ролей (Admin/User), а не нормализованные значения Identity (ADMIN/USER).
         IReadOnlyList<string> ownerRoles = await users.GetRoleNamesAsync(owner.Id, TestToken);
         Assert.Equal(new[] { nameof(UserRole.Admin) }, ownerRoles);
-        Assert.Empty(context.ChangeTracker.Entries());
+        Assert.Empty(dbContext.ChangeTracker.Entries());
         IReadOnlyList<string> memberRoles = await users.GetRoleNamesAsync(member.Id, TestToken);
         Assert.Equal(new[] { nameof(UserRole.User) }, memberRoles);
-        Assert.Empty(context.ChangeTracker.Entries());
+        Assert.Empty(dbContext.ChangeTracker.Entries());
     }
 
     /// <summary>
@@ -301,13 +301,13 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
         User userWithoutRoles = await CreateUserAsync("no-roles@example.test", "no-roles", roleName: null);
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IServiceProvider services = scope.ServiceProvider;
-        IdentityDbContext context = services.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = services.GetRequiredService<IdentityDbContext>();
         IUserRepository users = services.GetRequiredService<IUserRepository>();
 
         // Отсутствие назначений выражается пустым списком, а контекст остаётся без отслеживаемых сущностей.
         IReadOnlyList<string> roleNames = await users.GetRoleNamesAsync(userWithoutRoles.Id, TestToken);
         Assert.Empty(roleNames);
-        Assert.Empty(context.ChangeTracker.Entries());
+        Assert.Empty(dbContext.ChangeTracker.Entries());
     }
 
     /// <summary>
@@ -321,7 +321,7 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
         UserDto owner = await SetupAsync();
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IServiceProvider services = scope.ServiceProvider;
-        IdentityDbContext context = services.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = services.GetRequiredService<IdentityDbContext>();
         IUserProfileReader profiles = services.GetRequiredService<IUserProfileReader>();
         UserProfile? found = await profiles.GetByIdAsync(owner.Id, TestToken);
         UserProfile profile = Assert.IsType<UserProfile>(found);
@@ -333,8 +333,8 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
         Assert.Null(profile.Patronymic);
         Assert.True(profile.IsActive);
         Assert.Equal(new[] { nameof(UserRole.Admin) }, profile.RoleNames);
-        Assert.Empty(context.ChangeTracker.Entries());
-        Assert.Empty(context.ChangeTracker.Entries<User>());
+        Assert.Empty(dbContext.ChangeTracker.Entries());
+        Assert.Empty(dbContext.ChangeTracker.Entries<User>());
 
         // Модель профиля не содержит поля хеша пароля: оно не загружается в результат чтения.
         Assert.DoesNotContain(
@@ -373,9 +373,9 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
         UserDto owner = await SetupAsync();
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IServiceProvider services = scope.ServiceProvider;
-        IdentityDbContext context = services.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = services.GetRequiredService<IdentityDbContext>();
         IIdentityUnitOfWork unitOfWork = services.GetRequiredService<IIdentityUnitOfWork>();
-        User trackedOwner = await context.Users.SingleAsync(user => user.Id == owner.Id, TestToken);
+        User trackedOwner = await dbContext.Users.SingleAsync(user => user.Id == owner.Id, TestToken);
         trackedOwner.Deactivate();
 
         // Сохранение с предотменённым токеном обязано бросить исключение отмены и не записать изменение.
@@ -385,8 +385,8 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
             () => unitOfWork.SaveChangesAsync(cancellation.Token));
         await using (AsyncServiceScope observerScope = Services.CreateAsyncScope())
         {
-            IdentityDbContext observerContext = observerScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            User beforeSave = await observerContext.Users.AsNoTracking()
+            IdentityDbContext observerDbContext = observerScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            User beforeSave = await observerDbContext.Users.AsNoTracking()
                 .SingleAsync(user => user.Id == owner.Id, TestToken);
             Assert.True(beforeSave.IsActive);
         }
@@ -395,8 +395,8 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
         await unitOfWork.SaveChangesAsync(TestToken);
         await using (AsyncServiceScope verificationScope = Services.CreateAsyncScope())
         {
-            IdentityDbContext verificationContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            User afterSave = await verificationContext.Users.AsNoTracking()
+            IdentityDbContext verificationDbContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            User afterSave = await verificationDbContext.Users.AsNoTracking()
                 .SingleAsync(user => user.Id == owner.Id, TestToken);
             Assert.False(afterSave.IsActive);
         }

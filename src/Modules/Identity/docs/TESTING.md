@@ -330,6 +330,27 @@ Identity-эндпоинты (их нет) и не описаны здесь по
 
 ## Исходящая очередь
 
+[UserEmailRecipientReaderTests](../../../tests/Anonymizer.Integration.Tests/Identity/UserEmailRecipientReaderTests.cs)
+проверяет доступность получателя до и после подтверждения почты, отсутствие
+неизвестного пользователя и безопасное строковое представление.
+[Сквозные проверки](../../Notifications/docs/TESTING.md#проверки-на-postgresql)
+проводят реальную смену пароля до сохранения квитанции и письма в Notifications.
+
+[`IntegrationEventRegistrationTests`](../../../tests/Anonymizer.Integration.Tests/IntegrationEventRegistrationTests.cs)
+проверяет подключение Identity целиком и отдельно, разрешение издателя,
+общий сериализатор для нескольких модулей, порядок и повтор регистрации,
+конфликты имён и типов, отклонение неверных имён. Проверки работают без БД.
+
+[`PasswordChangedTests`](../../../tests/Anonymizer.Integration.Tests/Identity/PasswordChangedTests.cs)
+проверяет имя и состав первой версии события, обратное преобразование
+через `JsonIntegrationEventSerializer`, обязательные поля, пустые идентификаторы,
+UTC и безопасное строковое представление. Для этих проверок Docker не нужен.
+
+```powershell
+dotnet build src/tests/Anonymizer.Integration.Tests/Anonymizer.Integration.Tests.csproj -c Debug --nologo -v:m
+dotnet test src/tests/Anonymizer.Integration.Tests/Anonymizer.Integration.Tests.csproj --no-build -v:q --filter FullyQualifiedName~PasswordChangedTests
+```
+
 [`IdentityOutboxTests`](../../../tests/Anonymizer.Integration.Tests/Identity/IdentityOutboxTests.cs)
 проверяет на PostgreSQL атомарность сохранения сессии и исходящего сообщения,
 невидимость подготовленных и незакоммиченных записей, явный откат, отказ
@@ -366,8 +387,8 @@ Identity-эндпоинты (их нет) и не описаны здесь по
 После снятия триггера повтор фиксирует одно бизнес-изменение и одну квитанцию.
 Отдельный тест проверяет отказ при пустом идентификаторе события до
 открытия соединения.
-Синтетические принимающие схемы используют общий Inbox; реальные
-получатели и SMTP пока не подключены.
+Синтетические принимающие схемы используют общий Inbox. Реальный получатель
+и передача через SMTP проверяются в тестах Notifications с Mailpit.
 
 ## Команды запуска
 
@@ -504,8 +525,28 @@ dotnet run -c Release --project src/benchmarks/Anonymizer.Identity.Benchmarks/An
 старый хеш. Дополнительно проверяется отказ после изменения только
 `SecurityStamp` или деактивации владельца. Перехватчик фиксации прерывает
 транзакцию уже после сохранения изменений. После отмены или ошибки проверяются
-старый хеш, версия, действующая сессия и повторный вход.
+старый хеш, версия, действующая сессия, повторный вход и отсутствие события в Outbox.
+
+При успехе тест читает единственное событие через новый контекст и
+проверяет его данные через общий сериализатор. Сравниваются идентификаторы,
+состояние очереди и время отзыва сессии с учётом точности PostgreSQL.
+Две конкурирующие смены оставляют одну запись. Неверный пароль и отозванная
+сессия не создают событий. Отдельный тест блокирует таблицу Outbox
+вторым соединением и проверяет, что ошибка записи сохраняет старый пароль
+и доступ по действующей сессии.
 
 ```powershell
 dotnet test src/Anonymizer.slnx --no-build -v:q --filter FullyQualifiedName~ChangePassword
 ```
+
+## Одноразовые ссылки
+
+[EmailActionTests](../../../tests/Anonymizer.Integration.Tests/Identity/EmailActionTests.cs)
+проверяют неизвестный адрес, ограничения выдачи, подмену назначения,
+формат, срок действия, замену запроса, одновременное погашение,
+отзыв сессий, вход с новым паролем и откат при отказе исходящей очереди.
+При регистрации проверяются единственный запрос, сохранение исходной ссылки
+при дубле и немедленном ручном запросе, откат пользователя и роли
+при ошибке записи события и повторная попытка в том же контексте.
+[IdentityRegistrationTests](../../../tests/Anonymizer.Integration.Tests/Identity/IdentityRegistrationTests.cs)
+проверяют, что без подключения ссылок регистрация не создаёт запрос и событие.

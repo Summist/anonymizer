@@ -15,23 +15,23 @@ internal sealed class IdentityUnitOfWork : IIdentityUnitOfWork
     /// <summary>
     /// Контекст EF Core с накопленными изменениями для сохранения.
     /// </summary>
-    private readonly IdentityDbContext _context;
+    private readonly IdentityDbContext _dbContext;
 
     /// <summary>
     /// Создаёт единицу работы в области текущего запроса.
     /// </summary>
-    /// <param name="context">Контекст репозиториев модуля.</param>
-    public IdentityUnitOfWork(IdentityDbContext context)
+    /// <param name="dbContext">Контекст репозиториев модуля.</param>
+    public IdentityUnitOfWork(IdentityDbContext dbContext)
     {
         // Подготовленные изменения принадлежат одному контексту запроса.
-        ArgumentNullException.ThrowIfNull(context);
-        _context = context;
+        ArgumentNullException.ThrowIfNull(dbContext);
+        _dbContext = dbContext;
     }
 
     /// <inheritdoc />
     public Task SaveChangesAsync(CancellationToken cancellationToken)
     {
         // Никакой дополнительной бизнес-логики: сохраняем то, что подготовлено в контексте.
-        return _context.SaveChangesAsync(cancellationToken);
+        return _dbContext.SaveChangesAsync(cancellationToken);
     }
 }

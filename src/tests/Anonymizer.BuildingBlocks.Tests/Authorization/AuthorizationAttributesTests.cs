@@ -53,6 +53,28 @@ public sealed class AuthorizationAttributesTests
     }
 
     /// <summary>
+    /// Проверяет, что конструктор отклоняет отсутствующее имя разрешения.
+    /// </summary>
+    [Fact]
+    public void RequirePermissionAttribute_Constructor_Null_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>("permission", () => new RequirePermissionAttribute(null!));
+    }
+
+    /// <summary>
+    /// Проверяет, что конструктор отклоняет пустые и пробельные имена разрешений.
+    /// </summary>
+    /// <param name="permission">Недопустимое имя разрешения.</param>
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("\t\r\n")]
+    public void RequirePermissionAttribute_Constructor_EmptyOrWhitespace_ThrowsArgumentException(string permission)
+    {
+        Assert.Throws<ArgumentException>(nameof(permission), () => new RequirePermissionAttribute(permission));
+    }
+
+    /// <summary>
     /// Проверяет ограничения <see cref="AttributeUsageAttribute"/> у указанного типа атрибута.
     /// </summary>
     /// <typeparam name="TAttribute">Тип проверяемого атрибута авторизации.</typeparam>

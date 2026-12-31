@@ -7,6 +7,7 @@ using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Infrastructure.Authentication;
 using Anonymizer.Identity.Infrastructure.DependencyInjection;
 using Anonymizer.Identity.Tests.Application.Fakes;
+using Anonymizer.Infrastructure.DependencyInjection;
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -81,8 +82,16 @@ public sealed class PermissionCheckerTests
     /// <summary>
     /// Считает обращения к утверждениям аутентифицированной тестовой личности.
     /// </summary>
-    private sealed class CountingIdentity() : ClaimsIdentity("TestSession")
+    private sealed class CountingIdentity : ClaimsIdentity
     {
+        /// <summary>
+        /// Создаёт тестовую подтверждённую личность для подсчёта обращений к claims.
+        /// </summary>
+        public CountingIdentity()
+            : base("TestSession")
+        {
+        }
+
         /// <summary>
         /// Возвращает число обращений к коллекции.
         /// </summary>
@@ -476,6 +485,7 @@ public sealed class PermissionCheckerTests
     {
         // ValidateOnBuild и ValidateScopes проверяют граф зависимостей PermissionChecker и CurrentUser.
         var services = new ServiceCollection();
+        services.AddIntegrationEvents();
         services.AddIdentityModule(UnusedConnectionString);
         using ServiceProvider provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
@@ -595,27 +605,51 @@ public sealed class PermissionCheckerTests
     /// <summary>
     /// Освобождает провайдер и scope после теста проверки разрешений.
     /// </summary>
-    /// <param name="provider">Провайдер зависимостей теста.</param>
-    /// <param name="scope">Область зависимостей теста.</param>
-    /// <param name="checker">Проверяемая production-реализация.</param>
-    private sealed class PermissionCheckerScope(
-        ServiceProvider provider,
-        IServiceScope scope,
-        IPermissionChecker checker) : IDisposable
+    private sealed class PermissionCheckerScope : IDisposable
     {
+        /// <summary>
+        /// Провайдер зависимостей теста.
+        /// </summary>
+        private readonly ServiceProvider _provider;
+
+        /// <summary>
+        /// Область зависимостей теста.
+        /// </summary>
+        private readonly IServiceScope _scope;
+
+        /// <summary>
+        /// Инициализирует подготовленные значения и зависимости сценария.
+        /// </summary>
+        /// <param name="provider">Провайдер зависимостей теста.</param>
+        /// <param name="scope">Область зависимостей теста.</param>
+        /// <param name="checker">Проверяемая production-реализация.</param>
+        public PermissionCheckerScope(
+            ServiceProvider provider,
+            IServiceScope scope,
+            IPermissionChecker checker)
+        {
+            ArgumentNullException.ThrowIfNull(provider);
+            ArgumentNullException.ThrowIfNull(scope);
+            ArgumentNullException.ThrowIfNull(checker);
+
+            _provider = provider;
+            _scope = scope;
+            Checker = checker;
+        }
+
         /// <summary>
         /// Возвращает проверяемую production-реализацию <see cref="IPermissionChecker"/>.
         /// </summary>
-        public IPermissionChecker Checker { get; } = checker;
+        public IPermissionChecker Checker { get; }
 
         /// <summary>
-        /// Освобождает scope и провайдер зависимостей.
+        /// Освобождает _scope и провайдер зависимостей.
         /// </summary>
         public void Dispose()
         {
             // Scope освобождается раньше провайдера, чтобы корректно освободить scoped-сервисы.
-            scope.Dispose();
-            provider.Dispose();
+            _scope.Dispose();
+            _provider.Dispose();
         }
     }
 }

@@ -1,4 +1,12 @@
+using Anonymizer.Identity.Infrastructure.DependencyInjection;
+using Anonymizer.Infrastructure.DependencyInjection;
+using Anonymizer.Infrastructure.Outbox;
 using Anonymizer.Infrastructure.Postgres.DependencyInjection;
+using Anonymizer.Notifications.Infrastructure.DependencyInjection;
+using Anonymizer.Notifications.Infrastructure.Emails.Smtp;
+using Anonymizer.Notifications.Infrastructure.Workers;
+using Anonymizer.Web.Api.Configuration;
+using Anonymizer.Web.Api.Endpoints.Account;
 using Anonymizer.Web.Api.Endpoints.Health;
 
 // Создаём построитель хоста: он объединяет конфигурацию, логирование и DI.
@@ -17,6 +25,44 @@ if (string.IsNullOrWhiteSpace(connectionString))
 // Регистрируем инфраструктуру PostgreSQL; источник данных создаёт DI-контейнер.
 builder.Services.AddPostgresInfrastructure(connectionString);
 
+// Доставку включаем явно после применения миграций обеих схем.
+bool notificationsEnabled = builder.Configuration.GetValue<bool>("Notifications:Enabled");
+string? publicOrigin = builder.Configuration["Notifications:PublicOrigin"];
+bool emailActionsEnabled = notificationsEnabled && publicOrigin is not null;
+
+// Ключи принадлежат хосту и могут использоваться разными модулями.
+builder.AddApplicationDataProtection(emailActionsEnabled);
+
+if (notificationsEnabled)
+{
+    SmtpOptions smtp = builder.Configuration.GetRequiredSection("Notifications:Smtp").Get<SmtpOptions>()
+        ?? throw new InvalidOperationException("Не заданы параметры почтового сервера.");
+
+    builder.Services.AddIdentityModule(connectionString);
+    builder.Services.AddNotificationsModule(connectionString);
+    builder.Services.AddIntegrationEvents();
+
+    // Без публичного адреса сохраняется доставка обычных уведомлений.
+    if (publicOrigin is not null)
+    {
+        builder.Services.AddEmailActionEndpoints(publicOrigin);
+    }
+
+    // У исходящих событий и отправки писем независимые попытки и сроки повторов.
+    builder.Services.AddIdentityOutboxWorker(new OutboxOptions(
+        maxAttempts: 5, batchSize: 10, pollingInterval: TimeSpan.FromSeconds(1),
+        retryBaseDelay: TimeSpan.FromSeconds(10), retryMaxDelay: TimeSpan.FromMinutes(5),
+        processingTimeout: TimeSpan.FromSeconds(30)));
+    builder.Services.AddEmailDeliveryWorker(smtp, builder.Environment.IsDevelopment());
+
+    // Удаление завершённых писем требует отдельного включения.
+    EmailCleanupOptions cleanup = builder.Configuration
+        .GetSection("Notifications:Cleanup")
+        .Get<EmailCleanupOptions>() ?? new EmailCleanupOptions();
+
+    builder.Services.AddEmailCleanupWorker(cleanup);
+}
+
 // OpenAPI-документ формируется только в Development; в остальных окружениях сервисы не добавляются.
 if (builder.Environment.IsDevelopment())
 {
@@ -26,6 +72,9 @@ if (builder.Environment.IsDevelopment())
 // Собираем приложение после того, как все сервисы и middleware зарегистрированы.
 WebApplication app = builder.Build();
 
+// Проверяем доступ к старым ключам до запуска обработчиков и приёма запросов.
+app.VerifyDataProtectionKeys();
+
 // Документ OpenAPI доступен только в Development и не публикуется в production-окружениях.
 if (app.Environment.IsDevelopment())
 {
@@ -34,6 +83,12 @@ if (app.Environment.IsDevelopment())
 
 // Health-маршруты подключаются отдельной группой и не зависят от будущих политик rate limiting.
 app.MapHealthEndpoints();
+
+if (emailActionsEnabled)
+{
+    app.UseRateLimiter();
+    app.MapEmailActionEndpoints();
+}
 
 // Запускаем хост и передаём управление жизненным циклом ASP.NET Core.
 app.Run();

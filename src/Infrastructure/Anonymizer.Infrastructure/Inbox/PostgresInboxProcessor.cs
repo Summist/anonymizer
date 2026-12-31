@@ -58,30 +58,49 @@ public sealed class PostgresInboxProcessor
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(process);
+
         cancellationToken.ThrowIfCancellationRequested();
 
         // Проверяем ключ заранее. Начальное время записи ещё не является временем успеха.
-        var receipt = InboxMessage.Create(eventId, consumerId, _timeProvider.GetUtcNow());
-        await using NpgsqlTransaction transaction = await connection.BeginTransactionAsync(
-            IsolationLevel.ReadCommitted, cancellationToken);
+        var receipt = InboxMessage.Create(
+            eventId,
+            consumerId,
+            _timeProvider.GetUtcNow());
+
+        // Открываем транзакцию, общую для квитанции и бизнес-изменений.
+        await using NpgsqlTransaction transaction = await connection
+            .BeginTransactionAsync(
+                IsolationLevel.ReadCommitted,
+                cancellationToken);
 
         // Уникальная вставка захватывает ключ до вызова бизнес-обработчика.
         if (!await _store.TryAddAsync(transaction, receipt, cancellationToken))
         {
             await transaction.CommitAsync(cancellationToken);
+
             return false;
         }
 
         // При исключении или отмене освобождение незавершённой транзакции откатит обе операции.
         await process(transaction, cancellationToken);
+
         cancellationToken.ThrowIfCancellationRequested();
 
         // Время успеха относится к окончанию обработчика, а не к ожиданию ключа.
-        var completed = InboxMessage.Create(eventId, consumerId, _timeProvider.GetUtcNow());
-        await _store.UpdateProcessedAtAsync(transaction, completed, cancellationToken);
+        var completed = InboxMessage.Create(
+            eventId,
+            consumerId,
+            _timeProvider.GetUtcNow());
+
+        await _store.UpdateProcessedAtAsync(
+            transaction,
+            completed,
+            cancellationToken);
+
         cancellationToken.ThrowIfCancellationRequested();
 
         await transaction.CommitAsync(cancellationToken);
+
         return true;
     }
 }

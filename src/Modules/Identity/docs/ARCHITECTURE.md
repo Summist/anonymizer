@@ -13,9 +13,10 @@
 общая модель и будущая ресурсная модель — в
 [docs/AUTHORIZATION.md](../../../../docs/AUTHORIZATION.md).
 
-Модуль — набор каталогов внутри одного проекта `Anonymizer.Identity.csproj`.
-Отдельного проекта слоя `Presentation`, публичного `Anonymizer.Identity.Contracts`
-и HTTP-эндпоинтов в текущем срезе нет. `Web.Api` модуль не подключает.
+Основная реализация находится в `Anonymizer.Identity.csproj`. Публичные
+события вынесены в [Anonymizer.Identity.Contracts](../Contracts/Anonymizer.Identity.Contracts.csproj).
+Это позволяет получателю подключить контракты без реализации Identity.
+`Web.Api` подключает модуль при включении доставки и публикует [операции по почте](USE-CASES.md#одноразовые-ссылки) при настроенном публичном адресе.
 
 ## Слои и зависимости
 
@@ -35,7 +36,8 @@ EF-хранилища работали с доменными типами. `Sess
 
 ```mermaid
 flowchart BT
-    BB["Anonymizer.BuildingBlocks<br/>CQRS, IPipeline, Authorization, Results"]
+    BB["Anonymizer.BuildingBlocks<br/>CQRS, IPipeline, Authorization, Results, Messaging"]
+    CONTRACTS["Anonymizer.Identity.Contracts<br/>PasswordChanged, IUserEmailRecipientReader"] --> BB
     DOMAIN["Domain"]
     APP["Application"]
     INFRA["Infrastructure"]
@@ -53,6 +55,7 @@ flowchart BT
     INFRA --> IDENTITY
     INFRA --> DATA
     INFRA --> COMMON_INFRA
+    INFRA --> CONTRACTS
     INFRA --> HTTP
 ```
 
@@ -111,19 +114,19 @@ flowchart BT
 `AuthorizationDecorator` выполняют системную авторизацию, а обработчики и
 запросы `Application` работают только с `ICurrentUser` и общими
 контрактами. Ни `AuthenticationHandler`, ни cookie, ни
-middleware, ни эндпоинты, ни JWT/Bearer в текущем коде не реализованы.
+middleware аутентификации, ни эндпоинты входа, ни JWT/Bearer в текущем коде не реализованы.
 Подробности — в [AUTHENTICATION.md](AUTHENTICATION.md#целевая-интеграция-с-http).
 
 ### Общая схема модуля
 
 ```mermaid
 flowchart TB
-    subgraph Presentation["Presentation — целевой слой, не реализован"]
-        HTTP["HTTP-эндпоинты<br/>будущий этап"]
+    subgraph Presentation["Web.Api и планируемая аутентификация"]
+        HTTP["Действия по почте<br/>остальные маршруты в плане"]
         AUTHH["SessionAuthenticationHandler<br/>будущий этап"]
     end
     subgraph Application["Application"]
-        PIPE["IPipeline: Setup, Register,<br/>CreateUser, Login, GetCurrentUser,<br/>ChangePassword, управление сессиями<br/>+ AuthorizationDecorator / ValidationDecorator"]
+        PIPE["IPipeline: Setup, Register,<br/>CreateUser, Login, GetCurrentUser,<br/>ChangePassword, EmailActions, управление сессиями<br/>+ AuthorizationDecorator / ValidationDecorator"]
         AUTHZ["IdentityPermissions, RolePermissions<br/>атрибуты сценариев"]
         MAP["UserProfileMapper,<br/>UserDto, UserProfile"]
         PORTS["Порты Authentication,<br/>Persistence, Services"]
@@ -145,7 +148,7 @@ flowchart TB
         EF["IdentityDbContext,<br/>EF-конфигурации, миграции"]
     end
     DB[("PostgreSQL, схема identity")]
-    HTTP -.-> PIPE
+    HTTP --> PIPE
     AUTHH -.-> SESS
     PIPE --> PORTS
     PORTS -.->|"реализуют"| REG
@@ -433,16 +436,53 @@ sequenceDiagram
 доменным методом и сохраняются через `IdentityUnitOfWork`.
 [Порядок блокировок и критерии выбора](USE-CASES.md#управление-сессиями).
 
+## Событие смены пароля
+
+[PasswordChanged](../Contracts/Events/PasswordChanged.cs) реализует
+`IIntegrationEvent`. Первая версия имеет постоянное имя
+`identity.password-changed.v1` в `PasswordChanged.EventType`. Оно хранится
+отдельно от содержимого события. В JSON передаются ровно три поля.
+
+| Поле | Смысл |
+|---|---|
+| `id` | Идентификатор события. При повторной доставке сохраняется. |
+| `occurredAtUtc` | Время смены пароля в UTC с явным смещением `Z` или `+00:00`. |
+| `userId` | Идентификатор пользователя, чей пароль изменён. |
+
+Общий сериализатор проверяет идентификатор события и время. При записи и
+чтении JSON сам контракт отклоняет пустой `userId` с помощью `JsonException`.
+Это позволяет обработчику очереди распознать повреждённые данные.
+Пароль, его хеш, адрес, имя пользователя и содержимое письма в событие не входят.
+
+При обработке события Notifications запрашивает актуальные данные через
+[IUserEmailRecipientReader](../Contracts/Users/IUserEmailRecipientReader.cs).
+[UserEmailRecipientReader](../Identity/Infrastructure/Users/UserEmailRecipientReader.cs)
+читает только адрес и имя в отдельном контексте без отслеживания. При отсутствии
+пользователя или подтверждённой почты возвращает `null`. Контракт не выдаёт
+сущность пользователя и не требует сессии из исходного запроса.
+
+При вызове `AddIdentityModule` модуль объявляет соответствие имени и типа
+в [AddIdentityIntegrationEvents](../Identity/Infrastructure/DependencyInjection/IdentityIntegrationEventExtensions.cs).
+Это расширение можно вызвать отдельно без регистрации контекста и издателя.
+[ChangePasswordService](../Identity/Infrastructure/Passwords/ChangePasswordService.cs)
+получает `IIntegrationEventSerializer` через конструктор. Хосту и тестовым
+контейнерам со строгой проверкой зависимостей требуется `AddIntegrationEvents()`
+либо явная регистрация сериализатора. Обработчик команды и домен не зависят
+от механизма доставки.
+
 ## Транзакционная исходящая очередь
 
-`IdentityIntegrationEventPublisher` реализует контракт BuildingBlocks и
-использует тот же scoped `IdentityDbContext`, что и репозитории текущей операции.
-Ключ DI `identity` отделяет издателя от будущих издателей других модулей.
-Хост предоставляет общий сериализатор с явным реестром событий; конкретные
-публикуемые события пока не зарегистрированы. Издатель не создаёт независимый
-контекст, не фиксирует транзакцию и не доставляет события. Операции, создающие
-собственный контекст через фабрику, при будущем использовании событий должны
-подготавливать их в том же экземпляре контекста.
+`IdentityIntegrationEventPublisher` добавляет запись в переданный ему
+`IdentityDbContext`. Издатель с ключом `identity` использует контекст
+области запроса. Для смены пароля сервис создаёт отдельный контекст,
+чтобы не сохранить чужие изменения. Поэтому он создаёт экземпляр того же
+издателя с контекстом операции и [общим сериализатором](../../../Infrastructure/README.md#регистрация-событий).
+
+После успешного отзыва сессий сервис подготавливает одно событие
+`PasswordChanged`. Единственный вызов `IdentityUnitOfWork.SaveChangesAsync`
+сохраняет изменения пользователя, сессий и Outbox. До фиксации транзакции
+сообщение недоступно другим соединениям. При отказе, отмене или ошибке
+до фиксации сообщение не сохраняется.
 
 ### Доставка исходящих сообщений
 
@@ -460,8 +500,8 @@ sequenceDiagram
 Если получатель завершил работу, а отправитель не успел зафиксировать
 результат, возможна повторная доставка. Для защиты от повторного применения
 изменений принимающий модуль использует общий транзакционный Inbox.
-Адаптер получателя реализует тот же контракт интеграционного обработчика;
-реальные получатели пока не зарегистрированы.
+[Регистрация Notifications](../../Notifications/Notifications/Infrastructure/DependencyInjection/NotificationsServiceCollectionExtensions.cs)
+подключает получателя через этот адаптер. Хост активирует обработку через `Notifications:Enabled`.
 
 Хранилище отдельно предоставляет `ReadQueueAsync` для агрегированного
 снимка очереди. При подключении воркера метод регистрируется как делегат
@@ -613,3 +653,34 @@ sequenceDiagram
 
 `IUserProfileReader` перенесён из каталога функции `GetCurrentUser` в
 `Application/Abstractions/Persistence`, а `UserProfile` объявлен в том же файле `Application/Abstractions/Persistence/IUserProfileReader.cs`.
+
+## Одноразовые ссылки
+
+После `AddIdentityModule` хост с настроенным публичным адресом вызывает
+`AddIdentityEmailActions()`. Это регистрирует четыре команды и службы
+защиты данных отдельно от фоновой обработки Outbox.
+
+При самостоятельной регистрации `UserRegistrationService` передаёт
+нового пользователя и контекст текущей транзакции в
+`EmailConfirmationService.RequestConfirmationAsync`. Вложенной транзакции
+и повторного поиска по адресу нет. Для ручного запроса и регистрации
+`SaveRequestAsync` одинаково сохраняет отпечаток и событие.
+
+```mermaid
+sequenceDiagram
+    participant H as Web.Api
+    participant I as Identity
+    participant N as Notifications
+    alt Самостоятельная регистрация
+        I->>I: Создание пользователя и назначение роли
+    else Ручной запрос
+        H->>I: Запрос письма
+    end
+    I->>I: Запрос и событие в одной транзакции
+    I-->>N: EmailConfirmationRequested или PasswordResetRequested через Outbox и Inbox
+    N->>N: Сохранение задания без адреса и ссылки
+    N->>I: IEmailActionReader.GetAsync перед SMTP
+    I-->>N: Действующая ссылка и получатель либо отказ
+    H->>I: Подтверждение или сброс по ссылке
+    I->>I: Проверка и погашение под блокировкой владельца
+```

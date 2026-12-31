@@ -72,6 +72,7 @@ public sealed class JsonIntegrationEventSerializer : IIntegrationEventSerializer
     {
         // Используем фактический тип и только заранее зарегистрированное имя.
         ArgumentNullException.ThrowIfNull(integrationEvent);
+
         Type type = integrationEvent.GetType();
 
         if (!_eventNames.TryGetValue(type, out string? name))
@@ -81,7 +82,11 @@ public sealed class JsonIntegrationEventSerializer : IIntegrationEventSerializer
 
         // Сериализуем конкретный тип, чтобы сохранить все поля события.
         ValidateEvent(integrationEvent);
-        string payload = JsonSerializer.Serialize(integrationEvent, type, _serializerOptions);
+
+        string payload = JsonSerializer.Serialize(
+            integrationEvent,
+            type,
+            _serializerOptions);
 
         return new SerializedIntegrationEvent(name, payload);
     }
@@ -110,14 +115,19 @@ public sealed class JsonIntegrationEventSerializer : IIntegrationEventSerializer
         }
 
         // Проверяем исходное обозначение зоны до подстановки локального смещения при чтении даты.
-        JsonElement root = JsonSerializer.Deserialize<JsonElement>(payload, _serializerOptions);
+        JsonElement root = JsonSerializer.Deserialize<JsonElement>(
+            payload,
+            _serializerOptions);
+
         ValidateTimestamp(root);
+
         if (root.Deserialize(type, _serializerOptions) is not IIntegrationEvent integrationEvent)
         {
             throw new JsonException("Не удалось восстановить интеграционное событие.");
         }
 
         ValidateEvent(integrationEvent);
+
         return integrationEvent;
     }
 
@@ -130,6 +140,7 @@ public sealed class JsonIntegrationEventSerializer : IIntegrationEventSerializer
     {
         // Сравниваем имена без учёта регистра, как при чтении события. Вложенные даты не затрагиваем.
         string? timestamp = null;
+
         if (root.ValueKind == JsonValueKind.Object)
         {
             foreach (JsonProperty property in root.EnumerateObject())

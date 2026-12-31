@@ -128,23 +128,23 @@ internal sealed class SessionRevocationService : ISessionRevocationService
         Guid ownerId = otherUserId ?? actor.UserId.GetValueOrDefault();
 
         // Контекст и транзакция принадлежат только этой операции.
-        await using IdentityDbContext db = await _contextFactory
+        await using IdentityDbContext dbContext = await _contextFactory
             .CreateDbContextAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        await using IDbContextTransaction transaction = await db.Database
+        await using IDbContextTransaction transaction = await dbContext.Database
             .BeginTransactionAsync(cancellationToken)
             .ConfigureAwait(false);
 
         // Повторно проверяем актуальные полномочия и сессию под блокировками.
-        if (!await SessionAccessGuard.CanAccessAsync(db, actor, ownerId, IdentityPermissions.Sessions.RevokeOthers, _timeProvider, cancellationToken).ConfigureAwait(false))
+        if (!await SessionAccessGuard.CanAccessAsync(dbContext, actor, ownerId, IdentityPermissions.Sessions.RevokeOthers, _timeProvider, cancellationToken).ConfigureAwait(false))
         {
             return SessionAccessGuard.Unavailable();
         }
 
         DateTimeOffset now = _timeProvider.GetUtcNow();
         Guid? selected = reason == SessionRevocationReason.Logout ? actor.SessionId : sessionId;
-        IQueryable<Session> query = db.Sessions.Where(s => s.UserId == ownerId);
+        IQueryable<Session> query = dbContext.Sessions.Where(s => s.UserId == ownerId);
 
         if (selected is Guid id)
         {
@@ -190,7 +190,7 @@ internal sealed class SessionRevocationService : ISessionRevocationService
         }
 
         // Одна фиксация охватывает все устройства и сохраняет исходные сведения при повторе.
-        var unitOfWork = new IdentityUnitOfWork(db);
+        var unitOfWork = new IdentityUnitOfWork(dbContext);
         await unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         cancellationToken.ThrowIfCancellationRequested();

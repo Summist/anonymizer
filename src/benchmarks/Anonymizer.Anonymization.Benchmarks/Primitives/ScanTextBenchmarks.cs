@@ -597,41 +597,58 @@ public class ScanTextBenchmarks
     /// <summary>
     /// Хранит подготовленные обработчики двух режимов и общий запрос одного сценария.
     /// </summary>
-    /// <param name="readyHandler">Обработчик с готовыми находками.</param>
-    /// <param name="creatingHandler">Обработчик с созданием находок.</param>
-    /// <param name="query">Запрос с синтетическим текстом.</param>
-    /// <param name="expected">Независимый эталон упорядоченных DTO.</param>
-    /// <param name="detectorCount">Число детекторов, переданных обработчику.</param>
-    internal sealed class PreparedScan(
-        ScanTextQueryHandler readyHandler,
-        ScanTextQueryHandler creatingHandler,
-        ScanTextQuery query,
-        FindingDto[] expected,
-        int detectorCount)
+    internal sealed class PreparedScan
     {
+        /// <summary>
+        /// Инициализирует подготовленные значения и зависимости сценария.
+        /// </summary>
+        /// <param name="readyHandler">Обработчик с готовыми находками.</param>
+        /// <param name="creatingHandler">Обработчик с созданием находок.</param>
+        /// <param name="query">Запрос с синтетическим текстом.</param>
+        /// <param name="expected">Независимый эталон упорядоченных DTO.</param>
+        /// <param name="detectorCount">Число детекторов, переданных обработчику.</param>
+        public PreparedScan(
+            ScanTextQueryHandler readyHandler,
+            ScanTextQueryHandler creatingHandler,
+            ScanTextQuery query,
+            FindingDto[] expected,
+            int detectorCount)
+        {
+            ArgumentNullException.ThrowIfNull(readyHandler);
+            ArgumentNullException.ThrowIfNull(creatingHandler);
+            ArgumentNullException.ThrowIfNull(query);
+            ArgumentNullException.ThrowIfNull(expected);
+
+            ReadyHandler = readyHandler;
+            CreatingHandler = creatingHandler;
+            Query = query;
+            Expected = expected;
+            DetectorCount = detectorCount;
+        }
+
         /// <summary>
         /// Возвращает обработчик режима готовых находок.
         /// </summary>
-        public ScanTextQueryHandler ReadyHandler { get; } = readyHandler;
+        public ScanTextQueryHandler ReadyHandler { get; }
 
         /// <summary>
         /// Возвращает обработчик режима создания находок.
         /// </summary>
-        public ScanTextQueryHandler CreatingHandler { get; } = creatingHandler;
+        public ScanTextQueryHandler CreatingHandler { get; }
 
         /// <summary>
         /// Возвращает подготовленный запрос сканирования.
         /// </summary>
-        public ScanTextQuery Query { get; } = query;
+        public ScanTextQuery Query { get; }
 
         /// <summary>
         /// Возвращает независимый эталон упорядоченных DTO.
         /// </summary>
-        public FindingDto[] Expected { get; } = expected;
+        public FindingDto[] Expected { get; }
 
         /// <summary>
         /// Возвращает число детекторов, переданных обработчику.
         /// </summary>
-        public int DetectorCount { get; } = detectorCount;
+        public int DetectorCount { get; }
     }
 }

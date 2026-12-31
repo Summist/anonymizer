@@ -1,14 +1,20 @@
+using System.Security.Claims;
 using System.Security.Cryptography;
 
 using Anonymizer.BuildingBlocks.CQRS;
 using Anonymizer.BuildingBlocks.Pipeline;
 using Anonymizer.BuildingBlocks.Results;
+using Anonymizer.Identity.Application.Abstractions.Authentication;
+using Anonymizer.Identity.Application.Features.ChangePassword;
 using Anonymizer.Identity.Application.Features.Login;
 using Anonymizer.Identity.Application.Features.Setup;
 using Anonymizer.Identity.Application.Users.Profiles;
+using Anonymizer.Identity.Infrastructure.Authentication;
 using Anonymizer.Identity.Infrastructure.DependencyInjection;
 using Anonymizer.Identity.Infrastructure.Persistence;
+using Anonymizer.Infrastructure.DependencyInjection;
 
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -24,26 +30,38 @@ namespace Anonymizer.Integration.Tests.Identity;
 /// </summary>
 public abstract class IdentityDatabaseTestBase : IClassFixture<PostgresDatabaseFixture>, IAsyncLifetime, IAsyncDisposable
 {
-    /// <summary>Адрес первого администратора в тестовой базе.</summary>
+    /// <summary>
+    /// Адрес первого администратора в тестовой базе.
+    /// </summary>
     protected const string OwnerEmail = "owner@example.test";
 
-    /// <summary>Синтетический пароль первичной настройки.</summary>
+    /// <summary>
+    /// Синтетический пароль первичной настройки.
+    /// </summary>
     protected const string OwnerPassword = "owner-test-password";
 
-    /// <summary>Отдельный секрет для первичной настройки изолированной базы теста.</summary>
+    /// <summary>
+    /// Отдельный секрет для первичной настройки изолированной базы теста.
+    /// </summary>
     protected string SetupSecret { get; } = RandomNumberGenerator.GetHexString(64);
 
-    /// <summary>Максимальная длительность операции с базой.</summary>
+    /// <summary>
+    /// Максимальная длительность операции с базой.
+    /// </summary>
     protected static readonly TimeSpan OperationTimeout = TimeSpan.FromSeconds(45);
 
     private readonly PostgresDatabaseFixture _fixture;
     private readonly string _databaseName = $"identity_test_{Guid.NewGuid():N}";
     private readonly CancellationTokenSource _limit = new(OperationTimeout);
 
-    /// <summary>Зависимости проверяемого экземпляра модуля.</summary>
+    /// <summary>
+    /// Зависимости проверяемого экземпляра модуля.
+    /// </summary>
     protected ServiceProvider Services { get; }
 
-    /// <summary>Общий предел времени выполнения сценария.</summary>
+    /// <summary>
+    /// Общий предел времени выполнения сценария.
+    /// </summary>
     protected CancellationToken TestToken => _limit.Token;
 
     /// <summary>
@@ -62,6 +80,7 @@ public abstract class IdentityDatabaseTestBase : IClassFixture<PostgresDatabaseF
         services.AddSingleton<IConfiguration>(_ => new ConfigurationManager { ["Identity:SetupSecret"] = SetupSecret });
         services.AddIdentityModule(ConnectionString);
         configure?.Invoke(services);
+        services.AddIntegrationEvents();
         Services = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
     }
 
@@ -79,8 +98,8 @@ public abstract class IdentityDatabaseTestBase : IClassFixture<PostgresDatabaseF
 
         // Применяем миграции так же, как при первичной настройке.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await context.Database.MigrateAsync(limit.Token);
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        await dbContext.Database.MigrateAsync(limit.Token);
     }
 
     /// <summary>
@@ -153,5 +172,37 @@ public abstract class IdentityDatabaseTestBase : IClassFixture<PostgresDatabaseF
             services.GetRequiredService<IPipeline<TCommand, Result<TResult, PipelineError>>>();
         Result<TResult, PipelineError> result = await pipeline.ExecuteAsync(command, TestToken);
         return Assert.IsType<TResult>(result.Value);
+    }
+
+    /// <summary>
+    /// Публикует событие через штатный конвейер смены пароля.
+    /// </summary>
+    /// <returns>Задача смены пароля владельца.</returns>
+    protected async Task ChangeOwnerPasswordAsync()
+    {
+        // Используем только проверенную сессию владельца.
+        LoginResult.Authenticated login = await LoginAsync();
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
+        ValidatedSession session = Assert.IsType<ValidatedSession>((await validator.ValidateAsync(login.SessionToken, TestToken)).Value);
+        var identity = new ClaimsIdentity("TestSession");
+        identity.AddClaim(new Claim(IdentityClaimTypes.UserId, session.UserId.ToString()));
+        identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, session.SessionId.ToString()));
+        identity.AddClaim(new Claim(IdentityClaimTypes.Role, session.Role.ToString()));
+
+        // Доставка события должна работать без контекста запроса.
+        IHttpContextAccessor accessor = Services.GetRequiredService<IHttpContextAccessor>();
+        accessor.HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(identity) };
+        try
+        {
+            var command = new ChangePasswordCommand(OwnerPassword, "replacement-test-password");
+            Result<Unit, OperationError> result = await SendAsync<ChangePasswordCommand, Result<Unit, OperationError>>(
+                scope.ServiceProvider, command);
+            Assert.IsType<Unit>(result.Value);
+        }
+        finally
+        {
+            accessor.HttpContext = null;
+        }
     }
 }

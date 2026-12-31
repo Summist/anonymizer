@@ -25,7 +25,7 @@ internal sealed class SessionValidator : ISessionValidator
     /// <summary>
     /// Контекст EF Core для проверки сессии и её владельца.
     /// </summary>
-    private readonly IdentityDbContext _context;
+    private readonly IdentityDbContext _dbContext;
 
     /// <summary>
     /// Сервис вычисления хеша предъявленного токена сессии.
@@ -40,17 +40,17 @@ internal sealed class SessionValidator : ISessionValidator
     /// <summary>
     /// Создаёт валидатор с контекстом чтения, сервисом хеширования и источником времени.
     /// </summary>
-    /// <param name="context">Контекст модуля для чтения сессии, активности владельца и его ролей.</param>
+    /// <param name="dbContext">Контекст модуля для чтения сессии, активности владельца и его ролей.</param>
     /// <param name="tokens">Сервис вычисления хеша предъявленного токена.</param>
     /// <param name="timeProvider">Источник текущего момента времени для проверки абсолютного срока.</param>
     /// <exception cref="ArgumentNullException">Хотя бы одна зависимость равна <see langword="null"/>.</exception>
-    public SessionValidator(IdentityDbContext context, ISessionTokenService tokens, TimeProvider timeProvider)
+    public SessionValidator(IdentityDbContext dbContext, ISessionTokenService tokens, TimeProvider timeProvider)
     {
         // Проверяем зависимости до сохранения, чтобы ошибка конфигурации была явной.
-        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(tokens);
         ArgumentNullException.ThrowIfNull(timeProvider);
-        _context = context;
+        _dbContext = dbContext;
         _tokens = tokens;
         _timeProvider = timeProvider;
     }
@@ -73,11 +73,11 @@ internal sealed class SessionValidator : ISessionValidator
         string tokenHash = _tokens.Hash(token!);
 
         // Сохраняем сессию в выборке даже при отсутствии назначения. Не загружаем профиль владельца.
-        var candidates = await _context.Sessions
+        var candidates = await _dbContext.Sessions
             .AsNoTracking()
             .Where(session => session.TokenHash == tokenHash)
             .Join(
-                _context.Users,
+                _dbContext.Users,
                 session => session.UserId,
                 user => user.Id,
                 (session, user) => new
@@ -86,7 +86,7 @@ internal sealed class SessionValidator : ISessionValidator
                     OwnerIsActive = user.IsActive
                 })
             .LeftJoin(
-                _context.UserRoles,
+                _dbContext.UserRoles,
                 row => row.Session.UserId,
                 assignment => assignment.UserId,
                 (row, assignment) => new
@@ -96,7 +96,7 @@ internal sealed class SessionValidator : ISessionValidator
                     RoleId = assignment == null ? (Guid?)null : assignment.RoleId
                 })
             .LeftJoin(
-                _context.Roles,
+                _dbContext.Roles,
                 row => row.RoleId,
                 role => role.Id,
                 (row, role) => new { row.Session, row.OwnerIsActive, RoleName = role == null ? null : role.Name })
@@ -137,7 +137,7 @@ internal sealed class SessionValidator : ISessionValidator
         DateTimeOffset cutoff = now.AddMinutes(-5);
         if (candidate.Session.LastActivityAtUtc is null || candidate.Session.LastActivityAtUtc <= cutoff)
         {
-            await _context.Sessions
+            await _dbContext.Sessions
                 .Where(row => row.Id == candidate.Session.Id && row.RevokedAtUtc == null && row.ExpiresAtUtc > now
                     && (row.LastActivityAtUtc == null || row.LastActivityAtUtc <= cutoff))
                 .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.LastActivityAtUtc, now), cancellationToken)

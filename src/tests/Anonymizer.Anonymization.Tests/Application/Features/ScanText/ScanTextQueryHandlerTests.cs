@@ -598,10 +598,33 @@ public sealed class ScanTextQueryHandlerTests
     /// <summary>
     /// Список из двух одинаковых находок с отменой при первом чтении.
     /// </summary>
-    /// <param name="finding">Находка в обеих позициях.</param>
-    /// <param name="cancel">Действие, запрашивающее отмену.</param>
-    private sealed class CancelingFindings(Finding finding, Action cancel) : IReadOnlyList<Finding>
+    private sealed class CancelingFindings : IReadOnlyList<Finding>
     {
+        /// <summary>
+        /// Находка в обеих позициях списка.
+        /// </summary>
+        private readonly Finding _finding;
+
+        /// <summary>
+        /// Отмена, вызываемая при первом чтении.
+        /// </summary>
+        private readonly Action _cancel;
+
+        /// <summary>
+        /// Инициализирует подготовленные значения и зависимости сценария.
+        /// </summary>
+        /// <param name="finding">Находка в обеих позициях.</param>
+        /// <param name="cancel">Действие, запрашивающее отмену.</param>
+        public CancelingFindings(
+            Finding finding,
+            Action cancel)
+        {
+            ArgumentNullException.ThrowIfNull(cancel);
+
+            _finding = finding;
+            _cancel = cancel;
+        }
+
         /// <summary>Количество прочитанных элементов.</summary>
         public int ReadCount { get; private set; }
 
@@ -619,10 +642,10 @@ public sealed class ScanTextQueryHandlerTests
                 ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, Count);
                 if (++ReadCount == 1)
                 {
-                    cancel();
+                    _cancel();
                 }
 
-                return finding;
+                return _finding;
             }
         }
 

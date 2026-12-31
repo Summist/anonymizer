@@ -183,10 +183,10 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         DateTimeOffset currentMoment = _clock.GetUtcNow();
         await using (AsyncServiceScope updateScope = Services.CreateAsyncScope())
         {
-            IdentityDbContext updateContext = updateScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            IdentityDbContext dbContext = updateScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
             DateTimeOffset expiredCreatedAt = currentMoment.AddHours(-13);
             DateTimeOffset expiredAt = currentMoment.AddHours(-1);
-            await updateContext.Database.ExecuteSqlAsync(
+            await dbContext.Database.ExecuteSqlAsync(
                 $"UPDATE identity.sessions SET created_at_utc = {expiredCreatedAt}, expires_at_utc = {expiredAt}",
                 TestToken);
         }
@@ -287,10 +287,10 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         LoginResult.Authenticated login = await LoginAsync();
         await using (AsyncServiceScope deactivationScope = Services.CreateAsyncScope())
         {
-            IdentityDbContext deactivationContext = deactivationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            User owner = await deactivationContext.Users.SingleAsync(user => user.Id == login.User.Id, TestToken);
+            IdentityDbContext dbContext = deactivationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            User owner = await dbContext.Users.SingleAsync(user => user.Id == login.User.Id, TestToken);
             owner.Deactivate();
-            await deactivationContext.SaveChangesAsync(TestToken);
+            await dbContext.SaveChangesAsync(TestToken);
         }
 
         // Сессия не отозвана и не истекла, но неактивный владелец не даёт доступа.
@@ -350,8 +350,8 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         LoginResult.Authenticated login = await LoginAsync();
         await using (AsyncServiceScope mutationScope = Services.CreateAsyncScope())
         {
-            IdentityDbContext context = mutationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            await context.Database.ExecuteSqlAsync(
+            IdentityDbContext dbContext = mutationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            await dbContext.Database.ExecuteSqlAsync(
                 $"DELETE FROM identity.user_roles WHERE user_id = {owner.Id}",
                 TestToken);
         }
@@ -376,8 +376,8 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         LoginResult.Authenticated login = await LoginAsync();
         await using (AsyncServiceScope mutationScope = Services.CreateAsyncScope())
         {
-            IdentityDbContext context = mutationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            await context.Database.ExecuteSqlAsync(
+            IdentityDbContext dbContext = mutationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            await dbContext.Database.ExecuteSqlAsync(
                 $"""
                 INSERT INTO identity.user_roles (user_id, role_id)
                 SELECT {owner.Id}, id FROM identity.roles WHERE name = {"User"}
@@ -405,8 +405,8 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         LoginResult.Authenticated login = await LoginAsync();
         await using (AsyncServiceScope mutationScope = Services.CreateAsyncScope())
         {
-            IdentityDbContext context = mutationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            await context.Database.ExecuteSqlAsync(
+            IdentityDbContext dbContext = mutationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            await dbContext.Database.ExecuteSqlAsync(
                 $"UPDATE identity.roles SET name = {"SuperAdmin"} WHERE name = {"Admin"}",
                 TestToken);
         }
@@ -431,8 +431,8 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         LoginResult.Authenticated login = await LoginAsync();
         await using (AsyncServiceScope mutationScope = Services.CreateAsyncScope())
         {
-            IdentityDbContext context = mutationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            await context.Database.ExecuteSqlAsync(
+            IdentityDbContext dbContext = mutationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            await dbContext.Database.ExecuteSqlAsync(
                 $"UPDATE identity.roles SET name = {"admin"} WHERE name = {"Admin"}",
                 TestToken);
         }
@@ -456,7 +456,7 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         UserDto owner = await SetupAsync();
         LoginResult.Authenticated login = await LoginAsync();
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
 
         Result<ValidatedSession, OperationError> before =
@@ -466,9 +466,9 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         // В другом контексте заменяем назначение Admin на User, оставляя сессию действующей.
         await using (AsyncServiceScope mutationScope = Services.CreateAsyncScope())
         {
-            IdentityDbContext mutationContext =
+            IdentityDbContext mutationDbContext =
                 mutationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            await mutationContext.Database.ExecuteSqlAsync(
+            await mutationDbContext.Database.ExecuteSqlAsync(
                 $"""
                 DELETE FROM identity.user_roles WHERE user_id = {owner.Id};
                 INSERT INTO identity.user_roles (user_id, role_id)
@@ -484,7 +484,7 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         Assert.Equal(owner.Id, validated.UserId);
         Assert.Equal(login.User.Id, validated.UserId);
         Assert.Equal(UserRole.User, validated.Role);
-        Assert.Empty(context.ChangeTracker.Entries());
+        Assert.Empty(dbContext.ChangeTracker.Entries());
     }
 
     /// <summary>
@@ -511,7 +511,7 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         await using (AsyncServiceScope writerScope = Services.CreateAsyncScope())
         {
             IServiceProvider writerServices = writerScope.ServiceProvider;
-            IdentityDbContext writerContext = writerServices.GetRequiredService<IdentityDbContext>();
+            IdentityDbContext dbContext = writerServices.GetRequiredService<IdentityDbContext>();
             if (change == "revoked")
             {
                 // Отзываем сессию через репозиторий и единицу работы, как это сделал бы сценарий выхода.
@@ -524,9 +524,9 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
             else if (change == "inactive")
             {
                 // Деактивируем владельца обычным сохранением отслеживаемой сущности.
-                User writerOwner = await writerContext.Users.SingleAsync(user => user.Id == initial.UserId, TestToken);
+                User writerOwner = await dbContext.Users.SingleAsync(user => user.Id == initial.UserId, TestToken);
                 writerOwner.Deactivate();
-                await writerContext.SaveChangesAsync(TestToken);
+                await dbContext.SaveChangesAsync(TestToken);
             }
             else
             {
@@ -534,7 +534,7 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
                 DateTimeOffset currentMoment = _clock.GetUtcNow();
                 DateTimeOffset expiredCreatedAt = currentMoment.AddHours(-13);
                 DateTimeOffset expiredAt = currentMoment.AddHours(-1);
-                await writerContext.Database.ExecuteSqlAsync(
+                await dbContext.Database.ExecuteSqlAsync(
                     $"UPDATE identity.sessions SET created_at_utc = {expiredCreatedAt}, expires_at_utc = {expiredAt}",
                     TestToken);
             }
@@ -641,7 +641,7 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         LoginResult.Authenticated login = await LoginAsync();
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IServiceProvider services = scope.ServiceProvider;
-        IdentityDbContext context = services.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = services.GetRequiredService<IdentityDbContext>();
         ISessionValidator validator = services.GetRequiredService<ISessionValidator>();
         Result<ValidatedSession, OperationError> result = await validator.ValidateAsync(login.SessionToken, TestToken);
         ValidatedSession validated = Assert.IsType<ValidatedSession>(result.Value);
@@ -649,9 +649,9 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         Assert.NotEqual(Guid.Empty, validated.SessionId);
 
         // Чтение без отслеживания не должно оставить в контексте ни сессию, ни пользователя.
-        Assert.Empty(context.ChangeTracker.Entries());
-        Assert.Empty(context.ChangeTracker.Entries<Session>());
-        Assert.Empty(context.ChangeTracker.Entries<User>());
+        Assert.Empty(dbContext.ChangeTracker.Entries());
+        Assert.Empty(dbContext.ChangeTracker.Entries<Session>());
+        Assert.Empty(dbContext.ChangeTracker.Entries<User>());
 
         // Результат содержит идентификаторы и роль без полей пароля или профиля.
         string[] propertyNames = typeof(ValidatedSession).GetProperties()
@@ -696,8 +696,8 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
     {
         // Новый контекст видит только зафиксированное состояние базы.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        return await context.Sessions.AsNoTracking().SingleAsync(TestToken);
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        return await dbContext.Sessions.AsNoTracking().SingleAsync(TestToken);
     }
 
     /// <summary>

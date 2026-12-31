@@ -93,7 +93,7 @@ ADR не переписываются; что именно заменено — 
 - `AuthorizationPolicy` — неизменяемая политика ровно в одном из трёх
   состояний: `Anonymous`, `Authenticated` или `RequirePermissions(...)`.
 - `AuthorizationPolicyResolver` — строит политику по **собственным**
-  атрибутам объявленного типа запроса (`GetCustomAttributes(inherit: false)`).
+  атрибутам объявленного типа запроса (`GetCustomAttributesData()`, без вызова конструкторов).
   Отсутствие атрибута, сочетание `[AllowAnonymous]` с ограничивающими
   атрибутами, пустое или пробельное имя разрешения — ошибка конфигурации
   `InvalidOperationException`; невалидные метаданные никогда не разрешают

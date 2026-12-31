@@ -18,6 +18,9 @@ public sealed class CommandHandlerAdapter<TCommand, TResult>
     : IPipeline<TCommand, Result<TResult, PipelineError>>
     where TCommand : ICommand<TResult>
 {
+    /// <summary>
+    /// Бизнес-обработчик команды, который адаптер вызывает для получения прикладного результата.
+    /// </summary>
     private readonly ICommandHandler<TCommand, TResult> _handler;
 
     /// <summary>

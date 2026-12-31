@@ -18,6 +18,9 @@
 
 | Уровень | Что покрывает | Где | Когда |
 |---|---|---|---|
+| Unit | [Регистрация событий модулей](../src/tests/Anonymizer.Integration.Tests/IntegrationEventRegistrationTests.cs) и общий сериализатор без БД | `src/tests/Anonymizer.Integration.Tests` | Каждое изменение |
+| Unit | [Контракт смены пароля](../src/Modules/Identity/docs/TESTING.md#исходящая-очередь), формат и восстановление события через сериализатор Outbox без БД | `src/tests/Anonymizer.Integration.Tests/Identity/PasswordChangedTests.cs` | Каждое изменение |
+| Unit | [Notifications](../src/Modules/Notifications/docs/TESTING.md), ограничения письма, повторы, формирование текста и HTML, данные отправителя, исходы отправки | `src/tests/Anonymizer.Notifications.Tests` | Каждое изменение |
 | Unit | Контракты `IPipeline`, два адаптера, `AuthorizationPolicy`/`AuthorizationPolicyResolver` и атрибуты, `AuthorizationDecorator`, `ValidationDecorator`, `PipelineError`, DI-расширения, порядок декораторов, `GuidExtensions.TryGetNonEmpty` | `src/tests/Anonymizer.BuildingBlocks.Tests` | Каждое изменение |
 | Unit | Домен Identity, правила профиля и `PersonNameRules`, `PasswordPolicy`, общие компоненты создания учётной записи, валидаторы, mapper, бизнес-обработчики, `CurrentUser`, `PermissionChecker`, `IdentityPermissions`/`RolePermissions`, `PasswordVerifier`, `SessionTokenService`, форматы и результаты сессий, DI модуля без PostgreSQL | `src/tests/Anonymizer.Identity.Tests` | Каждое изменение |
 | Unit | Домен Anonymization, `ScanText` через реальный DI/общий конвейер, авторизация по `[RequireAuthentication]`, архитектурные границы модуля, DTO и валидатор | `src/tests/Anonymizer.Anonymization.Tests` | Каждое изменение |
@@ -25,22 +28,28 @@
 | Contract | Адаптеры документов, провайдеры входа, порты хранилища | Тестовые проекты модулей | Каждое изменение |
 | Golden | Round-trip DOCX/XLSX, HTML-проекция, отчёты об остатках | `Anonymizer.Anonymization.Tests` и `fixtures/corpus/` | Каждое изменение |
 | Architecture | Целевые границы модулей, контрактов, слоёв и владения схемами; в T-0011 архитектурные проверки Anonymization выполняются в `Anonymizer.Anonymization.Tests`, отдельный `Anonymizer.Architecture.Tests` пока не создан | `src/tests/Anonymizer.Anonymization.Tests/Application/Authorization/`, будущий `src/tests/Anonymizer.Architecture.Tests` | Каждое изменение |
-| Integration | HTTP API, PostgreSQL, MinIO, ClamAV, WebSocket/SignalR, задания Worker; в текущем решении — PostgreSQL и `Web.Api`, включая вход, выпуск и проверку сессий, репозитории и единицу работы Identity, системную авторизацию, Outbox/Inbox | `src/tests/Anonymizer.Integration.Tests` | Перед merge |
+| Integration | HTTP API, PostgreSQL, MinIO, ClamAV, WebSocket/SignalR, задания Worker; в текущем решении — PostgreSQL и `Web.Api`, включая вход, выпуск и проверку сессий, репозитории и единицу работы Identity, системную авторизацию, Outbox/Inbox и [путь от смены пароля до Mailpit](../src/Modules/Notifications/docs/TESTING.md#проверки-на-postgresql) | `src/tests/Anonymizer.Integration.Tests` | Перед merge |
 | Security | Остатки, PII в логах, fail-closed, инъекции, path traversal, права восстановления | `src/tests/Anonymizer.Security.Tests` | Перед merge |
-| E2E | Критические пользовательские сценарии в браузере | `frontend/e2e` | Перед merge |
+| E2E | [Почтовые сценарии в Docker](../src/Modules/Notifications/docs/TESTING.md#сквозная-проверка-в-docker) с PostgreSQL, Web.Api и Mailpit | `pwsh ./scripts/check-docker-notifications.ps1` | Отдельно перед слиянием |
+| Браузер | [Формы подтверждения и сброса пароля](../src/Modules/Notifications/docs/TESTING.md#проверка-форм-в-браузере) | Страницы Web.Api на тестовом стенде | При изменении страниц или ссылок |
 | Performance | Горячие пути, API, очередь, память NER; сейчас — `PersonNameRules.Normalize`, микробенчмарки доменных примитивов Anonymization и синтетические замеры `ScanText`/окон | `src/benchmarks/Anonymizer.Identity.Benchmarks` и существующий общий `src/benchmarks/Anonymizer.Anonymization.Benchmarks` (BenchmarkDotNet и ручные пробы) | По расписанию и перед оптимизацией |
 | Mutation | Качество набора тестов на критических модулях | CI | По расписанию, опционально |
 
-В решении четыре тестовых проекта и два отдельных стенда замеров.
-Интеграционные тесты поднимают PostgreSQL через Testcontainers.
-Остальные три проекта запускаются без Docker.
+В решении пять проектов с тестами xUnit, консольная проверка почты и два
+стенда замеров. Четыре проекта xUnit запускаются без Docker. Интеграционный
+проект использует Testcontainers для PostgreSQL и Mailpit. После сборки образа API
+отдельный скрипт запускает консольный проект `Anonymizer.Notifications.E2E`.
+
+В T-0017 команда `pwsh ./scripts/check.ps1 -Full` выполнила 1 562 теста без
+пропусков. Из них 325 относятся к интеграционному проекту. Скрипт проверки
+почты и сценарии браузера в это число не входят.
 
 **Проверка T-0015 после ревью (28.12.2026):** сборка без ошибок и предупреждений;
 все 1432 теста решения прошли без пропусков, включая 262 интеграционных
 на PostgreSQL и 52 целевые проверки Inbox. Проверены атомарность,
 конкурентная обработка, откаты при ошибках и отмене, ошибка COMMIT,
 сохранение через EF Core в транзакции получателя и повторная доставка Outbox.
-Реальные получатели и запуск воркера в хосте пока не реализованы.
+В T-0017 добавлены получатели событий Identity и запуск фоновых служб в Web.Api.
 Подробности: [Infrastructure](../src/Infrastructure/README.md) и
 [тесты Identity](../src/Modules/Identity/docs/TESTING.md).
 

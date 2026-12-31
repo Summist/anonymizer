@@ -8,8 +8,9 @@
 проверку полномочий** (`IdentityPermissions`, `RolePermissions`,
 `PermissionChecker`).
 
-Модуль владеет схемой PostgreSQL `identity` и не предоставляет HTTP-слой:
-эндпоинты, cookie-аутентификация, CSRF, почта и аудит в этот срез не входят.
+Модуль владеет схемой PostgreSQL `identity`. Для подтверждения почты и
+сброса пароля [Web.Api](../../Hosts/Anonymizer.Web.Api/README.md#одноразовые-ссылки)
+предоставляет страницы и маршруты. Письма формирует Notifications.
 Доступ к проектам и документам определяет будущая ресурсная модель
 модулей-владельцев, а не `Identity`: проектные роли, дополнительные и
 документные permissions — **план**, описанный в
@@ -27,28 +28,37 @@
 | Атрибуты сценариев и `AuthorizationDecorator` в общем конвейере | реализовано: `Setup`/`Register`/`Login` анонимны, `GetCurrentUser` требует личность, `CreateUser` требует `Users.Create` и условно `Users.CreateAdmin` |
 | Вход, выпуск и проверка серверной сессии (с актуальной ролью) | реализовано в `Application` и `Infrastructure`; HTTP-входа нет |
 | Чтение профиля текущего пользователя | реализовано; личность и роль берутся из доверенных claims адаптера `CurrentUser` |
-| Регистрация модуля в DI (`AddIdentityModule`) | реализовано; `Web.Api` модуль пока не подключает |
-| HTTP-эндпоинты, `SessionAuthenticationHandler`, cookie, CSRF, JWT/Bearer, маппинг `PipelineError` в HTTP-статусы | не реализовано (целевая архитектура) |
+| Регистрация модуля в DI (`AddIdentityModule`) | подключается в `Web.Api` при включении уведомлений |
+| HTTP-вход, `SessionAuthenticationHandler`, cookie, CSRF, JWT/Bearer, маппинг `PipelineError` в HTTP-статусы | не реализовано (целевая архитектура) |
 | Просмотр и завершение сессий | шесть команд и два запроса через `IPipeline`, без HTTP |
 | [Смена собственного пароля](docs/USE-CASES.md#changepassword) | реализовано через `IPipeline` с отзывом всех активных сессий |
-| SMTP, подтверждение email и сброс пароля | не реализовано |
-| Аудит, rate limiting, lockout, фоновая очистка сессий | не реализовано |
+| Подтверждение почты и сброс пароля | [четыре команды](docs/USE-CASES.md#одноразовые-ссылки) и отправка через Notifications |
+| Аудит, ограничение частоты входа, lockout, фоновая очистка сессий | не реализовано |
 | Сценарий смены системной роли (`ChangeRole`) | не реализовано; разрешение `Users.ChangeRole` зарезервировано |
 | Проектные и документные разрешения, `IProjectPermissionChecker`, `IDocumentPermissionChecker`, будущие атрибуты | не реализовано (только план в общем [AUTHORIZATION.md](../../../docs/AUTHORIZATION.md)) |
-| Слой `Presentation`, проект `Anonymizer.Identity.Contracts` | отсутствуют |
+| [Контракты событий](Contracts/Anonymizer.Identity.Contracts.csproj) | Успешная смена пароля сохраняет [PasswordChanged](Contracts/Events/PasswordChanged.cs) в Outbox |
+| Слой `Presentation` | отсутствует |
 
 ## Транзакционная исходящая очередь
 
-Модуль владеет таблицей `identity.outbox_messages`. Издатель событий
-добавляет сообщение в scoped-контекст текущей операции, не вызывая
-`SaveChangesAsync`. Бизнес-изменения и сообщение сохраняются атомарно.
+`AddIdentityModule` объявляет [события Identity](Identity/Infrastructure/DependencyInjection/IdentityIntegrationEventExtensions.cs).
+Хост подключает общий сериализатор через `AddIntegrationEvents()`.
+[Пример подключения](../../Infrastructure/README.md#регистрация-событий).
+
+Модуль владеет таблицей `identity.outbox_messages`. При [смене пароля](docs/USE-CASES.md#changepassword)
+издатель добавляет сообщение в отдельный контекст операции. Сервис
+фиксирует новый хеш, отзыв активных сессий и событие одной транзакцией.
+Если очередь недоступна, пароль и сессии остаются прежними.
 Для доставки предусмотрен общий `OutboxWorker<TStore>` с
 `IdentityOutboxStore`; отдельный класс воркера Identity не нужен.
 Воркер различает повреждённые события и временные сбои, включая отсутствие
 новой версии события в реестре. [Метрики и журналы](../../../docs/OBSERVABILITY.md#исходящие-интеграционные-события)
 отражают состояние очереди и результаты подтверждённых попыток.
-Хост пока не активирует воркер. Рабочие сценарии пока не публикуют события;
-Общий механизм Inbox проверен вместе с Outbox; реальные получатели и отправка email остаются отдельными задачами. См. [модель данных](docs/DATA-MODEL.md#identityoutbox_messages).
+При `Notifications:Enabled=true` хост запускает воркер. По умолчанию события ждут в Outbox.
+При доставке [Notifications](../Notifications/docs/USE-CASES.md#приём-события-смены-пароля)
+запрашивает подтверждённый адрес через [IUserEmailRecipientReader](Contracts/Users/IUserEmailRecipientReader.cs).
+За передачу письма по SMTP отвечает отдельная служба Notifications.
+См. [модель данных](docs/DATA-MODEL.md#identityoutbox_messages).
 
 ## Реализованные сценарии
 
@@ -196,7 +206,11 @@ EF-хранилища, `AddHttpContextAccessor()`, `TimeProvider` через
 `TryAddSingleton(TimeProvider.System)`, реализации портов с необходимыми
 lifetime (`ICurrentUser → CurrentUser` и `IPermissionChecker → PermissionChecker`
 — scoped) и четырнадцать конвейеров через `BuildingBlocks.DependencyInjection`.
-Внутренние обработчики скрыты keyed-регистрацией. Состав регистраций,
+Для одноразовых ссылок `AddIdentityEmailActions()` добавляет ещё четыре
+конвейера и защиту данных. При этом [самостоятельная регистрация](docs/USE-CASES.md#register--самостоятельная-регистрация)
+автоматически запрашивает подтверждение адреса. Первичная настройка и
+создание пользователя администратором писем не вызывают. Внутренние
+обработчики скрыты keyed-регистрацией. Состав регистраций,
 lifetime, политики и обоснование — в [ARCHITECTURE.md](docs/ARCHITECTURE.md),
 [AUTHENTICATION.md](docs/AUTHENTICATION.md) и
 [AUTHORIZATION.md](docs/AUTHORIZATION.md).
@@ -236,7 +250,7 @@ Unit-тесты `Anonymizer.Identity.Tests` не требуют PostgreSQL и Do
 | Документ | Что описывает |
 |---|---|
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | слои, зависимости, CQRS и `IPipeline`, системная авторизация, репозитории, UnitOfWork, транзакции, обработка результатов |
-| [USE-CASES.md](docs/USE-CASES.md) | четырнадцать реализованных сценариев с диаграммами, атрибутами, ошибками и тестами; запланированные сценарии и порядок смены пароля |
+| [USE-CASES.md](docs/USE-CASES.md) | сценарии, атрибуты, ошибки, тесты и порядок изменения учётных данных |
 | [AUTHENTICATION.md](docs/AUTHENTICATION.md) | хеширование и проверка пароля, фиктивный хеш, выпуск и проверка серверной сессии с ролью, `CurrentUser`, целевая HTTP-интеграция |
 | [AUTHORIZATION.md](docs/AUTHORIZATION.md) | фактическая реализация системной авторизации Identity: permissions, `RolePermissions`, `PermissionChecker`, claims, `SessionValidator`, `AuthorizationDecorator`, `PipelineError`, порядок конвейера и тесты |
 | [DATA-MODEL.md](docs/DATA-MODEL.md) | таблицы, ключи, индексы, ограничения, `SecurityStamp` и `ConcurrencyStamp`, транзакционные гарантии и миграции |

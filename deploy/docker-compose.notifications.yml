@@ -1,0 +1,25 @@
+# Дополнение к docker-compose.dev.yml для scripts/check-docker-notifications.ps1.
+services:
+  api:
+    image: "${COMPOSE_PROJECT_NAME}-api"
+    ports: !reset []
+    environment:
+      ASPNETCORE_HTTPS_PORTS: "8443"
+      Kestrel__Certificates__Default__Path: /tls/api.pfx
+      Kestrel__Certificates__Default__Password: "${E2E_CERT_PASSWORD:?}"
+      Notifications__Enabled: "true"
+      Notifications__PublicOrigin: https://api:8443
+      Notifications__Cleanup__Enabled: "true"
+    volumes:
+      - "${E2E_PATH:?}/tls:/tls:ro"
+
+  e2e:
+    image: "${COMPOSE_PROJECT_NAME}-api"
+    pull_policy: never
+    working_dir: /checks
+    entrypoint: ["dotnet", "/checks/Anonymizer.Notifications.E2E.dll"]
+    volumes:
+      - "${E2E_PATH:?}/runner:/checks:ro"
+    networks:
+      - database
+      - mail

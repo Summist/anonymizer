@@ -738,34 +738,60 @@ public sealed class CurrentUserTests
     /// <summary>
     /// Освобождает провайдер и scope после теста адаптера.
     /// </summary>
-    /// <param name="provider">Провайдер зависимостей теста.</param>
-    /// <param name="scope">Область зависимостей теста.</param>
-    /// <param name="accessor">Управляемый accessor теста.</param>
-    /// <param name="currentUser">Проверяемый адаптер.</param>
-    private sealed class CurrentUserScope(
-        ServiceProvider provider,
-        IServiceScope scope,
-        TestHttpContextAccessor accessor,
-        ICurrentUser currentUser) : IDisposable
+    private sealed class CurrentUserScope : IDisposable
     {
+        /// <summary>
+        /// Провайдер зависимостей теста.
+        /// </summary>
+        private readonly ServiceProvider _provider;
+
+        /// <summary>
+        /// Область зависимостей теста.
+        /// </summary>
+        private readonly IServiceScope _scope;
+
+        /// <summary>
+        /// Инициализирует подготовленные значения и зависимости сценария.
+        /// </summary>
+        /// <param name="provider">Провайдер зависимостей теста.</param>
+        /// <param name="scope">Область зависимостей теста.</param>
+        /// <param name="accessor">Управляемый accessor теста.</param>
+        /// <param name="currentUser">Проверяемый адаптер.</param>
+        public CurrentUserScope(
+            ServiceProvider provider,
+            IServiceScope scope,
+            TestHttpContextAccessor accessor,
+            ICurrentUser currentUser)
+        {
+            ArgumentNullException.ThrowIfNull(provider);
+            ArgumentNullException.ThrowIfNull(scope);
+            ArgumentNullException.ThrowIfNull(accessor);
+            ArgumentNullException.ThrowIfNull(currentUser);
+
+            _provider = provider;
+            _scope = scope;
+            Accessor = accessor;
+            CurrentUser = currentUser;
+        }
+
         /// <summary>
         /// Возвращает управляемый HTTP-accessor теста.
         /// </summary>
-        public TestHttpContextAccessor Accessor { get; } = accessor;
+        public TestHttpContextAccessor Accessor { get; }
 
         /// <summary>
         /// Возвращает проверяемый адаптер текущего пользователя.
         /// </summary>
-        public ICurrentUser CurrentUser { get; } = currentUser;
+        public ICurrentUser CurrentUser { get; }
 
         /// <summary>
-        /// Освобождает scope и провайдер зависимостей.
+        /// Освобождает _scope и провайдер зависимостей.
         /// </summary>
         public void Dispose()
         {
             // Scope освобождается раньше провайдера, чтобы корректно освободить scoped-сервисы.
-            scope.Dispose();
-            provider.Dispose();
+            _scope.Dispose();
+            _provider.Dispose();
         }
     }
 }

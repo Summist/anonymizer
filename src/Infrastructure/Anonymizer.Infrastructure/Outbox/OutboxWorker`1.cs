@@ -1,3 +1,5 @@
+using Anonymizer.Infrastructure.Queues;
+
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -8,27 +10,9 @@ namespace Anonymizer.Infrastructure.Outbox;
 /// Фоновый процессор исходящей очереди одного модуля.
 /// </summary>
 /// <typeparam name="TStore">Конкретное хранилище модуля.</typeparam>
-public sealed class OutboxWorker<TStore> : BackgroundService
+public sealed partial class OutboxWorker<TStore> : BackgroundService
     where TStore : class, IOutboxStore
 {
-    /// <summary>
-    /// Структурированное сообщение об ошибке цикла без содержимого события.
-    /// </summary>
-    private static readonly Action<ILogger, string, Exception?> _logFailure =
-        LoggerMessage.Define<string>(
-            LogLevel.Error,
-            new EventId(1, "OutboxCycleFailed"),
-            "Сбой цикла Outbox: {ExceptionType}.");
-
-    /// <summary>
-    /// Предупреждение о сбое измерения без остановки доставки.
-    /// </summary>
-    private static readonly Action<ILogger, string, Exception?> _logMeasurementFailure =
-        LoggerMessage.Define<string>(
-            LogLevel.Warning,
-            new EventId(4, "OutboxMeasurementFailed"),
-            "Сбой чтения показателей исходящей очереди. Тип ошибки {ExceptionType}.");
-
     /// <summary>
     /// Фабрика независимых областей обработки.
     /// </summary>
@@ -85,6 +69,7 @@ public sealed class OutboxWorker<TStore> : BackgroundService
     {
         // Отдельная область проверяет фактические фабрики зависимостей без обращения к очереди.
         cancellationToken.ThrowIfCancellationRequested();
+
         await using (AsyncServiceScope scope = _scopeFactory.CreateAsyncScope())
         {
             _ = CreateProcessor(scope.ServiceProvider);
@@ -115,83 +100,98 @@ public sealed class OutboxWorker<TStore> : BackgroundService
     /// Читает показатели модуля с отдельным ограничением времени вне транзакции доставки.
     /// </summary>
     /// <param name="metrics">Инструменты текущего воркера.</param>
-    /// <param name="stoppingToken">Токен остановки воркера.</param>
-    private async Task RecordQueueAsync(OutboxMetrics metrics, CancellationToken stoppingToken)
+    /// <param name="cancellationToken">Отмена чтения или истечение срока измерения.</param>
+    /// <returns>Задача чтения и публикации показателей.</returns>
+    private async Task RecordQueueAsync(QueueMetrics metrics, CancellationToken cancellationToken)
     {
-        // Ошибка сбора статистики не должна отменять обработку пачки.
-        try
-        {
-            await using AsyncServiceScope scope = _scopeFactory.CreateAsyncScope();
-            Func<CancellationToken, Task<(long Count, DateTimeOffset? Oldest)>>? read = scope.ServiceProvider
-                .GetKeyedService<Func<CancellationToken, Task<(long Count, DateTimeOffset? Oldest)>>>(typeof(TStore));
-            if (read is null)
-            {
-                return;
-            }
+        // Хранилище может не предоставлять отдельное чтение статистики.
+        await using AsyncServiceScope scope = _scopeFactory.CreateAsyncScope();
 
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5), _timeProvider);
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, stoppingToken);
-            (long count, DateTimeOffset? oldest) = await read(linked.Token);
-            metrics.RecordQueue(count, oldest, _timeProvider.GetUtcNow());
-        }
-        catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
+        Func<CancellationToken, Task<(long Count, DateTimeOffset? Oldest)>>? read = scope.ServiceProvider
+            .GetKeyedService<Func<CancellationToken, Task<(long Count, DateTimeOffset? Oldest)>>>(typeof(TStore));
+
+        if (read is null)
         {
-            // Обрабатываем сбой измерения отдельно и не передаём журналу данные запроса.
-            _logMeasurementFailure(_logger, exception.GetType().Name, null);
+            return;
         }
+
+        (long count, DateTimeOffset? oldest) = await read(cancellationToken);
+
+        metrics.RecordQueue(count, oldest);
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Запускает общий цикл опроса с метриками исходящей очереди модуля.
+    /// </summary>
+    /// <param name="stoppingToken">Сигнал остановки службы.</param>
+    /// <returns>Задача фонового цикла.</returns>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        // Инструменты и период опроса очереди принадлежат конкретному запуску.
-        using var metrics = new OutboxMetrics(typeof(TStore).Name, _logger);
-        long? sampledAt = null;
+        // Метрики принадлежат конкретному запуску, обработчики создаются на каждую попытку.
+        using var metrics = new OutboxMetrics(
+            typeof(TStore).Name,
+            _logger,
+            _timeProvider);
 
-        // После каждой ограниченной пачки ждём следующий цикл, в том числе при сбое БД.
-        while (!stoppingToken.IsCancellationRequested)
-        {
-            try
-            {
-                // Не опрашиваем всю очередь на каждой попытке или в отсутствие подписчиков.
-                if (metrics.QueueEnabled && (sampledAt is null || _timeProvider.GetElapsedTime(sampledAt.Value) >= TimeSpan.FromSeconds(30)))
-                {
-                    sampledAt = _timeProvider.GetTimestamp();
-                    await RecordQueueAsync(metrics, stoppingToken);
-                }
-
-                for (int index = 0; index < _options.BatchSize; index++)
-                {
-                    stoppingToken.ThrowIfCancellationRequested();
-
-                    // Каждая попытка получает собственные scoped-обработчики.
-                    await using AsyncServiceScope scope = _scopeFactory.CreateAsyncScope();
-                    OutboxProcessor processor = CreateProcessor(scope.ServiceProvider);
-
-                    if (!await processor.ProcessNextAsync(metrics, stoppingToken))
-                    {
-                        break;
-                    }
-                }
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception exception)
-            {
-                // Не записываем текст исключения, поскольку он может содержать персональные данные.
-                _logFailure(_logger, exception.GetType().Name, null);
-            }
-
-            try
-            {
-                await Task.Delay(_options.PollingInterval, _timeProvider, stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                return;
-            }
-        }
+        await QueuePolling.RunAsync(
+            scopeFactory: _scopeFactory,
+            clock: _timeProvider,
+            batchSize: _options.BatchSize,
+            interval: _options.PollingInterval,
+            processNext: (services, token) => ProcessNextAsync(services, metrics, token),
+            reportFailure: LogCycleFailure,
+            stoppingToken: stoppingToken,
+            beforeBatch: token => MeasureQueueAsync(metrics.Queue, token));
     }
+
+    /// <summary>
+    /// Создаёт процессор из текущей области и выполняет одну попытку доставки.
+    /// </summary>
+    /// <param name="services">Сервисы отдельной попытки.</param>
+    /// <param name="metrics">Метрики текущего воркера.</param>
+    /// <param name="cancellationToken">Токен отмены обработки.</param>
+    /// <returns>Признак обработки доступного сообщения.</returns>
+    private Task<bool> ProcessNextAsync(
+        IServiceProvider services,
+        OutboxMetrics metrics,
+        CancellationToken cancellationToken)
+    {
+        OutboxProcessor processor = CreateProcessor(services);
+
+        return processor.ProcessNextAsync(metrics, cancellationToken);
+    }
+
+    /// <summary>
+    /// Запускает измерение очереди перед очередной пачкой сообщений.
+    /// </summary>
+    /// <param name="metrics">Метрики текущей очереди.</param>
+    /// <param name="cancellationToken">Сигнал остановки воркера.</param>
+    /// <returns>Задача измерения очереди.</returns>
+    private Task MeasureQueueAsync(QueueMetrics metrics, CancellationToken cancellationToken)
+    {
+        return metrics.MeasureAsync(
+            token => RecordQueueAsync(metrics, token),
+            LogMeasurementFailure,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Записывает технический сбой цикла исходящей очереди без содержимого события.
+    /// </summary>
+    [LoggerMessage(
+        EventId = 1,
+        EventName = "OutboxCycleFailed",
+        Level = LogLevel.Error,
+        Message = "Сбой цикла Outbox: {ExceptionType}.")]
+    private partial void LogCycleFailure(string exceptionType);
+
+    /// <summary>
+    /// Предупреждает о сбое измерения, не останавливая доставку.
+    /// </summary>
+    [LoggerMessage(
+        EventId = 4,
+        EventName = "OutboxMeasurementFailed",
+        Level = LogLevel.Warning,
+        Message = "Сбой чтения показателей исходящей очереди. Тип ошибки {ExceptionType}.")]
+    private partial void LogMeasurementFailure(string exceptionType);
 }

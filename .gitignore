@@ -59,6 +59,7 @@ yarn-error.log*
 appsettings.*.local.json
 secrets.json
 *.pfx
+key-*.xml
 *.snk
 *.key
 *.pem

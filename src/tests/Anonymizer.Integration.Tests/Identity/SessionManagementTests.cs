@@ -34,10 +34,18 @@ using Listing = Anonymizer.BuildingBlocks.Results.Result<System.Collections.Gene
 namespace Anonymizer.Integration.Tests.Identity;
 
 /// <summary>Проверяет управление сессиями через зарегистрированные конвейеры и отдельные подключения.</summary>
-/// <param name="fixture">Изолированный экземпляр базы данных.</param>
 [Trait("Category", "Integration")]
-public sealed class SessionManagementTests(PostgresDatabaseFixture fixture) : IdentityDatabaseTestBase(fixture)
+public sealed class SessionManagementTests : IdentityDatabaseTestBase
 {
+    /// <summary>
+    /// Создаёт изолированный сценарий интеграционного тестирования.
+    /// </summary>
+    /// <param name="fixture">Изолированный экземпляр базы данных.</param>
+    public SessionManagementTests(PostgresDatabaseFixture fixture)
+        : base(fixture)
+    {
+    }
+
     /// <summary>Проверяет состав списка и точное множество отозванных сессий владельца.</summary>
     /// <param name="reason">Проверяемое действие.</param>
     [Theory]
@@ -216,8 +224,8 @@ public sealed class SessionManagementTests(PostgresDatabaseFixture fixture) : Id
         await RegisterAsync();
         ValidatedSession first = await SignInAsync();
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.Database.ExecuteSqlAsync(
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        await dbContext.Database.ExecuteSqlAsync(
             $"UPDATE identity.user_roles SET role_id = (SELECT id FROM identity.roles WHERE name = 'Admin') WHERE user_id <> {first.UserId}", TestToken);
         ValidatedSession second = await SignInAsync(true);
         Assert.Equal(first.Role, second.Role);
@@ -240,8 +248,8 @@ public sealed class SessionManagementTests(PostgresDatabaseFixture fixture) : Id
         ValidatedSession member = await SignInAsync(true);
         Use(actor);
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await db.Database.ExecuteSqlAsync(
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        await dbContext.Database.ExecuteSqlAsync(
             $"UPDATE identity.user_roles SET role_id = (SELECT id FROM identity.roles WHERE name = 'User') WHERE user_id = {actor.UserId}", TestToken);
         Assert.IsType<OperationError>((await ExecuteAsync<GetUserSessionsQuery, Listing>(new GetUserSessionsQuery(member.UserId))).Value);
         Assert.IsType<OperationError>((await ExecuteAsync<RevokeUserSessionsCommand, Change>(new RevokeUserSessionsCommand(member.UserId))).Value);
@@ -257,10 +265,10 @@ public sealed class SessionManagementTests(PostgresDatabaseFixture fixture) : Id
         ValidatedSession actor = await SignInAsync();
         Use(actor);
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await using IDbContextTransaction tx = await db.Database.BeginTransactionAsync(TestToken);
-        await db.Database.ExecuteSqlAsync($"SELECT id FROM identity.users WHERE id = {actor.UserId} FOR SHARE", TestToken);
-        await db.Database.ExecuteSqlAsync(
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        await using IDbContextTransaction tx = await dbContext.Database.BeginTransactionAsync(TestToken);
+        await dbContext.Database.ExecuteSqlAsync($"SELECT id FROM identity.users WHERE id = {actor.UserId} FOR SHARE", TestToken);
+        await dbContext.Database.ExecuteSqlAsync(
             $"""
             INSERT INTO identity.sessions (id, user_id, token_hash, created_at_utc, expires_at_utc)
             VALUES ({Guid.NewGuid()}, {actor.UserId}, repeat('b', 64), now(), now() + interval '1 hour')
@@ -273,9 +281,9 @@ public sealed class SessionManagementTests(PostgresDatabaseFixture fixture) : Id
 
         // Ждём фактической блокировки второго подключения, затем разрешаем фиксацию входа.
         await using AsyncServiceScope observer = Services.CreateAsyncScope();
-        IdentityDbContext monitor = observer.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext monitorDbContext = observer.ServiceProvider.GetRequiredService<IdentityDbContext>();
         Task<Change> pending = ExecuteAsync<LogoutAllCommand, Change>(new LogoutAllCommand());
-        while (!pending.IsCompleted && !await monitor.Database.SqlQuery<bool>(
+        while (!pending.IsCompleted && !await monitorDbContext.Database.SqlQuery<bool>(
             $"""
             SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database()
                 AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()) AS "Value"

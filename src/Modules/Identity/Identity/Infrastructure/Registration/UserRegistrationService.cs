@@ -3,6 +3,7 @@ using Anonymizer.Identity.Application.Abstractions.Services;
 using Anonymizer.Identity.Application.Users.Creation;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
+using Anonymizer.Identity.Infrastructure.Passwords;
 using Anonymizer.Identity.Infrastructure.Persistence;
 
 using Microsoft.AspNetCore.Identity;
@@ -43,6 +44,11 @@ public sealed class UserRegistrationService : IUserRegistrationService
     private readonly UserAccountWriter _accountWriter;
 
     /// <summary>
+    /// Выпуск ссылок при настроенной доставке писем.
+    /// </summary>
+    private readonly EmailConfirmationService? _emailConfirmation;
+
+    /// <summary>
     /// Создаёт сервис регистрации с общим для проверки и записи контекстом.
     /// </summary>
     /// <param name="dbContext">Контекст хранилища пользователей.</param>
@@ -56,6 +62,22 @@ public sealed class UserRegistrationService : IUserRegistrationService
 
         _dbContext = dbContext;
         _accountWriter = new UserAccountWriter(dbContext, userManager);
+    }
+
+    /// <summary>
+    /// Подключает подтверждение почты к транзакции самостоятельной регистрации.
+    /// </summary>
+    /// <param name="dbContext">Контекст регистрации.</param>
+    /// <param name="userManager">Менеджер пользователей.</param>
+    /// <param name="emailConfirmation">Сервис ссылок или отсутствие почтовых сценариев.</param>
+    internal UserRegistrationService(
+        IdentityDbContext dbContext,
+        UserManager<User> userManager,
+        EmailConfirmationService? emailConfirmation)
+        : this(dbContext, userManager)
+    {
+        // Базовая регистрация продолжает работать без настройки почты.
+        _emailConfirmation = emailConfirmation;
     }
 
     /// <inheritdoc />
@@ -78,7 +100,7 @@ public sealed class UserRegistrationService : IUserRegistrationService
 
         // Роль самостоятельной регистрации задаётся сценарием и не зависит от входных данных.
         RegistrationWriteResult result = await CreateAndCommitAsync(
-                transaction, account, UserRole.User, createdAtUtc, cancellationToken)
+                transaction, account, UserRole.User, createdAtUtc, _emailConfirmation, cancellationToken)
             .ConfigureAwait(false);
 
         return result switch
@@ -121,7 +143,7 @@ public sealed class UserRegistrationService : IUserRegistrationService
         }
 
         RegistrationWriteResult result = await CreateAndCommitAsync(
-                transaction, account, role, createdAtUtc, cancellationToken)
+                transaction, account, role, createdAtUtc, confirmation: null, cancellationToken)
             .ConfigureAwait(false);
 
         return result switch
@@ -180,6 +202,7 @@ public sealed class UserRegistrationService : IUserRegistrationService
     /// <param name="account">Проверенные данные учётной записи.</param>
     /// <param name="role">Роль новой учётной записи.</param>
     /// <param name="createdAtUtc">Момент создания в UTC.</param>
+    /// <param name="confirmation">Запрос подтверждения только при самостоятельной регистрации.</param>
     /// <param name="cancellationToken">Токен отмены записи и фиксации.</param>
     /// <returns>Пользователь, конфликт уникальности или отказ назначения роли.</returns>
     /// <exception cref="InvalidOperationException">Домен или хранилище отклонили проверенные данные.</exception>
@@ -190,6 +213,7 @@ public sealed class UserRegistrationService : IUserRegistrationService
         UserAccountInput account,
         UserRole role,
         DateTimeOffset createdAtUtc,
+        EmailConfirmationService? confirmation,
         CancellationToken cancellationToken)
     {
         // После валидации отказ доменной фабрики означает расхождение правил, а не конфликт имён.
@@ -219,6 +243,13 @@ public sealed class UserRegistrationService : IUserRegistrationService
 
             if (written.Succeeded)
             {
+                // Письмо станет доступно обработчику только после фиксации пользователя и его роли.
+                if (confirmation is not null)
+                {
+                    await confirmation.RequestConfirmationAsync(_dbContext, user, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+
                 await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
                 committed = true;
             }

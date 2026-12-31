@@ -4,6 +4,7 @@
 > и [Identity](../src/Modules/Identity/README.md). Общий конвейер
 > авторизации и валидации подключён к Identity и `Anonymization.ScanText`;
 > для `ScanText` нужны зарегистрированные детекторы и `IPermissionChecker`.
+> В [Notifications](../src/Modules/Notifications/README.md) есть шаблоны Razor, приём событий Identity и очередь писем.
 > Доступ к ресурсам описан в
 > [AUTHORIZATION.md](AUTHORIZATION.md). Каноническое описание архитектуры —
 > [ARCHITECTURE.md](ARCHITECTURE.md), ключевые решения —
@@ -37,6 +38,7 @@ src/
 │       │   └── Decorators/               AuthorizationDecorator, ValidationDecorator
 │       ├── DependencyInjection/          PipelineServiceCollectionExtensions
 │       ├── Extensions/                   GuidExtensions
+│       ├── Timing/                       RetryDelay
 │       ├── Messaging/                    IIntegrationEvent, IIntegrationEventPublisher, IIntegrationEventHandler
 │       └── Results/                      Result, OperationError, Unit, ValidationFailed,
 │                                         FieldError, ValidationFailedExtensions,
@@ -44,7 +46,9 @@ src/
 ├── Infrastructure/
 │   ├── README.md
 │   └── Anonymizer.Infrastructure/
+│       ├── DependencyInjection/         AddIntegrationEvents, AddIntegrationEvent<TEvent>
 │       ├── Postgres/                    AddPostgresInfrastructure
+│       ├── Queues/                      QueuePolling
 │       ├── Outbox/                      OutboxMessage, JSON-сериализатор, диспетчер,
 │       │                                 IOutboxStore, OutboxProcessor, OutboxWorker, метрики, retry policy
 │       └── Inbox/                       InboxMessage, PostgresInboxStore, PostgresInboxProcessor,
@@ -58,10 +62,30 @@ src/
 │   │       ├── Application/              Abstractions/IEntityDetector, Features/ScanText
 │   │       ├── Domain/                   Categories, Errors, Findings, Text
 │   │       └── Infrastructure/           DependencyInjection/AddAnonymizationModule
+│   ├── Notifications/
+│   │   ├── README.md
+│   │   ├── docs/                         Архитектура, сценарии, модель, карта классов, тесты
+│   │   └── Notifications/                Anonymizer.Notifications.csproj
+│   │       ├── Application/
+│   │       │   ├── Abstractions/Emails/  IEmailSender, IEmailTemplateRenderer<TModel> и связанные типы
+│   │       │   ├── Abstractions/Persistence/ IEmailMessageRepository, INotificationsUnitOfWork, IEmailDeliveryStore
+│   │       │   └── Features/             PasswordChangedEventHandler, EmailDeliveryProcessor, EmailActionRenderer и модели писем
+│   │       ├── Domain/                   Emails/ (EmailMessage, EmailMessageStatus), Errors/ (NotificationErrorCodes)
+│   │       └── Infrastructure/
+│   │           ├── DependencyInjection/  Регистрация хранилища, подписки и шаблонов
+│   │           ├── Emails/Smtp/           SmtpEmailSender, SmtpOptions
+│   │           ├── Workers/               EmailDeliveryWorker, EmailDeliveryMetrics, EmailCleanupWorker, EmailCleanupOptions
+│   │           ├── Emails/Rendering/      EmailPage<TModel>, RazorEmailTemplateRenderer<TModel>
+│   │           ├── Emails/Templates/      Identity/ (три письма), Shared/ (общий макет)
+│   │           ├── Inbox/                 PasswordChangedInboxHandler, EmailActionInboxHandler
+│   │           └── Persistence/           NotificationsDbContext, конфигурации, миграции, репозиторий и единица работы
 │   └── Identity/
 │       ├── README.md
 │       ├── docs/                         ARCHITECTURE.md, USE-CASES.md, AUTHENTICATION.md,
 │       │                                 AUTHORIZATION.md, DATA-MODEL.md, CLASS-MAP.md, TESTING.md
+│       ├── Contracts/                    Anonymizer.Identity.Contracts.csproj
+│       │   ├── Events/                   PasswordChanged, EmailConfirmationRequested, PasswordResetRequested
+│       │   └── Users/                    IUserEmailRecipientReader, EmailRecipient, IEmailActionReader, EmailAction
 │       └── Identity/                     Anonymizer.Identity.csproj
 │           ├── Domain/
 │           │   ├── Users/                User
@@ -77,6 +101,7 @@ src/
 │           │   │   ├── Persistence/      IUserRepository, ISessionRepository, ISessionReader,
 │           │   │   │                     IIdentityUnitOfWork, IUserProfileReader (UserProfile)
 │           │   │   └── Services/         IUserRegistrationService (+ результаты), ISessionRevocationService
+│           │   │                         IEmailConfirmationService, IPasswordResetService
 │           │   ├── Authorization/        IdentityPermissions, RolePermissions
 │           │   ├── Sessions/             SessionLifetime, SessionTokenFormat, SessionDto
 │           │   ├── Users/
@@ -85,6 +110,7 @@ src/
 │           │   │   └── Profiles/         UserDto, UserProfileMapper, UserProfileViolation
 │           │   └── Features/             Setup (+ IInitialSetupService и результаты),
 │           │                         ChangePassword (+ IChangePasswordService), Register,
+│           │                         ConfirmEmail, RequestEmailConfirmation, RequestPasswordReset, ResetPassword,
 │           │                         CreateUser, Login, GetCurrentUser, GetMySessions, GetUserSessions,
 │           │                         Logout, LogoutAll, LogoutOtherSessions, RevokeSession,
 │           │                         RevokeUserSession, RevokeUserSessions
@@ -93,16 +119,16 @@ src/
 │               ├── Authorization/        PermissionChecker
 │               ├── Sessions/             SessionIssuer, SessionValidator, SessionTokenService,
 │               │                     SessionReader, SessionRevocationService, SessionAccessGuard
-│               ├── Passwords/            PasswordVerifier, DummyPasswordHash, DummyPasswordHashCache, ChangePasswordService
+│               ├── Passwords/            PasswordVerifier, DummyPasswordHash, DummyPasswordHashCache, ChangePasswordService, EmailConfirmationService, PasswordResetService, EmailActionWorkflow
 │               ├── Outbox/               IdentityIntegrationEventPublisher, IdentityOutboxStore
 │               ├── Persistence/          IdentityDbContext, IdentityDbContextFactory, конфигурации, миграции,
 │               │   │                     IdentityUnitOfWork
 │               │   └── Repositories/     UserRepository, UserProfileReader, SessionRepository
 │               ├── Setup/                InitialSetupService
 │               ├── Registration/         UserRegistrationService, UserAccountWriter, UserAccountWriteResult
-│               └── DependencyInjection/  IdentityServiceCollectionExtensions (AddIdentityModule, AddIdentityOutboxWorker)
+│               └── DependencyInjection/  AddIdentityModule, AddIdentityIntegrationEvents, AddIdentityOutboxWorker
 ├── Hosts/
-│   └── Anonymizer.Web.Api/               Program.cs, Endpoints/Health/, README.md
+│   └── Anonymizer.Web.Api/               Program.cs, Endpoints/Health/, Endpoints/Account/, README.md
 ├── benchmarks/
 │   ├── Anonymizer.Anonymization.Benchmarks/ Primitives/ScanTextPipelineBenchmarks, ScanTextBenchmarkInputs, ScanBatchWorker
 │   └── Anonymizer.Identity.Benchmarks/   README.md, Program.cs, PersonNameNormalizeBenchmarks,
@@ -123,13 +149,15 @@ src/
     │                                     Users/Profiles},
     │                                     Infrastructure/{Authentication, Authorization,
     │                                     DependencyInjection, Passwords, Sessions}
-    └── Anonymizer.Integration.Tests/     PostgresDatabaseFixture, Web.Api, Identity/
-                                          (включая IdentityOutboxTests, IdentityOutboxProcessorTests,
+    ├── Anonymizer.Notifications.Tests/   Domain/EmailMessageTests, Application/Emails, Infrastructure/Emails
+    ├── Anonymizer.Notifications.E2E/     Program, ScenarioContext, Scenarios/, QueueChecks
+    └── Anonymizer.Integration.Tests/     PostgresDatabaseFixture, Web.Api, Notifications/, Identity/
+                                          (включая PasswordChangedTests, IdentityOutboxTests, IdentityOutboxProcessorTests,
                                           IdentityOutboxInboxTests), OutboxMessageTests, OutboxRetryPolicyTests,
                                           InboxMessageTests, PostgresInboxStoreTests, PostgresInboxProcessorTests
 ```
 
-`Module.Presentation`, отдельные `*.Contracts`, `Anonymizer.Worker`,
+`Module.Presentation`, `Anonymizer.Worker`,
 `Anonymizer.Migrator`, будущие модули, таблицы `projects.*` и frontend в этой
 ветке ещё не созданы. Каталогов `Application/Common` нет ни в Identity, ни в
 Anonymization; локальные `ScanTextResult`, `ValidationFailed` и `FieldError`
@@ -273,6 +301,14 @@ Anonymization; локальные `ScanTextResult`, `ValidationFailed` и `Field
 | Контракты интеграционных событий | `src/BuildingBlocks/Anonymizer.BuildingBlocks/Messaging/` |
 | Общая исходящая доставка и повторные попытки | `src/Infrastructure/Anonymizer.Infrastructure/Outbox/` |
 | Транзакционная обработка входящих событий | `src/Infrastructure/Anonymizer.Infrastructure/Inbox/` |
+| Контракт смены пароля | [PasswordChanged](../src/Modules/Identity/Contracts/Events/PasswordChanged.cs) |
+| Получатель письма | [UserEmailRecipientReader](../src/Modules/Identity/Identity/Infrastructure/Users/UserEmailRecipientReader.cs) |
+| Подтверждение адреса и сброс пароля | [Маршруты](../src/Hosts/Anonymizer.Web.Api/Endpoints/Account), [команды](../src/Modules/Identity/Identity/Application/Features) и [тесты](../src/tests/Anonymizer.Integration.Tests/Identity/EmailActionTests.cs) |
+| Формы из писем | [Разметка и обработка ссылки](../src/Hosts/Anonymizer.Web.Api/Endpoints/Account/EmailActionPage.cs), [проверка в браузере](../src/Modules/Notifications/docs/TESTING.md#проверка-форм-в-браузере) |
+| Сквозная проверка почты | [Запуск стенда](../scripts/check-docker-notifications.ps1), [сценарии](../src/tests/Anonymizer.Notifications.E2E/Scenarios), [сверка очередей и журналов](../src/tests/Anonymizer.Notifications.E2E/QueueChecks.cs) |
+| Приём события смены пароля | [Подписка](../src/Modules/Notifications/Notifications/Infrastructure/DependencyInjection/NotificationsServiceCollectionExtensions.cs), [обработчик](../src/Modules/Notifications/Notifications/Application/Features/PasswordChanged/PasswordChangedEventHandler.cs) и [проверки](../src/tests/Anonymizer.Integration.Tests/Notifications) |
+| Публикация при смене пароля | [ChangePasswordService](../src/Modules/Identity/Identity/Infrastructure/Passwords/ChangePasswordService.cs) и [проверки на PostgreSQL](../src/tests/Anonymizer.Integration.Tests/Identity/ChangePasswordTests.cs) |
+| Регистрация событий издателя | [Общая инфраструктура](../src/Infrastructure/Anonymizer.Infrastructure/DependencyInjection/IntegrationEventServiceCollectionExtensions.cs), [Identity](../src/Modules/Identity/Identity/Infrastructure/DependencyInjection/IdentityIntegrationEventExtensions.cs) |
 | Модульная исходящая очередь Identity | `src/Modules/Identity/Identity/Infrastructure/Outbox/` |
 | Health-check и композиция Web.Api | `src/Hosts/Anonymizer.Web.Api/` |
 | Бенчмарки `PersonNameRules` | `src/benchmarks/Anonymizer.Identity.Benchmarks/` |
@@ -396,8 +432,8 @@ IPipeline<CreateUserCommand, Result<CreateUserResult, PipelineError>>
   → критичное изменение подтверждается в транзакции владельца (LockAndCheckAdministratorAsync)
 ```
 
-Сейчас `AddIdentityModule` зарегистрирован в модуле, но не подключён в
-`Web.Api`; HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie, CSRF и
+`Web.Api` вызывает `AddIdentityModule` при включении доставки уведомлений.
+HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie, CSRF и
 HTTP-маппинга `PipelineError` нет. `SessionIssuer`/`SessionValidator`,
 `CurrentUser`, `PermissionChecker`, `AuthorizationDecorator` и конвейеры
 готовы как production-порты и адаптеры, а не как готовый HTTP-сценарий.

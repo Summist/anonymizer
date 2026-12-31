@@ -43,28 +43,30 @@
 > Проект пока не готов к обработке реальных документов. Реализованы прикладное
 > ядро Identity, сценарий анализа текста с синтетическими детекторами,
 > общий механизм транзакционной доставки событий (Outbox/Inbox) и
-> минимальный HTTP-хост с проверками доступности. Веб-интерфейса, загрузки
+> HTTP-хост с проверками доступности и страницами действий по почте. Загрузки
 > документов, реальных детекторов и обратимого обезличивания пока нет.
 > Используйте для экспериментов только синтетические данные.
 
 ## Статус проекта
 
-В `main` реализованы два модуля: **Identity** и **Anonymization**.
-Они используют общие контракты CQRS и единый конвейер авторизации и
-валидации из `BuildingBlocks`. Пока это библиотечные сценарии, а не
-публичные HTTP-эндпоинты.
+Прикладные сценарии **Identity** и **Anonymization** используют общие
+контракты CQRS и единый конвейер авторизации и валидации из `BuildingBlocks`.
+Вход, регистрация и анализ текста пока недоступны через HTTP. В **Notifications**
+реализованы очередь, три шаблона Razor и отправка через SMTP.
+[Подтверждение почты и восстановление доступа](src/Hosts/Anonymizer.Web.Api/README.md#одноразовые-ссылки)
+доступны при включённой доставке и заданном публичном адресе HTTPS.
 
 | Компонент | Что реализовано | Что предстоит |
 |---|---|---|
-| [Identity](src/Modules/Identity/README.md) | Первичная настройка администратора, самостоятельная регистрация, административное создание пользователя, вход, чтение своего профиля, смена пароля, просмотр и отзыв серверных сессий; системные роли и разрешения | HTTP-аутентификация, эндпоинты, cookie и CSRF, подтверждение электронной почты, восстановление пароля, аудит |
+| [Identity](src/Modules/Identity/README.md) | Первичная настройка администратора, самостоятельная регистрация, административное создание пользователя, вход, чтение своего профиля, смена пароля, просмотр и отзыв серверных сессий; системные роли и разрешения, подтверждение почты, восстановление пароля | HTTP-аутентификация, cookie и CSRF, аудит |
 | [Anonymization](src/Modules/Anonymization/README.md) | Домен текста и находок, `ScanText` в общем CQRS-конвейере, оконная обработка, сортировка и дедупликация находок; тесты с управляемыми детекторами | Реальные детекторы, адаптеры форматов, хранилище, HTTP/Worker, маркеры и восстановление |
 | [BuildingBlocks](src/BuildingBlocks/README.md) | Контракты команд и запросов, типизированные результаты, авторизация, валидация, регистрация конвейеров, контракты интеграционных событий и общие расширения | Расширение общих компонентов по мере необходимости модулей |
-| [Infrastructure](src/Infrastructure/README.md) | Общая регистрация PostgreSQL (`NpgsqlDataSource`), транзакционный Outbox и Inbox, сериализация событий, диспетчеризация, воркер с повторами и метриками | Подключение реальных получателей и запуск воркера в хосте, другие инфраструктурные адаптеры |
-| [Web.Api](src/Hosts/Anonymizer.Web.Api/README.md) | Health-check, PostgreSQL, OpenAPI в Development | Композиция модулей Identity и Anonymization, прикладные эндпоинты |
+| [Infrastructure](src/Infrastructure/README.md) | Общая регистрация PostgreSQL (`NpgsqlDataSource`), транзакционный Outbox и Inbox, сериализация событий, диспетчеризация, воркер с повторами и метриками | Другие инфраструктурные адаптеры |
+| [Web.Api](src/Hosts/Anonymizer.Web.Api/README.md) | Проверки доступности, PostgreSQL, OpenAPI в Development, фоновая доставка, формы подтверждения почты и сброса пароля | Маршруты входа и регистрации, подключение Anonymization |
 | Projects | Запланирован | Проекты, документы, файлы и ревизии |
 | Jobs | Запланирован | Очередь и выполнение заданий |
 | Audit | Запланирован | Журнал действий |
-| Notifications | Запланирован | Доставка писем через SMTP, уведомления безопасности |
+| [Notifications](src/Modules/Notifications/README.md) | Приём событий через Inbox, очередь писем в PostgreSQL, подтверждение почты, восстановление пароля и уведомление о смене пароля через SMTP с повторами | Уведомления в браузере |
 
 ### Identity
 
@@ -99,20 +101,22 @@ Identity владеет таблицей `identity.outbox_messages`; при пу
 Inbox обеспечивает идемпотентность бизнес-изменений получателя через
 составной ключ `(EventId, ConsumerId)` в его собственной схеме PostgreSQL.
 Связка проверена на реальной БД, включая гонки, откаты и повторную доставку.
-Реальные события, таблицы принимающих модулей, Notifications и активация
-воркера в хосте пока не подключены.
+При успешной смене пароля Identity сохраняет `PasswordChanged` в той же
+транзакции, что и отзыв сессий. Notifications запрашивает подтверждённый адрес
+и сохраняет письмо вместе с квитанцией Inbox. Доставка в [Web.Api](src/Hosts/Anonymizer.Web.Api/README.md#отправка-писем)
+включается через `Notifications:Enabled` после применения миграций.
 
 [Общая инфраструктура](src/Infrastructure/README.md) ·
 [ADR-0007](docs/decisions/ADR-0007-transactional-messaging.md).
-Последний полный прогон T-0015: 1432 теста, включая 262 интеграционных,
-без пропусков и падений.
+В T-0017 прошли все 1 562 теста, включая 325 тестов интеграционного проекта.
+Отдельная [сквозная проверка в Docker](src/Modules/Notifications/docs/TESTING.md#сквозная-проверка-в-docker)
+охватывает три письма, пересоздание API и повтор доставки после остановки Mailpit.
 
 ### Ближайшие шаги
 
 1. Реализовать реальные детекторы телефонов, адресов электронной почты и ИНН и проверить их на синтетическом корпусе.
 2. Реализовать реальные оконные детекторы и проверить их с оконным путём на пропуски и дубликаты на границах; сам путь, порог 250 000, стыки, суррогаты, отмена и fallback уже покрыты сквозными тестами с управляемыми двойниками.
-3. Подключить Identity и Anonymization к HTTP-хосту, реализовать аутентификацию по серверной сессии и прикладные маршруты. Сейчас `Web.Api` содержит только health, PostgreSQL и OpenAPI.
-4. Реализовать Notifications с SMTP, подключить реальные интеграционные события и воркер Outbox, затем подтверждение электронной почты и восстановление пароля.
+3. Реализовать HTTP-маршруты регистрации и входа, аутентификацию по серверной сессии и подключить Anonymization к хосту.
 
 Первая продуктовая цель — [обезличивание и восстановление TXT и Markdown](docs/ROADMAP.md#этап-1--сквозной-цикл-на-txtmd).
 
@@ -166,7 +170,7 @@ flowchart LR
 ## Архитектура
 
 Проект строится как модульный монолит. В [решении](src/Anonymizer.slnx)
-сейчас 11 проектов. Стрелки показывают ссылки между проектами.
+сейчас 15 проектов. Стрелки показывают ссылки между проектами.
 
 ```mermaid
 flowchart LR
@@ -177,19 +181,36 @@ flowchart LR
     Integration["Integration.Tests"] --> Api["Web.Api"]
     Integration --> Infra["Infrastructure"]
     IdentityTests["Identity.Tests"] --> Identity
+    NotificationTests["Notifications.Tests"] --> Notifications
+    NotificationChecks["Notifications.E2E"] --> Identity
+    NotificationChecks --> Notifications
+    Notifications --> Blocks
+    Notifications --> IdentityContracts
+    Notifications --> Infra
+    Integration --> Notifications
     IdentityBench["Identity.Benchmarks"] --> Identity
     BlockTests["BuildingBlocks.Tests"] --> Blocks
     Integration --> Identity
+    Integration --> IdentityContracts["Identity.Contracts"]
+    Identity --> IdentityContracts
+    IdentityContracts --> Blocks
     Identity --> Blocks
     Identity --> Infra
     Infra --> Blocks
     Api --> Infra
+    Api --> Identity
+    Api --> Notifications
 ```
+
+[Identity.Contracts](src/Modules/Identity/Contracts/Anonymizer.Identity.Contracts.csproj)
+содержит события `EmailConfirmationRequested`, `PasswordResetRequested` и
+`PasswordChanged`. При подключении Identity модуль [регистрирует все три события](src/Modules/Identity/Identity/Infrastructure/DependencyInjection/IdentityIntegrationEventExtensions.cs)
+для общего сериализатора Outbox.
 
 [Web.Api](src/Hosts/Anonymizer.Web.Api/README.md) использует
 [общую инфраструктуру](src/Infrastructure/README.md) для подключения к PostgreSQL.
 Сценарий `ScanText` работает внутри библиотеки и пока не доступен через HTTP;
-хост пока не подключает ни `AddIdentityModule`, ни `AddAnonymizationModule`.
+хост пока не подключает `AddAnonymizationModule`.
 [BuildingBlocks](src/BuildingBlocks/README.md) предоставляет контракты команд
 и запросов, общие результаты, технические расширения и конвейер авторизации и валидации. Через него
 проходят четырнадцать операций Identity и `ScanText`; для `ScanText` потребитель
@@ -224,9 +245,9 @@ dotnet run --project src/benchmarks/Anonymizer.Anonymization.Benchmarks -c Relea
 ## Быстрый старт
 
 Выполняйте команды из корня репозитория. Базовая версия .NET SDK в
-[global.json](global.json) — `11.0.101`. Для сборки и тестов модуля Docker
-не требуется. Для скриптов нужен PowerShell, для интеграционных тестов —
-доступный Docker. Testcontainers сам поднимает PostgreSQL 18.
+[global.json](global.json) — `11.0.101`. Сборка и быстрые тесты работают
+без Docker. Для скриптов нужен PowerShell, для интеграционных тестов —
+доступный Docker. Testcontainers запускает PostgreSQL 18 и Mailpit.
 
 
 ```bash
@@ -237,8 +258,9 @@ dotnet build src/Anonymizer.slnx -c Debug --no-restore --nologo -v:m
 # Тесты Anonymization (без Docker)
 dotnet test src/tests/Anonymizer.Anonymization.Tests --no-build -v:q
 
-# Тесты Identity и общих компонентов (без Docker)
+# Тесты Identity, Notifications и общих компонентов (без Docker)
 dotnet test src/tests/Anonymizer.Identity.Tests --no-build -v:q
+dotnet test src/tests/Anonymizer.Notifications.Tests --no-build -v:q
 dotnet test src/tests/Anonymizer.BuildingBlocks.Tests --no-build -v:q
 
 # Быстрая локальная проверка без Docker
@@ -246,6 +268,9 @@ pwsh ./scripts/check.ps1 -Quick
 
 # Полная проверка с интеграционными тестами (нужен Docker Desktop)
 pwsh ./scripts/check.ps1 -Full
+
+# Отдельная проверка доставки почты (PowerShell 7.4+ и Docker Compose)
+pwsh ./scripts/check-docker-notifications.ps1
 ```
 
 ### Запуск в Docker (локальная разработка)
@@ -258,8 +283,7 @@ Compose собирает образ Web.Api и запускает PostgreSQL 18 
 Только API доступен на `http://localhost:5080`. PostgreSQL и Mailpit
 работают в отдельных внутренних сетях Docker без опубликованных портов.
 Данные базы и тестовые письма сохраняются в именованных томах.
-[Настройки, запуск и проверка](deploy/README.md). Production-развёртывание
-и подключение бизнес-модулей пока не реализованы.
+[Настройки, запуск и проверка](deploy/README.md). Производственное развёртывание пока не настроено.
 
 ### Запуск Web.Api
 

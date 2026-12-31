@@ -17,6 +17,7 @@ using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Infrastructure.DependencyInjection;
 using Anonymizer.Identity.Infrastructure.Persistence;
 using Anonymizer.Identity.Tests.Application.Fakes;
+using Anonymizer.Infrastructure.DependencyInjection;
 
 using FluentValidation;
 
@@ -280,14 +281,14 @@ public sealed class IdentityServiceCollectionExtensionsTests
         await using AsyncServiceScope scope = provider.CreateAsyncScope();
 
         // Обычные репозитории сохраняют общий контекст scope, фабрика выдаёт самостоятельные экземпляры.
-        IdentityDbContext scoped = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         IDbContextFactory<IdentityDbContext> factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<IdentityDbContext>>();
-        await using IdentityDbContext first = await factory.CreateDbContextAsync();
-        await using IdentityDbContext second = await factory.CreateDbContextAsync();
-        Assert.Same(scoped, scope.ServiceProvider.GetRequiredService<IdentityDbContext>());
-        Assert.NotSame(scoped, first);
-        Assert.NotSame(first, second);
-        Assert.Equal(scoped.Database.GetConnectionString(), first.Database.GetConnectionString());
+        await using IdentityDbContext firstDbContext = await factory.CreateDbContextAsync();
+        await using IdentityDbContext secondDbContext = await factory.CreateDbContextAsync();
+        Assert.Same(dbContext, scope.ServiceProvider.GetRequiredService<IdentityDbContext>());
+        Assert.NotSame(dbContext, firstDbContext);
+        Assert.NotSame(firstDbContext, secondDbContext);
+        Assert.Equal(dbContext.Database.GetConnectionString(), firstDbContext.Database.GetConnectionString());
     }
 
     /// <summary>
@@ -299,6 +300,7 @@ public sealed class IdentityServiceCollectionExtensionsTests
     {
         // Строгий контейнер проверяет отсутствие captive dependencies и разрешимость всех keyed-обработчиков.
         var services = new ServiceCollection();
+        services.AddIntegrationEvents();
         services.AddIdentityModule(UnusedConnectionString);
         var strictOptions = new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true };
         await using ServiceProvider provider = services.BuildServiceProvider(strictOptions);
@@ -335,6 +337,7 @@ public sealed class IdentityServiceCollectionExtensionsTests
     {
         // Заменяем только нужные порты после регистрации модуля: последняя регистрация побеждает.
         var services = new ServiceCollection();
+        services.AddIntegrationEvents();
         services.AddIdentityModule(UnusedConnectionString);
         var currentUser = new FakeCurrentUser();
         var fixedExpiresAtUtc = new DateTimeOffset(2026, 12, 27, 0, 0, 0, TimeSpan.Zero);

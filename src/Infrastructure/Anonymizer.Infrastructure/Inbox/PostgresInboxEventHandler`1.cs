@@ -86,7 +86,11 @@ public sealed class PostgresInboxEventHandler<TEvent> : IIntegrationEventHandler
         await using NpgsqlConnection connection = await _dataSource.OpenConnectionAsync(cancellationToken);
 
         // Дубль ранее подтверждённого события считается успешной доставкой без повторного вызова получателя.
-        await _processor.ProcessAsync(connection, eventId, _consumerId,
-            (transaction, token) => _process(integrationEvent, transaction, token), cancellationToken);
+        await _processor.ProcessAsync(
+            connection,
+            eventId,
+            _consumerId,
+            (transaction, token) => _process(integrationEvent, transaction, token),
+            cancellationToken);
     }
 }

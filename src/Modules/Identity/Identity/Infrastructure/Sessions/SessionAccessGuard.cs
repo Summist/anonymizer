@@ -1,5 +1,5 @@
-using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.BuildingBlocks.Extensions;
+using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Abstractions.Authentication;
 using Anonymizer.Identity.Application.Authorization;
 using Anonymizer.Identity.Domain.Errors;
@@ -18,7 +18,7 @@ internal static class SessionAccessGuard
     /// <summary>
     /// Согласует действия с выдачей сессии и проверяет актуальные полномочия вызывающего.
     /// </summary>
-    /// <param name="db">Контекст открытой транзакции.</param>
+    /// <param name="dbContext">Контекст открытой транзакции.</param>
     /// <param name="actor">Снимок доверенной личности.</param>
     /// <param name="ownerId">Идентификатор владельца сессий.</param>
     /// <param name="permission">Проверяемое административное разрешение.</param>
@@ -26,7 +26,7 @@ internal static class SessionAccessGuard
     /// <param name="cancellationToken">Отмена проверки.</param>
     /// <returns>Разрешено ли продолжать операцию под установленными блокировками.</returns>
     public static async Task<bool> CanAccessAsync(
-        IdentityDbContext db,
+        IdentityDbContext dbContext,
         CurrentUserSnapshot actor,
         Guid ownerId,
         string permission,
@@ -43,7 +43,7 @@ internal static class SessionAccessGuard
         // Блокировка несовместима с разделяемой блокировкой при выпуске сессии.
         bool isOtherUser = ownerId != actorId;
 
-        List<Guid> owners = await db.Database.SqlQuery<Guid>(
+        List<Guid> owners = await dbContext.Database.SqlQuery<Guid>(
             $"""
             SELECT id AS "Value" FROM identity.users
             WHERE (id = {actorId} OR id = {ownerId}) AND (id <> {actorId} OR is_active)
@@ -58,7 +58,7 @@ internal static class SessionAccessGuard
         }
 
         // Роль могла измениться после формирования личности. Защищаем и назначение, и саму роль.
-        List<string> roles = await db.Database.SqlQuery<string>(
+        List<string> roles = await dbContext.Database.SqlQuery<string>(
             $"""
             SELECT r.name AS "Value" FROM identity.user_roles ur
             JOIN identity.roles r ON r.id = ur.role_id
@@ -77,7 +77,7 @@ internal static class SessionAccessGuard
         // За время ожидания блокировок инициатор мог потерять сессию.
         DateTimeOffset now = timeProvider.GetUtcNow();
 
-        return await db.Sessions
+        return await dbContext.Sessions
             .AsNoTracking()
             .AnyAsync(s => s.UserId == actorId && s.Id == currentId
                 && s.RevokedAtUtc == null && s.ExpiresAtUtc > now, cancellationToken)

@@ -4,6 +4,7 @@ using Anonymizer.Identity.Application.Features.ChangePassword;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Infrastructure.DependencyInjection;
 using Anonymizer.Identity.Tests.Application.Fakes;
+using Anonymizer.Infrastructure.DependencyInjection;
 
 using Microsoft.Extensions.DependencyInjection;
 
@@ -35,6 +36,7 @@ public sealed class RequiredIdentifiersTests
 
         // Заведомо недоступная база: отказ должен произойти до запроса.
         var services = new ServiceCollection();
+        services.AddIntegrationEvents();
         services.AddIdentityModule("Host=127.0.0.1;Port=1;Database=identity_tests;Username=unused;Password=unused;Timeout=1");
         services.AddScoped<ICurrentUser>(_ => currentUser);
         await using ServiceProvider provider = services.BuildServiceProvider();

@@ -6,6 +6,7 @@ using Anonymizer.Identity.Application.Abstractions.Authentication;
 using Anonymizer.Identity.Application.Abstractions.Persistence;
 using Anonymizer.Identity.Application.Abstractions.Services;
 using Anonymizer.Identity.Application.Features.ChangePassword;
+using Anonymizer.Identity.Application.Features.ConfirmEmail;
 using Anonymizer.Identity.Application.Features.CreateUser;
 using Anonymizer.Identity.Application.Features.GetCurrentUser;
 using Anonymizer.Identity.Application.Features.GetMySessions;
@@ -15,11 +16,15 @@ using Anonymizer.Identity.Application.Features.Logout;
 using Anonymizer.Identity.Application.Features.LogoutAll;
 using Anonymizer.Identity.Application.Features.LogoutOtherSessions;
 using Anonymizer.Identity.Application.Features.Register;
+using Anonymizer.Identity.Application.Features.RequestEmailConfirmation;
+using Anonymizer.Identity.Application.Features.RequestPasswordReset;
+using Anonymizer.Identity.Application.Features.ResetPassword;
 using Anonymizer.Identity.Application.Features.RevokeSession;
 using Anonymizer.Identity.Application.Features.RevokeUserSession;
 using Anonymizer.Identity.Application.Features.RevokeUserSessions;
 using Anonymizer.Identity.Application.Features.Setup;
 using Anonymizer.Identity.Application.Sessions;
+using Anonymizer.Identity.Contracts.Users;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Domain.Users.Rules;
@@ -32,8 +37,10 @@ using Anonymizer.Identity.Infrastructure.Persistence.Repositories;
 using Anonymizer.Identity.Infrastructure.Registration;
 using Anonymizer.Identity.Infrastructure.Sessions;
 using Anonymizer.Identity.Infrastructure.Setup;
+using Anonymizer.Identity.Infrastructure.Users;
 using Anonymizer.Infrastructure.Outbox;
 
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -56,11 +63,15 @@ public static class IdentityServiceCollectionExtensions
     /// <exception cref="ArgumentException">
     /// <paramref name="connectionString"/> равен <see langword="null"/>, пустой строке или состоит из пробелов.
     /// </exception>
+    /// <exception cref="InvalidOperationException">Имя или тип события Identity уже заняты другой регистрацией.</exception>
     public static IServiceCollection AddIdentityModule(this IServiceCollection services, string connectionString)
     {
         // Проверяем входные зависимости до регистрации, чтобы ошибка конфигурации была явной.
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+
+        // Регистрируем контракты модуля до подключения его хранилища.
+        services.AddIdentityIntegrationEvents();
 
         // Фабрика создаёт независимые контексты операций, а обычный контекст остаётся scoped для Identity и репозиториев.
         services.AddDbContextFactory<IdentityDbContext>(options =>
@@ -93,11 +104,15 @@ public static class IdentityServiceCollectionExtensions
 
         // Регистрируем реализации портов Application: первичную настройку и атомарную регистрацию пользователей.
         services.AddScoped<IInitialSetupService, InitialSetupService>();
-        services.AddScoped<IUserRegistrationService, UserRegistrationService>();
+        services.AddScoped<IUserRegistrationService>(provider => new UserRegistrationService(
+            provider.GetRequiredService<IdentityDbContext>(),
+            provider.GetRequiredService<UserManager<User>>(),
+            provider.GetService<EmailConfirmationService>()));
 
         // Чтение учётной записи и профиля выполняют репозитории без отслеживания.
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IUserProfileReader, UserProfileReader>();
+        services.AddScoped<IUserEmailRecipientReader, UserEmailRecipientReader>();
 
         // Команды изменения сессий используют один контекст и явную единицу работы.
         services.AddScoped<ISessionRepository, SessionRepository>();
@@ -166,6 +181,37 @@ public static class IdentityServiceCollectionExtensions
             GetUserSessionsQuery, Result<IReadOnlyList<SessionDto>, OperationError>, GetUserSessionsQueryHandler, GetUserSessionsQueryValidator>();
 
         // Возвращаем коллекцию для цепочки дальнейших регистраций в хосте.
+        return services;
+    }
+
+    /// <summary>
+    /// Подключает команды и защиту одноразовых ссылок для хоста с почтовой доставкой.
+    /// </summary>
+    /// <param name="services">Службы приложения с зарегистрированным модулем учётных записей.</param>
+    /// <returns>Исходная коллекция служб.</returns>
+    public static IServiceCollection AddIdentityEmailActions(this IServiceCollection services)
+    {
+        // Секрет ссылки выдаётся только при подготовке письма.
+        services.AddDataProtection();
+        services.AddScoped<EmailActionWorkflow>();
+        services.AddScoped<EmailConfirmationService>();
+        services.AddScoped<IEmailConfirmationService>(provider => provider.GetRequiredService<EmailConfirmationService>());
+        services.AddScoped<IPasswordResetService, PasswordResetService>();
+        services.AddScoped<IEmailActionReader>(provider => provider.GetRequiredService<EmailActionWorkflow>());
+
+        services.AddValidatedCommandPipeline<
+            RequestEmailConfirmationCommand, Result<Unit, OperationError>,
+            RequestEmailConfirmationCommandHandler, RequestEmailConfirmationCommandValidator>();
+        services.AddValidatedCommandPipeline<
+            ConfirmEmailCommand, Result<Unit, OperationError>,
+            ConfirmEmailCommandHandler, ConfirmEmailCommandValidator>();
+        services.AddValidatedCommandPipeline<
+            RequestPasswordResetCommand, Result<Unit, OperationError>,
+            RequestPasswordResetCommandHandler, RequestPasswordResetCommandValidator>();
+        services.AddValidatedCommandPipeline<
+            ResetPasswordCommand, Result<Unit, OperationError>,
+            ResetPasswordCommandHandler, ResetPasswordCommandValidator>();
+
         return services;
     }
 

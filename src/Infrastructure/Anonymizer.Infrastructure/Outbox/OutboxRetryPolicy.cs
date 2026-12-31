@@ -1,3 +1,5 @@
+using Anonymizer.BuildingBlocks.Timing;
+
 namespace Anonymizer.Infrastructure.Outbox;
 
 /// <summary>
@@ -13,18 +15,13 @@ public static class OutboxRetryPolicy
     /// <returns>Задержка до следующей попытки.</returns>
     public static TimeSpan GetDelay(int attemptNumber, OutboxOptions options)
     {
-        // Удваиваем целые тики до верхнего предела без переполнения.
+        // Параметры и внешний контракт исходящей очереди остаются прежними.
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(attemptNumber);
         ArgumentNullException.ThrowIfNull(options);
 
-        long ticks = options.RetryBaseDelay.Ticks;
-        long maxTicks = options.RetryMaxDelay.Ticks;
-
-        for (int attempt = 1; attempt < attemptNumber && ticks < maxTicks; attempt++)
-        {
-            ticks = ticks > maxTicks / 2 ? maxTicks : ticks * 2;
-        }
-
-        return TimeSpan.FromTicks(ticks);
+        return RetryDelay.GetDelay(
+            attemptNumber,
+            options.RetryBaseDelay,
+            options.RetryMaxDelay);
     }
 }

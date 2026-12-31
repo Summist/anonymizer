@@ -12,7 +12,7 @@ internal sealed class IdentityIntegrationEventPublisher : IIntegrationEventPubli
     /// <summary>
     /// Контекст EF Core, общий с репозиториями текущей операции.
     /// </summary>
-    private readonly IdentityDbContext _context;
+    private readonly IdentityDbContext _dbContext;
 
     /// <summary>
     /// Сериализатор интеграционных событий.
@@ -22,15 +22,15 @@ internal sealed class IdentityIntegrationEventPublisher : IIntegrationEventPubli
     /// <summary>
     /// Создаёт издателя исходящих сообщений с контекстом модуля.
     /// </summary>
-    /// <param name="context">Контекст текущей операции Identity.</param>
+    /// <param name="dbContext">Контекст текущей операции Identity.</param>
     /// <param name="serializer">Сериализатор интеграционных событий.</param>
-    public IdentityIntegrationEventPublisher(IdentityDbContext context, IIntegrationEventSerializer serializer)
+    public IdentityIntegrationEventPublisher(IdentityDbContext dbContext, IIntegrationEventSerializer serializer)
     {
         // Сохранение сообщения должно использовать тот же контекст, что и бизнес-изменения.
-        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(serializer);
 
-        _context = context;
+        _dbContext = dbContext;
         _serializer = serializer;
     }
 
@@ -51,7 +51,7 @@ internal sealed class IdentityIntegrationEventPublisher : IIntegrationEventPubli
 
         // Добавляем запись без SaveChanges: транзакцию фиксирует текущая операция.
         cancellationToken.ThrowIfCancellationRequested();
-        _context.OutboxMessages.Add(message);
+        _dbContext.OutboxMessages.Add(message);
 
         return Task.CompletedTask;
     }

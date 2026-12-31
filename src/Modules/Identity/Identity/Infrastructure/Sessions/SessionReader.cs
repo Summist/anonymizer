@@ -65,16 +65,16 @@ internal sealed class SessionReader : ISessionReader
         CurrentUserSnapshot actor = _currentUser.Snapshot;
 
         // Контекст и транзакция принадлежат только этой операции.
-        await using IdentityDbContext db = await _contextFactory
+        await using IdentityDbContext dbContext = await _contextFactory
             .CreateDbContextAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        await using IDbContextTransaction transaction = await db.Database
+        await using IDbContextTransaction transaction = await dbContext.Database
             .BeginTransactionAsync(cancellationToken)
             .ConfigureAwait(false);
 
         // Повторно проверяем актуальные полномочия и сессию под блокировками.
-        if (!await SessionAccessGuard.CanAccessAsync(db, actor, userId, IdentityPermissions.Sessions.ReadOthers, _timeProvider, cancellationToken).ConfigureAwait(false))
+        if (!await SessionAccessGuard.CanAccessAsync(dbContext, actor, userId, IdentityPermissions.Sessions.ReadOthers, _timeProvider, cancellationToken).ConfigureAwait(false))
         {
             return SessionAccessGuard.Unavailable();
         }
@@ -82,7 +82,7 @@ internal sealed class SessionReader : ISessionReader
         // Для чужого списка текущая сессия всегда отсутствует.
         DateTimeOffset now = _timeProvider.GetUtcNow();
 
-        SessionDto[] sessions = await db.Sessions
+        SessionDto[] sessions = await dbContext.Sessions
             .AsNoTracking()
             .Where(s => s.UserId == userId && s.RevokedAtUtc == null && s.ExpiresAtUtc > now)
             .OrderByDescending(s => s.LastActivityAtUtc ?? s.CreatedAtUtc)

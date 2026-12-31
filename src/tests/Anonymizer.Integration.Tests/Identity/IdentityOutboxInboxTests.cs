@@ -444,8 +444,8 @@ public sealed class IdentityOutboxInboxTests : IdentityDatabaseTestBase
     private async Task<OutboxMessage> ReadOutboxAsync(Guid eventId)
     {
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext context = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        return await context.OutboxMessages.AsNoTracking().SingleAsync(message => message.Id == eventId, TestToken);
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        return await dbContext.OutboxMessages.AsNoTracking().SingleAsync(message => message.Id == eventId, TestToken);
     }
 
     /// <summary>

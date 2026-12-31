@@ -4,6 +4,9 @@ WORKDIR /src
 COPY global.json Directory.Build.props Directory.Packages.props .editorconfig ./
 COPY src/BuildingBlocks/Anonymizer.BuildingBlocks/Anonymizer.BuildingBlocks.csproj src/BuildingBlocks/Anonymizer.BuildingBlocks/
 COPY src/Infrastructure/Anonymizer.Infrastructure/Anonymizer.Infrastructure.csproj src/Infrastructure/Anonymizer.Infrastructure/
+COPY src/Modules/Identity/Contracts/Anonymizer.Identity.Contracts.csproj src/Modules/Identity/Contracts/
+COPY src/Modules/Identity/Identity/Anonymizer.Identity.csproj src/Modules/Identity/Identity/
+COPY src/Modules/Notifications/Notifications/Anonymizer.Notifications.csproj src/Modules/Notifications/Notifications/
 COPY src/Hosts/Anonymizer.Web.Api/Anonymizer.Web.Api.csproj src/Hosts/Anonymizer.Web.Api/
 
 RUN dotnet restore src/Hosts/Anonymizer.Web.Api/Anonymizer.Web.Api.csproj
@@ -17,5 +20,8 @@ WORKDIR /app
 ENV ASPNETCORE_HTTP_PORTS=8080
 EXPOSE 8080
 COPY --from=build /app/publish .
+RUN mkdir -p /var/lib/anonymizer/keys \
+    && chown "$APP_UID" /var/lib/anonymizer/keys \
+    && chmod 700 /var/lib/anonymizer/keys
 USER $APP_UID
 ENTRYPOINT ["dotnet", "Anonymizer.Web.Api.dll"]

@@ -130,18 +130,33 @@
 | Тип | Слой | Назначение | Зависимости | Используется в | Файл |
 |---|---|---|---|---|---|
 | [`UserAccountWriter`](../Identity/Infrastructure/Registration/UserAccountWriter.cs) | Infrastructure (`internal sealed`) | общая запись пользователя и роли в транзакции вызывающего: `UserManager.CreateAsync`, поиск роли по `NormalizedName` с `FOR SHARE`, точная проверка `Name`, `AddToRoleAsync`, `SaveChangesAsync`; не владеет транзакцией и не перехватывает технические исключения | `IdentityDbContext`, `UserManager<User>`, `UserRoleExtensions` | `InitialSetupService`, `UserRegistrationService` | [Infrastructure/Registration/UserAccountWriter.cs](../Identity/Infrastructure/Registration/UserAccountWriter.cs) |
-| [`UserAccountWriteResult`](../Identity/Infrastructure/Registration/UserAccountWriteResult.cs) | Infrastructure (`internal readonly union`) | результат записи: `User`, `CreationRejected(IReadOnlyList<string> ErrorCodes)`, `RoleUnavailable`; свойство `Succeeded` | `User` | `UserAccountWriter`, `InitialSetupService`, `UserRegistrationService` | [Infrastructure/Registration/UserAccountWriteResult.cs](../Identity/Infrastructure/Registration/UserAccountWriteResult.cs) |
-| [`UserAccountWriteResult.CreationRejected`](../Identity/Infrastructure/Registration/UserAccountWriteResult.cs) | Infrastructure (`internal sealed record`) | `UserManager.CreateAsync` вернул неуспешный `IdentityResult`; только коды без описаний и данных | нет | `UserAccountWriter`, `InitialSetupService`, `UserRegistrationService` | [Infrastructure/Registration/UserAccountWriteResult.cs](../Identity/Infrastructure/Registration/UserAccountWriteResult.cs) |
-| [`UserAccountWriteResult.RoleUnavailable`](../Identity/Infrastructure/Registration/UserAccountWriteResult.cs) | Infrastructure (`internal sealed record`) | роль отсутствует, её исходное имя не совпало или `AddToRoleAsync` не сработал | нет | `UserAccountWriter`, `InitialSetupService`, `UserRegistrationService` | [Infrastructure/Registration/UserAccountWriteResult.cs](../Identity/Infrastructure/Registration/UserAccountWriteResult.cs) |
-| [`UserRegistrationService`](../Identity/Infrastructure/Registration/UserRegistrationService.cs) | Infrastructure (`public sealed`) | реализация `IUserRegistrationService`: явные транзакции, `RegisterAsync` (проверка наличия пользователей, роль `User`), `CreateAsAdministratorAsync` (вызов `LockAndCheckAdministratorAsync`: `FOR UPDATE` вызывающего, `FOR SHARE OF ur, r`, активность и ровно одна точная роль `Admin`, иначе бизнес-`Forbidden`; затем общий `CreateAndCommitAsync`), разбор дублей, откат и `ChangeTracker.Clear` при `!committed` | `IdentityDbContext`, `UserManager<User>`, `UserAccountWriter`, `UserRoleExtensions`, `Npgsql.PostgresException` | `AddIdentityModule` (`IUserRegistrationService`), обработчики Register/CreateUser, интеграционные тесты, включая `IdentityAuthorizationTests` и `IdentityRegistrationEdgeCaseTests` | [Infrastructure/Registration/UserRegistrationService.cs](../Identity/Infrastructure/Registration/UserRegistrationService.cs) |
+| [`UserAccountWriteResult`](../Identity/Infrastructure/Registration/UserAccountWriter.cs) | Infrastructure (`internal readonly union`) | результат записи: `User`, `CreationRejected(IReadOnlyList<string> ErrorCodes)`, `RoleUnavailable`; свойство `Succeeded` | `User` | `UserAccountWriter`, `InitialSetupService`, `UserRegistrationService` | [Infrastructure/Registration/UserAccountWriter.cs](../Identity/Infrastructure/Registration/UserAccountWriter.cs) |
+| [`UserAccountWriteResult.CreationRejected`](../Identity/Infrastructure/Registration/UserAccountWriter.cs) | Infrastructure (`internal sealed record`) | `UserManager.CreateAsync` вернул неуспешный `IdentityResult`; только коды без описаний и данных | нет | `UserAccountWriter`, `InitialSetupService`, `UserRegistrationService` | [Infrastructure/Registration/UserAccountWriter.cs](../Identity/Infrastructure/Registration/UserAccountWriter.cs) |
+| [`UserAccountWriteResult.RoleUnavailable`](../Identity/Infrastructure/Registration/UserAccountWriter.cs) | Infrastructure (`internal sealed record`) | роль отсутствует, её исходное имя не совпало или `AddToRoleAsync` не сработал | нет | `UserAccountWriter`, `InitialSetupService`, `UserRegistrationService` | [Infrastructure/Registration/UserAccountWriter.cs](../Identity/Infrastructure/Registration/UserAccountWriter.cs) |
+| [`UserRegistrationService`](../Identity/Infrastructure/Registration/UserRegistrationService.cs) | Infrastructure (`public sealed`) | реализация `IUserRegistrationService`: явные транзакции, `RegisterAsync` (проверка наличия пользователей, роль `User`, запрос подтверждения при подключении `EmailConfirmationService`), `CreateAsAdministratorAsync` (вызов `LockAndCheckAdministratorAsync`: `FOR UPDATE` вызывающего, `FOR SHARE OF ur, r`, активность и ровно одна точная роль `Admin`, иначе бизнес-`Forbidden`; затем общий `CreateAndCommitAsync`), разбор дублей, откат и `ChangeTracker.Clear` при `!committed` | `IdentityDbContext`, `UserManager<User>`, `UserAccountWriter`, `UserRoleExtensions`, `Npgsql.PostgresException` | `AddIdentityModule` (`IUserRegistrationService`), обработчики Register/CreateUser, интеграционные тесты, включая `IdentityAuthorizationTests` и `IdentityRegistrationEdgeCaseTests` | [Infrastructure/Registration/UserRegistrationService.cs](../Identity/Infrastructure/Registration/UserRegistrationService.cs) |
 | [`RegistrationWriteResult`](../Identity/Infrastructure/Registration/UserRegistrationService.cs) | Infrastructure (`internal readonly union`) | внутренний результат `CreateAndCommitAsync`: `User`, `RegistrationConflict`, `RegistrationRoleUnavailable` | `User`, общие кейсы | `UserRegistrationService` | [Infrastructure/Registration/UserRegistrationService.cs](../Identity/Infrastructure/Registration/UserRegistrationService.cs) |
 | [`InitialSetupService`](../Identity/Infrastructure/Setup/InitialSetupService.cs) | Infrastructure (`public sealed`) | реализация `IInitialSetupService`: проверка `Identity:SetupSecret`, транзакция, `LOCK TABLE identity.users IN EXCLUSIVE MODE`, условная вставка `setup_completion`, `User.Create`, `UserAccountWriter`, commit только после записи, `ChangeTracker.Clear` при `!committed` | `IConfiguration`, `IdentityDbContext`, `UserManager<User>`, `UserAccountWriter`, `User.Create`, `IdentityErrorCodes` | `AddIdentityModule` (`IInitialSetupService`), `SetupCommandHandler`, интеграционные тесты | [Infrastructure/Setup/InitialSetupService.cs](../Identity/Infrastructure/Setup/InitialSetupService.cs) |
+
+### Контракты событий
+
+- [`IdentityIntegrationEventExtensions`](../Identity/Infrastructure/DependencyInjection/IdentityIntegrationEventExtensions.cs)
+  объявляет соответствия типов и имён для [общего сериализатора](../../../Infrastructure/Anonymizer.Infrastructure/DependencyInjection/IntegrationEventServiceCollectionExtensions.cs).
+  Вызывается отдельно или из `AddIdentityModule`.
+
+- [IUserEmailRecipientReader и EmailRecipient](../Contracts/Users/IUserEmailRecipientReader.cs) —
+  контракт чтения подтверждённой почты и имени по идентификатору пользователя.
+  [UserEmailRecipientReader](../Identity/Infrastructure/Users/UserEmailRecipientReader.cs)
+  выполняет проекцию в отдельном контексте.
+- [`PasswordChanged`](../Contracts/Events/PasswordChanged.cs) — контракт
+  `identity.password-changed.v1` с идентификаторами события и пользователя
+  и временем смены пароля. [Проверки формата](../../../tests/Anonymizer.Integration.Tests/Identity/PasswordChangedTests.cs).
 
 ### Infrastructure: Outbox
 
 - [`IdentityIntegrationEventPublisher`](../Identity/Infrastructure/Outbox/IdentityIntegrationEventPublisher.cs) —
-  реализация `IIntegrationEventPublisher`, использующая текущий scoped-контекст и сериализатор.
-  Регистрируется с ключом `identity`; не вызывает сохранение или отправку.
+  реализация `IIntegrationEventPublisher`, использующая переданный контекст и сериализатор.
+  Регистрация с ключом `identity` использует контекст запроса. При смене пароля
+  сервис создаёт издателя с контекстом операции. Сам издатель только подготавливает запись.
 - [`OutboxMessageConfiguration`](../Identity/Infrastructure/Persistence/Configurations/OutboxMessageConfiguration.cs) —
   отображение общей технической модели на таблицу `identity.outbox_messages`.
 - [`IdentityDbContext.OutboxMessages`](../Identity/Infrastructure/Persistence/IdentityDbContext.cs) —
@@ -198,7 +213,7 @@ Lifetime проверяются unit-тестом
 |---|---|---|---|
 | [`ICurrentUser`](../Identity/Application/Abstractions/Authentication/ICurrentUser.cs) | [`CurrentUser`](../Identity/Infrastructure/Authentication/CurrentUser.cs) (`internal sealed`) | Scoped | читает `UserId`, `SessionId`, `Role`, `IsAuthenticated` из основной аутентифицированной `ClaimsIdentity` через `IHttpContextAccessor`; ровно один claim каждого типа; без БД, cookie, setter-ов и кеша |
 | [`IPermissionChecker`](../../../BuildingBlocks/Anonymizer.BuildingBlocks/Authorization/IPermissionChecker.cs) (контракт `BuildingBlocks.Authorization`) | [`PermissionChecker`](../Identity/Infrastructure/Authorization/PermissionChecker.cs) (`internal sealed`) | Scoped | проверяет полный доверенный контекст `ICurrentUser` и системные разрешения по `RolePermissions`; без БД, `HttpContext`, `UserManager` и кеша |
-| [IChangePasswordService](../Identity/Application/Features/ChangePassword/IChangePasswordService.cs) | [ChangePasswordService](../Identity/Infrastructure/Passwords/ChangePasswordService.cs) | Scoped | Смена пароля и отзыв активных сессий владельца |
+| [IChangePasswordService](../Identity/Application/Features/ChangePassword/IChangePasswordService.cs) | [ChangePasswordService](../Identity/Infrastructure/Passwords/ChangePasswordService.cs) | Scoped | Смена пароля, отзыв активных сессий и запись события в Outbox |
 | [`IPasswordVerifier`](../Identity/Application/Abstractions/Authentication/IPasswordVerifier.cs) | [`PasswordVerifier`](../Identity/Infrastructure/Passwords/PasswordVerifier.cs) (`internal sealed`) | Scoped | проверяет пароль по сохранённому хешу через `IPasswordHasher<User>`; для `null`/пустого хеша — фиктивная проверка с результатом `false`; не пишет в БД |
 | [`ISessionTokenService`](../Identity/Application/Abstractions/Authentication/ISessionTokenService.cs) | [`SessionTokenService`](../Identity/Infrastructure/Sessions/SessionTokenService.cs) (`internal sealed`) | Singleton | генерирует 32 случайных байта base64url и SHA-256 нижний hex; не зависит от scoped-состояния |
 | [`ISessionIssuer`](../Identity/Application/Abstractions/Authentication/ISessionIssuer.cs) | [`SessionIssuer`](../Identity/Infrastructure/Sessions/SessionIssuer.cs) (`internal sealed`) | Scoped | создаёт и атомарно сохраняет сессию в явной транзакции с `FOR SHARE` на строке пользователя, сравнением `SecurityStamp` и commit до возврата `Issued` |
@@ -223,7 +238,7 @@ Lifetime проверяются unit-тестом
 | `DummyPasswordHashCache` | `AddSingleton<DummyPasswordHashCache>()` | Singleton | `PasswordVerifier` |
 | `IPipeline<SetupCommand, Result<SetupResult, PipelineError>>`, `...Register...`, `...CreateUser...`, `...Login...`, `...ChangePassword...` | `AddValidatedCommandPipeline` (политика из `[AllowAnonymous]`/`[RequirePermission]`/`[RequireAuthentication]`; цепочка `ValidationDecorator → CommandHandlerAdapter → keyed handler` внутри `AuthorizationDecorator`) | Scoped (как и keyed handler, адаптер, валидатор, декораторы) | будущий HTTP-слой и тесты |
 | `IPipeline<GetCurrentUserQuery, Result<GetCurrentUserResult, PipelineError>>` | `AddQueryPipeline` (политика `[RequireAuthentication]`; `QueryHandlerAdapter → keyed handler` внутри `AuthorizationDecorator`) | Scoped | будущий HTTP-слой и тесты |
-| `IPipeline<TRequest, Result<TResult, PipelineError>>` (все четырнадцать) | `AuthorizationDecorator<TRequest, TResult>` + `CommandHandlerAdapter`/`QueryHandlerAdapter` (+ `ValidationDecorator` у восьми команд и одного запроса); собираются `PipelineServiceCollectionExtensions` | Scoped | будущий HTTP-слой, тесты, `IdentityAuthorizationTests`, `IdentityAuthorizationPipelineTests` |
+| `IPipeline<TRequest, Result<TResult, PipelineError>>` (все восемнадцать) | `AuthorizationDecorator<TRequest, TResult>` + `CommandHandlerAdapter`/`QueryHandlerAdapter` (+ `ValidationDecorator` у двенадцати команд и одного запроса); собираются `PipelineServiceCollectionExtensions` | Scoped | будущий HTTP-слой, тесты, `IdentityAuthorizationTests`, `IdentityAuthorizationPipelineTests` |
 | `IValidator<SetupCommand>`, `IValidator<RegisterCommand>`, `IValidator<CreateUserCommand>`, `IValidator<LoginCommand>` | регистрируются соответствующей `AddValidatedCommandPipeline` | Scoped | `ValidationDecorator` |
 
 `UserAccountWriter` не регистрируется в DI как самостоятельный сервис: его
@@ -240,7 +255,7 @@ Lifetime проверяются unit-тестом
 | [ChangePasswordCommandValidator](../Identity/Application/Features/ChangePassword/ChangePasswordCommandValidator.cs) | Правила входа для текущего пароля и создания для нового. |
 | [ChangePasswordCommandHandler](../Identity/Application/Features/ChangePassword/ChangePasswordCommandHandler.cs) | Делегирует проверенные поля сервису. |
 | [IChangePasswordService](../Identity/Application/Features/ChangePassword/IChangePasswordService.cs) | Контракт атомарной смены пароля владельца сессии. |
-| [ChangePasswordService](../Identity/Infrastructure/Passwords/ChangePasswordService.cs) | Реализация на время запроса. Под блокировкой вызывает `User.ChangePassword` и `Session.Revoke` с причиной `PasswordChanged`. |
+| [ChangePasswordService](../Identity/Infrastructure/Passwords/ChangePasswordService.cs) | Под блокировкой вызывает `User.ChangePassword` и `Session.Revoke`, затем публикует `PasswordChanged` в транзакции операции. |
 
 ## Управление сессиями
 
@@ -262,3 +277,19 @@ Lifetime проверяются unit-тестом
 - [SessionAccessGuard](../Identity/Infrastructure/Sessions/SessionAccessGuard.cs) отвечает за общую транзакционную проверку актуальной личности и прав доступа.
 - [SessionRevocationReason](../Identity/Domain/Sessions/SessionRevocationReason.cs) задаёт основания отзыва для [Session](../Identity/Domain/Sessions/Session.cs).
 - [SessionManagementTests](../../../tests/Anonymizer.Integration.Tests/Identity/SessionManagementTests.cs) проверяет все восемь сценариев.
+
+## Одноразовые ссылки
+
+- Сценарии [RequestEmailConfirmation](../Identity/Application/Features/RequestEmailConfirmation),
+  [ConfirmEmail](../Identity/Application/Features/ConfirmEmail),
+  [RequestPasswordReset](../Identity/Application/Features/RequestPasswordReset) и
+  [ResetPassword](../Identity/Application/Features/ResetPassword) содержат команды,
+  обработчики и валидаторы; порты — [IEmailConfirmationService](../Identity/Application/Abstractions/Services/IEmailConfirmationService.cs) и [IPasswordResetService](../Identity/Application/Abstractions/Services/IPasswordResetService.cs).
+- [EmailConfirmationService](../Identity/Infrastructure/Passwords/EmailConfirmationService.cs) подтверждает адрес;
+  [PasswordResetService](../Identity/Infrastructure/Passwords/PasswordResetService.cs) восстанавливает пароль.
+  [EmailActionWorkflow](../Identity/Infrastructure/Passwords/EmailActionWorkflow.cs) выполняет общие транзакции,
+  выдаёт и проверяет ссылки и реализует [IEmailActionReader](../Contracts/Users/IEmailActionReader.cs).
+  Метод `EmailConfirmationService.RequestConfirmationAsync` принимает контекст регистрации для записи первого запроса.
+- [EmailConfirmationRequested](../Contracts/Events/EmailConfirmationRequested.cs) и
+  [PasswordResetRequested](../Contracts/Events/PasswordResetRequested.cs) передают
+  идентификаторы запроса и владельца, время выдачи.
