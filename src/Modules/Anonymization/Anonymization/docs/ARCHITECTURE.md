@@ -166,8 +166,8 @@ ScanTextQueryHandler, ScanTextQueryValidator>()`. Он не регистриру
 (`ValidateOnBuild`/`ValidateScopes`), scope и `IPipeline`, включая отказ
 `Unauthenticated` без запуска детектора и детерминированную отмену. Это
 проверяет существующий код T-0010/T-0011, но не создаёт реальных оконных
-детекторов. `Web.Api` остаётся композицией только health,
-PostgreSQL и OpenAPI. Границы доказательств и ограничения архитектурного
+детекторов. Хост `Web.Api` пока не подключает `AddAnonymizationModule`
+и не публикует `ScanText` через HTTP. Границы доказательств и ограничения архитектурного
 анализа сигнатур — в [TESTING.md](TESTING.md). Подробнее —
 [AUTHORIZATION.md](AUTHORIZATION.md),
 [DATA-MODEL.md](DATA-MODEL.md), [CLASS-MAP.md](CLASS-MAP.md) и

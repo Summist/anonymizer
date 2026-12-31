@@ -74,7 +74,7 @@ src/
 │   │       └── Infrastructure/
 │   │           ├── DependencyInjection/  Регистрация хранилища, подписки и шаблонов
 │   │           ├── Emails/Smtp/           SmtpEmailSender, SmtpOptions
-│   │           ├── Workers/               EmailDeliveryWorker
+│   │           ├── Workers/               EmailDeliveryWorker, EmailDeliveryMetrics, EmailCleanupWorker, EmailCleanupOptions
 │   │           ├── Emails/Rendering/      EmailPage<TModel>, RazorEmailTemplateRenderer<TModel>
 │   │           ├── Emails/Templates/      Identity/ (три письма), Shared/ (общий макет)
 │   │           ├── Inbox/                 PasswordChangedInboxHandler, EmailActionInboxHandler
@@ -150,13 +150,14 @@ src/
     │                                     Infrastructure/{Authentication, Authorization,
     │                                     DependencyInjection, Passwords, Sessions}
     ├── Anonymizer.Notifications.Tests/   Domain/EmailMessageTests, Application/Emails, Infrastructure/Emails
-    └── Anonymizer.Integration.Tests/     PostgresDatabaseFixture, Web.Api, Identity/
+    ├── Anonymizer.Notifications.E2E/     Program, ScenarioContext, Scenarios/, QueueChecks
+    └── Anonymizer.Integration.Tests/     PostgresDatabaseFixture, Web.Api, Notifications/, Identity/
                                           (включая PasswordChangedTests, IdentityOutboxTests, IdentityOutboxProcessorTests,
                                           IdentityOutboxInboxTests), OutboxMessageTests, OutboxRetryPolicyTests,
                                           InboxMessageTests, PostgresInboxStoreTests, PostgresInboxProcessorTests
 ```
 
-`Module.Presentation`, отдельные `*.Contracts`, `Anonymizer.Worker`,
+`Module.Presentation`, `Anonymizer.Worker`,
 `Anonymizer.Migrator`, будущие модули, таблицы `projects.*` и frontend в этой
 ветке ещё не созданы. Каталогов `Application/Common` нет ни в Identity, ни в
 Anonymization; локальные `ScanTextResult`, `ValidationFailed` и `FieldError`
@@ -303,6 +304,8 @@ Anonymization; локальные `ScanTextResult`, `ValidationFailed` и `Field
 | Контракт смены пароля | [PasswordChanged](../src/Modules/Identity/Contracts/Events/PasswordChanged.cs) |
 | Получатель письма | [UserEmailRecipientReader](../src/Modules/Identity/Identity/Infrastructure/Users/UserEmailRecipientReader.cs) |
 | Подтверждение адреса и сброс пароля | [Маршруты](../src/Hosts/Anonymizer.Web.Api/Endpoints/Account), [команды](../src/Modules/Identity/Identity/Application/Features) и [тесты](../src/tests/Anonymizer.Integration.Tests/Identity/EmailActionTests.cs) |
+| Формы из писем | [Разметка и обработка ссылки](../src/Hosts/Anonymizer.Web.Api/Endpoints/Account/EmailActionPage.cs), [проверка в браузере](../src/Modules/Notifications/docs/TESTING.md#проверка-форм-в-браузере) |
+| Сквозная проверка почты | [Запуск стенда](../scripts/check-docker-notifications.ps1), [сценарии](../src/tests/Anonymizer.Notifications.E2E/Scenarios), [сверка очередей и журналов](../src/tests/Anonymizer.Notifications.E2E/QueueChecks.cs) |
 | Приём события смены пароля | [Подписка](../src/Modules/Notifications/Notifications/Infrastructure/DependencyInjection/NotificationsServiceCollectionExtensions.cs), [обработчик](../src/Modules/Notifications/Notifications/Application/Features/PasswordChanged/PasswordChangedEventHandler.cs) и [проверки](../src/tests/Anonymizer.Integration.Tests/Notifications) |
 | Публикация при смене пароля | [ChangePasswordService](../src/Modules/Identity/Identity/Infrastructure/Passwords/ChangePasswordService.cs) и [проверки на PostgreSQL](../src/tests/Anonymizer.Integration.Tests/Identity/ChangePasswordTests.cs) |
 | Регистрация событий издателя | [Общая инфраструктура](../src/Infrastructure/Anonymizer.Infrastructure/DependencyInjection/IntegrationEventServiceCollectionExtensions.cs), [Identity](../src/Modules/Identity/Identity/Infrastructure/DependencyInjection/IdentityIntegrationEventExtensions.cs) |

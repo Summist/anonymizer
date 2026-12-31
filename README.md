@@ -52,7 +52,9 @@
 Прикладные сценарии **Identity** и **Anonymization** используют общие
 контракты CQRS и единый конвейер авторизации и валидации из `BuildingBlocks`.
 Вход, регистрация и анализ текста пока недоступны через HTTP. В **Notifications**
-реализованы очередь, три шаблона Razor и отправка через SMTP. [Подтверждение почты и восстановление доступа](src/Hosts/Anonymizer.Web.Api/README.md#одноразовые-ссылки) доступны при настройке публичного адреса.
+реализованы очередь, три шаблона Razor и отправка через SMTP.
+[Подтверждение почты и восстановление доступа](src/Hosts/Anonymizer.Web.Api/README.md#одноразовые-ссылки)
+доступны при включённой доставке и заданном публичном адресе HTTPS.
 
 | Компонент | Что реализовано | Что предстоит |
 |---|---|---|
@@ -60,7 +62,7 @@
 | [Anonymization](src/Modules/Anonymization/README.md) | Домен текста и находок, `ScanText` в общем CQRS-конвейере, оконная обработка, сортировка и дедупликация находок; тесты с управляемыми детекторами | Реальные детекторы, адаптеры форматов, хранилище, HTTP/Worker, маркеры и восстановление |
 | [BuildingBlocks](src/BuildingBlocks/README.md) | Контракты команд и запросов, типизированные результаты, авторизация, валидация, регистрация конвейеров, контракты интеграционных событий и общие расширения | Расширение общих компонентов по мере необходимости модулей |
 | [Infrastructure](src/Infrastructure/README.md) | Общая регистрация PostgreSQL (`NpgsqlDataSource`), транзакционный Outbox и Inbox, сериализация событий, диспетчеризация, воркер с повторами и метриками | Другие инфраструктурные адаптеры |
-| [Web.Api](src/Hosts/Anonymizer.Web.Api/README.md) | Health-check, PostgreSQL, OpenAPI в Development, фоновая доставка уведомлений по настройке | Подключение Anonymization, прикладные эндпоинты |
+| [Web.Api](src/Hosts/Anonymizer.Web.Api/README.md) | Проверки доступности, PostgreSQL, OpenAPI в Development, фоновая доставка, формы подтверждения почты и сброса пароля | Маршруты входа и регистрации, подключение Anonymization |
 | Projects | Запланирован | Проекты, документы, файлы и ревизии |
 | Jobs | Запланирован | Очередь и выполнение заданий |
 | Audit | Запланирован | Журнал действий |
@@ -106,15 +108,15 @@ Inbox обеспечивает идемпотентность бизнес-из�
 
 [Общая инфраструктура](src/Infrastructure/README.md) ·
 [ADR-0007](docs/decisions/ADR-0007-transactional-messaging.md).
-Последний полный прогон T-0015: 1432 теста, включая 262 интеграционных,
-без пропусков и падений.
+В T-0017 прошли все 1 562 теста, включая 325 тестов интеграционного проекта.
+Отдельная [сквозная проверка в Docker](src/Modules/Notifications/docs/TESTING.md#сквозная-проверка-в-docker)
+охватывает три письма, пересоздание API и повтор доставки после остановки Mailpit.
 
 ### Ближайшие шаги
 
 1. Реализовать реальные детекторы телефонов, адресов электронной почты и ИНН и проверить их на синтетическом корпусе.
 2. Реализовать реальные оконные детекторы и проверить их с оконным путём на пропуски и дубликаты на границах; сам путь, порог 250 000, стыки, суррогаты, отмена и fallback уже покрыты сквозными тестами с управляемыми двойниками.
-3. Подключить Identity и Anonymization к HTTP-хосту, реализовать аутентификацию по серверной сессии и прикладные маршруты.
-4. Реализовать подтверждение электронной почты и восстановление пароля.
+3. Реализовать HTTP-маршруты регистрации и входа, аутентификацию по серверной сессии и подключить Anonymization к хосту.
 
 Первая продуктовая цель — [обезличивание и восстановление TXT и Markdown](docs/ROADMAP.md#этап-1--сквозной-цикл-на-txtmd).
 
@@ -168,7 +170,7 @@ flowchart LR
 ## Архитектура
 
 Проект строится как модульный монолит. В [решении](src/Anonymizer.slnx)
-сейчас 14 проектов. Стрелки показывают ссылки между проектами.
+сейчас 15 проектов. Стрелки показывают ссылки между проектами.
 
 ```mermaid
 flowchart LR
@@ -180,6 +182,8 @@ flowchart LR
     Integration --> Infra["Infrastructure"]
     IdentityTests["Identity.Tests"] --> Identity
     NotificationTests["Notifications.Tests"] --> Notifications
+    NotificationChecks["Notifications.E2E"] --> Identity
+    NotificationChecks --> Notifications
     Notifications --> Blocks
     Notifications --> IdentityContracts
     Notifications --> Infra
@@ -199,8 +203,8 @@ flowchart LR
 ```
 
 [Identity.Contracts](src/Modules/Identity/Contracts/Anonymizer.Identity.Contracts.csproj)
-содержит [событие смены пароля](src/Modules/Identity/docs/ARCHITECTURE.md#событие-смены-пароля).
-При подключении Identity модуль [регистрирует свой тип события](src/Infrastructure/README.md#регистрация-событий)
+содержит события `EmailConfirmationRequested`, `PasswordResetRequested` и
+`PasswordChanged`. При подключении Identity модуль [регистрирует все три события](src/Modules/Identity/Identity/Infrastructure/DependencyInjection/IdentityIntegrationEventExtensions.cs)
 для общего сериализатора Outbox.
 
 [Web.Api](src/Hosts/Anonymizer.Web.Api/README.md) использует
@@ -241,9 +245,9 @@ dotnet run --project src/benchmarks/Anonymizer.Anonymization.Benchmarks -c Relea
 ## Быстрый старт
 
 Выполняйте команды из корня репозитория. Базовая версия .NET SDK в
-[global.json](global.json) — `11.0.101`. Для сборки и тестов модуля Docker
-не требуется. Для скриптов нужен PowerShell, для интеграционных тестов —
-доступный Docker. Testcontainers сам поднимает PostgreSQL 18.
+[global.json](global.json) — `11.0.101`. Сборка и быстрые тесты работают
+без Docker. Для скриптов нужен PowerShell, для интеграционных тестов —
+доступный Docker. Testcontainers запускает PostgreSQL 18 и Mailpit.
 
 
 ```bash
@@ -254,8 +258,9 @@ dotnet build src/Anonymizer.slnx -c Debug --no-restore --nologo -v:m
 # Тесты Anonymization (без Docker)
 dotnet test src/tests/Anonymizer.Anonymization.Tests --no-build -v:q
 
-# Тесты Identity и общих компонентов (без Docker)
+# Тесты Identity, Notifications и общих компонентов (без Docker)
 dotnet test src/tests/Anonymizer.Identity.Tests --no-build -v:q
+dotnet test src/tests/Anonymizer.Notifications.Tests --no-build -v:q
 dotnet test src/tests/Anonymizer.BuildingBlocks.Tests --no-build -v:q
 
 # Быстрая локальная проверка без Docker
@@ -263,6 +268,9 @@ pwsh ./scripts/check.ps1 -Quick
 
 # Полная проверка с интеграционными тестами (нужен Docker Desktop)
 pwsh ./scripts/check.ps1 -Full
+
+# Отдельная проверка доставки почты (PowerShell 7.4+ и Docker Compose)
+pwsh ./scripts/check-docker-notifications.ps1
 ```
 
 ### Запуск в Docker (локальная разработка)
