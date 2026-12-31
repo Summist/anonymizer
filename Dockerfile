@@ -20,5 +20,8 @@ WORKDIR /app
 ENV ASPNETCORE_HTTP_PORTS=8080
 EXPOSE 8080
 COPY --from=build /app/publish .
+RUN mkdir -p /var/lib/anonymizer/keys \
+    && chown "$APP_UID" /var/lib/anonymizer/keys \
+    && chmod 700 /var/lib/anonymizer/keys
 USER $APP_UID
 ENTRYPOINT ["dotnet", "Anonymizer.Web.Api.dll"]

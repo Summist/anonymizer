@@ -119,6 +119,21 @@ function Assert-PrivateTopology {
     }
 }
 
+function Get-DataProtectionKey {
+    param([string]$OwnerId)
+
+    # Сравниваем только имя файла. Содержимое ключа остаётся внутри тома.
+    $directory = '/var/lib/anonymizer/keys'
+    $mounts = @((Get-Container api).Mounts | Where-Object { $_.Destination -eq $directory })
+    Assert-True ($mounts.Count -eq 1 -and $mounts[0].Name -eq "${project}_data-protection-keys") 'Том ключей не подключён к API.'
+    $access = (Invoke-Compose exec -T api stat -c '%u:%a' $directory | Select-Object -First 1).Trim()
+    Assert-True ($access -eq "${OwnerId}:700") 'Каталог ключей должен быть доступен только пользователю API.'
+
+    $files = @(Invoke-Compose exec -T api bash -ec 'cd /var/lib/anonymizer/keys && ls -1 key-*.xml')
+    Assert-True ($files.Count -eq 1 -and $files[0] -match '^key-[0-9a-f-]+\.xml$') 'Ожидался один ключ защиты данных.'
+    return $files[0]
+}
+
 function Get-SmokeRow {
     return (Invoke-Compose exec -T postgres psql --username=anonymizer_smoke --dbname=anonymizer_smoke --set=ON_ERROR_STOP=1 --tuples-only --no-align --command "SELECT value FROM docker_smoke WHERE id = 1" | Select-Object -First 1).Trim()
 }
@@ -159,6 +174,8 @@ try {
     Wait-ApiHealth 'healthy'
     $uid = (Invoke-Compose exec -T api id -u | Select-Object -First 1).Trim()
     Assert-True ($uid -match '^\d+$' -and [int]$uid -ne 0) 'API запущен с правами root.'
+    $oldApi = (Get-Container api).Id
+    $keyFile = Get-DataProtectionKey -OwnerId $uid
 
     # SMTP-клиент находится в той же приватной сети, а не подключается с хоста.
     $subject = "Anonymizer SMTP smoke $project"
@@ -194,7 +211,9 @@ try {
     $null = Wait-Http "$api/health/ready"
     Assert-True ((Get-SmokeRow) -eq $project) 'Запись потеряна после down/up.'
     Assert-True (Test-MailReceived $subject) 'Письмо потеряно после down/up.'
-    Write-Host 'Docker smoke: API, приватные сети, non-root, SMTP, readiness и сохранение данных — OK.'
+    Assert-True ((Get-Container api).Id -ne $oldApi) 'Контейнер API не пересоздан.'
+    Assert-True ((Get-DataProtectionKey -OwnerId $uid) -eq $keyFile) 'Ключ защиты данных потерян после пересоздания API.'
+    Write-Host 'Docker smoke: API, приватные сети, non-root, SMTP, readiness, сохранение данных и ключей — OK.'
 }
 finally {
     try {

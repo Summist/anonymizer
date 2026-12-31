@@ -203,6 +203,56 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
     }
 
     /// <summary>
+    /// Другой экземпляр с тем же каталогом принимает ранее отправленную ссылку ровно один раз.
+    /// </summary>
+    /// <returns>Задача проверки ссылки из почтового сервера после перезапуска.</returns>
+    [Fact]
+    public async Task Host_Restart_ConsumesExistingConfirmationOnce()
+    {
+        // Подготавливаем общие данные и отдельный каталог для двух запусков.
+        await SetupAsync();
+        var services = new ServiceCollection();
+        services.AddNotificationsModule(ConnectionString);
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        await using AsyncServiceScope scope = provider.CreateAsyncScope();
+        NotificationsDbContext dbContext = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+        await dbContext.Database.MigrateAsync(TestToken);
+
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("anonymizer-confirmation-");
+        try
+        {
+            const string path = "/account/confirm-email";
+            const string origin = "https://example.test";
+            string token;
+            await using (var factory = new WebApiTestFactory(ConnectionString, "Development"))
+            await using (WebApplicationFactory<Program> first = CreateHost(factory, origin, directory.FullName))
+            {
+                using HttpClient client = first.CreateClient();
+                using HttpResponseMessage request = await client.PostAsJsonAsync(
+                    path + "/request", new { email = OwnerEmail }, TestToken);
+                Assert.Equal(HttpStatusCode.Accepted, request.StatusCode);
+
+                token = await ReadTokenAsync(dbContext, path, 1);
+                Assert.NotEmpty(directory.GetFiles("key-*.xml"));
+            }
+
+            // Сервис, выпустивший ссылку, уже остановлен.
+            await using var secondFactory = new WebApiTestFactory(ConnectionString, "Development");
+            await using WebApplicationFactory<Program> second = CreateHost(secondFactory, origin, directory.FullName);
+            using HttpClient restarted = second.CreateClient();
+
+            using HttpResponseMessage accepted = await restarted.PostAsJsonAsync(path, new { token }, TestToken);
+            Assert.Equal(HttpStatusCode.NoContent, accepted.StatusCode);
+            using HttpResponseMessage replay = await restarted.PostAsJsonAsync(path, new { token }, TestToken);
+            Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    /// <summary>
     /// Проверяет обе ссылки от запроса до письма и изменения учётной записи.
     /// </summary>
     /// <returns>Задача сквозной проверки.</returns>
@@ -278,8 +328,12 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
     /// </summary>
     /// <param name="factory">Фабрика хоста с изолированной базой.</param>
     /// <param name="origin">Доверенный адрес для одноразовых ссылок.</param>
+    /// <param name="keysPath">Общий каталог для проверки перезапуска.</param>
     /// <returns>Хост с обеими фоновыми службами.</returns>
-    private WebApplicationFactory<Program> CreateHost(WebApiTestFactory factory, string? origin = null)
+    private WebApplicationFactory<Program> CreateHost(
+        WebApiTestFactory factory,
+        string? origin = null,
+        string? keysPath = null)
     {
         // Отправку выполняет только обработчик очереди.
         SmtpOptions smtp = SmtpEmailSenderTests.CreateOptions(_mail.Container);
@@ -294,6 +348,11 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
             if (origin is not null)
             {
                 builder.UseSetting("Notifications:PublicOrigin", origin);
+            }
+
+            if (keysPath is not null)
+            {
+                builder.UseSetting("DataProtection:KeysPath", keysPath);
             }
         });
     }

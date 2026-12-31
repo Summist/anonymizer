@@ -5,6 +5,7 @@ using Anonymizer.Infrastructure.Postgres.DependencyInjection;
 using Anonymizer.Notifications.Infrastructure.DependencyInjection;
 using Anonymizer.Notifications.Infrastructure.Emails.Smtp;
 using Anonymizer.Notifications.Infrastructure.Workers;
+using Anonymizer.Web.Api.Configuration;
 using Anonymizer.Web.Api.Endpoints.Account;
 using Anonymizer.Web.Api.Endpoints.Health;
 
@@ -27,6 +28,11 @@ builder.Services.AddPostgresInfrastructure(connectionString);
 // Доставку включаем явно после применения миграций обеих схем.
 bool notificationsEnabled = builder.Configuration.GetValue<bool>("Notifications:Enabled");
 string? publicOrigin = builder.Configuration["Notifications:PublicOrigin"];
+bool emailActionsEnabled = notificationsEnabled && publicOrigin is not null;
+
+// Ключи принадлежат хосту и могут использоваться разными модулями.
+builder.AddApplicationDataProtection(emailActionsEnabled);
+
 if (notificationsEnabled)
 {
     SmtpOptions smtp = builder.Configuration.GetRequiredSection("Notifications:Smtp").Get<SmtpOptions>()
@@ -66,6 +72,9 @@ if (builder.Environment.IsDevelopment())
 // Собираем приложение после того, как все сервисы и middleware зарегистрированы.
 WebApplication app = builder.Build();
 
+// Проверяем доступ к старым ключам до запуска обработчиков и приёма запросов.
+app.VerifyDataProtectionKeys();
+
 // Документ OpenAPI доступен только в Development и не публикуется в production-окружениях.
 if (app.Environment.IsDevelopment())
 {
@@ -75,7 +84,7 @@ if (app.Environment.IsDevelopment())
 // Health-маршруты подключаются отдельной группой и не зависят от будущих политик rate limiting.
 app.MapHealthEndpoints();
 
-if (notificationsEnabled && publicOrigin is not null)
+if (emailActionsEnabled)
 {
     app.UseRateLimiter();
     app.MapEmailActionEndpoints();

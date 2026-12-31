@@ -62,6 +62,10 @@ dotnet test src/tests/Anonymizer.Integration.Tests/Anonymizer.Integration.Tests.
   Сценарий `Host_Register_DeliversConfirmationToNewUser` запускает команду
   регистрации через конвейер хоста, получает письмо в Mailpit и подтверждает
   адрес нового пользователя по ссылке из письма.
+  В `Host_Restart_ConsumesExistingConfirmationOnce` первый хост отправляет
+  письмо в Mailpit и останавливается. Второй хост открывает тот же каталог
+  ключей и принимает ссылку один раз. [Проверки ключей](../../../tests/Anonymizer.Integration.Tests/WebApiDataProtectionTests.cs)
+  отдельно охватывают изоляцию каталогов и защиту сертификатом.
   Тесты экземпляров воркера Identity объединены в одну
   коллекцию, поскольку слушатель метрик видит все экземпляры внутри процесса.
 - [Проверки метрик](../../../tests/Anonymizer.Integration.Tests/Notifications/EmailDeliveryMetricsTests.cs)
