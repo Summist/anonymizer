@@ -1,24 +1,32 @@
 # Тестирование Anonymization
 
-**Состояние:** ветка T-0011, 2026-12-27, после исправлений независимого ревью
-R-01–R-06. Ниже — фактический состав, результаты и границы доказательств.
+**Состояние:** ветка T-0022, 2027-01-02. Ниже — состав проверок,
+исторические результаты и границы доказательств.
 Долгие BenchmarkDotNet-замеры не запускались; новых чисел производительности
 T-0011 нет.
 
 Тестовый проект — `src/tests/Anonymizer.Anonymization.Tests`. Он не требует
-Docker, БД, HTTP или реальных детекторов. Его csproj содержит
+Docker, БД, HTTP или внешних моделей. Его csproj содержит
 `FrameworkReference Microsoft.AspNetCore.App` только для тестового DI-контейнера;
 production-проект `Anonymizer.Anonymization` от ASP.NET Core не зависит.
 Управляемые двойники: `Application/Fakes/FakeEntityDetector.cs`,
 `Application/Fakes/FakePermissionChecker.cs` (`IsAuthenticated`/`Grant` и
 счётчики) и `Application/Fakes/FakeWindowDetector.cs` — общий оконный двойник,
 вынесенный из `WindowScannerTests`. Это вспомогательные классы без собственных
-тестов; production-детекторов и production-`IPermissionChecker` в модуле нет.
+тестов; штатные детекторы тестируются отдельно, production-`IPermissionChecker` принадлежит вызывающему приложению.
 
 ```powershell
 $env:DOTNET_PROCESSOR_COUNT = '2'
 dotnet test src/tests/Anonymizer.Anonymization.Tests --no-build -v:q -m:1
 ```
+
+## Проверки T-0022
+
+- Сборка решения Debug: 0 ошибок, 0 предупреждений.
+- `Anonymizer.Anonymization.Tests`: 557/557.
+- Проверены все 23 категории в одном запросе через штатный DI, глобальные
+  координаты, отмена, безопасный таймаут, длинная строка и нормализация.
+- Новые BenchmarkDotNet-замеры и точность на реальном корпусе не измерялись.
 
 ## Фактические результаты 27.12.2026
 

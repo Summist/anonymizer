@@ -168,8 +168,8 @@ src/
 `Anonymizer.Migrator`, будущие модули, таблицы `projects.*` и frontend в этой
 ветке ещё не созданы. Каталогов `Application/Common` нет ни в Identity, ни в
 Anonymization; локальные `ScanTextResult`, `ValidationFailed` и `FieldError`
-удалены в T-0011. `Infrastructure` Anonymization содержит только регистрацию
-конвейера в DI; `Presentation`, реальных детекторов и адаптеров пока нет.
+удалены в T-0011. `Infrastructure` Anonymization содержит регистрацию конвейера и пять
+локальных детекторов; `Presentation` и файловых адаптеров пока нет.
 
 ## С чего начинать чтение
 

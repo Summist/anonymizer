@@ -1,6 +1,6 @@
 # Архитектура Anonymization
 
-**Состояние:** ветка T-0011, 2026-12-27. Документ описывает фактический код
+**Состояние:** ветка T-0022, 2027-01-02. Документ описывает фактический код
 модуля и его место в общем CQRS-конвейере. Навигация — [README модуля](../../README.md),
 решения — [ADR-0003](../../../../../docs/decisions/ADR-0003-anonymization-domain.md),
 [ADR-0004](../../../../../docs/decisions/ADR-0004-cqrs-validation-pipeline.md),
@@ -18,7 +18,7 @@
 Модуль — один проект библиотеки классов. Внутренние слои — каталоги, а не
 отдельные сборки. Проект ссылается на `Anonymizer.BuildingBlocks` и подключает
 пакет `FluentValidation`; `Infrastructure` пока не тянет EF Core, Npgsql,
-ASP.NET Core или файловые библиотеки. Реальных детекторов и БД нет.
+ASP.NET Core или файловые библиотеки. Добавлены локальные детекторы; БД нет.
 
 ## Слои и зависимости
 
@@ -33,7 +33,7 @@ flowchart TD
     Handler --> Domain["Domain: SourceText, TextRange, Finding"]
     Handler --> Windows["WindowScanner, IWindowDetector, FindingNormalizer"]
     Windows --> Domain
-    Port -.->|"реализация потребителя или теста"| Impl["Детектор"]
+    Port -.->|"реализация Infrastructure или теста"| Impl["Детектор"]
     Validation --> Validator["ScanTextQueryValidator"]
     Registration["AddAnonymizationModule"] -.->|"регистрирует"| Pipeline
     Registration -.-> Validation
@@ -50,10 +50,9 @@ flowchart TD
   FluentValidation, EF Core, HTTP, `HttpContext`, `ClaimsPrincipal` и других
   модулей не зависит. `Application/Common` удалён: локальных копий общих типов
   ошибок нет.
-- **Infrastructure** сейчас содержит только
-  `DependencyInjection/AnonymizationServiceCollectionExtensions.cs`. Это
-  композиция через `BuildingBlocks.DependencyInjection`; своих адаптеров
-  хранилища, сети или детекторов слой пока не содержит.
+- **Infrastructure** содержит композицию через
+  `DependencyInjection/AnonymizationServiceCollectionExtensions.cs` и локальные
+  правила поиска в `Detection/`. Адаптеров хранилища или сети слой пока не содержит.
 - **Presentation** отсутствует. HTTP-эндпоинтов и маппинга `PipelineError` в
   статусы нет. `Web.Api` модуль не подключает и на него не ссылается.
 
@@ -128,7 +127,7 @@ flowchart TD
   начавшееся на стыке принадлежит правой части. `FindingNormalizer` проверяет
   каждый диапазон через `SourceText.ValidateRangeCore`, удаляет точные повторы
   и сортирует по началу, длине, категории. Для одного окна используются
-  64-битные ключи: 31 бит начала, 31 бит длины и 2 бита категории; смещение
+  ключи `UInt128`: 31 бит начала, 31 бит длины и 32 бита категории; смещение
   прибавляется только при материализации `FindingDto`.
 - Итоговый `FindingDto[]` принадлежит вызывающему и в пул не возвращается.
   Публичный строковый путь обрабатывает весь текст в памяти и материализует
@@ -144,15 +143,15 @@ flowchart TD
 ## Композиция и ответственность потребителя
 
 `AddAnonymizationModule(IServiceCollection services)` не имеет параметров и
-только делегирует `AddValidatedQueryPipeline<ScanTextQuery, ScannedTextDto,
-ScanTextQueryHandler, ScanTextQueryValidator>()`. Он не регистрирует
-`IEntityDetector`, `IPermissionChecker`, `ICurrentUser`, `IConfiguration`,
-`DbContext`, HTTP-обработчики или реальные детекторы.
+делегирует `AddValidatedQueryPipeline<ScanTextQuery, ScannedTextDto,
+ScanTextQueryHandler, ScanTextQueryValidator>()` и добавляет пять штатных
+реализаций `IEntityDetector` как singleton. Он не регистрирует
+`IPermissionChecker`, `ICurrentUser`, `IConfiguration`, `DbContext` или HTTP-обработчики.
 
 Потребитель обязан:
 
-- зарегистрировать хотя бы один `IEntityDetector`; иначе при разрешении
-  конвейера конструктор keyed handler-а выбросит `ArgumentException`;
+- сохранить непустой набор `IEntityDetector`; штатный набор регистрируется
+  автоматически, а тесты могут заменить его;
 - зарегистрировать `IPermissionChecker` для защищённой политики; иначе
   `AuthorizationDecorator` при разрешении выбросит `InvalidOperationException`;
 - не регистрировать сценарий повторно и не разрешать

@@ -3,16 +3,18 @@
 В модуле реализованы **доменное ядро текста и находок**, прикладной сценарий
 `ScanText` в общем CQRS-конвейере и регистрация этого сценария в DI.
 `ScanText` требует только подтверждённой личности; отдельных системных
-разрешений у модуля нет. Реальные детекторы пока отсутствуют: единственная
-реализация порта — синтетическая в стенде, а в тестах используются фейки.
+разрешений у модуля нет. Реализованы локальные правила поиска кандидатов
+23 категорий: контакты, идентификаторы, банковские реквизиты, документы,
+даты, транспорт, секреты и контекстные ФИО, организации и адреса.
 
-В планах — реальные поиск ПДн и NER, адаптеры форматов, ревью, каталог,
+В планах — полноценный NER, адаптеры форматов, ревью, каталог,
 маркеры, экспорт, проверка остатков и восстановление. Схема PostgreSQL
 `anonymization` предусмотрена архитектурой, но хранилища, миграций, HTTP и
 проекта `Anonymization.Contracts` пока нет.
 
 ## Документация модуля
 
+- [DETECTION.md](Anonymization/docs/DETECTION.md) — категории, правила поиска и ограничения.
 - [ARCHITECTURE.md](Anonymization/docs/ARCHITECTURE.md) — слои, зависимости,
   состав конвейера и оконный путь.
 - [USE-CASES.md](Anonymization/docs/USE-CASES.md) — `ScanText`, исходы и
@@ -39,7 +41,7 @@
   `Application` не зависит от EF Core, Npgsql, HTTP, файлов, DI-контейнера или
   других модулей. Сам обработчик `ScanTextQueryHandler` от FluentValidation и
   валидатора не зависит.
-- `Infrastructure` пока содержит только регистрацию конвейера в DI. Адаптеров
+- `Infrastructure` содержит локальные детекторы и регистрацию конвейера в DI. Адаптеров
   форматов, NER, хранилища и сети в модуле нет.
 - Проект, документ, ревизия, файл, антивирус и ключи принадлежат `Projects`.
 - Очередь и задания принадлежат `Jobs`, журнал действий — `Audit`.
@@ -72,13 +74,14 @@ Anonymization/
     Text/SourceText.cs
     Text/TextRange.cs
   Infrastructure/
+    Detection/ — локальные детекторы и общая проверка диапазонов
     DependencyInjection/AnonymizationServiceCollectionExtensions.cs
   docs/ — документы модуля из списка выше
 ```
 
 Модуль ссылается на `Anonymizer.BuildingBlocks` и подключает
 `FluentValidation 12.2.0` для `ScanTextQueryValidator`. `Presentation`, база
-данных, файловые адаптеры и реальные детекторы ещё не реализованы.
+данных и файловые адаптеры ещё не реализованы.
 `Infrastructure` — папка того же проекта, а не отдельная сборка.
 
 ## Карта доменных типов
@@ -88,7 +91,7 @@ Anonymization/
 | `TextRange` | [TextRange.cs](Anonymization/Domain/Text/TextRange.cs) | `readonly record struct`, полуоткрытый `[Start, End)` в UTF-16 code units, `long Start`, `long Length`, `End = Start + Length`; `default` невалиден. `Contains` и `Overlaps` с невалидным операндом возвращают `false`. |
 | `SourceText` | [SourceText.cs](Anonymization/Domain/Text/SourceText.cs) | Неизменяемое окно над строкой без копирования и нормализации: `Value`, `Offset`, `Length`, `End`. Не `record`, чтобы `ToString()` не раскрывал текст. Проверяет окно, переполнение и границы суррогатных пар. |
 | `Finding` | [Finding.cs](Anonymization/Domain/Findings/Finding.cs) | `readonly record struct` только из `Range` и `Category`; не хранит исходный текст, значение ПДн, статус, уверенность или идентификатор. |
-| `EntityCategory` | [EntityCategory.cs](Anonymization/Domain/Categories/EntityCategory.cs) | Закрытый `int`-enum: `Phone = 1`, `Email = 2`, `Inn = 3`. |
+| `EntityCategory` | [EntityCategory.cs](Anonymization/Domain/Categories/EntityCategory.cs) | Закрытый `int`-enum из 23 категорий; `Phone = 1`, `Email = 2`, `Inn = 3` сохранены. |
 | `AnonymizationErrorCodes` | [AnonymizationErrorCodes.cs](Anonymization/Domain/Errors/AnonymizationErrorCodes.cs) | `public static class` со стабильными строками кодов для `OperationError.Code`. |
 
 ### Методы и результаты
@@ -231,18 +234,18 @@ keyed handler, адаптер и декораторы создаются общ�
 
 Ответственность потребителя:
 
-- зарегистрировать хотя бы один `IEntityDetector`; без него разрешение
-  конвейера падает `ArgumentException` из конструктора handler-а;
+- штатные `IEntityDetector` уже регистрируются модулем; пустой набор после
+  их удаления отклоняется конструктором handler-а;
 - предоставить `IPermissionChecker` для защищённой политики; без него
   разрешение конвейера падает `InvalidOperationException` из
   `AuthorizationDecorator`. Модуль не регистрирует ни checker, ни его
-  Identity-реализацию, ни детекторы;
+  Identity-реализацию;
 - передать запрос через `IPipeline<ScanTextQuery, Result<ScannedTextDto, PipelineError>>`,
   а не разрешать `ScanTextQueryHandler` или `IQueryHandler<...>` напрямую.
 
 `Anonymization` по-прежнему библиотека без ссылок на другие модули и хосты.
-`Web.Api` её не подключает: HTTP-граница, аутентификация хоста и реальные
-детекторы ещё не реализованы. В тестах регистрация проверяется с управляемыми
+`Web.Api` её не подключает: HTTP-граница для ScanText ещё не реализована.
+В тестах регистрация проверяется с управляемыми
 `FakePermissionChecker`, `FakeEntityDetector` и `FakeWindowDetector`; тестовый проект использует
 `FrameworkReference Microsoft.AspNetCore.App` только ради DI-контейнера.
 

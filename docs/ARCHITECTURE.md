@@ -152,9 +152,9 @@ Inbox и постановка письма в очередь использую�
 `Application/Common` больше нет; ошибки входа — общий
 `PipelineError.ValidationFailed` с `FieldError` из `BuildingBlocks.Results`.
 
-Потребитель обязан зарегистрировать хотя бы один `IEntityDetector` и
-`IPermissionChecker` для защищённой политики. Модуль не регистрирует ни
-детекторы, ни checker и не подключается в `Web.Api`. Тестовые двойники этих
+Модуль регистрирует пять штатных `IEntityDetector`. Потребитель обязан
+предоставить `IPermissionChecker` для защищённой политики; Anonymization
+пока не подключается в `Web.Api`. Тестовые двойники этих
 портов не являются production-компонентами. Решение и ответственность сторон
 зафиксированы в [ADR-0006](decisions/ADR-0006-anonymization-application-pipeline.md).
 
