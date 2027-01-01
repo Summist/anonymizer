@@ -1,0 +1,20 @@
+# Дополнение к docker-compose.dev.yml для локального HTTPS.
+# Сертификат для localhost создаёт и доверяет ему разработчик вне репозитория.
+services:
+  api:
+    ports: !override
+      - "127.0.0.1:${HTTPS_HOST_PORT:-5443}:8443"
+    environment:
+      ASPNETCORE_HTTP_PORTS: "8080"
+      ASPNETCORE_HTTPS_PORTS: "8443"
+      Kestrel__Certificates__Default__Path: /tls/dev.pfx
+      Kestrel__Certificates__Default__Password: "${DEV_HTTPS_CERT_PASSWORD:?}"
+      Identity__SetupSecret: "${IDENTITY_SETUP_SECRET:-}"
+      Notifications__PublicOrigin: "https://localhost:${HTTPS_HOST_PORT:-5443}"
+    volumes:
+      - type: bind
+        source: "${DEV_HTTPS_CERT_PATH:?}"
+        target: /tls/dev.pfx
+        read_only: true
+        bind:
+          create_host_path: false
