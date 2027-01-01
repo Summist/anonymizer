@@ -21,8 +21,8 @@ namespace Anonymizer.Anonymization.Benchmarks.Primitives;
 [SuppressMessage("Performance", "CA1852:Seal internal types", Justification = "BenchmarkDotNet требует незапечатанный класс для генерации обёртки.")]
 public class PrimitiveSequenceBenchmarks
 {
-    private const int _failureSeriesCount = 16_384;
-    private const int _bufferCapacity = 262_144;
+    private const int FailureSeriesCount = 16_384;
+    private const int BufferCapacity = 262_144;
 
     private SourceText _source = null!;
     private Finding[] _readyFindings = null!;
@@ -59,31 +59,31 @@ public class PrimitiveSequenceBenchmarks
         _categories = PrimitiveInputs.DenseCategories;
 
         // Буфер выделяется один раз и перезаписывается в каждом измеряемом вызове.
-        _buffer = new TextRange[_bufferCapacity];
+        _buffer = new TextRange[BufferCapacity];
 
         // Нагрузки с отказами имеют одинаковое число элементов и различаются только их расположением.
         _mixed0 = PrimitiveInputs.CreateFailureRanges(
-            _failureSeriesCount,
+            FailureSeriesCount,
             0,
             grouped: false);
         _mixed1 = PrimitiveInputs.CreateFailureRanges(
-            _failureSeriesCount,
+            FailureSeriesCount,
             1,
             grouped: false);
         _mixed50 = PrimitiveInputs.CreateFailureRanges(
-            _failureSeriesCount,
+            FailureSeriesCount,
             50,
             grouped: false);
         _mixed100 = PrimitiveInputs.CreateFailureRanges(
-            _failureSeriesCount,
+            FailureSeriesCount,
             100,
             grouped: false);
         _grouped1 = PrimitiveInputs.CreateFailureRanges(
-            _failureSeriesCount,
+            FailureSeriesCount,
             1,
             grouped: true);
         _grouped50 = PrimitiveInputs.CreateFailureRanges(
-            _failureSeriesCount,
+            FailureSeriesCount,
             50,
             grouped: true);
     }
@@ -387,7 +387,7 @@ public class PrimitiveSequenceBenchmarks
         // Даже если значение не нужно потребителю, публичный контракт уже упаковал его внутри ValidateRange.
         long accepted = 0;
 
-        for (int i = 0; i < _failureSeriesCount; i++)
+        for (int i = 0; i < FailureSeriesCount; i++)
         {
             accepted += _source.ValidateRange(_readyFindings[i].Range) switch
             {
@@ -410,7 +410,7 @@ public class PrimitiveSequenceBenchmarks
         // Внутреннему потребителю признака достаточно проверить null без материализации значения и ошибки.
         long accepted = 0;
 
-        for (int i = 0; i < _failureSeriesCount; i++)
+        for (int i = 0; i < FailureSeriesCount; i++)
         {
             OperationError? error = PrimitiveCandidates.ValidateRangeCore(
                 _source,

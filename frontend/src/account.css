@@ -2,7 +2,7 @@
 .frame.account main .panel {width:100%;max-width:none;padding:clamp(38px,5vw,76px) 0}
 .frame.account .model {display:none}
 
-.account {width:min(1220px,100%);margin:0 auto;min-width:0}
+section.account {width:100%;margin:0 auto;min-width:0}
 .account-heading {
   display:flex;
   align-items:end;

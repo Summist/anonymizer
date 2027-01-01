@@ -16,28 +16,44 @@ namespace Anonymizer.Anonymization.Benchmarks.Primitives;
 /// </remarks>
 internal static class PrimitiveInputs
 {
-    /// <summary>Фиксированное начальное значение детерминированного генератора.</summary>
+    /// <summary>
+    /// Фиксированное начальное значение детерминированного генератора.
+    /// </summary>
     internal const int Seed = 10010;
 
-    /// <summary>Максимальное число элементов длинной серии.</summary>
+    /// <summary>
+    /// Максимальное число элементов длинной серии.
+    /// </summary>
     internal const int MaxSeriesCount = 1_048_576;
 
-    /// <summary>Число плотных находок для финального сценария ScanText.</summary>
+    /// <summary>
+    /// Число плотных находок для финального сценария ScanText.
+    /// </summary>
     internal const int DenseFindingCount = 100_000;
 
-    /// <summary>Длина синтетического текста сканирования в UTF-16 code units.</summary>
+    /// <summary>
+    /// Длина синтетического текста сканирования в UTF-16 code units.
+    /// </summary>
     internal const int ScanTextLength = 1_000_000;
 
-    /// <summary>Число различных позиций в плотном синтетическом тексте.</summary>
-    private const int _denseSlots = 100_000;
+    /// <summary>
+    /// Число различных позиций в плотном синтетическом тексте.
+    /// </summary>
+    private const int DenseSlots = 100_000;
 
-    /// <summary>Начало первой плотной находки после Unicode-префикса.</summary>
-    private const int _baseFindingStart = 6;
+    /// <summary>
+    /// Начало первой плотной находки после Unicode-префикса.
+    /// </summary>
+    private const int BaseFindingStart = 6;
 
-    /// <summary>Шаг между началами плотных находок.</summary>
-    private const int _denseStride = 10;
+    /// <summary>
+    /// Шаг между началами плотных находок.
+    /// </summary>
+    private const int DenseStride = 10;
 
-    /// <summary>Длина каждой синтетической находки в UTF-16 code units.</summary>
+    /// <summary>
+    /// Длина каждой синтетической находки в UTF-16 code units.
+    /// </summary>
     internal const int FindingLength = 4;
 
     private static readonly string _scanText = CreateScanTextCore();
@@ -95,7 +111,7 @@ internal static class PrimitiveInputs
 
         for (int i = 0; i < starts.Length; i++)
         {
-            starts[i] = _baseFindingStart + (long)(i % _denseSlots) * _denseStride;
+            starts[i] = BaseFindingStart + (long)(i % DenseSlots) * DenseStride;
         }
 
         return starts;
@@ -236,7 +252,7 @@ internal static class PrimitiveInputs
         for (int i = 0; i < count; i++)
         {
             findings[i] = CreateFinding(
-                firstStart + i * _denseStride,
+                firstStart + i * DenseStride,
                 FindingLength,
                 category);
         }
@@ -308,7 +324,7 @@ internal static class PrimitiveInputs
             {
                 // Успешный диапазон лежит в ASCII-продолжении и не разрезает суррогатную пару.
                 ranges[i] = CreateRange(
-                    _baseFindingStart + (long)(i % _denseSlots) * _denseStride,
+                    BaseFindingStart + (long)(i % DenseSlots) * DenseStride,
                     FindingLength);
                 continue;
             }

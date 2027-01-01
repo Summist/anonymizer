@@ -20,6 +20,26 @@ public sealed class FindingTests
     [InlineData(EntityCategory.Phone)]
     [InlineData(EntityCategory.Email)]
     [InlineData(EntityCategory.Inn)]
+    [InlineData(EntityCategory.Snils)]
+    [InlineData(EntityCategory.Ogrn)]
+    [InlineData(EntityCategory.Ogrnip)]
+    [InlineData(EntityCategory.Passport)]
+    [InlineData(EntityCategory.BankAccount)]
+    [InlineData(EntityCategory.Bik)]
+    [InlineData(EntityCategory.BankCard)]
+    [InlineData(EntityCategory.DateOfBirth)]
+    [InlineData(EntityCategory.IpAddress)]
+    [InlineData(EntityCategory.DocumentNumber)]
+    [InlineData(EntityCategory.Vehicle)]
+    [InlineData(EntityCategory.OrgCode)]
+    [InlineData(EntityCategory.Date)]
+    [InlineData(EntityCategory.Secret)]
+    [InlineData(EntityCategory.CloudLink)]
+    [InlineData(EntityCategory.Cadastral)]
+    [InlineData(EntityCategory.Login)]
+    [InlineData(EntityCategory.Person)]
+    [InlineData(EntityCategory.Organization)]
+    [InlineData(EntityCategory.Address)]
     public void Create_ValidRangeAndCategory_ReturnsFindingWithValues(EntityCategory category)
     {
         // Создаём кандидата из диапазона телефона и проверяем успешный вариант union-результата.
@@ -42,7 +62,7 @@ public sealed class FindingTests
     /// <param name="categoryValue">Числовое значение категории вне объявленного набора.</param>
     [Theory]
     [InlineData(0)]
-    [InlineData(4)]
+    [InlineData(24)]
     [InlineData(-1)]
     [InlineData(999)]
     public void Create_UndefinedCategory_ReturnsInvalidCategoryFailure(int categoryValue)
@@ -141,6 +161,7 @@ public sealed class FindingTests
         Assert.Equal(1, (int)EntityCategory.Phone);
         Assert.Equal(2, (int)EntityCategory.Email);
         Assert.Equal(3, (int)EntityCategory.Inn);
+        Assert.Equal(23, Enum.GetValues<EntityCategory>().Length);
     }
 
     /// <summary>

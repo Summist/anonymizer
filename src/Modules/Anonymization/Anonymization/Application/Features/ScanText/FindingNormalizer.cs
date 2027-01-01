@@ -7,20 +7,50 @@ using Anonymizer.BuildingBlocks.Results;
 
 namespace Anonymizer.Anonymization.Application.Features.ScanText;
 
-/// <summary>Проверяет и упорядочивает выдачу детекторов в пределах одного окна с локальными координатами.</summary>
+/// <summary>
+/// Проверяет и упорядочивает выдачу детекторов в пределах одного окна с локальными координатами.
+/// </summary>
 internal sealed class FindingNormalizer
 {
     // Координаты относятся к строке с нулевым смещением и не превышают максимальный индекс.
-    private const int _categoryBits = 2;
-    private const int _startShift = 31 + _categoryBits;
-    private const uint _categoryMask = (1u << _categoryBits) - 1;
+    /// <summary>
+    /// Ширина категории в упорядоченном ключе находки.
+    /// </summary>
+    private const int CategoryBits = 32;
 
-    private readonly List<ulong> _items = [];
-    private HashSet<ulong>? _keys;
+    /// <summary>
+    /// Сдвиг локального начала в ключе нормализации.
+    /// </summary>
+    private const int StartShift = 31 + CategoryBits;
+
+    /// <summary>
+    /// Маска категории при распаковке ключа.
+    /// </summary>
+    private const uint CategoryMask = uint.MaxValue;
+
+    /// <summary>
+    /// Последовательность уникальных ключей до нарушения порядка.
+    /// </summary>
+    private readonly List<UInt128> _items = [];
+
+    /// <summary>
+    /// Множество уникальных ключей смешанной выдачи.
+    /// </summary>
+    private HashSet<UInt128>? _keys;
+
+    /// <summary>
+    /// Признак сохранения возрастающего порядка ключей.
+    /// </summary>
     private bool _ascending = true;
+
+    /// <summary>
+    /// Признак сохранения обратного порядка ключей.
+    /// </summary>
     private bool _descending = true;
 
-    /// <summary>Проверяет очередную выдачу сразу, не удерживая окно или коллекцию детектора.</summary>
+    /// <summary>
+    /// Проверяет очередную выдачу сразу, не удерживая окно или коллекцию детектора.
+    /// </summary>
     internal void Append(
         ReadOnlySpan<char> text,
         IReadOnlyList<Finding> findings,
@@ -52,7 +82,7 @@ internal sealed class FindingNormalizer
             }
 
             // Числовой порядок ключей совпадает с порядком трёх полей находки.
-            ulong key = GetKey(finding);
+            UInt128 key = GetKey(finding);
 
             // После первого нарушения порядка достаточно сохранить только уникальные ключи.
             if (_keys is not null)
@@ -74,7 +104,7 @@ internal sealed class FindingNormalizer
             // Проверяем направление и на стыках детекторов. Точные повторы не задают направления.
             if (_items.Count > 0)
             {
-                ulong previousKey = _items[^1];
+                UInt128 previousKey = _items[^1];
 
                 if (previousKey == key)
                 {
@@ -92,11 +122,11 @@ internal sealed class FindingNormalizer
                         findings.Count,
                         capacityLimit) / 10;
 
-                    _keys = new HashSet<ulong>(Math.Max(
+                    _keys = new HashSet<UInt128>(Math.Max(
                         _items.Count,
                         estimate));
 
-                    foreach (ulong previous in _items)
+                    foreach (UInt128 previous in _items)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
 
@@ -112,7 +142,9 @@ internal sealed class FindingNormalizer
         }
     }
 
-    /// <summary>Завершает нормализацию целого документа без смещения.</summary>
+    /// <summary>
+    /// Завершает нормализацию целого документа без смещения.
+    /// </summary>
     internal ScannedTextDto Finish(CancellationToken cancellationToken)
     {
         // Полная строка начинается с нуля.
@@ -121,7 +153,9 @@ internal sealed class FindingNormalizer
             cancellationToken);
     }
 
-    /// <summary>Завершает обработку и материализует независимую выдачу один раз в конце запроса.</summary>
+    /// <summary>
+    /// Завершает обработку и материализует независимую выдачу один раз в конце запроса.
+    /// </summary>
     internal ScannedTextDto Finish(
         long offset,
         CancellationToken cancellationToken)
@@ -151,28 +185,32 @@ internal sealed class FindingNormalizer
             cancellationToken);
     }
 
-    /// <summary>Формирует упорядоченный ключ уже проверенной находки в пределах одной строки.</summary>
-    private static ulong GetKey(Finding finding)
+    /// <summary>
+    /// Формирует упорядоченный ключ уже проверенной находки в пределах одной строки.
+    /// </summary>
+    private static UInt128 GetKey(Finding finding)
     {
-        // Координаты внутри одной строки занимают до 31 бита каждая. Остаток отводим категории.
+        // Координаты занимают по 31 биту, категория — 32 бита. Ключ UInt128 сохраняет все значения.
         uint category = (uint)finding.Category;
 
-        if (category > _categoryMask)
+        if (!Enum.IsDefined(finding.Category))
         {
             throw new InvalidOperationException("Категория выходит за пределы ключа находки.");
         }
 
-        return ((ulong)finding.Range.Start << _startShift) | ((ulong)finding.Range.Length << _categoryBits) | category;
+        return ((UInt128)finding.Range.Start << StartShift) | ((UInt128)finding.Range.Length << CategoryBits) | category;
     }
 
-    /// <summary>Сортирует точные ключи смешанной выдачи и восстанавливает все три поля результата.</summary>
+    /// <summary>
+    /// Сортирует точные ключи смешанной выдачи и восстанавливает все три поля результата.
+    /// </summary>
     private static ScannedTextDto CreateMixedResult(
-        HashSet<ulong> uniqueKeys,
+        HashSet<UInt128> uniqueKeys,
         long offset,
         CancellationToken cancellationToken)
     {
         // Порядок чисел совпадает с порядком начала, длины и категории.
-        ulong[] keys = uniqueKeys.ToArray();
+        UInt128[] keys = uniqueKeys.ToArray();
 
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -187,9 +225,11 @@ internal sealed class FindingNormalizer
             cancellationToken);
     }
 
-    /// <summary>Восстанавливает итоговые глобальные координаты из упорядоченных локальных ключей.</summary>
+    /// <summary>
+    /// Восстанавливает итоговые глобальные координаты из упорядоченных локальных ключей.
+    /// </summary>
     private static ScannedTextDto CreateResult(
-        ReadOnlySpan<ulong> keys,
+        ReadOnlySpan<UInt128> keys,
         long offset,
         CancellationToken cancellationToken)
     {
@@ -200,12 +240,12 @@ internal sealed class FindingNormalizer
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            ulong key = keys[i];
+            UInt128 key = keys[i];
 
             output[i] = new FindingDto(
-                checked(offset + (long)(key >> _startShift)),
-                (long)((key >> _categoryBits) & int.MaxValue),
-                (EntityCategory)(key & _categoryMask));
+                checked(offset + (long)(key >> StartShift)),
+                (long)((key >> CategoryBits) & int.MaxValue),
+                (EntityCategory)(uint)(key & CategoryMask));
         }
 
         cancellationToken.ThrowIfCancellationRequested();

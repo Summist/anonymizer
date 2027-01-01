@@ -21,14 +21,14 @@ namespace Anonymizer.Anonymization.Tests.Domain.Text;
 /// </remarks>
 public sealed class WindowEquivalenceTests
 {
-    private const string _phone = "+7 900 000-00-00";
-    private const string _email = "test@example.test";
-    private const string _inn = "7700000009";
-    private const string _knownDocument = "Телефон: " + _phone + "; email: " + _email + "; ИНН: " + _inn + ". 😀\r\n";
-    private const int _knownDocumentLength = 74;
-    private const int _phoneStart = 9;
-    private const int _emailStart = 34;
-    private const int _innStart = 58;
+    private const string Phone = "+7 900 000-00-00";
+    private const string Email = "test@example.test";
+    private const string Inn = "7700000009";
+    private const string KnownDocument = "Телефон: " + Phone + "; email: " + Email + "; ИНН: " + Inn + ". 😀\r\n";
+    private const int KnownDocumentLength = 74;
+    private const int PhoneStart = 9;
+    private const int EmailStart = 34;
+    private const int InnStart = 58;
 
     /// <summary>
     /// Проверяет, что заранее известные глобальные диапазоны читаются одинаково из полного текста и каждого содержащего их окна.
@@ -42,35 +42,35 @@ public sealed class WindowEquivalenceTests
     public void Reads_KnownGlobalRanges_MatchBetweenFullTextAndContainingWindows(long baseOffset)
     {
         // Сверяем заранее известные длины и локальные координаты синтетических фрагментов документа.
-        Assert.Equal(_knownDocumentLength, _knownDocument.Length);
+        Assert.Equal(KnownDocumentLength, KnownDocument.Length);
         Assert.Equal(
-            _phoneStart,
-            _knownDocument.IndexOf(
-            _phone,
+            PhoneStart,
+            KnownDocument.IndexOf(
+            Phone,
             StringComparison.Ordinal));
         Assert.Equal(
-            _emailStart,
-            _knownDocument.IndexOf(
-            _email,
+            EmailStart,
+            KnownDocument.IndexOf(
+            Email,
             StringComparison.Ordinal));
         Assert.Equal(
-            _innStart,
-            _knownDocument.IndexOf(
-            _inn,
+            InnStart,
+            KnownDocument.IndexOf(
+            Inn,
             StringComparison.Ordinal));
 
         // Полный текст начинается со смещения baseOffset; для последнего случая его конец равен long.MaxValue.
         SourceText full = CreateText(
-            _knownDocument,
+            KnownDocument,
             baseOffset);
 
-        Assert.Equal(baseOffset + _knownDocumentLength, full.End);
+        Assert.Equal(baseOffset + KnownDocumentLength, full.End);
 
         (int LocalStart, int Length, string Expected)[] knownRanges =
         [
-            (_phoneStart, _phone.Length, _phone),
-            (_emailStart, _email.Length, _email),
-            (_innStart, _inn.Length, _inn),
+            (PhoneStart, Phone.Length, Phone),
+            (EmailStart, Email.Length, Email),
+            (InnStart, Inn.Length, Inn),
         ];
 
         for (int rangeIndex = 0; rangeIndex < knownRanges.Length; rangeIndex++)
@@ -95,23 +95,23 @@ public sealed class WindowEquivalenceTests
             for (int sliceStart = 0; sliceStart <= known.LocalStart; sliceStart++)
             {
                 if (!IsValidBoundary(
-                    _knownDocument,
+                    KnownDocument,
                     sliceStart))
                 {
                     continue;
                 }
 
-                for (int sliceEnd = known.LocalStart + known.Length; sliceEnd <= _knownDocumentLength; sliceEnd++)
+                for (int sliceEnd = known.LocalStart + known.Length; sliceEnd <= KnownDocumentLength; sliceEnd++)
                 {
                     if (!IsValidBoundary(
-                        _knownDocument,
+                        KnownDocument,
                         sliceEnd))
                     {
                         continue;
                     }
 
                     // Окно строится из подстроки полного текста и получает глобальное смещение своей первой позиции.
-                    string slice = _knownDocument.Substring(
+                    string slice = KnownDocument.Substring(
                         sliceStart,
                         sliceEnd - sliceStart);
                     SourceText window = CreateText(

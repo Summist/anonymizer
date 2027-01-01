@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { resolveRoute, visualRoute } from "../src/routes.ts"
 
 test("recognizes each real UI route and the home page", () => {
-    for (const route of ["login", "register", "setup", "account", "forgot-password", "request-confirmation"]) {
+    for (const route of ["login", "register", "setup", "account", "anonymization", "forgot-password", "request-confirmation"]) {
         assert.equal(resolveRoute("/", "#/" + route), route)
     }
     assert.equal(resolveRoute("/", ""), "home")
@@ -21,5 +21,6 @@ test("setup has a distinct model; account and 404 do not mount one", () => {
     assert.equal(visualRoute("forgot-password"), "login")
     assert.equal(visualRoute("request-confirmation"), "login")
     assert.equal(visualRoute("account"), null)
+    assert.equal(visualRoute("anonymization"), null)
     assert.equal(visualRoute("not-found"), null)
 })

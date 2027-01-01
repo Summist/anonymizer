@@ -10,6 +10,7 @@ using Anonymizer.BuildingBlocks.Pipeline;
 using Anonymizer.BuildingBlocks.Results;
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 using Xunit;
 
@@ -493,12 +494,13 @@ public sealed class ScanTextWindowPipelineTests
         var services = new ServiceCollection();
         services.AddSingleton<IPermissionChecker>(new FakePermissionChecker { IsAuthenticated = authenticated });
 
+        services.AddAnonymizationModule();
+        services.RemoveAll<IEntityDetector>();
+
         foreach (IEntityDetector detector in detectors)
         {
             services.AddSingleton<IEntityDetector>(detector);
         }
-
-        services.AddAnonymizationModule();
 
         return services;
     }

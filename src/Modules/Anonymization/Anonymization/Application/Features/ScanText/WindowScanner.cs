@@ -2,22 +2,44 @@ using System.Buffers;
 
 namespace Anonymizer.Anonymization.Application.Features.ScanText;
 
-/// <summary>Обрабатывает независимые части документа с контекстом, ограниченным правилами детекторов.</summary>
+/// <summary>
+/// Обрабатывает независимые части документа с контекстом, ограниченным правилами детекторов.
+/// </summary>
 internal sealed class WindowScanner
 {
     internal const int Step = 250_000;
-    private const int _limit = 1_000_000;
+
+    /// <summary>
+    /// Максимальный размер окна или контекста в единицах UTF-16.
+    /// </summary>
+    private const int Limit = 1_000_000;
+
+    /// <summary>
+    /// Набор детекторов с ограниченным контекстом.
+    /// </summary>
     private readonly IWindowDetector[] _detectors;
+
+    /// <summary>
+    /// Необходимое перекрытие слева от основного участка.
+    /// </summary>
     private readonly int _left;
+
+    /// <summary>
+    /// Необходимое перекрытие справа от основного участка.
+    /// </summary>
     private readonly int _right;
 
-    /// <summary>Заполняет весь запрошенный участок по глобальному смещению UTF-16 и возвращает число записанных единиц.</summary>
+    /// <summary>
+    /// Заполняет весь запрошенный участок по глобальному смещению UTF-16 и возвращает число записанных единиц.
+    /// </summary>
     internal delegate int ReadWindow(
         long offset,
         Span<char> destination,
         CancellationToken token);
 
-    /// <summary>Вычисляет достаточный контекст для всех детекторов до начала чтения.</summary>
+    /// <summary>
+    /// Вычисляет достаточный контекст для всех детекторов до начала чтения.
+    /// </summary>
     internal WindowScanner(IWindowDetector[] detectors)
     {
         // Один дополнительный символ с каждой стороны позволяет выровнять край по суррогатной паре.
@@ -27,8 +49,8 @@ internal sealed class WindowScanner
 
         foreach (IWindowDetector detector in _detectors)
         {
-            if (detector.MaxLength is <= 0 or > _limit || detector.LeftContext is < 0 or > _limit
-                || detector.RightContext is < 0 or > _limit)
+            if (detector.MaxLength is <= 0 or > Limit || detector.LeftContext is < 0 or > Limit
+                || detector.RightContext is < 0 or > Limit)
             {
                 throw new InvalidOperationException("Некорректные границы контекста оконного детектора.");
             }
@@ -42,7 +64,9 @@ internal sealed class WindowScanner
         }
     }
 
-    /// <summary>Сканирует уже проверенную строку запроса без копирования перекрывающихся подстрок.</summary>
+    /// <summary>
+    /// Сканирует уже проверенную строку запроса без копирования перекрывающихся подстрок.
+    /// </summary>
     internal ScannedTextDto Scan(
         string text,
         CancellationToken token)
@@ -86,7 +110,9 @@ internal sealed class WindowScanner
         return new ScannedTextDto(result.ToArray());
     }
 
-    /// <summary>Читает одну часть большого документа с контекстом и возвращает глобальные координаты.</summary>
+    /// <summary>
+    /// Читает одну часть большого документа с контекстом и возвращает глобальные координаты.
+    /// </summary>
     /// <remarks>Источник предоставляет неизменяемый снимок. Смещения задаются в символах UTF-16, не в байтах.</remarks>
     internal ScannedTextDto ScanPart(
         long totalLength,
@@ -107,7 +133,7 @@ internal sealed class WindowScanner
             1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(
             step,
-            _limit);
+            Limit);
 
         int length = (int)Math.Min(
             step,
@@ -162,7 +188,9 @@ internal sealed class WindowScanner
         }
     }
 
-    /// <summary>Выравнивает внешние границы, запускает детекторы и проверяет результат до возврата памяти.</summary>
+    /// <summary>
+    /// Выравнивает внешние границы, запускает детекторы и проверяет результат до возврата памяти.
+    /// </summary>
     private ScannedTextDto Process(
         ReadOnlySpan<char> window,
         long offset,

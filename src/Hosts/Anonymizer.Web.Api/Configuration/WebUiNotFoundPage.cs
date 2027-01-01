@@ -77,6 +77,7 @@ internal static class WebUiNotFoundPage
         PathString path = request.Path;
 
         if (path.StartsWithSegments("/api")
+            || path.StartsWithSegments("/hubs")
             || path.StartsWithSegments("/account")
             || path.StartsWithSegments("/health")
             || path.StartsWithSegments("/openapi")

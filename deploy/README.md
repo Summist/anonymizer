@@ -1,7 +1,8 @@
 # Docker: локальная разработка
 
 Текущий dev-стенд запускает `Web.Api` с WebUI, PostgreSQL 18 и Mailpit.
-Production-развёртывание с TLS, отдельные Worker и Migrator, MinIO и ClamAV
+Для обработки документов предусмотрен отдельный opt-in режим с ClamAV.
+Production-развёртывание с TLS, отдельные Worker и Migrator и MinIO
 пока не реализованы. Mailpit перехватывает тестовые письма; реальные адресаты
 не получают эти сообщения.
 
@@ -106,7 +107,8 @@ $env:NOTIFICATIONS_ENABLED = 'true'
 Миграции применяются явно через [migrate-dev.ps1](../scripts/migrate-dev.ps1),
 а не при запуске Web.Api. Скрипт работает с контейнером PostgreSQL
 указанного Compose-проекта, проверяет, что API остановлен, генерирует
-идемпотентный SQL штатным EF Core и применяет обе схемы через `psql`
+идемпотентный SQL штатным EF Core и применяет миграции Identity, Notifications
+и Anonymization через `psql`
 внутри приватной сети. Данные и тома не удаляются. Для существующей базы
 сначала сделайте резервную копию.
 
@@ -129,6 +131,89 @@ pwsh ./scripts/dev.ps1 -Https
 ```powershell
 docker compose -f deploy/docker-compose.dev.yml -f deploy/docker-compose.https.yml down
 ```
+
+## Anonymization: приватная обработка документов
+
+В базовом dev-стенде модуль выключен. Для работы с файлами добавьте
+[Compose-дополнение](docker-compose.anonymization.yml) поверх HTTPS-режима:
+оно включает API Anonymization, фоновый исполнитель в Web.Api и ClamAV.
+Выполнение защищённых запросов и получение прогресса через SignalR используют
+тот же HTTPS-origin и сессию Identity. Антивирус обязателен: отсутствие
+подтверждения чистого файла завершает обработку отказом.
+
+### Запуск
+
+Сначала подготовьте сертификат, окружение и одноразовый секрет, как описано
+в разделе [HTTPS для Identity](#https-для-identity). Поднимите базу и примените
+явные миграции всех модулей, пока сервис API остановлен.
+
+```powershell
+$composeFiles = @(
+    '-f', 'deploy/docker-compose.dev.yml',
+    '-f', 'deploy/docker-compose.https.yml',
+    '-f', 'deploy/docker-compose.anonymization.yml'
+)
+
+docker compose @composeFiles stop api
+docker compose @composeFiles up -d --wait postgres mailpit
+pwsh ./scripts/migrate-dev.ps1
+pwsh ./scripts/dev.ps1 -Https -Anonymization
+```
+
+Первый запуск ClamAV может занять несколько минут: движок загружает сигнатуры
+и проверяет их обновления. Скрипт запуска ждёт готовности до 600 секунд.
+При нехватке памяти увеличьте лимит Docker Desktop (официальная документация
+рекомендует около 4 ГБ памяти для контейнера ClamAV). Состояние проверяется
+командой `docker compose @composeFiles ps`.
+
+### Сети, ключи и данные
+
+- Только API публикует HTTPS-порт на loopback. ClamAV принимает потоки
+  проверки внутри сети `malware-scan` по адресу `clamav:3310`; порт
+  ClamAV не публикуется. Сеть internal, других сервисов в ней нет.
+- Только ClamAV подключён к дополнительной сети `signature-updates` для
+  исходящих запросов обновления базы сигнатур. Документы передаются этому
+  контейнеру по INSTREAM вместе с содержимым, не по пути к файлу.
+- Используется [официальный образ ClamAV](https://docs.clamav.net/manual/Installing/Docker.html),
+  закреплённый по digest. Именованный том `clamav-data` сохраняет сигнатуры
+  между перезапусками.
+- Снимки заданий сохраняются в PostgreSQL, полезная нагрузка шифруется
+  ASP.NET Core Data Protection. Для восстановления нужен прежний том
+  `data-protection-keys`. Не удаляйте его и не заменяйте новым ключом.
+  Ключи разработки не защищены сертификатом; такой dev-стенд не
+  предназначен для production и не должен обрабатывать реальные ПДн.
+
+Для Anonymization используются `Anonymization__Enabled=true`,
+`Anonymization__ClamAv__Host=clamav`, `Anonymization__ClamAv__Port=3310`.
+Настройки уже заданы в дополнении Compose. Модуль не включается в HTTP-режиме.
+
+### Опциональный NER
+
+Модель устанавливается отдельно; обработка документа не обращается к внешним
+API. Подготовьте каталог вне репозитория и укажите абсолютный путь к нему:
+
+```powershell
+$env:NER_MODEL_DIRECTORY = Join-Path $HOME 'models/anonymizer-ner'
+pwsh ./scripts/install-ner-model.ps1 -Destination $env:NER_MODEL_DIRECTORY
+pwsh ./scripts/dev.ps1 -Https -Anonymization -Ner
+```
+
+[Compose-дополнение NER](docker-compose.ner.yml) монтирует каталог только для
+чтения в `/models/ner` и задаёт `Anonymization__Ner__ModelDirectory`.
+Версия, SHA-256 и ограничения описаны в [документации NER](../src/Modules/Anonymization/Anonymization/docs/NER.md).
+Без дополнения локальные правила поиска продолжают работать, но модель
+не подключается.
+
+### Остановка
+
+```powershell
+docker compose @composeFiles down
+# Если использовали NER:
+# docker compose @composeFiles -f deploy/docker-compose.ner.yml down
+```
+
+Обычная остановка сохраняет базу, сигнатуры и ключи. Никогда не используйте
+`down --volumes` для стенда с нужными данными и каталогами маркеров.
 
 ## Настройки
 

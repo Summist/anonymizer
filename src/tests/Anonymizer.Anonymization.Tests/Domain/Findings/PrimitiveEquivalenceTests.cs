@@ -21,24 +21,24 @@ namespace Anonymizer.Anonymization.Tests.Domain.Findings;
 /// </remarks>
 public sealed class PrimitiveEquivalenceTests
 {
-    private const ulong _seed = 10010UL;
+    private const ulong Seed = 10010UL;
 
-    private const string _invalidRangeCode = "anonymization.invalid_range";
-    private const string _outOfBoundsCode = "anonymization.range_out_of_bounds";
-    private const string _invalidCategoryCode = "anonymization.invalid_category";
-    private const string _invalidTextCode = "anonymization.invalid_text";
+    private const string InvalidRangeCode = "anonymization.invalid_range";
+    private const string OutOfBoundsCode = "anonymization.range_out_of_bounds";
+    private const string InvalidCategoryCode = "anonymization.invalid_category";
+    private const string InvalidTextCode = "anonymization.invalid_text";
 
-    private const string _negativeStartMessage = "Начало диапазона текста не может быть отрицательным.";
-    private const string _nonPositiveLengthMessage = "Длина диапазона текста должна быть положительной.";
-    private const string _rangeOverflowMessage = "Конец диапазона текста выходит за допустимый предел координат.";
-    private const string _nullTextMessage = "Текст окна не может отсутствовать.";
-    private const string _negativeOffsetMessage = "Смещение окна текста не может быть отрицательным.";
-    private const string _windowOverflowMessage = "Конец окна текста выходит за допустимый предел координат.";
-    private const string _invalidRangeCoordinatesMessage = "Диапазон текста не инициализирован или имеет недопустимые координаты.";
-    private const string _outOfBoundsMessage = "Диапазон выходит за пределы окна текста.";
-    private const string _splitSurrogateMessage = "Диапазон текста не может разрезать суррогатную пару.";
-    private const string _findingInvalidRangeMessage = "Диапазон находки не инициализирован или имеет недопустимые координаты.";
-    private const string _findingInvalidCategoryMessage = "Категория находки не входит в поддерживаемый набор категорий.";
+    private const string NegativeStartMessage = "Начало диапазона текста не может быть отрицательным.";
+    private const string NonPositiveLengthMessage = "Длина диапазона текста должна быть положительной.";
+    private const string RangeOverflowMessage = "Конец диапазона текста выходит за допустимый предел координат.";
+    private const string NullTextMessage = "Текст окна не может отсутствовать.";
+    private const string NegativeOffsetMessage = "Смещение окна текста не может быть отрицательным.";
+    private const string WindowOverflowMessage = "Конец окна текста выходит за допустимый предел координат.";
+    private const string InvalidRangeCoordinatesMessage = "Диапазон текста не инициализирован или имеет недопустимые координаты.";
+    private const string OutOfBoundsMessage = "Диапазон выходит за пределы окна текста.";
+    private const string SplitSurrogateMessage = "Диапазон текста не может разрезать суррогатную пару.";
+    private const string FindingInvalidRangeMessage = "Диапазон находки не инициализирован или имеет недопустимые координаты.";
+    private const string FindingInvalidCategoryMessage = "Категория находки не входит в поддерживаемый набор категорий.";
 
     private static readonly string[] _shortStrings =
     [
@@ -118,7 +118,7 @@ public sealed class PrimitiveEquivalenceTests
         }
 
         // Добавляем 256 детерминированных сочетаний из собственного генератора с фиксированным зерном.
-        var generator = new DeterministicGenerator(_seed);
+        var generator = new DeterministicGenerator(Seed);
         long[] randomStarts = [-3L, -1L, 0L, 1L, 7L, 2_147_483_647L, 2_147_483_648L, 3_000_000_000L, long.MaxValue - 1L, long.MaxValue];
         long[] randomLengths = [long.MinValue, -1L, 0L, 1L, 2L, 5L, 1_000_000L, 2_147_483_648L, long.MaxValue - 1L, long.MaxValue];
 
@@ -200,9 +200,29 @@ public sealed class PrimitiveEquivalenceTests
             EntityCategory.Phone,
             EntityCategory.Email,
             EntityCategory.Inn,
+            EntityCategory.Snils,
+            EntityCategory.Ogrn,
+            EntityCategory.Ogrnip,
+            EntityCategory.Passport,
+            EntityCategory.BankAccount,
+            EntityCategory.Bik,
+            EntityCategory.BankCard,
+            EntityCategory.DateOfBirth,
+            EntityCategory.IpAddress,
+            EntityCategory.DocumentNumber,
+            EntityCategory.Vehicle,
+            EntityCategory.OrgCode,
+            EntityCategory.Date,
+            EntityCategory.Secret,
+            EntityCategory.CloudLink,
+            EntityCategory.Cadastral,
+            EntityCategory.Login,
+            EntityCategory.Person,
+            EntityCategory.Organization,
+            EntityCategory.Address,
             (EntityCategory)0,
             (EntityCategory)(-1),
-            (EntityCategory)4,
+            (EntityCategory)24,
             (EntityCategory)999,
             (EntityCategory)int.MinValue,
             (EntityCategory)int.MaxValue,
@@ -220,7 +240,7 @@ public sealed class PrimitiveEquivalenceTests
         }
 
         // Добавляем детерминированные сочетания диапазонов и категорий из собственного генератора.
-        var generator = new DeterministicGenerator(_seed);
+        var generator = new DeterministicGenerator(Seed);
 
         for (int sample = 0; sample < 128; sample++)
         {
@@ -252,7 +272,7 @@ public sealed class PrimitiveEquivalenceTests
     {
         // Нумеруем случаи с единицы, чтобы диагностика ссылалась на конкретный вход без содержимого строки.
         int caseNumber = 1;
-        var generator = new DeterministicGenerator(_seed);
+        var generator = new DeterministicGenerator(Seed);
 
         // Готовим длинные строки: чистый ASCII и смешанный Unicode с суррогатными парами и одиночными суррогатами.
         string longAscii = new string(
@@ -383,7 +403,7 @@ public sealed class PrimitiveEquivalenceTests
     {
         // Нумеруем случаи с единицы, чтобы диагностика содержала только безопасные числовые метаданные.
         int caseNumber = 1;
-        var generator = new DeterministicGenerator(_seed);
+        var generator = new DeterministicGenerator(Seed);
 
         // Строим длинную ASCII-строку и длинную смешанную Unicode-строку с известным префиксом суррогатных пар.
         string longAscii = new string(
@@ -637,18 +657,18 @@ public sealed class PrimitiveEquivalenceTests
 
         if (start < 0L)
         {
-            expectedCode = _invalidRangeCode;
-            expectedMessage = _negativeStartMessage;
+            expectedCode = InvalidRangeCode;
+            expectedMessage = NegativeStartMessage;
         }
         else if (length <= 0L)
         {
-            expectedCode = _invalidRangeCode;
-            expectedMessage = _nonPositiveLengthMessage;
+            expectedCode = InvalidRangeCode;
+            expectedMessage = NonPositiveLengthMessage;
         }
         else if (length > long.MaxValue - start)
         {
-            expectedCode = _invalidRangeCode;
-            expectedMessage = _rangeOverflowMessage;
+            expectedCode = InvalidRangeCode;
+            expectedMessage = RangeOverflowMessage;
         }
         else
         {
@@ -791,20 +811,20 @@ public sealed class PrimitiveEquivalenceTests
         // Оракул отдельно проверяет инварианты диапазона и объявленный числовой набор категорий.
         bool rangeIsValid = range.Start >= 0L && range.Length > 0L && range.Length <= long.MaxValue - range.Start;
         int categoryValue = (int)category;
-        bool categoryIsDefined = categoryValue is 1 or 2 or 3;
+        bool categoryIsDefined = categoryValue is >= 1 and <= 23;
         bool expectsSuccess = rangeIsValid && categoryIsDefined;
         string expectedCode = string.Empty;
         string expectedMessage = string.Empty;
 
         if (!rangeIsValid)
         {
-            expectedCode = _invalidRangeCode;
-            expectedMessage = _findingInvalidRangeMessage;
+            expectedCode = InvalidRangeCode;
+            expectedMessage = FindingInvalidRangeMessage;
         }
         else if (!categoryIsDefined)
         {
-            expectedCode = _invalidCategoryCode;
-            expectedMessage = _findingInvalidCategoryMessage;
+            expectedCode = InvalidCategoryCode;
+            expectedMessage = FindingInvalidCategoryMessage;
         }
 
         // Сверяем исход и значения находки с ожиданием оракула, не выводя категорию или текст в диагностику.
@@ -935,18 +955,18 @@ public sealed class PrimitiveEquivalenceTests
 
         if (value is null)
         {
-            expectedCode = _invalidTextCode;
-            expectedMessage = _nullTextMessage;
+            expectedCode = InvalidTextCode;
+            expectedMessage = NullTextMessage;
         }
         else if (offset < 0L)
         {
-            expectedCode = _invalidRangeCode;
-            expectedMessage = _negativeOffsetMessage;
+            expectedCode = InvalidRangeCode;
+            expectedMessage = NegativeOffsetMessage;
         }
         else if (offset > long.MaxValue - value.Length)
         {
-            expectedCode = _invalidRangeCode;
-            expectedMessage = _windowOverflowMessage;
+            expectedCode = InvalidRangeCode;
+            expectedMessage = WindowOverflowMessage;
         }
         else
         {
@@ -1712,8 +1732,8 @@ public sealed class PrimitiveEquivalenceTests
         // Сначала оракул отклоняет невалидный диапазон, включая default с нулевой длиной.
         if (range.Start < 0L || range.Length <= 0L || range.Length > long.MaxValue - range.Start)
         {
-            failureCode = _invalidRangeCode;
-            failureMessage = _invalidRangeCoordinatesMessage;
+            failureCode = InvalidRangeCode;
+            failureMessage = InvalidRangeCoordinatesMessage;
 
             return false;
         }
@@ -1723,8 +1743,8 @@ public sealed class PrimitiveEquivalenceTests
 
         if (range.Start < offset || range.Start + range.Length > offset + length)
         {
-            failureCode = _outOfBoundsCode;
-            failureMessage = _outOfBoundsMessage;
+            failureCode = OutOfBoundsCode;
+            failureMessage = OutOfBoundsMessage;
 
             return false;
         }
@@ -1740,8 +1760,8 @@ public sealed class PrimitiveEquivalenceTests
             source,
             localEnd))
         {
-            failureCode = _invalidRangeCode;
-            failureMessage = _splitSurrogateMessage;
+            failureCode = InvalidRangeCode;
+            failureMessage = SplitSurrogateMessage;
 
             return false;
         }

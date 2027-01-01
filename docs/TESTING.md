@@ -406,7 +406,7 @@ Microsoft.AspNetCore.App` только ради DI-контейнера; product
 
 Слой `Infrastructure` Anonymization теперь содержит
 `AnonymizationServiceCollectionExtensions` с `AddAnonymizationModule`;
-`Presentation`, БД, файловых адаптеров и реальных детекторов по-прежнему нет.
+`Presentation`, БД и файловых адаптеров по-прежнему нет; T-0022 добавил локальные детекторы и новые тесты.
 Оконный путь T-0010 использует `ArrayPool` во внутренних `WindowFindings` и
 `WindowScanner.ScanPart`, но публичный строковый путь не является потоковым
 файловым конвейером. Подробности и ограничения — в

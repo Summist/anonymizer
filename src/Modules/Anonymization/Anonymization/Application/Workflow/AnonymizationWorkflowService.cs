@@ -1,0 +1,472 @@
+using Anonymizer.Anonymization.Application.Abstractions.Workflow;
+using Anonymizer.BuildingBlocks.Results;
+
+namespace Anonymizer.Anonymization.Application.Workflow;
+
+/// <summary>
+/// Управляет приватным жизненным циклом задания с проверкой владельца и версии.
+/// </summary>
+internal sealed class AnonymizationWorkflowService : IAnonymizationWorkflowService
+{
+    /// <summary>
+    /// Хранилище приватных заданий и их версий.
+    /// </summary>
+    private readonly IWorkflowJobStore _store;
+
+    /// <summary>
+    /// Канал публикации сохранённого состояния.
+    /// </summary>
+    private readonly IWorkflowProgressPublisher _progressPublisher;
+    private readonly IWorkflowArtifactStore? _artifacts;
+
+    /// <summary>
+    /// Создаёт координатор приватных пользовательских операций.
+    /// </summary>
+    public AnonymizationWorkflowService(
+        IWorkflowJobStore store,
+        IWorkflowProgressPublisher progressPublisher,
+        IWorkflowArtifactStore? artifacts = null)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(progressPublisher);
+
+        _store = store;
+        _progressPublisher = progressPublisher;
+        _artifacts = artifacts;
+    }
+
+    /// <summary>
+    /// Создаёт задание анализа без обработки файла в HTTP-запросе.
+    /// </summary>
+    public async Task<Result<WorkflowJobSummary, OperationError>> CreateAsync(
+        Guid ownerId,
+        string fileName,
+        byte[] content,
+        CancellationToken token)
+    {
+        EnsureOwner(ownerId);
+
+        token.ThrowIfCancellationRequested();
+
+        Result<WorkflowDocument, OperationError> documentResult = WorkflowInput.CreateDocument(
+            fileName,
+            content);
+
+        if (documentResult.Value is OperationError inputError)
+        {
+            return inputError;
+        }
+
+        var payload = new WorkflowPayload { Source = (WorkflowDocument)documentResult.Value };
+
+        Result<WorkflowJob, OperationError> creationResult = await _store.CreateAsync(
+            ownerId,
+            payload.Serialize(),
+            token).ConfigureAwait(false);
+
+        if (creationResult.Value is OperationError storageError)
+        {
+            return storageError;
+        }
+
+        return await PublishAsync(
+            (WorkflowJob)creationResult.Value,
+            token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Возвращает только безопасные состояния заданий владельца.
+    /// </summary>
+    public Task<IReadOnlyList<WorkflowJobSummary>> ListAsync(
+        Guid ownerId,
+        CancellationToken token)
+    {
+        EnsureOwner(ownerId);
+
+        return _store.ListAsync(
+            ownerId,
+            token);
+    }
+
+    /// <summary>
+    /// Читает приватный снимок и возвращает информацию для ревью.
+    /// </summary>
+    public async Task<Result<WorkflowJobDetail, OperationError>> GetAsync(
+        Guid ownerId,
+        Guid id,
+        CancellationToken token)
+    {
+        WorkflowJob? job = await GetOwnedAsync(
+            ownerId,
+            id,
+            token).ConfigureAwait(false);
+
+        if (job is null)
+        {
+            return WorkflowErrors.NotFound();
+        }
+
+        if (LargeWorkflowManifest.IsLarge(job.Payload))
+        {
+            var manifest = LargeWorkflowManifest.Read(job.Payload);
+
+            return new WorkflowJobDetail(
+                WorkflowPayload.Summarize(job),
+                manifest.FileName,
+                [],
+                [],
+                manifest.ExportId is not null,
+                manifest.RestoreIds.Count > 0,
+                null,
+                manifest.ExportId is not null && manifest.SelectedCount > 0 && manifest.RestoreIds.Count < 3,
+                manifest.RestoreIds.Count);
+        }
+
+        var payload = WorkflowPayload.Read(job.Payload);
+
+        return new WorkflowJobDetail(
+            WorkflowPayload.Summarize(job),
+            payload.Source.FileName,
+            payload.Segments,
+            payload.Findings,
+            payload.Exported is not null,
+            payload.Restores.Count > 0,
+            payload.HasReviewed ? payload.Selections : null,
+            payload.Exported is not null && payload.Catalog.Count > 0 && payload.Restores.Count < 3,
+            payload.Restores.Count);
+    }
+
+    /// <summary>
+    /// Проверяет версию и выбор пользователя перед постановкой экспорта в очередь.
+    /// </summary>
+    public async Task<Result<WorkflowJobSummary, OperationError>> QueueExportAsync(
+        Guid ownerId,
+        Guid id,
+        long version,
+        IReadOnlyList<WorkflowSelection> selections,
+        CancellationToken token)
+    {
+        WorkflowJob? job = await GetOwnedAsync(
+            ownerId,
+            id,
+            token).ConfigureAwait(false);
+
+        if (job is null)
+        {
+            return WorkflowErrors.NotFound();
+        }
+
+        if (version != job.Version)
+        {
+            return WorkflowErrors.Conflict("anonymization.version_conflict");
+        }
+
+        if (job.Stage is not (WorkflowStage.Review or WorkflowStage.NeedsReview))
+        {
+            return WorkflowErrors.Conflict("anonymization.review_required");
+        }
+
+        if (LargeWorkflowManifest.IsLarge(job.Payload))
+        {
+            return WorkflowErrors.Input("anonymization.batch_required");
+        }
+
+        var payload = WorkflowPayload.Read(job.Payload);
+
+        Result<List<WorkflowSelection>, OperationError> selectionResult = WorkflowInput.ValidateSelections(
+            payload.Segments,
+            selections);
+
+        if (selectionResult.Value is OperationError selectionError)
+        {
+            return selectionError;
+        }
+
+        payload.Selections = (List<WorkflowSelection>)selectionResult.Value;
+        payload.HasReviewed = true;
+
+        return await TransitionAsync(
+            job,
+            WorkflowStage.ExportQueued,
+            0,
+            payload.Serialize(),
+            token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Проверяет наличие каталога и добавляет файл ответа для восстановления.
+    /// </summary>
+    public async Task<Result<WorkflowJobSummary, OperationError>> QueueRestoreAsync(
+        Guid ownerId,
+        Guid id,
+        long version,
+        string fileName,
+        byte[] content,
+        CancellationToken token)
+    {
+        WorkflowJob? job = await GetOwnedAsync(
+            ownerId,
+            id,
+            token).ConfigureAwait(false);
+
+        if (job is null)
+        {
+            return WorkflowErrors.NotFound();
+        }
+
+        if (version != job.Version)
+        {
+            return WorkflowErrors.Conflict("anonymization.version_conflict");
+        }
+
+        if (LargeWorkflowManifest.IsLarge(job.Payload))
+        {
+            return WorkflowErrors.Input("anonymization.batch_required");
+        }
+
+        var payload = WorkflowPayload.Read(job.Payload);
+
+        if (job.Stage is not (WorkflowStage.Exported or WorkflowStage.Restored or WorkflowStage.Failed or WorkflowStage.Cancelled) ||
+            payload.Exported is null ||
+            payload.Catalog.Count == 0)
+        {
+            return WorkflowErrors.Conflict("anonymization.export_required");
+        }
+
+        // Ревизии не перезаписываются. Ограничиваем объём зашифрованного снимка.
+        if (payload.Restores.Count >= 3)
+        {
+            return WorkflowErrors.Conflict("anonymization.restore_revision_limit");
+        }
+
+        Result<WorkflowDocument, OperationError> documentResult = WorkflowInput.CreateDocument(
+            fileName,
+            content);
+
+        if (documentResult.Value is OperationError documentError)
+        {
+            return documentError;
+        }
+
+        payload.PendingRestore = (WorkflowDocument)documentResult.Value;
+
+        return await TransitionAsync(
+            job,
+            WorkflowStage.RestoreQueued,
+            0,
+            payload.Serialize(),
+            token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Возвращает только ранее завершённый артефакт принадлежащего пользователю задания.
+    /// </summary>
+    public async Task<Result<WorkflowDownload, OperationError>> DownloadAsync(
+        Guid ownerId,
+        Guid id,
+        string kind,
+        CancellationToken token)
+    {
+        WorkflowJob? job = await GetOwnedAsync(
+            ownerId,
+            id,
+            token).ConfigureAwait(false);
+
+        if (job is null)
+        {
+            return WorkflowErrors.NotFound();
+        }
+
+        if (LargeWorkflowManifest.IsLarge(job.Payload))
+        {
+            return WorkflowErrors.Input("anonymization.batch_required");
+        }
+
+        var payload = WorkflowPayload.Read(job.Payload);
+
+        WorkflowDocument? document = kind switch
+        {
+            "export" => payload.Exported,
+            "restored" => payload.Restores.LastOrDefault(),
+            _ => null
+        };
+
+        if (document is null)
+        {
+            return WorkflowErrors.NotFound();
+        }
+
+        return new WorkflowDownload(
+            document.FileName,
+            document.Content);
+    }
+
+    /// <summary>
+    /// Отменяет ожидающее или выполняемое задание с проверкой версии.
+    /// </summary>
+    public async Task<Result<WorkflowJobSummary, OperationError>> CancelAsync(
+        Guid ownerId,
+        Guid id,
+        long version,
+        CancellationToken token)
+    {
+        WorkflowJob? job = await GetOwnedAsync(
+            ownerId,
+            id,
+            token).ConfigureAwait(false);
+
+        if (job is null)
+        {
+            return WorkflowErrors.NotFound();
+        }
+
+        if (version != job.Version)
+        {
+            return WorkflowErrors.Conflict("anonymization.version_conflict");
+        }
+
+        if (job.Stage is not (WorkflowStage.Queued or WorkflowStage.Scanning or
+            WorkflowStage.ExportQueued or WorkflowStage.Exporting or
+            WorkflowStage.RestoreQueued or WorkflowStage.Restoring))
+        {
+            return WorkflowErrors.Conflict("anonymization.not_processing");
+        }
+
+        return await TransitionAsync(
+            job,
+            WorkflowStage.Cancelled,
+            job.Progress,
+            job.Payload,
+            token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Удаляет принадлежащее пользователю неактивное задание.
+    /// </summary>
+    public async Task<Result<bool, OperationError>> DeleteAsync(
+        Guid ownerId,
+        Guid id,
+        CancellationToken token)
+    {
+        EnsureOwner(ownerId);
+
+        WorkflowJob? job = await _store.GetAsync(ownerId, id, token).ConfigureAwait(false);
+
+        bool deleted = await _store.DeleteAsync(
+            ownerId,
+            id,
+            token).ConfigureAwait(false);
+
+        if (!deleted)
+        {
+            return WorkflowErrors.NotFound();
+        }
+
+        if (_artifacts is not null && job is not null && LargeWorkflowManifest.IsLarge(job.Payload))
+        {
+            var manifest = LargeWorkflowManifest.Read(job.Payload);
+            var ids = new HashSet<Guid> { manifest.SourceId };
+
+            if (manifest.ExportId is Guid exportId)
+            {
+                ids.Add(exportId);
+            }
+
+            if (manifest.PendingRestoreId is Guid pendingId)
+            {
+                ids.Add(pendingId);
+            }
+
+            ids.UnionWith(manifest.RestoreIds);
+            ids.UnionWith(manifest.RestoreSourceIds);
+
+            foreach (Guid artifactId in ids)
+            {
+                await _artifacts.DeleteAsync(ownerId, artifactId, token).ConfigureAwait(false);
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Делегирует чтение с обязательным ограничением по владельцу.
+    /// </summary>
+    private Task<WorkflowJob?> GetOwnedAsync(
+        Guid ownerId,
+        Guid id,
+        CancellationToken token)
+    {
+        EnsureOwner(ownerId);
+
+        return _store.GetAsync(
+            ownerId,
+            id,
+            token);
+    }
+
+    /// <summary>
+    /// Атомарно фиксирует переход состояния и возвращает новое состояние задания.
+    /// </summary>
+    private async Task<Result<WorkflowJobSummary, OperationError>> TransitionAsync(
+        WorkflowJob job,
+        WorkflowStage stage,
+        int progress,
+        byte[] payload,
+        CancellationToken token)
+    {
+        Result<WorkflowJob, OperationError> transitionResult = await _store.TryUpdateAsync(
+            job,
+            stage,
+            progress,
+            payload,
+            null,
+            token).ConfigureAwait(false);
+
+        if (transitionResult.Value is OperationError transitionError)
+        {
+            return transitionError;
+        }
+
+        return await PublishAsync(
+            (WorkflowJob)transitionResult.Value,
+            token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Оповещает пользователя о сохранённом состоянии без передачи содержимого.
+    /// </summary>
+    private async Task<WorkflowJobSummary> PublishAsync(
+        WorkflowJob job,
+        CancellationToken token)
+    {
+        WorkflowJobSummary summary = WorkflowPayload.Summarize(job);
+
+        // Прогресс сохраняется раньше оповещения. При сбое WebSocket клиент
+        // сможет получить сохранённое состояние запросом.
+        try
+        {
+            await _progressPublisher.PublishAsync(
+                job.OwnerId,
+                summary,
+                token).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // Отказ канала уведомления не отменяет завершённую транзакцию.
+        }
+
+        return summary;
+    }
+
+    /// <summary>
+    /// Отклоняет программный вызов без проверенного идентификатора владельца.
+    /// </summary>
+    private static void EnsureOwner(Guid ownerId)
+    {
+        if (ownerId == Guid.Empty)
+        {
+            throw new ArgumentException("Не задан владелец задания.", nameof(ownerId));
+        }
+    }
+}

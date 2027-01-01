@@ -14,6 +14,7 @@ using Anonymizer.BuildingBlocks.Results;
 using FluentValidation;
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 using Xunit;
 
@@ -487,12 +488,13 @@ public sealed class ScanTextPipelineTests
         var services = new ServiceCollection();
         services.AddSingleton<IPermissionChecker>(new FakePermissionChecker { IsAuthenticated = true });
 
+        services.AddAnonymizationModule();
+        services.RemoveAll<IEntityDetector>();
+
         foreach (IEntityDetector detector in detectors)
         {
             services.AddSingleton(detector);
         }
-
-        services.AddAnonymizationModule();
 
         return services;
     }

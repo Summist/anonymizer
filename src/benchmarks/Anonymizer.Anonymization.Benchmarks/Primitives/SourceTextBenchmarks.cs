@@ -20,7 +20,7 @@ namespace Anonymizer.Anonymization.Benchmarks.Primitives;
 [SuppressMessage("Performance", "CA1852:Seal internal types", Justification = "BenchmarkDotNet требует незапечатанный класс для генерации обёртки.")]
 public class SourceTextBenchmarks
 {
-    private const long _offsetBeyondInt32 = (long)int.MaxValue + 12_345L;
+    private const long OffsetBeyondInt32 = (long)int.MaxValue + 12_345L;
 
     private readonly string _emptyString = string.Empty;
     private string? _missingString;
@@ -78,9 +78,9 @@ public class SourceTextBenchmarks
         // То же окно со смещением больше int.MaxValue проверяет глобальную арифметику без огромной строки.
         _offsetText = CreateSourceText(
             _unicodeString,
-            _offsetBeyondInt32);
+            OffsetBeyondInt32);
         _offsetRange = PrimitiveInputs.CreateRange(
-            _offsetBeyondInt32 + 2L,
+            OffsetBeyondInt32 + 2L,
             7L);
 
         // Большой синтетический текст используется только для проверки чтения всего окна без копирования.
@@ -133,7 +133,7 @@ public class SourceTextBenchmarks
         // Длинное смещение проверяет только глобальную арифметику и не требует строки такого размера.
         return SourceText.Create(
             _sourceString,
-            _offsetBeyondInt32) switch
+            OffsetBeyondInt32) switch
         {
             SourceText text => text.Offset + text.Length,
             OperationError error => throw new InvalidOperationException(

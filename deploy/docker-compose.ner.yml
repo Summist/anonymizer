@@ -1,0 +1,12 @@
+# Необязательная локальная ONNX-модель; требуется docker-compose.anonymization.yml.
+services:
+  api:
+    environment:
+      Anonymization__Ner__ModelDirectory: /models/ner
+    volumes:
+      - type: bind
+        source: "${NER_MODEL_DIRECTORY:?Укажите абсолютный путь к локальной модели NER}"
+        target: /models/ner
+        read_only: true
+        bind:
+          create_host_path: false

@@ -1,6 +1,6 @@
 # Карта классов Anonymization
 
-**Состояние:** ветка T-0011, 2026-12-27. Таблица отражает фактические типы
+**Состояние:** ветка T-0022, 2027-01-02. Таблица отражает фактические типы
 production-проекта `Anonymizer.Anonymization`. Пространства имён следуют слоям:
 `Anonymizer.Anonymization.Domain.*`,
 `Anonymizer.Anonymization.Application.*` и
@@ -13,7 +13,7 @@ production-проекта `Anonymizer.Anonymization`. Пространства �
 | `TextRange` | [Domain/Text/TextRange.cs](../Domain/Text/TextRange.cs) | `readonly record struct`; полуоткрытый непустой диапазон, `long Start/Length/End`, `Create`, `Contains`, `Overlaps`, внутренний `TryCreate`. Не хранит текст. |
 | `SourceText` | [Domain/Text/SourceText.cs](../Domain/Text/SourceText.cs) | Неизменяемое окно над строкой; `Value`, `Offset`, `Length`, `End`, `Create`, `ValidateRange`, `GetText`, внутренние `ValidateRangeCore`. Не `record`. |
 | `Finding` | [Domain/Findings/Finding.cs](../Domain/Findings/Finding.cs) | `readonly record struct` из `TextRange Range` и `EntityCategory Category`; `Create`, внутренний `TryCreate`; не хранит ПДн и метаданные ревью. |
-| `EntityCategory` | [Domain/Categories/EntityCategory.cs](../Domain/Categories/EntityCategory.cs) | `int`-enum `Phone=1`, `Email=2`, `Inn=3`. |
+| `EntityCategory` | [Domain/Categories/EntityCategory.cs](../Domain/Categories/EntityCategory.cs) | `int`-enum из 23 категорий; исходные значения `Phone=1`, `Email=2`, `Inn=3` сохранены. |
 | `AnonymizationErrorCodes` | [Domain/Errors/AnonymizationErrorCodes.cs](../Domain/Errors/AnonymizationErrorCodes.cs) | Константы кодов доменных отказов. |
 
 Публичные фабрики возвращают `Result<..., OperationError>`. Внутренние
@@ -24,7 +24,7 @@ production-проекта `Anonymizer.Anonymization`. Пространства �
 
 | Тип | Видимость | Файл | Ответственность |
 |---|---|---|---|
-| `IEntityDetector` | `public interface` | [Application/Abstractions/IEntityDetector.cs](../Application/Abstractions/IEntityDetector.cs) | Порт поиска находок: `DetectAsync(SourceText, CancellationToken)`, глобальные координаты, пустой список допустим, `null` запрещён. Реализации — у потребителя/инфраструктуры; production-реализаций в модуле нет. |
+| `IEntityDetector` | `public interface` | [Application/Abstractions/IEntityDetector.cs](../Application/Abstractions/IEntityDetector.cs) | Порт поиска находок: `DetectAsync(SourceText, CancellationToken)`, глобальные координаты, пустой список допустим, `null` запрещён. Реализации — в `Infrastructure/Detection`; тесты могут подменять порт. |
 | `ScanTextQuery` | `public sealed record` | [Application/Features/ScanText/ScanTextQuery.cs](../Application/Features/ScanText/ScanTextQuery.cs) | `IQuery<ScannedTextDto>`; `[RequireAuthentication]`; `string? Text`; безопасный `ToString()`. |
 | `ScanTextQueryValidator` | `public sealed class` | [Application/Features/ScanText/ScanTextQueryValidator.cs](../Application/Features/ScanText/ScanTextQueryValidator.cs) | `AbstractValidator<ScanTextQuery>`: непустой текст и предел 1 000 000 единиц UTF-16. Запускается общим `ValidationDecorator`, не handler-ом. |
 | `ScanTextQueryHandler` | `public sealed class` | [Application/Features/ScanText/ScanTextQueryHandler.cs](../Application/Features/ScanText/ScanTextQueryHandler.cs) | `IQueryHandler<ScanTextQuery, ScannedTextDto>`; зависит от `IEnumerable<IEntityDetector>`, проверяет набор, выбирает оконный или обычный путь, возвращает DTO. Валидатора, FluentValidation и `Application.Common` не использует. |
@@ -43,9 +43,9 @@ production-проекта `Anonymizer.Anonymization`. Пространства �
 
 | Тип | Видимость | Файл | Ответственность |
 |---|---|---|---|
-| `AnonymizationServiceCollectionExtensions` | `public static class` | [Infrastructure/DependencyInjection/AnonymizationServiceCollectionExtensions.cs](../Infrastructure/DependencyInjection/AnonymizationServiceCollectionExtensions.cs) | `AddAnonymizationModule(IServiceCollection)` регистрирует scoped `IPipeline<ScanTextQuery, Result<ScannedTextDto, PipelineError>>` через `AddValidatedQueryPipeline<...>()`. Не создаёт и не регистрирует детекторы, checker, БД или HTTP. |
+| `AnonymizationServiceCollectionExtensions` | `public static class` | [Infrastructure/DependencyInjection/AnonymizationServiceCollectionExtensions.cs](../Infrastructure/DependencyInjection/AnonymizationServiceCollectionExtensions.cs) | `AddAnonymizationModule(IServiceCollection)` регистрирует scoped `IPipeline<ScanTextQuery, Result<ScannedTextDto, PipelineError>>` через `AddValidatedQueryPipeline<...>()`. Также регистрирует пять штатных детекторов; не регистрирует checker, БД или HTTP. |
 
-Других production-классов Infrastructure и Presentation нет. `Anonymization.Tests`
+Production-детекторы перечислены в [DETECTION.md](DETECTION.md). Слой Presentation содержит HTTP и SignalR приватного workflow; см. [WORKFLOW.md](WORKFLOW.md). `Anonymization.Tests`
 содержит `FakeEntityDetector`, `FakePermissionChecker` и общий управляемый
 `FakeWindowDetector`; это тестовые двойники, а не типы модуля. Сквозные
 оконные проверки — `Infrastructure/DependencyInjection/ScanTextWindowPipelineTests.cs`.
@@ -69,3 +69,17 @@ production-проекта `Anonymizer.Anonymization`. Пространства �
 [ARCHITECTURE.md](ARCHITECTURE.md); сценарии — [USE-CASES.md](USE-CASES.md);
 авторизация — [AUTHORIZATION.md](AUTHORIZATION.md); данные —
 [DATA-MODEL.md](DATA-MODEL.md).
+
+## Приватный workflow
+
+- `Application/Workflow` — `AnonymizationWorkflowService`,
+  `WorkflowProcessor`, детерминированное сопоставление сегментов,
+  проверка входа и сохранение состояния.
+- `Domain/Markers` — обратимая замена, аутентификация и каталог маркеров.
+- `Infrastructure/Documents`, `Infrastructure/Ner` — безопасные адаптеры
+  и локальная модель.
+- `Infrastructure/Persistence` — `AnonymizationDbContext`,
+  конфигурации, `PostgresWorkflowJobStore`, EF Core-миграции.
+- `Infrastructure/Workflow` — фоновый исполнитель и ClamAV.
+- `Presentation` — маршруты, защитные middleware, SignalR,
+  повторная проверка сессии через `Identity.Contracts`.

@@ -191,3 +191,10 @@ scoped `IPipeline<ScanTextQuery, Result<ScannedTextDto, PipelineError>>`,
 - [DATA-MODEL модуля](../../src/Modules/Anonymization/Anonymization/docs/DATA-MODEL.md)
 - [CLASS-MAP модуля](../../src/Modules/Anonymization/Anonymization/docs/CLASS-MAP.md)
 - [TESTING модуля](../../src/Modules/Anonymization/Anonymization/docs/TESTING.md)
+
+### Дополнение T-0022
+
+После появления штатных детекторов `AddAnonymizationModule` дополнительно
+регистрирует пять singleton-реализаций `IEntityDetector`. Хост по-прежнему
+владеет `IPermissionChecker`, а тесты могут удалить штатный набор и установить
+управляемые двойники. HTTP и внешних зависимостей детекторов нет.
