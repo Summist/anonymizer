@@ -7,7 +7,7 @@ using Anonymizer.Identity.Domain.Errors;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Infrastructure.Persistence;
-using Anonymizer.Identity.Infrastructure.Registration;
+using Anonymizer.Identity.Infrastructure.Users;
 
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -26,7 +26,7 @@ namespace Anonymizer.Identity.Infrastructure.Setup;
 /// вариантами <see cref="InitialSetupResult"/>; ошибки <c>UserManager</c> и доменный отказ профиля<br/>
 /// откатывают транзакцию и не выражаются исключениями или <see langword="null"/>.
 /// </remarks>
-public sealed class InitialSetupService : IInitialSetupService
+internal sealed class InitialSetupService : IInitialSetupService
 {
     /// <summary>
     /// Ожидаемая длина секрета первичной настройки.
@@ -46,27 +46,27 @@ public sealed class InitialSetupService : IInitialSetupService
     /// <summary>
     /// Компонент записи администратора и назначения роли в транзакции первичной настройки.
     /// </summary>
-    private readonly UserAccountWriter _accountWriter;
+    private readonly UserAccountCreator _accountCreator;
 
     /// <summary>
-    /// Создаёт сервис первичной настройки с контекстом EF Core и менеджером пользователей Identity.
+    /// Создаёт сервис первичной настройки с контекстом EF Core и общим компонентом создания учётной записи.
     /// </summary>
     /// <param name="dbContext">Контекст EF Core, в котором открывается транзакция и берётся блокировка.</param>
-    /// <param name="userManager">Менеджер Identity для создания пользователя, хеширования пароля и назначения роли.</param>
+    /// <param name="accountCreator">Компонент создания пользователя и назначения роли.</param>
     /// <param name="configuration">Конфигурация хоста. Без неё первичная настройка закрыта.</param>
-    /// <exception cref="ArgumentNullException">Контекст или менеджер равен <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentNullException">Контекст или компонент создания равен <see langword="null"/>.</exception>
     public InitialSetupService(
         IdentityDbContext dbContext,
-        UserManager<User> userManager,
+        UserAccountCreator accountCreator,
         IConfiguration? configuration = null)
     {
         // Проверяем зависимости до сохранения, чтобы ошибка конфигурации была явной.
         ArgumentNullException.ThrowIfNull(dbContext);
-        ArgumentNullException.ThrowIfNull(userManager);
+        ArgumentNullException.ThrowIfNull(accountCreator);
 
         // Хеширование пароля и назначение роли выполняем в том же контексте.
         _dbContext = dbContext;
-        _accountWriter = new UserAccountWriter(dbContext, userManager);
+        _accountCreator = accountCreator;
         _configuration = configuration;
     }
 
@@ -150,7 +150,8 @@ public sealed class InitialSetupService : IInitialSetupService
     {
         // Формат фиксирован для 32 случайных байтов. Пустая или ошибочная конфигурация закрывает настройку.
         string? expected = _configuration?["Identity:SetupSecret"];
-        if (expected is not { Length: SetupSecretLength } || provided is not { Length: SetupSecretLength }
+        if (expected is not { Length: SetupSecretLength }
+            || provided is not { Length: SetupSecretLength }
             || !expected.All(char.IsAsciiHexDigit))
         {
             return false;
@@ -188,7 +189,7 @@ public sealed class InitialSetupService : IInitialSetupService
         bool committed = false;
         try
         {
-            UserAccountWriteResult result = await _accountWriter
+            UserAccountCreationResult result = await _accountCreator
                 .CreateAsync(administrator, password, UserRole.Admin, cancellationToken)
                 .ConfigureAwait(false);
 
@@ -201,9 +202,9 @@ public sealed class InitialSetupService : IInitialSetupService
             return result switch
             {
                 User created => created,
-                UserAccountWriteResult.CreationRejected =>
+                UserAccountCreationResult.CreationRejected =>
                     new InitialSetupFailed(InitialSetupFailureReason.UserCreationFailed),
-                UserAccountWriteResult.RoleUnavailable =>
+                UserAccountCreationResult.RoleUnavailable =>
                     new InitialSetupFailed(InitialSetupFailureReason.RoleAssignmentFailed)
             };
         }

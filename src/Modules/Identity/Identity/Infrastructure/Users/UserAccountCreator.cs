@@ -5,7 +5,7 @@ using Anonymizer.Identity.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
-namespace Anonymizer.Identity.Infrastructure.Registration;
+namespace Anonymizer.Identity.Infrastructure.Users;
 
 /// <summary>
 /// Записывает созданного доменом пользователя, хеширует пароль и назначает точную системную роль в транзакции вызывающего.
@@ -13,10 +13,10 @@ namespace Anonymizer.Identity.Infrastructure.Registration;
 /// <remarks>
 /// Компонент не владеет транзакцией: он не открывает, не фиксирует и не откатывает её, не очищает<br/>
 /// <c>ChangeTracker</c> и не перехватывает технические исключения. Вызывающий сценарий сам открывает<br/>
-/// транзакцию, обрабатывает ожидаемые варианты <see cref="UserAccountWriteResult"/> и откатывает изменения.<br/>
+/// транзакцию, обрабатывает ожидаемые варианты <see cref="UserAccountCreationResult"/> и откатывает изменения.<br/>
 /// Исходное имя роли в БД проверяется тем же доменным разбором, что и при чтении профиля; регистр должен совпадать.
 /// </remarks>
-internal sealed class UserAccountWriter
+internal sealed class UserAccountCreator
 {
     /// <summary>
     /// Контекст EF Core вызывающего сценария, в открытой транзакции которого выполняется запись.
@@ -36,7 +36,7 @@ internal sealed class UserAccountWriter
     /// <exception cref="ArgumentNullException">
     /// <paramref name="dbContext"/> или <paramref name="userManager"/> равен <see langword="null"/>.
     /// </exception>
-    internal UserAccountWriter(IdentityDbContext dbContext, UserManager<User> userManager)
+    public UserAccountCreator(IdentityDbContext dbContext, UserManager<User> userManager)
     {
         // Проверяем зависимости до сохранения, чтобы ошибка конфигурации была явной.
         ArgumentNullException.ThrowIfNull(dbContext);
@@ -55,9 +55,9 @@ internal sealed class UserAccountWriter
     /// <param name="role">Запрошенная системная роль, исходное имя которой должно точно совпасть с именем роли в БД.</param>
     /// <param name="cancellationToken">Токен отмены для запроса роли и явного сохранения изменений.</param>
     /// <returns>
-    /// <see cref="UserAccountWriteResult"/>: созданный <see cref="User"/> с назначенной ролью,<br/>
-    /// <see cref="UserAccountWriteResult.CreationRejected"/> с безопасными кодами отказа Identity<br/>
-    /// или <see cref="UserAccountWriteResult.RoleUnavailable"/> при отсутствии, несовпадении или неназначении роли.
+    /// <see cref="UserAccountCreationResult"/>: созданный <see cref="User"/> с назначенной ролью,<br/>
+    /// <see cref="UserAccountCreationResult.CreationRejected"/> с безопасными кодами отказа Identity<br/>
+    /// или <see cref="UserAccountCreationResult.RoleUnavailable"/> при отсутствии, несовпадении или неназначении роли.
     /// </returns>
     /// <exception cref="ArgumentNullException">
     /// <paramref name="user"/> или <paramref name="password"/> равен <see langword="null"/>.
@@ -73,7 +73,7 @@ internal sealed class UserAccountWriter
     /// технические исключения. Границей транзакции и обработкой ожидаемых отказов владеет вызывающий сценарий.<br/>
     /// Пароль обрабатывается только <c>UserManager</c> и не попадает в результат или сообщения.
     /// </remarks>
-    internal async Task<UserAccountWriteResult> CreateAsync(
+    internal async Task<UserAccountCreationResult> CreateAsync(
         User user,
         string password,
         UserRole role,
@@ -82,27 +82,31 @@ internal sealed class UserAccountWriter
         // Проверяем контракт внутреннего вызова до обращения к Identity и БД.
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(password);
+
         cancellationToken.ThrowIfCancellationRequested();
 
         // Создаём пользователя и хешируем пароль средствами UserManager; изменения остаются в транзакции вызывающего.
         IdentityResult createResult = await _userManager
             .CreateAsync(user, password)
             .ConfigureAwait(false);
+
         cancellationToken.ThrowIfCancellationRequested();
+
         if (!createResult.Succeeded)
         {
             // Возвращаем только коды ошибок Identity: описания и данные пользователя не должны попасть в исключения.
             string[] errorCodes = createResult.Errors
                 .Select(error => error.Code)
                 .ToArray();
-            return new UserAccountWriteResult.CreationRejected(errorCodes);
+
+            return new UserAccountCreationResult.CreationRejected(errorCodes);
         }
 
         // Получаем точное каноническое имя запрошенной роли без Enum.ToString и зависимости от культуры.
         if (!role.TryGetRoleName(out string canonicalRoleName))
         {
             // Неизвестная роль не может быть назначена, поэтому считаем её недоступной.
-            return new UserAccountWriteResult.RoleUnavailable();
+            return new UserAccountCreationResult.RoleUnavailable();
         }
 
         // Удерживаем найденную роль до конца транзакции. Между проверкой и назначением её нельзя переименовать или удалить.
@@ -116,22 +120,26 @@ internal sealed class UserAccountWriter
                 """)
             .SingleOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
+
         if (!storedRoleName.TryParseRoleName(out UserRole parsedRole) || parsedRole != role)
         {
             // Исходное имя роли обязано точно совпадать с каноническим именем запрошенной роли.
-            return new UserAccountWriteResult.RoleUnavailable();
+            return new UserAccountCreationResult.RoleUnavailable();
         }
 
         // Назначаем роль по точному каноническому имени, а не по потенциально искажённому значению из БД.
         cancellationToken.ThrowIfCancellationRequested();
+
         IdentityResult roleResult = await _userManager
             .AddToRoleAsync(user, canonicalRoleName)
             .ConfigureAwait(false);
+
         cancellationToken.ThrowIfCancellationRequested();
+
         if (!roleResult.Succeeded)
         {
             // Неуспешное назначение роли — недоступность роли; откат остаётся обязанностью вызывающего сценария.
-            return new UserAccountWriteResult.RoleUnavailable();
+            return new UserAccountCreationResult.RoleUnavailable();
         }
 
         // Явно сохраняем изменения перед возвратом; технические ошибки сохранения пробрасываются вызывающему.
@@ -150,10 +158,10 @@ internal sealed class UserAccountWriter
 /// и от недоступности запрошенной роли. Технические исключения EF Core, включая <c>DbUpdateException</c>,<br/>
 /// в варианты не входят и пробрасываются наружу. Тип объявлен <see langword="readonly"/>.
 /// </remarks>
-internal readonly union UserAccountWriteResult(
+internal readonly union UserAccountCreationResult(
     User,
-    UserAccountWriteResult.CreationRejected,
-    UserAccountWriteResult.RoleUnavailable)
+    UserAccountCreationResult.CreationRejected,
+    UserAccountCreationResult.RoleUnavailable)
 {
     /// <summary>
     /// Показывает, что пользователь записан вместе с ролью и транзакцию можно зафиксировать.

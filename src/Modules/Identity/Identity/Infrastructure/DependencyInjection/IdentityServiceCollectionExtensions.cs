@@ -40,7 +40,6 @@ using Anonymizer.Identity.Infrastructure.Setup;
 using Anonymizer.Identity.Infrastructure.Users;
 using Anonymizer.Infrastructure.Outbox;
 
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -103,11 +102,9 @@ public static class IdentityServiceCollectionExtensions
         services.AddHttpContextAccessor();
 
         // Регистрируем реализации портов Application: первичную настройку и атомарную регистрацию пользователей.
+        services.AddScoped<UserAccountCreator>();
         services.AddScoped<IInitialSetupService, InitialSetupService>();
-        services.AddScoped<IUserRegistrationService>(provider => new UserRegistrationService(
-            provider.GetRequiredService<IdentityDbContext>(),
-            provider.GetRequiredService<UserManager<User>>(),
-            provider.GetService<EmailConfirmationService>()));
+        services.AddScoped<IUserRegistrationService, UserRegistrationService>();
 
         // Чтение учётной записи и профиля выполняют репозитории без отслеживания.
         services.AddScoped<IUserRepository, UserRepository>();
