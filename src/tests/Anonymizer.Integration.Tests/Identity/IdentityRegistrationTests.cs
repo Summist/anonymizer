@@ -41,12 +41,20 @@ public sealed class IdentityRegistrationTests : IdentityRegistrationTestBase
     {
         // При пустой базе только первичная настройка может создать первую запись.
         RegisterResult result = await RegisterAsync();
+
         Assert.IsType<RegisterResult.SetupRequired>(result.Value);
-        await AssertStateAsync(0, 0);
+
+        await AssertStateAsync(
+            0,
+            0);
 
         UserDto first = await SetupAsync();
+
         Assert.Equal(UserRole.Admin, first.Role);
-        await AssertStateAsync(1, 1);
+
+        await AssertStateAsync(
+            1,
+            1);
     }
 
     /// <summary>
@@ -61,12 +69,19 @@ public sealed class IdentityRegistrationTests : IdentityRegistrationTestBase
         RegisterResult result = await RegisterAsync();
         UserDto created = Assert.IsType<UserDto>(result.Value);
 
-        await AssertCreatedAsync(created, UserRole.User, Email, Username);
-        await AssertStateAsync(2, 2);
+        await AssertCreatedAsync(
+            created,
+            UserRole.User,
+            Email,
+            Username);
+        await AssertStateAsync(
+            2,
+            2);
 
         // Базовая регистрация без почтовых сценариев не оставляет недоставляемые ссылки.
         await using AsyncServiceScope scope = CreateScope();
         IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+
         Assert.False(await dbContext.UserTokens.AnyAsync(TestToken));
         Assert.False(await dbContext.OutboxMessages.AnyAsync(TestToken));
     }
@@ -84,13 +99,22 @@ public sealed class IdentityRegistrationTests : IdentityRegistrationTestBase
         // Роль вызывающего должна определяться по его записи в базе.
         UserDto first = await SetupAsync();
         CreateUserResult result = await CreateAsync(
-            CallerAccount.Authenticated(first.Id, UserRole.Admin),
+            CallerAccount.Authenticated(
+                first.Id,
+                UserRole.Admin),
             role);
         UserDto created = Assert.IsType<UserDto>(result.Value);
 
         Assert.NotEqual(first.Id, created.Id);
-        await AssertCreatedAsync(created, role, Email, Username);
-        await AssertStateAsync(2, 2);
+
+        await AssertCreatedAsync(
+            created,
+            role,
+            Email,
+            Username);
+        await AssertStateAsync(
+            2,
+            2);
     }
 
     /// <summary>
@@ -103,19 +127,30 @@ public sealed class IdentityRegistrationTests : IdentityRegistrationTestBase
         // Создаём второго администратора через обычный административный сценарий.
         UserDto first = await SetupAsync();
         CreateUserResult creation = await CreateAsync(
-            CallerAccount.Authenticated(first.Id, UserRole.Admin),
+            CallerAccount.Authenticated(
+                first.Id,
+                UserRole.Admin),
             UserRole.Admin,
             "second@example.test",
             "second");
         UserDto second = Assert.IsType<UserDto>(creation.Value);
+
         Assert.NotEqual(first.Id, second.Id);
 
         // Следующую команду выполняем от его имени в независимой области зависимостей.
         CreateUserResult result = await CreateAsync(
-            CallerAccount.Authenticated(second.Id, UserRole.Admin),
+            CallerAccount.Authenticated(
+                second.Id,
+                UserRole.Admin),
             UserRole.User);
-        await AssertCreatedAsync(Assert.IsType<UserDto>(result.Value), UserRole.User, Email, Username);
-        await AssertStateAsync(3, 3);
+        await AssertCreatedAsync(
+            Assert.IsType<UserDto>(result.Value),
+            UserRole.User,
+            Email,
+            Username);
+        await AssertStateAsync(
+            3,
+            3);
     }
 
     /// <summary>
@@ -130,11 +165,17 @@ public sealed class IdentityRegistrationTests : IdentityRegistrationTestBase
     {
         // Вызывающий не определён, хотя первичная настройка выполнена.
         await SetupAsync();
-        Result<CreateUserResult, PipelineError> result = await CreateOuterAsync(CallerAccount.Anonymous, role);
+        Result<CreateUserResult, PipelineError> result = await CreateOuterAsync(
+            CallerAccount.Anonymous,
+            role);
 
         PipelineError error = Assert.IsType<PipelineError>(result.Value);
+
         Assert.IsType<Unauthenticated>(error.Value);
-        await AssertStateAsync(1, 1);
+
+        await AssertStateAsync(
+            1,
+            1);
     }
 
     /// <summary>
@@ -149,16 +190,24 @@ public sealed class IdentityRegistrationTests : IdentityRegistrationTestBase
     {
         // Используем отдельный профиль вызывающего, чтобы отказ нельзя было объяснить дубликатом.
         await SetupAsync();
-        RegisterResult registration = await RegisterAsync("reader@example.test", "reader");
+        RegisterResult registration = await RegisterAsync(
+            "reader@example.test",
+            "reader");
         UserDto caller = Assert.IsType<UserDto>(registration.Value);
 
         Result<CreateUserResult, PipelineError> result = await CreateOuterAsync(
-            CallerAccount.Authenticated(caller.Id, UserRole.User),
+            CallerAccount.Authenticated(
+                caller.Id,
+                UserRole.User),
             role);
 
         PipelineError error = Assert.IsType<PipelineError>(result.Value);
+
         Assert.IsType<Forbidden>(error.Value);
-        await AssertStateAsync(2, 2);
+
+        await AssertStateAsync(
+            2,
+            2);
     }
 
     /// <summary>
@@ -170,6 +219,7 @@ public sealed class IdentityRegistrationTests : IdentityRegistrationTestBase
     {
         // Сохраняем деактивацию в отдельном контексте между настройкой и созданием пользователя.
         UserDto first = await SetupAsync();
+
         await using (AsyncServiceScope scope = CreateScope())
         {
             IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
@@ -180,11 +230,16 @@ public sealed class IdentityRegistrationTests : IdentityRegistrationTestBase
 
         // Claims ещё утверждают Admin, но деактивация уже зафиксирована в БД и проверяется транзакционно.
         CreateUserResult result = await CreateAsync(
-            CallerAccount.Authenticated(first.Id, UserRole.Admin),
+            CallerAccount.Authenticated(
+                first.Id,
+                UserRole.Admin),
             UserRole.Admin);
 
         Assert.IsType<CreateUserResult.Forbidden>(result.Value);
-        await AssertStateAsync(1, 1);
+
+        await AssertStateAsync(
+            1,
+            1);
     }
 
     /// <summary>
@@ -196,24 +251,37 @@ public sealed class IdentityRegistrationTests : IdentityRegistrationTestBase
     [Theory]
     [InlineData("  MEMBER@example.test ", "other.name")]
     [InlineData("other@example.test", " member.ONE ")]
-    public async Task Register_DuplicateAcrossCommands_ReturnsConflictAndPreservesOriginal(string email, string username)
+    public async Task Register_DuplicateAcrossCommands_ReturnsConflictAndPreservesOriginal(
+        string email,
+        string username)
     {
         // Только одно поле в каждом случае совпадает после нормализации.
         UserDto first = await SetupAsync();
         RegisterResult success = await RegisterAsync();
         UserDto original = Assert.IsType<UserDto>(success.Value);
 
-        RegisterResult repeated = await RegisterAsync(email, username);
+        RegisterResult repeated = await RegisterAsync(
+            email,
+            username);
         CreateUserResult byAdmin = await CreateAsync(
-            CallerAccount.Authenticated(first.Id, UserRole.Admin),
+            CallerAccount.Authenticated(
+                first.Id,
+                UserRole.Admin),
             UserRole.Admin,
             email,
             username);
 
         Assert.IsType<RegistrationConflict>(repeated.Value);
         Assert.IsType<RegistrationConflict>(byAdmin.Value);
-        await AssertCreatedAsync(original, UserRole.User, Email, Username);
-        await AssertStateAsync(2, 2);
+
+        await AssertCreatedAsync(
+            original,
+            UserRole.User,
+            Email,
+            Username);
+        await AssertStateAsync(
+            2,
+            2);
     }
 
     /// <summary>
@@ -225,19 +293,30 @@ public sealed class IdentityRegistrationTests : IdentityRegistrationTestBase
     [Theory]
     [InlineData("MEMBER@EXAMPLE.TEST", "parallel")]
     [InlineData("parallel@example.test", "member.one")]
-    public async Task Register_ConcurrentDuplicates_ProducesOneUserAndOneConflict(string email, string username)
+    public async Task Register_ConcurrentDuplicates_ProducesOneUserAndOneConflict(
+        string email,
+        string username)
     {
         // Оба вызова получают независимые контексты до общего сигнала старта.
         await SetupAsync();
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Task<RegisterResult> first = RegisterAsync(start: start.Task);
-        Task<RegisterResult> second = RegisterAsync(email, username, start.Task);
+        Task<RegisterResult> second = RegisterAsync(
+            email,
+            username,
+            start.Task);
         start.SetResult();
-        RegisterResult[] results = await Task.WhenAll(first, second).WaitAsync(OperationTimeout);
+        RegisterResult[] results = await Task.WhenAll(
+            first,
+            second).WaitAsync(OperationTimeout);
 
         // Порядок победителей не фиксируем. Другие исходы недопустимы.
         UserDto?[] outcomes = results.Select(ToCreatedOrConflict).ToArray();
-        await AssertSingleWinnerAsync(outcomes, Username, email, username);
+        await AssertSingleWinnerAsync(
+            outcomes,
+            Username,
+            email,
+            username);
     }
 
     /// <summary>
@@ -249,6 +328,7 @@ public sealed class IdentityRegistrationTests : IdentityRegistrationTestBase
     {
         // Удаляем только незанятую роль в отдельной базе теста.
         UserDto first = await SetupAsync();
+
         await using (AsyncServiceScope scope = CreateScope())
         {
             IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
@@ -258,14 +338,24 @@ public sealed class IdentityRegistrationTests : IdentityRegistrationTestBase
         }
 
         RegisterResult registration = await RegisterAsync();
+
         Assert.IsType<RegistrationRoleUnavailable>(registration.Value);
-        await AssertStateAsync(1, 1);
+
+        await AssertStateAsync(
+            1,
+            1);
 
         CreateUserResult creation = await CreateAsync(
-            CallerAccount.Authenticated(first.Id, UserRole.Admin),
+            CallerAccount.Authenticated(
+                first.Id,
+                UserRole.Admin),
             UserRole.User);
+
         Assert.IsType<RegistrationRoleUnavailable>(creation.Value);
-        await AssertStateAsync(1, 1);
+
+        await AssertStateAsync(
+            1,
+            1);
     }
 
     /// <summary>
@@ -275,11 +365,23 @@ public sealed class IdentityRegistrationTests : IdentityRegistrationTestBase
     /// <param name="username">Имя создаваемой записи.</param>
     /// <param name="start">Необязательный общий сигнал для параллельных попыток.</param>
     /// <returns>Результат самостоятельной регистрации.</returns>
-    private Task<RegisterResult> RegisterAsync(string email = Email, string username = Username, Task? start = null)
+    private Task<RegisterResult> RegisterAsync(
+        string email = Email,
+        string username = Username,
+        Task? start = null)
     {
         // Роль не входит в команду самостоятельной регистрации.
-        var command = new RegisterCommand(email, username, Password, FirstName, LastName);
-        return ExecuteAsync<RegisterCommand, RegisterResult>(command, CallerAccount.Anonymous, start);
+        var command = new RegisterCommand(
+            email,
+            username,
+            Password,
+            FirstName,
+            LastName);
+
+        return ExecuteAsync<RegisterCommand, RegisterResult>(
+            command,
+            CallerAccount.Anonymous,
+            start);
     }
 
     /// <summary>
@@ -297,8 +399,17 @@ public sealed class IdentityRegistrationTests : IdentityRegistrationTestBase
         string username = Username)
     {
         // Сведения о вызывающем передаются только через контекст выполнения.
-        var command = new CreateUserCommand(email, username, Password, FirstName, LastName, role);
-        return ExecuteAsync<CreateUserCommand, CreateUserResult>(command, caller);
+        var command = new CreateUserCommand(
+            email,
+            username,
+            Password,
+            FirstName,
+            LastName,
+            role);
+
+        return ExecuteAsync<CreateUserCommand, CreateUserResult>(
+            command,
+            caller);
     }
 
     /// <summary>
@@ -316,7 +427,16 @@ public sealed class IdentityRegistrationTests : IdentityRegistrationTestBase
         string username = Username)
     {
         // Возвращаем весь результат, чтобы отличить предварительный отказ декоратора от бизнес-отказа.
-        var command = new CreateUserCommand(email, username, Password, FirstName, LastName, role);
-        return ExecuteResultAsync<CreateUserCommand, CreateUserResult>(command, caller);
+        var command = new CreateUserCommand(
+            email,
+            username,
+            Password,
+            FirstName,
+            LastName,
+            role);
+
+        return ExecuteResultAsync<CreateUserCommand, CreateUserResult>(
+            command,
+            caller);
     }
 }

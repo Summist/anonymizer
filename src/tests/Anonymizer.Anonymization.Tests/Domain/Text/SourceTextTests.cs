@@ -69,6 +69,7 @@ public sealed class SourceTextTests
         Result<SourceText, OperationError> result = SourceText.Create(null);
 
         OperationError failure = Assert.IsType<OperationError>(result.Value);
+
         Assert.Equal("anonymization.invalid_text", failure.Code);
         Assert.Equal("Текст окна не может отсутствовать.", failure.Message);
     }
@@ -83,9 +84,12 @@ public sealed class SourceTextTests
     public void Create_NegativeOffset_ReturnsInvalidRangeFailure(long offset)
     {
         // Окно не может начинаться раньше начала документа, поэтому отрицательное смещение недопустимо.
-        Result<SourceText, OperationError> result = SourceText.Create("текст", offset);
+        Result<SourceText, OperationError> result = SourceText.Create(
+            "текст",
+            offset);
 
         OperationError failure = Assert.IsType<OperationError>(result.Value);
+
         Assert.Equal("anonymization.invalid_range", failure.Code);
         Assert.Equal("Смещение окна текста не может быть отрицательным.", failure.Message);
     }
@@ -97,9 +101,12 @@ public sealed class SourceTextTests
     public void Create_EndOverflow_ReturnsInvalidRangeFailure()
     {
         // Смещение и длина окна не должны переполнять глобальную координату конца.
-        Result<SourceText, OperationError> result = SourceText.Create("abc", long.MaxValue - 2);
+        Result<SourceText, OperationError> result = SourceText.Create(
+            "abc",
+            long.MaxValue - 2);
 
         OperationError failure = Assert.IsType<OperationError>(result.Value);
+
         Assert.Equal("anonymization.invalid_range", failure.Code);
         Assert.Equal("Конец окна текста выходит за допустимый предел координат.", failure.Message);
     }
@@ -112,10 +119,16 @@ public sealed class SourceTextTests
     {
         // Проверяем точную верхнюю границу: переполнения ещё нет, поэтому окно и диапазон допустимы.
         long offset = long.MaxValue - 2;
-        SourceText text = CreateText("ab", offset);
-        TextRange range = CreateRange(offset, 2L);
+        SourceText text = CreateText(
+            "ab",
+            offset);
+        TextRange range = CreateRange(
+            offset,
+            2L);
 
-        string fragment = Read(text, range);
+        string fragment = Read(
+            text,
+            range);
 
         Assert.Equal(long.MaxValue, text.End);
         Assert.Equal("ab", fragment);
@@ -128,7 +141,9 @@ public sealed class SourceTextTests
     public void Create_TextWithOffset_SetsGlobalWindowCoordinates()
     {
         // Окно может начинаться не с нуля: смещение задаёт глобальную позицию его первого символа.
-        SourceText text = CreateText("😀a", 10L);
+        SourceText text = CreateText(
+            "😀a",
+            10L);
 
         Assert.Equal("😀a", text.Value);
         Assert.Equal(10L, text.Offset);
@@ -146,11 +161,17 @@ public sealed class SourceTextTests
     [InlineData(121L, 1L)]
     [InlineData(100L, 22L)]
     [InlineData(106L, 16L)]
-    public void ValidateRange_RangeInsideWindow_ReturnsAcceptedRange(long start, long length)
+    public void ValidateRange_RangeInsideWindow_ReturnsAcceptedRange(
+        long start,
+        long length)
     {
         // Проверяем допустимые диапазоны, включая границы окна и телефон внутри него.
-        SourceText text = CreateText("Тел.: +7 900 000-00-00", 100L);
-        TextRange range = CreateRange(start, length);
+        SourceText text = CreateText(
+            "Тел.: +7 900 000-00-00",
+            100L);
+        TextRange range = CreateRange(
+            start,
+            length);
 
         Result<TextRange, OperationError> result = text.ValidateRange(range);
 
@@ -171,15 +192,22 @@ public sealed class SourceTextTests
     [InlineData(122L, 1L)]
     [InlineData(121L, 2L)]
     [InlineData(100L, 23L)]
-    public void ValidateRange_RangeOutsideWindow_ReturnsRangeOutOfBoundsFailure(long start, long length)
+    public void ValidateRange_RangeOutsideWindow_ReturnsRangeOutOfBoundsFailure(
+        long start,
+        long length)
     {
         // Окно занимает [100, 122); проверяем выход за начало, за конец и диапазон мимо окна.
-        SourceText text = CreateText("Тел.: +7 900 000-00-00", 100L);
-        TextRange range = CreateRange(start, length);
+        SourceText text = CreateText(
+            "Тел.: +7 900 000-00-00",
+            100L);
+        TextRange range = CreateRange(
+            start,
+            length);
 
         Result<TextRange, OperationError> result = text.ValidateRange(range);
 
         OperationError failure = Assert.IsType<OperationError>(result.Value);
+
         Assert.Equal("anonymization.range_out_of_bounds", failure.Code);
         Assert.False(string.IsNullOrWhiteSpace(failure.Message));
     }
@@ -191,11 +219,14 @@ public sealed class SourceTextTests
     public void ValidateRange_DefaultRange_ReturnsInvalidRangeFailure()
     {
         // default(TextRange) имеет Length = 0; даже у окна с ненулевым смещением он должен быть отклонён.
-        SourceText text = CreateText("abc", 100L);
+        SourceText text = CreateText(
+            "abc",
+            100L);
 
         Result<TextRange, OperationError> result = text.ValidateRange(default);
 
         OperationError failure = Assert.IsType<OperationError>(result.Value);
+
         Assert.Equal("anonymization.invalid_range", failure.Code);
         Assert.False(string.IsNullOrWhiteSpace(failure.Message));
     }
@@ -209,8 +240,12 @@ public sealed class SourceTextTests
         // Оба метода используют общее правило границ, поэтому код и сообщение причины должны совпадать.
         SourceText text = CreateText("😀a");
         TextRange defaultRange = default;
-        TextRange splitRange = CreateRange(0L, 1L);
-        TextRange outsideRange = CreateRange(0L, 4L);
+        TextRange splitRange = CreateRange(
+            0L,
+            1L);
+        TextRange outsideRange = CreateRange(
+            0L,
+            4L);
 
         Result<TextRange, OperationError> defaultValidationResult = text.ValidateRange(defaultRange);
         Result<string, OperationError> defaultReadingResult = text.GetText(defaultRange);
@@ -228,10 +263,14 @@ public sealed class SourceTextTests
 
         // Сверяем точные коды, литеральные безопасные сообщения и полное равенство записей ошибок.
         Assert.Equal("anonymization.invalid_range", defaultValidation.Code);
-        Assert.Equal("Диапазон текста не инициализирован или имеет недопустимые координаты.", defaultValidation.Message);
+        Assert.Equal(
+            "Диапазон текста не инициализирован или имеет недопустимые координаты.",
+            defaultValidation.Message);
         Assert.Equal(defaultValidation, defaultReading);
         Assert.Equal("anonymization.invalid_range", splitValidation.Code);
-        Assert.Equal("Диапазон текста не может разрезать суррогатную пару.", splitValidation.Message);
+        Assert.Equal(
+            "Диапазон текста не может разрезать суррогатную пару.",
+            splitValidation.Message);
         Assert.Equal(splitValidation, splitReading);
         Assert.Equal("anonymization.range_out_of_bounds", outsideValidation.Code);
         Assert.Equal("Диапазон выходит за пределы окна текста.", outsideValidation.Message);
@@ -261,11 +300,14 @@ public sealed class SourceTextTests
     {
         // Граница допустима только по краям суррогатной пары, а не между её UTF-16-единицами.
         SourceText text = CreateText(source);
-        TextRange range = CreateRange(start, length);
+        TextRange range = CreateRange(
+            start,
+            length);
 
         Result<TextRange, OperationError> result = text.ValidateRange(range);
 
         OperationError failure = Assert.IsType<OperationError>(result.Value);
+
         Assert.Equal("anonymization.invalid_range", failure.Code);
         Assert.False(string.IsNullOrWhiteSpace(failure.Message));
     }
@@ -278,11 +320,14 @@ public sealed class SourceTextTests
     {
         // Непустой диапазон не может поместиться в окно длины ноль, поэтому проверка обязана вернуть отказ.
         SourceText text = CreateText(string.Empty);
-        TextRange range = CreateRange(0L, 1L);
+        TextRange range = CreateRange(
+            0L,
+            1L);
 
         Result<TextRange, OperationError> result = text.ValidateRange(range);
 
         OperationError failure = Assert.IsType<OperationError>(result.Value);
+
         Assert.Equal("anonymization.range_out_of_bounds", failure.Code);
         Assert.False(string.IsNullOrWhiteSpace(failure.Message));
     }
@@ -296,8 +341,12 @@ public sealed class SourceTextTests
         // Unicode не нормализуется: «е» и комбинирующий акцент остаются двумя допустимыми позициями.
         string source = "е\u0301";
         SourceText text = CreateText(source);
-        TextRange letter = CreateRange(0L, 1L);
-        TextRange accent = CreateRange(1L, 1L);
+        TextRange letter = CreateRange(
+            0L,
+            1L);
+        TextRange accent = CreateRange(
+            1L,
+            1L);
 
         Result<TextRange, OperationError> letterResult = text.ValidateRange(letter);
         Result<TextRange, OperationError> accentResult = text.ValidateRange(accent);
@@ -323,11 +372,17 @@ public sealed class SourceTextTests
         string expected)
     {
         // Окно начинается со ста, а эмодзи занимает глобальные позиции [100, 102); границы пары не разрезаются.
-        SourceText text = CreateText("😀a", 100L);
-        TextRange range = CreateRange(start, length);
+        SourceText text = CreateText(
+            "😀a",
+            100L);
+        TextRange range = CreateRange(
+            start,
+            length);
 
         Result<TextRange, OperationError> validationResult = text.ValidateRange(range);
-        string fragment = Read(text, range);
+        string fragment = Read(
+            text,
+            range);
 
         Assert.Equal(range, Assert.IsType<TextRange>(validationResult.Value));
         Assert.Equal(expected, fragment);
@@ -343,17 +398,24 @@ public sealed class SourceTextTests
     [InlineData(100L, 1L)]
     [InlineData(101L, 1L)]
     [InlineData(101L, 2L)]
-    public void SurrogatePair_WithNonZeroOffset_SplitRangeReturnsSameInvalidRangeError(long start, long length)
+    public void SurrogatePair_WithNonZeroOffset_SplitRangeReturnsSameInvalidRangeError(
+        long start,
+        long length)
     {
         // После перехода от глобальных координат к локальным разрез пары должен давать одинаковый безопасный отказ.
-        SourceText text = CreateText("😀a", 100L);
-        TextRange range = CreateRange(start, length);
+        SourceText text = CreateText(
+            "😀a",
+            100L);
+        TextRange range = CreateRange(
+            start,
+            length);
 
         Result<TextRange, OperationError> validationResult = text.ValidateRange(range);
         Result<string, OperationError> getTextResult = text.GetText(range);
 
         OperationError validationFailure = Assert.IsType<OperationError>(validationResult.Value);
         OperationError getTextFailure = Assert.IsType<OperationError>(getTextResult.Value);
+
         Assert.Equal("anonymization.invalid_range", validationFailure.Code);
         Assert.False(string.IsNullOrWhiteSpace(validationFailure.Message));
         Assert.Equal(validationFailure, getTextFailure);
@@ -369,13 +431,20 @@ public sealed class SourceTextTests
     [InlineData(6L, 16L, "+7 900 000-00-00")]
     [InlineData(31L, 19L, "ivanov@example.test")]
     [InlineData(56L, 10L, "7700000009")]
-    public void GetText_ValidRange_ReturnsExpectedFragment(long start, long length, string expected)
+    public void GetText_ValidRange_ReturnsExpectedFragment(
+        long start,
+        long length,
+        string expected)
     {
         // Читаем фрагменты из синтетической строки и убеждаемся, что неизменяемый SourceText остался прежним.
         SourceText text = CreateText(SampleText);
-        TextRange range = CreateRange(start, length);
+        TextRange range = CreateRange(
+            start,
+            length);
 
-        string fragment = Read(text, range);
+        string fragment = Read(
+            text,
+            range);
 
         Assert.Equal(expected, fragment);
         Assert.Equal(SampleText, text.Value);
@@ -388,10 +457,16 @@ public sealed class SourceTextTests
     public void GetText_WithWindowOffset_UsesGlobalCoordinates()
     {
         // Телефон занимает позиции 6–21 внутри окна, начинающегося с 100, то есть глобально [106, 122).
-        SourceText text = CreateText("Тел.: +7 900 000-00-00", 100L);
-        TextRange range = CreateRange(106L, 16L);
+        SourceText text = CreateText(
+            "Тел.: +7 900 000-00-00",
+            100L);
+        TextRange range = CreateRange(
+            106L,
+            16L);
 
-        string fragment = Read(text, range);
+        string fragment = Read(
+            text,
+            range);
 
         Assert.Equal("+7 900 000-00-00", fragment);
     }
@@ -407,15 +482,22 @@ public sealed class SourceTextTests
     [InlineData(122L, 1L)]
     [InlineData(121L, 2L)]
     [InlineData(100L, 23L)]
-    public void GetText_RangeOutsideWindow_ReturnsRangeOutOfBoundsFailure(long start, long length)
+    public void GetText_RangeOutsideWindow_ReturnsRangeOutOfBoundsFailure(
+        long start,
+        long length)
     {
         // Окно занимает [100, 122): проверяем и выход за начало, и выход за конец, и диапазон мимо окна.
-        SourceText text = CreateText("Тел.: +7 900 000-00-00", 100L);
-        TextRange range = CreateRange(start, length);
+        SourceText text = CreateText(
+            "Тел.: +7 900 000-00-00",
+            100L);
+        TextRange range = CreateRange(
+            start,
+            length);
 
         Result<string, OperationError> result = text.GetText(range);
 
         OperationError failure = Assert.IsType<OperationError>(result.Value);
+
         Assert.Equal("anonymization.range_out_of_bounds", failure.Code);
         Assert.False(string.IsNullOrWhiteSpace(failure.Message));
     }
@@ -428,11 +510,14 @@ public sealed class SourceTextTests
     {
         // Непустой диапазон не может поместиться в окно длины ноль.
         SourceText text = CreateText(string.Empty);
-        TextRange range = CreateRange(0L, 1L);
+        TextRange range = CreateRange(
+            0L,
+            1L);
 
         Result<string, OperationError> result = text.GetText(range);
 
         OperationError failure = Assert.IsType<OperationError>(result.Value);
+
         Assert.Equal("anonymization.range_out_of_bounds", failure.Code);
         Assert.False(string.IsNullOrWhiteSpace(failure.Message));
     }
@@ -449,6 +534,7 @@ public sealed class SourceTextTests
         Result<string, OperationError> result = text.GetText(default);
 
         OperationError failure = Assert.IsType<OperationError>(result.Value);
+
         Assert.Equal("anonymization.invalid_range", failure.Code);
         Assert.False(string.IsNullOrWhiteSpace(failure.Message));
     }
@@ -460,11 +546,14 @@ public sealed class SourceTextTests
     public void GetText_DefaultRangeWithNonZeroOffset_ReturnsInvalidRangeFailure()
     {
         // Проверка невалидности диапазона идёт до проверки границ, поэтому код ошибки не зависит от смещения окна.
-        SourceText text = CreateText("abc", 100L);
+        SourceText text = CreateText(
+            "abc",
+            100L);
 
         Result<string, OperationError> result = text.GetText(default);
 
         OperationError failure = Assert.IsType<OperationError>(result.Value);
+
         Assert.Equal("anonymization.invalid_range", failure.Code);
         Assert.False(string.IsNullOrWhiteSpace(failure.Message));
     }
@@ -489,11 +578,14 @@ public sealed class SourceTextTests
     {
         // Позиции измеряются в UTF-16-единицах, поэтому один эмодзи занимает две позиции, но граница допустима только по краям пары.
         SourceText text = CreateText(source);
-        TextRange range = CreateRange(start, length);
+        TextRange range = CreateRange(
+            start,
+            length);
 
         Result<string, OperationError> result = text.GetText(range);
 
         OperationError failure = Assert.IsType<OperationError>(result.Value);
+
         Assert.Equal("anonymization.invalid_range", failure.Code);
         Assert.False(string.IsNullOrWhiteSpace(failure.Message));
     }
@@ -521,9 +613,13 @@ public sealed class SourceTextTests
     {
         // Проверяем, что целая суррогатная пара и соседние с ней символы читаются без искажений.
         SourceText text = CreateText(source);
-        TextRange range = CreateRange(start, length);
+        TextRange range = CreateRange(
+            start,
+            length);
 
-        string fragment = Read(text, range);
+        string fragment = Read(
+            text,
+            range);
 
         Assert.Equal(expected, fragment);
     }
@@ -538,8 +634,16 @@ public sealed class SourceTextTests
         string source = "Тел.: +7 900 000-00-00\nemail: ivanov@example.test";
         SourceText text = CreateText(source);
 
-        string lineBreak = Read(text, CreateRange(22L, 1L));
-        string email = Read(text, CreateRange(30L, 19L));
+        string lineBreak = Read(
+            text,
+            CreateRange(
+                22L,
+                1L));
+        string email = Read(
+            text,
+            CreateRange(
+                30L,
+                19L));
 
         Assert.Equal("\n", lineBreak);
         Assert.Equal("ivanov@example.test", email);
@@ -555,8 +659,16 @@ public sealed class SourceTextTests
         string source = "е\u0301";
         SourceText text = CreateText(source);
 
-        string letter = Read(text, CreateRange(0L, 1L));
-        string accent = Read(text, CreateRange(1L, 1L));
+        string letter = Read(
+            text,
+            CreateRange(
+                0L,
+                1L));
+        string accent = Read(
+            text,
+            CreateRange(
+                1L,
+                1L));
 
         Assert.Equal(2L, text.Length);
         Assert.Equal("е", letter);
@@ -572,11 +684,14 @@ public sealed class SourceTextTests
         // В отказе и строковых представлениях допустимы тип и код причины, но не чувствительный синтетический текст.
         const string source = "Синтетический текст для проверки";
         SourceText text = CreateText(source);
-        TextRange range = CreateRange(0L, source.Length + 1L);
+        TextRange range = CreateRange(
+            0L,
+            source.Length + 1L);
 
         Result<string, OperationError> result = text.GetText(range);
 
         OperationError failure = Assert.IsType<OperationError>(result.Value);
+
         Assert.Equal("anonymization.range_out_of_bounds", failure.Code);
         Assert.False(string.IsNullOrWhiteSpace(failure.Message));
         Assert.DoesNotContain(source, failure.Message);
@@ -596,10 +711,13 @@ public sealed class SourceTextTests
     public void Create_NullValueWithNegativeOffset_PrioritizesInvalidTextOverOffset(long offset)
     {
         // Отсутствующий текст проверяется раньше смещения, поэтому сообщение всегда относится к тексту.
-        Result<SourceText, OperationError> result = SourceText.Create(null, offset);
+        Result<SourceText, OperationError> result = SourceText.Create(
+            null,
+            offset);
 
         // Сверяем точные литеральные код и безопасное сообщение, не зависящие от переданного смещения.
         OperationError failure = Assert.IsType<OperationError>(result.Value);
+
         Assert.Equal("anonymization.invalid_text", failure.Code);
         Assert.Equal("Текст окна не может отсутствовать.", failure.Message);
     }
@@ -613,12 +731,24 @@ public sealed class SourceTextTests
         // Начинаем окно с позиции int.MaxValue + 1: глобальные координаты не должны сужаться до int.
         const long offset = 2_147_483_648L;
         const string source = "😀a";
-        SourceText text = CreateText(source, offset);
-        TextRange emoji = CreateRange(offset, 2L);
-        TextRange letter = CreateRange(offset + 2L, 1L);
-        TextRange whole = CreateRange(offset, 3L);
-        TextRange splitHigh = CreateRange(offset, 1L);
-        TextRange splitLow = CreateRange(offset + 1L, 1L);
+        SourceText text = CreateText(
+            source,
+            offset);
+        TextRange emoji = CreateRange(
+            offset,
+            2L);
+        TextRange letter = CreateRange(
+            offset + 2L,
+            1L);
+        TextRange whole = CreateRange(
+            offset,
+            3L);
+        TextRange splitHigh = CreateRange(
+            offset,
+            1L);
+        TextRange splitLow = CreateRange(
+            offset + 1L,
+            1L);
 
         // Проверяем координаты окна и допустимые диапазоны на границах суррогатной пары.
         Assert.Equal(source, text.Value);
@@ -626,9 +756,21 @@ public sealed class SourceTextTests
         Assert.Equal(3L, text.Length);
         Assert.Equal(offset + 3L, text.End);
         Assert.Equal(emoji, Assert.IsType<TextRange>(text.ValidateRange(emoji).Value));
-        Assert.Equal("😀", Read(text, emoji));
-        Assert.Equal("a", Read(text, letter));
-        Assert.Equal("😀a", Read(text, whole));
+        Assert.Equal(
+            "😀",
+            Read(
+            text,
+            emoji));
+        Assert.Equal(
+            "a",
+            Read(
+            text,
+            letter));
+        Assert.Equal(
+            "😀a",
+            Read(
+            text,
+            whole));
 
         // Разрез пары на большом смещении одинаково отклоняется проверкой и чтением с точным безопасным сообщением.
         Result<TextRange, OperationError> firstValidation = text.ValidateRange(splitHigh);
@@ -637,6 +779,7 @@ public sealed class SourceTextTests
         Result<string, OperationError> secondReading = text.GetText(splitLow);
         OperationError firstFailure = Assert.IsType<OperationError>(firstValidation.Value);
         OperationError secondFailure = Assert.IsType<OperationError>(secondValidation.Value);
+
         Assert.Equal("anonymization.invalid_range", firstFailure.Code);
         Assert.Equal("Диапазон текста не может разрезать суррогатную пару.", firstFailure.Message);
         Assert.Equal(firstFailure, Assert.IsType<OperationError>(firstReading.Value));
@@ -664,15 +807,23 @@ public sealed class SourceTextTests
     {
         // Смещение вычисляется от длины так, чтобы глобальный конец окна был ровно long.MaxValue.
         long offset = long.MaxValue - source.Length;
-        SourceText text = CreateText(source, offset);
-        TextRange range = CreateRange(start, length);
+        SourceText text = CreateText(
+            source,
+            offset);
+        TextRange range = CreateRange(
+            start,
+            length);
 
         // Проверяем границу конца окна и чтение фрагмента, включая эмодзи на самом пределе координат.
         Assert.Equal(offset, text.Offset);
         Assert.Equal((long)source.Length, text.Length);
         Assert.Equal(long.MaxValue, text.End);
         Assert.Equal(range, Assert.IsType<TextRange>(text.ValidateRange(range).Value));
-        Assert.Equal(expected, Read(text, range));
+        Assert.Equal(
+            expected,
+            Read(
+            text,
+            range));
     }
 
     /// <summary>
@@ -682,7 +833,9 @@ public sealed class SourceTextTests
     public void Create_EmptyTextAtLongMaxValueOffset_AcceptsEmptyWindow()
     {
         // Нулевая длина не прибавляет координат, поэтому смещение long.MaxValue не приводит к переполнению.
-        SourceText text = CreateText(string.Empty, long.MaxValue);
+        SourceText text = CreateText(
+            string.Empty,
+            long.MaxValue);
 
         // Фиксируем все координаты вырожденного окна на верхней границе long.
         Assert.Equal(string.Empty, text.Value);
@@ -700,17 +853,24 @@ public sealed class SourceTextTests
     [InlineData(long.MaxValue - 1L, 1L)]
     [InlineData(0L, 1L)]
     [InlineData(long.MaxValue - 5L, 5L)]
-    public void ValidateRangeAndGetText_EmptyWindowAtLongMaxValue_RejectAnyRangeAsOutOfBounds(long start, long length)
+    public void ValidateRangeAndGetText_EmptyWindowAtLongMaxValue_RejectAnyRangeAsOutOfBounds(
+        long start,
+        long length)
     {
         // Окно [long.MaxValue, long.MaxValue) не содержит позиций, поэтому непустой диапазон не может в него поместиться.
-        SourceText text = CreateText(string.Empty, long.MaxValue);
-        TextRange range = CreateRange(start, length);
+        SourceText text = CreateText(
+            string.Empty,
+            long.MaxValue);
+        TextRange range = CreateRange(
+            start,
+            length);
 
         // Проверка и чтение должны вернуть одинаковый точный безопасный отказ границ окна.
         Result<TextRange, OperationError> validationResult = text.ValidateRange(range);
         Result<string, OperationError> readingResult = text.GetText(range);
         OperationError validationFailure = Assert.IsType<OperationError>(validationResult.Value);
         OperationError readingFailure = Assert.IsType<OperationError>(readingResult.Value);
+
         Assert.Equal("anonymization.range_out_of_bounds", validationFailure.Code);
         Assert.Equal("Диапазон выходит за пределы окна текста.", validationFailure.Message);
         Assert.Equal(validationFailure, readingFailure);
@@ -723,7 +883,9 @@ public sealed class SourceTextTests
     public void ValidateRangeAndGetText_EmptyWindowAtLongMaxValue_DefaultRangeReturnsInvalidRange()
     {
         // Невалидность диапазона проверяется раньше границ окна, поэтому код и сообщение не зависят от смещения.
-        SourceText text = CreateText(string.Empty, long.MaxValue);
+        SourceText text = CreateText(
+            string.Empty,
+            long.MaxValue);
 
         Result<TextRange, OperationError> validationResult = text.ValidateRange(default);
         Result<string, OperationError> readingResult = text.GetText(default);
@@ -732,7 +894,9 @@ public sealed class SourceTextTests
 
         // Сверяем точный код, литеральное сообщение и совпадение отказов обеих операций.
         Assert.Equal("anonymization.invalid_range", validationFailure.Code);
-        Assert.Equal("Диапазон текста не инициализирован или имеет недопустимые координаты.", validationFailure.Message);
+        Assert.Equal(
+            "Диапазон текста не инициализирован или имеет недопустимые координаты.",
+            validationFailure.Message);
         Assert.Equal(validationFailure, readingFailure);
     }
 
@@ -755,14 +919,19 @@ public sealed class SourceTextTests
         long length)
     {
         // Диапазон валиден как long-пара координат, но глобально начинается до окна или далеко после него.
-        SourceText text = CreateText(source, offset);
-        TextRange range = CreateRange(start, length);
+        SourceText text = CreateText(
+            source,
+            offset);
+        TextRange range = CreateRange(
+            start,
+            length);
 
         // Без проверки глобальных границ локальный индекс вышел бы за int или попал внутрь суррогатной пары.
         Result<TextRange, OperationError> validationResult = text.ValidateRange(range);
         Result<string, OperationError> readingResult = text.GetText(range);
         OperationError validationFailure = Assert.IsType<OperationError>(validationResult.Value);
         OperationError readingFailure = Assert.IsType<OperationError>(readingResult.Value);
+
         Assert.Equal("anonymization.range_out_of_bounds", validationFailure.Code);
         Assert.Equal("Диапазон выходит за пределы окна текста.", validationFailure.Message);
         Assert.Equal(validationFailure, readingFailure);
@@ -788,11 +957,17 @@ public sealed class SourceTextTests
     {
         // Перевод строки не склеивается в одну позицию и не нормализуется: CR занимает позицию 1, LF — позицию 2.
         SourceText text = CreateText(source);
-        TextRange range = CreateRange(start, length);
+        TextRange range = CreateRange(
+            start,
+            length);
 
         // Проверяем, что обе операции работают с каждой UTF-16-единицей CRLF по отдельности.
         Assert.Equal(range, Assert.IsType<TextRange>(text.ValidateRange(range).Value));
-        Assert.Equal(expected, Read(text, range));
+        Assert.Equal(
+            expected,
+            Read(
+            text,
+            range));
         Assert.Equal(source, text.Value);
         Assert.Equal((long)source.Length, text.Length);
     }
@@ -821,12 +996,18 @@ public sealed class SourceTextTests
     {
         // Эмодзи с ZWJ состоит из двух суррогатных пар и обычного code unit ZWJ между ними; селектор варианта — BMP-символ.
         SourceText text = CreateText(source);
-        TextRange range = CreateRange(start, length);
+        TextRange range = CreateRange(
+            start,
+            length);
 
         // Проверяем допустимые границы и чтение каждой составной единицы без нормализации последовательностей.
         Assert.Equal((long)source.Length, text.Length);
         Assert.Equal(range, Assert.IsType<TextRange>(text.ValidateRange(range).Value));
-        Assert.Equal(expected, Read(text, range));
+        Assert.Equal(
+            expected,
+            Read(
+            text,
+            range));
         Assert.Equal(source, text.Value);
     }
 
@@ -849,7 +1030,9 @@ public sealed class SourceTextTests
     {
         // ZWJ сам по себе не суррогат, но каждая эмодзи-половина остаётся неделимой парой UTF-16.
         SourceText text = CreateText(source);
-        TextRange range = CreateRange(start, length);
+        TextRange range = CreateRange(
+            start,
+            length);
 
         Result<TextRange, OperationError> validationResult = text.ValidateRange(range);
         Result<string, OperationError> readingResult = text.GetText(range);
@@ -858,7 +1041,9 @@ public sealed class SourceTextTests
 
         // Обе операции обязаны вернуть одинаковый точный отказ разреза суррогатной пары.
         Assert.Equal("anonymization.invalid_range", validationFailure.Code);
-        Assert.Equal("Диапазон текста не может разрезать суррогатную пару.", validationFailure.Message);
+        Assert.Equal(
+            "Диапазон текста не может разрезать суррогатную пару.",
+            validationFailure.Message);
         Assert.Equal(validationFailure, readingFailure);
     }
 
@@ -894,12 +1079,18 @@ public sealed class SourceTextTests
             // Берём очередной синтетический случай и создаём по нему окно и диапазон.
             (string Source, long Start, long Length, string Expected) current = cases[index];
             SourceText text = CreateText(current.Source);
-            TextRange range = CreateRange(current.Start, current.Length);
+            TextRange range = CreateRange(
+                current.Start,
+                current.Length);
 
             // Проверяем, что такие строки принимаются доменом без нормализации и читаются по UTF-16-координатам.
             Assert.Equal((long)current.Source.Length, text.Length);
             Assert.Equal(range, Assert.IsType<TextRange>(text.ValidateRange(range).Value));
-            Assert.Equal(current.Expected, Read(text, range));
+            Assert.Equal(
+                current.Expected,
+                Read(
+                text,
+                range));
             Assert.Equal(current.Source, text.Value);
         }
     }
@@ -920,7 +1111,9 @@ public sealed class SourceTextTests
         {
             // Каждый диапазон проходит через оба публичных метода и обязан получить одинаковый отказ.
             SourceText text = CreateText("\uD83D\uD83D\uDE00");
-            TextRange range = CreateRange(cases[index].Start, cases[index].Length);
+            TextRange range = CreateRange(
+                cases[index].Start,
+                cases[index].Length);
             Result<TextRange, OperationError> validationResult = text.ValidateRange(range);
             Result<string, OperationError> readingResult = text.GetText(range);
             OperationError validationFailure = Assert.IsType<OperationError>(validationResult.Value);
@@ -928,7 +1121,9 @@ public sealed class SourceTextTests
 
             // Проверяем точный безопасный отказ и его совпадение у проверки и чтения.
             Assert.Equal("anonymization.invalid_range", validationFailure.Code);
-            Assert.Equal("Диапазон текста не может разрезать суррогатную пару.", validationFailure.Message);
+            Assert.Equal(
+                "Диапазон текста не может разрезать суррогатную пару.",
+                validationFailure.Message);
             Assert.Equal(validationFailure, readingFailure);
         }
     }
@@ -939,10 +1134,15 @@ public sealed class SourceTextTests
     /// <param name="start">Начало диапазона.</param>
     /// <param name="length">Положительная длина диапазона.</param>
     /// <returns>Успешный вариант результата фабрики диапазонов.</returns>
-    private static TextRange CreateRange(long start, long length)
+    private static TextRange CreateRange(
+        long start,
+        long length)
     {
         // В тестах используются только корректные координаты, поэтому извлекаем успешный вариант.
-        Result<TextRange, OperationError> result = TextRange.Create(start, length);
+        Result<TextRange, OperationError> result = TextRange.Create(
+            start,
+            length);
+
         return Assert.IsType<TextRange>(result.Value);
     }
 
@@ -952,10 +1152,15 @@ public sealed class SourceTextTests
     /// <param name="value">Строка окна.</param>
     /// <param name="offset">Глобальное смещение окна; по умолчанию ноль.</param>
     /// <returns>Успешный вариант результата создания окна.</returns>
-    private static SourceText CreateText(string value, long offset = 0)
+    private static SourceText CreateText(
+        string value,
+        long offset = 0)
     {
         // В тестах операций передаются корректные аргументы, поэтому извлекаем успешный вариант.
-        Result<SourceText, OperationError> result = SourceText.Create(value, offset);
+        Result<SourceText, OperationError> result = SourceText.Create(
+            value,
+            offset);
+
         return Assert.IsType<SourceText>(result.Value);
     }
 
@@ -965,10 +1170,13 @@ public sealed class SourceTextTests
     /// <param name="text">Окно текста.</param>
     /// <param name="range">Проверенный диапазон чтения.</param>
     /// <returns>Скопированный фрагмент текста.</returns>
-    private static string Read(SourceText text, TextRange range)
+    private static string Read(
+        SourceText text,
+        TextRange range)
     {
         // В тестах успешного чтения результат обязан содержать строку, а не отказ.
         Result<string, OperationError> result = text.GetText(range);
+
         return Assert.IsType<string>(result.Value);
     }
 }

@@ -15,9 +15,10 @@ namespace Anonymizer.Identity.Infrastructure.Sessions;
 /// <remarks>
 /// Валидатор не хранит личность, не меняет <c>HttpContext</c> и не работает с cookie.<br/>
 /// Чтение выполняется без отслеживания, поэтому изменение сессии, владельца или его роли другим контекстом<br/>
-/// видно при следующей проверке. Загружаются только поля сессии, признак активности владельца и исходные<br/>
+/// видно при следующей проверке. Загружаются только поля сессии, признаки активности и подтверждения почты владельца, исходные<br/>
 /// имена ролей: хеш пароля, <c>SecurityStamp</c> и полный профиль для проверки не нужны.<br/>
 /// Действующей считается только сессия активного владельца ровно с одной известной системной ролью;<br/>
+/// для роли User почта должна быть подтверждена.<br/>
 /// все остальные случаи дают единый безопасный отказ <see cref="IdentityErrorCodes.InvalidSession"/>.
 /// </remarks>
 internal sealed class SessionValidator : ISessionValidator
@@ -44,12 +45,16 @@ internal sealed class SessionValidator : ISessionValidator
     /// <param name="tokens">Сервис вычисления хеша предъявленного токена.</param>
     /// <param name="timeProvider">Источник текущего момента времени для проверки абсолютного срока.</param>
     /// <exception cref="ArgumentNullException">Хотя бы одна зависимость равна <see langword="null"/>.</exception>
-    public SessionValidator(IdentityDbContext dbContext, ISessionTokenService tokens, TimeProvider timeProvider)
+    public SessionValidator(
+        IdentityDbContext dbContext,
+        ISessionTokenService tokens,
+        TimeProvider timeProvider)
     {
         // Проверяем зависимости до сохранения, чтобы ошибка конфигурации была явной.
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(tokens);
         ArgumentNullException.ThrowIfNull(timeProvider);
+
         _dbContext = dbContext;
         _tokens = tokens;
         _timeProvider = timeProvider;
@@ -80,26 +85,47 @@ internal sealed class SessionValidator : ISessionValidator
                 _dbContext.Users,
                 session => session.UserId,
                 user => user.Id,
-                (session, user) => new
+                (
+                    session,
+                    user) => new
                 {
-                    Session = new { session.Id, session.UserId, session.ExpiresAtUtc, session.RevokedAtUtc, session.LastActivityAtUtc },
-                    OwnerIsActive = user.IsActive
+                    Session = new
+                    {
+                        session.Id,
+                        session.UserId,
+                        session.ExpiresAtUtc,
+                        session.RevokedAtUtc,
+                        session.LastActivityAtUtc
+                    },
+                    OwnerIsActive = user.IsActive,
+                    OwnerEmailConfirmed = user.EmailConfirmed
                 })
             .LeftJoin(
                 _dbContext.UserRoles,
                 row => row.Session.UserId,
                 assignment => assignment.UserId,
-                (row, assignment) => new
+                (
+                    row,
+                    assignment) => new
                 {
                     row.Session,
                     row.OwnerIsActive,
+                    row.OwnerEmailConfirmed,
                     RoleId = assignment == null ? (Guid?)null : assignment.RoleId
                 })
             .LeftJoin(
                 _dbContext.Roles,
                 row => row.RoleId,
                 role => role.Id,
-                (row, role) => new { row.Session, row.OwnerIsActive, RoleName = role == null ? null : role.Name })
+                (
+                    row,
+                    role) => new
+                {
+                    row.Session,
+                    row.OwnerIsActive,
+                    row.OwnerEmailConfirmed,
+                    RoleName = role == null ? null : role.Name
+                })
             // Различаем отсутствие, единственное и множественное назначение без чтения остальных строк.
             .Take(2)
             .ToListAsync(cancellationToken)
@@ -125,9 +151,17 @@ internal sealed class SessionValidator : ISessionValidator
             return InvalidSession();
         }
 
+        if (role == UserRole.User && !candidate.OwnerEmailConfirmed)
+        {
+            return InvalidSession();
+        }
+
         // Действующей считается только существующая, не отозванная и не истёкшая сессия активного владельца.
         DateTimeOffset now = _timeProvider.GetUtcNow();
-        if (!candidate.OwnerIsActive || candidate.Session.RevokedAtUtc.HasValue || candidate.Session.ExpiresAtUtc <= now)
+
+        if (!candidate.OwnerIsActive
+            || candidate.Session.RevokedAtUtc.HasValue
+            || candidate.Session.ExpiresAtUtc <= now)
         {
             return InvalidSession();
         }
@@ -135,17 +169,25 @@ internal sealed class SessionValidator : ISessionValidator
         // Обновляем отметку не чаще раза в пять минут. Условие в базе исключает откат времени
         // при параллельных запросах, изменение срока и запись в уже отозванную сессию.
         DateTimeOffset cutoff = now.AddMinutes(-5);
+
         if (candidate.Session.LastActivityAtUtc is null || candidate.Session.LastActivityAtUtc <= cutoff)
         {
             await _dbContext.Sessions
                 .Where(row => row.Id == candidate.Session.Id && row.RevokedAtUtc == null && row.ExpiresAtUtc > now
                     && (row.LastActivityAtUtc == null || row.LastActivityAtUtc <= cutoff))
-                .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.LastActivityAtUtc, now), cancellationToken)
+                .ExecuteUpdateAsync(
+                    setters => setters.SetProperty(
+                        row => row.LastActivityAtUtc,
+                        now),
+                    cancellationToken)
                 .ConfigureAwait(false);
         }
 
         // Возвращаем проверенные идентификаторы и актуальную системную роль; другие данные пользователя не нужны.
-        return new ValidatedSession(candidate.Session.UserId, candidate.Session.Id, role);
+        return new ValidatedSession(
+            candidate.Session.UserId,
+            candidate.Session.Id,
+            role);
     }
 
     /// <summary>
@@ -155,6 +197,8 @@ internal sealed class SessionValidator : ISessionValidator
     private static OperationError InvalidSession()
     {
         // Не раскрываем, какое именно условие не выполнено: токен, срок, отзыв, активность владельца или роль.
-        return new OperationError(IdentityErrorCodes.InvalidSession, "Сессия недействительна.");
+        return new OperationError(
+            IdentityErrorCodes.InvalidSession,
+            "Сессия недействительна.");
     }
 }

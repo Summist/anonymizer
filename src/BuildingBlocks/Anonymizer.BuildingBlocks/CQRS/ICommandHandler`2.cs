@@ -20,5 +20,7 @@ public interface ICommandHandler<in TCommand, TResult>
     /// <param name="cancellationToken">Токен для отмены операции.</param>
     /// <returns>Задача, содержащая результат выполнения команды типа <typeparamref name="TResult"/>.</returns>
     /// <exception cref="OperationCanceledException">Операция отменена через <paramref name="cancellationToken"/>.</exception>
-    Task<TResult> HandleAsync(TCommand command, CancellationToken cancellationToken);
+    Task<TResult> HandleAsync(
+        TCommand command,
+        CancellationToken cancellationToken);
 }

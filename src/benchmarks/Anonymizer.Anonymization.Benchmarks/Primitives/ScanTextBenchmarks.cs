@@ -45,36 +45,62 @@ public class ScanTextBenchmarks
         // Шесть общих пар обработчиков и конвейера получают независимые копии входов из каталога.
         foreach (ScanTextBenchmarkInputs.Scenario scenario in ScanTextBenchmarkInputs.CreateAll())
         {
-            _paired.Add(scenario.Name, PrepareScenario(scenario));
+            _paired.Add(
+                scenario.Name,
+                PrepareScenario(scenario));
         }
 
         // Дополнительные исторические плотные нагрузки на тысячу и шестнадцать тысяч находок остаются на месте.
         int[] denseCounts = [1_000, 16_384];
+
         for (int i = 0; i < denseCounts.Length; i++)
         {
             int count = denseCounts[i];
-            var segment = new ArraySegment<Finding>(PrimitiveInputs.DenseFindings, 0, count);
-            _dense.Add(count, PreparePair($"dense-{count}", segment, expectedCount: count));
+            var segment = new ArraySegment<Finding>(
+                PrimitiveInputs.DenseFindings,
+                0,
+                count);
+            _dense.Add(
+                count,
+                PreparePair(
+                    $"dense-{count}",
+                    segment,
+                    expectedCount: count));
         }
 
         // Половина повторов перемешана с уникальными находками; в выдаче остаётся половина.
-        _duplicates = PreparePair("duplicates-50", CreateDuplicates(), expectedCount: 8_192);
+        _duplicates = PreparePair(
+            "duplicates-50",
+            CreateDuplicates(),
+            expectedCount: 8_192);
 
         // Одинаковое начало с разными длинами и категориями проверяет сортировку и отсутствие ложной дедупликации.
-        _sameStart = PreparePair("same-start-categories", CreateSameStartFindings(), expectedCount: 16_384);
+        _sameStart = PreparePair(
+            "same-start-categories",
+            CreateSameStartFindings(),
+            expectedCount: 16_384);
 
         // Пересекающиеся диапазоны сохраняются и не сливаются.
-        _overlaps = PreparePair("overlaps", CreateOverlappingFindings(), expectedCount: 16_384);
+        _overlaps = PreparePair(
+            "overlaps",
+            CreateOverlappingFindings(),
+            expectedCount: 16_384);
 
         // Обратный порядок входа должен дать тот же упорядоченный результат.
-        _reverse = PreparePair("reverse", CreateReversedFindings(), expectedCount: 16_384);
+        _reverse = PreparePair(
+            "reverse",
+            CreateReversedFindings(),
+            expectedCount: 16_384);
 
         // Дополнительная трёхдетекторная нагрузка на шестнадцать тысяч находок каждого детектора остаётся на месте.
         int[] multiCounts = [16_384];
+
         for (int i = 0; i < multiCounts.Length; i++)
         {
             int count = multiCounts[i];
-            _threeDetectors.Add(count, PrepareThreeDetectors(count));
+            _threeDetectors.Add(
+                count,
+                PrepareThreeDetectors(count));
         }
     }
 
@@ -86,7 +112,9 @@ public class ScanTextBenchmarks
     public ScannedTextDto Scan_Ready_Empty()
     {
         // Готовый детектор полного текста возвращает пустой список, созданный вне измерения.
-        return Execute(_paired["full-0"].ReadyHandler, _paired["full-0"].Query);
+        return Execute(
+            _paired["full-0"].ReadyHandler,
+            _paired["full-0"].Query);
     }
 
     /// <summary>
@@ -97,7 +125,9 @@ public class ScanTextBenchmarks
     public ScannedTextDto Scan_Creating_Empty()
     {
         // Создающий детектор полного текста проходит свою ветку вызова, но не создаёт находок.
-        return Execute(_paired["full-0"].CreatingHandler, _paired["full-0"].Query);
+        return Execute(
+            _paired["full-0"].CreatingHandler,
+            _paired["full-0"].Query);
     }
 
     /// <summary>
@@ -108,7 +138,9 @@ public class ScanTextBenchmarks
     public ScannedTextDto Scan_Ready_Single()
     {
         // Единственная находка полного текста проходит все стадии проверки диапазона, нормализации и преобразования в DTO.
-        return Execute(_paired["full-1"].ReadyHandler, _paired["full-1"].Query);
+        return Execute(
+            _paired["full-1"].ReadyHandler,
+            _paired["full-1"].Query);
     }
 
     /// <summary>
@@ -119,7 +151,9 @@ public class ScanTextBenchmarks
     public ScannedTextDto Scan_Creating_Single()
     {
         // К обработчику добавляется стоимость двух доменных фабрик внутри измеряемого вызова.
-        return Execute(_paired["full-1"].CreatingHandler, _paired["full-1"].Query);
+        return Execute(
+            _paired["full-1"].CreatingHandler,
+            _paired["full-1"].Query);
     }
 
     /// <summary>
@@ -130,7 +164,9 @@ public class ScanTextBenchmarks
     public ScannedTextDto Scan_Ready_Short_Empty()
     {
         // Короткий текст и пустой готовый список показывают фиксированную стоимость бизнес-обработчика.
-        return Execute(_paired["short-0"].ReadyHandler, _paired["short-0"].Query);
+        return Execute(
+            _paired["short-0"].ReadyHandler,
+            _paired["short-0"].Query);
     }
 
     /// <summary>
@@ -141,7 +177,9 @@ public class ScanTextBenchmarks
     public ScannedTextDto Scan_Creating_Short_Empty()
     {
         // Для нуля находок создающий детектор возвращает пустую выдачу без построения массива находок.
-        return Execute(_paired["short-0"].CreatingHandler, _paired["short-0"].Query);
+        return Execute(
+            _paired["short-0"].CreatingHandler,
+            _paired["short-0"].Query);
     }
 
     /// <summary>
@@ -152,7 +190,9 @@ public class ScanTextBenchmarks
     public ScannedTextDto Scan_Ready_Short_Single()
     {
         // Единственная находка на коротком тексте проходит бизнес-обработчик без создания новых находок.
-        return Execute(_paired["short-1"].ReadyHandler, _paired["short-1"].Query);
+        return Execute(
+            _paired["short-1"].ReadyHandler,
+            _paired["short-1"].Query);
     }
 
     /// <summary>
@@ -163,7 +203,9 @@ public class ScanTextBenchmarks
     public ScannedTextDto Scan_Creating_Short_Single()
     {
         // Стоимость доменных фабрик единственной находки входит в измеряемый вызов.
-        return Execute(_paired["short-1"].CreatingHandler, _paired["short-1"].Query);
+        return Execute(
+            _paired["short-1"].CreatingHandler,
+            _paired["short-1"].Query);
     }
 
     /// <summary>
@@ -181,7 +223,10 @@ public class ScanTextBenchmarks
         PreparedScan prepared = count == PrimitiveInputs.DenseFindingCount
             ? _paired["full-100000"]
             : _dense[count];
-        return Execute(prepared.ReadyHandler, prepared.Query);
+
+        return Execute(
+            prepared.ReadyHandler,
+            prepared.Query);
     }
 
     /// <summary>
@@ -199,7 +244,10 @@ public class ScanTextBenchmarks
         PreparedScan prepared = count == PrimitiveInputs.DenseFindingCount
             ? _paired["full-100000"]
             : _dense[count];
-        return Execute(prepared.CreatingHandler, prepared.Query);
+
+        return Execute(
+            prepared.CreatingHandler,
+            prepared.Query);
     }
 
     /// <summary>
@@ -210,7 +258,9 @@ public class ScanTextBenchmarks
     public ScannedTextDto Scan_Ready_Duplicates50()
     {
         // Во входе 16 384 находки, из которых 8 192 являются повторами.
-        return Execute(_duplicates.ReadyHandler, _duplicates.Query);
+        return Execute(
+            _duplicates.ReadyHandler,
+            _duplicates.Query);
     }
 
     /// <summary>
@@ -221,7 +271,9 @@ public class ScanTextBenchmarks
     public ScannedTextDto Scan_Creating_Duplicates50()
     {
         // Создаются все 16 384 входа, после чего обработчик оставляет 8 192 уникальных.
-        return Execute(_duplicates.CreatingHandler, _duplicates.Query);
+        return Execute(
+            _duplicates.CreatingHandler,
+            _duplicates.Query);
     }
 
     /// <summary>
@@ -232,7 +284,9 @@ public class ScanTextBenchmarks
     public ScannedTextDto Scan_Ready_SameStartAndCategories()
     {
         // Дедупликация не должна удалять разные категории или длины на общем диапазоне.
-        return Execute(_sameStart.ReadyHandler, _sameStart.Query);
+        return Execute(
+            _sameStart.ReadyHandler,
+            _sameStart.Query);
     }
 
     /// <summary>
@@ -243,7 +297,9 @@ public class ScanTextBenchmarks
     public ScannedTextDto Scan_Creating_SameStartAndCategories()
     {
         // Все 16 384 различные тройки создаются заново и остаются в выдаче.
-        return Execute(_sameStart.CreatingHandler, _sameStart.Query);
+        return Execute(
+            _sameStart.CreatingHandler,
+            _sameStart.Query);
     }
 
     /// <summary>
@@ -254,7 +310,9 @@ public class ScanTextBenchmarks
     public ScannedTextDto Scan_Ready_Overlaps()
     {
         // Пересечения сохраняются как отдельные гипотезы и сортируются без слияния.
-        return Execute(_overlaps.ReadyHandler, _overlaps.Query);
+        return Execute(
+            _overlaps.ReadyHandler,
+            _overlaps.Query);
     }
 
     /// <summary>
@@ -265,7 +323,9 @@ public class ScanTextBenchmarks
     public ScannedTextDto Scan_Creating_Overlaps()
     {
         // Создание 16 384 пересекающихся входов входит в измеряемую стоимость.
-        return Execute(_overlaps.CreatingHandler, _overlaps.Query);
+        return Execute(
+            _overlaps.CreatingHandler,
+            _overlaps.Query);
     }
 
     /// <summary>
@@ -276,7 +336,9 @@ public class ScanTextBenchmarks
     public ScannedTextDto Scan_Ready_ReverseOrder()
     {
         // Обратный вход проверяет детерминированную сортировку по началу, длине и категории.
-        return Execute(_reverse.ReadyHandler, _reverse.Query);
+        return Execute(
+            _reverse.ReadyHandler,
+            _reverse.Query);
     }
 
     /// <summary>
@@ -287,7 +349,9 @@ public class ScanTextBenchmarks
     public ScannedTextDto Scan_Creating_ReverseOrder()
     {
         // Создание находок в обратном порядке не должно менять итоговый список DTO.
-        return Execute(_reverse.CreatingHandler, _reverse.Query);
+        return Execute(
+            _reverse.CreatingHandler,
+            _reverse.Query);
     }
 
     /// <summary>
@@ -304,7 +368,10 @@ public class ScanTextBenchmarks
         PreparedScan prepared = count == 1_000
             ? _paired["full-3×1000"]
             : _threeDetectors[count];
-        return Execute(prepared.ReadyHandler, prepared.Query);
+
+        return Execute(
+            prepared.ReadyHandler,
+            prepared.Query);
     }
 
     /// <summary>
@@ -321,7 +388,10 @@ public class ScanTextBenchmarks
         PreparedScan prepared = count == 1_000
             ? _paired["full-3×1000"]
             : _threeDetectors[count];
-        return Execute(prepared.CreatingHandler, prepared.Query);
+
+        return Execute(
+            prepared.CreatingHandler,
+            prepared.Query);
     }
 
     /// <summary>
@@ -343,10 +413,15 @@ public class ScanTextBenchmarks
     /// <param name="query">Подготовленный запрос.</param>
     /// <param name="token">Сигнал отмены операции.</param>
     /// <returns>DTO сканирования, созданный обработчиком.</returns>
-    internal static ScannedTextDto Execute(ScanTextQueryHandler handler, ScanTextQuery query, CancellationToken token = default)
+    internal static ScannedTextDto Execute(
+        ScanTextQueryHandler handler,
+        ScanTextQuery query,
+        CancellationToken token = default)
     {
         // Ожидание завершения обязательно: иначе измерялась бы только постановка задачи.
-        return handler.HandleAsync(query, token).GetAwaiter().GetResult();
+        return handler.HandleAsync(
+            query,
+            token).GetAwaiter().GetResult();
     }
 
     /// <summary>
@@ -362,7 +437,11 @@ public class ScanTextBenchmarks
         int expectedCount)
     {
         // Числовые координаты извлекаются из тех же находок вне измерения для режима создания.
-        ExtractCoordinates(readyFindings, out long[] starts, out long[] lengths, out EntityCategory[] categories);
+        ExtractCoordinates(
+            readyFindings,
+            out long[] starts,
+            out long[] lengths,
+            out EntityCategory[] categories);
         var readyDetector = SyntheticEntityDetector.FromReadyFindings(readyFindings);
         var creatingDetector = SyntheticEntityDetector.FromCoordinates(
             starts,
@@ -374,13 +453,33 @@ public class ScanTextBenchmarks
         var query = new ScanTextQuery(PrimitiveInputs.ScanText);
 
         // Полная выдача двух режимов сравнивается до измерения, включая порядок и каждую тройку полей.
-        ScannedTextDto readyOutput = Execute(readyHandler, query);
-        ScannedTextDto creatingOutput = Execute(creatingHandler, query);
-        EnsureOutput(caseName, readyOutput, expectedCount);
-        EnsureOutput($"{caseName}-creating", creatingOutput, expectedCount);
-        ScanTextReference.Verify(caseName, readyFindings, readyOutput, creatingOutput);
+        ScannedTextDto readyOutput = Execute(
+            readyHandler,
+            query);
+        ScannedTextDto creatingOutput = Execute(
+            creatingHandler,
+            query);
+        EnsureOutput(
+            caseName,
+            readyOutput,
+            expectedCount);
+        EnsureOutput(
+            $"{caseName}-creating",
+            creatingOutput,
+            expectedCount);
+        ScanTextReference.Verify(
+            caseName,
+            readyFindings,
+            readyOutput,
+            creatingOutput);
         FindingDto[] expected = ScanTextReference.Normalize(readyFindings);
-        return new PreparedScan(readyHandler, creatingHandler, query, expected, detectorCount: 1);
+
+        return new PreparedScan(
+            readyHandler,
+            creatingHandler,
+            query,
+            expected,
+            detectorCount: 1);
     }
 
     /// <summary>
@@ -399,8 +498,13 @@ public class ScanTextBenchmarks
         // Эталон строится независимо по всем находкам всех детекторов без участия нормализатора.
         FindingDto[] expected = ScanTextReference.Normalize(
             scenario.DetectorFindings.SelectMany(static findings => findings));
-        ScannedTextDto readyOutput = Execute(readyHandler, query);
-        ScannedTextDto creatingOutput = Execute(creatingHandler, query);
+        ScannedTextDto readyOutput = Execute(
+            readyHandler,
+            query);
+        ScannedTextDto creatingOutput = Execute(
+            creatingHandler,
+            query);
+
         if (!expected.SequenceEqual(readyOutput.Findings) || !expected.SequenceEqual(creatingOutput.Findings))
         {
             throw new InvalidOperationException($"Выдача сценария {scenario.Name} расходится с эталоном.");
@@ -425,10 +529,12 @@ public class ScanTextBenchmarks
         var combined = new List<Finding>(count * 3);
         var readyDetectors = new IEntityDetector[3];
         var creatingDetectors = new IEntityDetector[3];
+
         for (int detectorIndex = 0; detectorIndex < 3; detectorIndex++)
         {
             var findings = new Finding[count];
             long firstStart = 16L + detectorIndex * count * 10L;
+
             for (int i = 0; i < count; i++)
             {
                 // Категории циклически различаются, а начала образуют непрерывную непересекающуюся серию.
@@ -438,29 +544,60 @@ public class ScanTextBenchmarks
                     1 => EntityCategory.Email,
                     _ => EntityCategory.Inn
                 };
-                findings[i] = PrimitiveInputs.CreateFinding(firstStart + i * 10L, 4L, category);
+                findings[i] = PrimitiveInputs.CreateFinding(
+                    firstStart + i * 10L,
+                    4L,
+                    category);
             }
 
             // Для режима создания извлекаются заранее вычисленные координаты этого же списка.
             combined.AddRange(findings);
-            ExtractCoordinates(findings, out long[] starts, out long[] lengths, out EntityCategory[] categories);
+            ExtractCoordinates(
+                findings,
+                out long[] starts,
+                out long[] lengths,
+                out EntityCategory[] categories);
             readyDetectors[detectorIndex] = SyntheticEntityDetector.FromReadyFindings(findings);
-            creatingDetectors[detectorIndex] = SyntheticEntityDetector.FromCoordinates(starts, lengths, categories, count);
+            creatingDetectors[detectorIndex] = SyntheticEntityDetector.FromCoordinates(
+                starts,
+                lengths,
+                categories,
+                count);
         }
 
         // Обработчик получает три детектора в фиксированном порядке.
         var readyHandler = new ScanTextQueryHandler(readyDetectors);
         var creatingHandler = new ScanTextQueryHandler(creatingDetectors);
         var query = new ScanTextQuery(PrimitiveInputs.ScanText);
-        ScannedTextDto readyOutput = Execute(readyHandler, query);
-        ScannedTextDto creatingOutput = Execute(creatingHandler, query);
+        ScannedTextDto readyOutput = Execute(
+            readyHandler,
+            query);
+        ScannedTextDto creatingOutput = Execute(
+            creatingHandler,
+            query);
         string caseName = $"three-detectors-{count}";
         int expectedCount = count * 3;
-        EnsureOutput(caseName, readyOutput, expectedCount);
-        EnsureOutput($"{caseName}-creating", creatingOutput, expectedCount);
-        ScanTextReference.Verify(caseName, combined, readyOutput, creatingOutput);
+        EnsureOutput(
+            caseName,
+            readyOutput,
+            expectedCount);
+        EnsureOutput(
+            $"{caseName}-creating",
+            creatingOutput,
+            expectedCount);
+        ScanTextReference.Verify(
+            caseName,
+            combined,
+            readyOutput,
+            creatingOutput);
         FindingDto[] expected = ScanTextReference.Normalize(combined);
-        return new PreparedScan(readyHandler, creatingHandler, query, expected, detectorCount: 3);
+
+        return new PreparedScan(
+            readyHandler,
+            creatingHandler,
+            query,
+            expected,
+            detectorCount: 3);
     }
 
     /// <summary>
@@ -480,6 +617,7 @@ public class ScanTextBenchmarks
         starts = new long[findings.Count];
         lengths = new long[findings.Count];
         categories = new EntityCategory[findings.Count];
+
         for (int i = 0; i < findings.Count; i++)
         {
             Finding finding = findings[i];
@@ -496,7 +634,10 @@ public class ScanTextBenchmarks
     /// <param name="output">Полученный DTO сканирования.</param>
     /// <param name="expectedCount">Ожидаемое число уникальных находок.</param>
     /// <exception cref="InvalidOperationException">Число находок не совпало с ожидаемым.</exception>
-    private static void EnsureOutput(string caseName, ScannedTextDto output, int expectedCount)
+    private static void EnsureOutput(
+        string caseName,
+        ScannedTextDto output,
+        int expectedCount)
     {
         // Ошибка подготовки не должна содержать текст или значения координат.
         if (output.Findings.Count != expectedCount)
@@ -515,6 +656,7 @@ public class ScanTextBenchmarks
         // Каждая уникальная находка повторяется сразу дважды, чтобы повторы были перемешаны с уникальными входами.
         const int uniqueCount = 8_192;
         var findings = new Finding[uniqueCount * 2];
+
         for (int i = 0; i < uniqueCount; i++)
         {
             Finding unique = PrimitiveInputs.DenseFindings[i];
@@ -534,6 +676,7 @@ public class ScanTextBenchmarks
         // Четыре находки на общее начало проверяют сортировку по длине и категории, а также сохранение разных категорий.
         const int count = 16_384;
         var findings = new Finding[count];
+
         for (int i = 0; i < count; i++)
         {
             int group = i / 4;
@@ -547,7 +690,10 @@ public class ScanTextBenchmarks
                 2 => EntityCategory.Inn,
                 _ => EntityCategory.Phone
             };
-            findings[i] = PrimitiveInputs.CreateFinding(start, length, category);
+            findings[i] = PrimitiveInputs.CreateFinding(
+                start,
+                length,
+                category);
         }
 
         return findings;
@@ -562,6 +708,7 @@ public class ScanTextBenchmarks
         // Шаг шесть при длине двенадцать даёт систематические пересечения соседних гипотез.
         const int count = 16_384;
         var findings = new Finding[count];
+
         for (int i = 0; i < count; i++)
         {
             EntityCategory category = (i % 3) switch
@@ -570,7 +717,10 @@ public class ScanTextBenchmarks
                 1 => EntityCategory.Email,
                 _ => EntityCategory.Inn
             };
-            findings[i] = PrimitiveInputs.CreateFinding(16L + i * 6L, 12L, category);
+            findings[i] = PrimitiveInputs.CreateFinding(
+                16L + i * 6L,
+                12L,
+                category);
         }
 
         return findings;
@@ -585,6 +735,7 @@ public class ScanTextBenchmarks
         // Сначала строится обычная серия, затем элементы переставляются в обратном порядке.
         const int count = 16_384;
         var findings = new Finding[count];
+
         for (int i = 0; i < count; i++)
         {
             int sourceIndex = count - 1 - i;

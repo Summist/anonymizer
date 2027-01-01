@@ -22,7 +22,11 @@ public sealed class AuthorizationDecoratorTests
 
         // Отсутствие следующего этапа — ошибка контракта вызова.
         ArgumentNullException exception = Assert.Throws<ArgumentNullException>(
-            () => new AuthorizationDecorator<SampleCommand, SampleResult>(null!, null, policy));
+            () => new AuthorizationDecorator<SampleCommand, SampleResult>(
+                null!,
+                null,
+                policy));
+
         Assert.Equal("next", exception.ParamName);
     }
 
@@ -38,7 +42,11 @@ public sealed class AuthorizationDecoratorTests
 
         // Отсутствие политики — ошибка контракта вызова, а не анонимный доступ по умолчанию.
         ArgumentNullException exception = Assert.Throws<ArgumentNullException>(
-            () => new AuthorizationDecorator<SampleCommand, SampleResult>(next, null, null!));
+            () => new AuthorizationDecorator<SampleCommand, SampleResult>(
+                next,
+                null,
+                null!));
+
         Assert.Equal("policy", exception.ParamName);
         Assert.Equal(0, next.CallCount);
     }
@@ -56,7 +64,11 @@ public sealed class AuthorizationDecoratorTests
 
         // Ошибка обнаруживается в конструкторе до любого выполнения операции.
         InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
-            () => new AuthorizationDecorator<AuthenticatedCommand, SampleResult>(next, null, policy));
+            () => new AuthorizationDecorator<AuthenticatedCommand, SampleResult>(
+                next,
+                null,
+                policy));
+
         Assert.Contains(nameof(AuthenticatedCommand), exception.Message, StringComparison.Ordinal);
         Assert.Contains(nameof(IPermissionChecker), exception.Message, StringComparison.Ordinal);
         Assert.Equal(0, next.CallCount);
@@ -75,7 +87,11 @@ public sealed class AuthorizationDecoratorTests
 
         // Сообщение называет тип операции и недостающую зависимость IPermissionChecker.
         InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
-            () => new AuthorizationDecorator<ReadDocumentsCommand, SampleResult>(next, null, policy));
+            () => new AuthorizationDecorator<ReadDocumentsCommand, SampleResult>(
+                next,
+                null,
+                policy));
+
         Assert.Contains(nameof(ReadDocumentsCommand), exception.Message, StringComparison.Ordinal);
         Assert.Contains(nameof(IPermissionChecker), exception.Message, StringComparison.Ordinal);
         Assert.Equal(0, next.CallCount);
@@ -94,12 +110,18 @@ public sealed class AuthorizationDecoratorTests
         using var cancellation = new CancellationTokenSource();
         var next = new RecordingPipeline<SampleCommand, Result<SampleResult, PipelineError>>(
             (_, _) => Task.FromResult<Result<SampleResult, PipelineError>>(businessResult));
-        var decorator = new AuthorizationDecorator<SampleCommand, SampleResult>(next, null, policy);
+        var decorator = new AuthorizationDecorator<SampleCommand, SampleResult>(
+            next,
+            null,
+            policy);
 
         // Декоратор пропускает запрос к следующему этапу и возвращает его результат без изменений.
-        Result<SampleResult, PipelineError> result = await decorator.ExecuteAsync(request, cancellation.Token);
+        Result<SampleResult, PipelineError> result = await decorator.ExecuteAsync(
+            request,
+            cancellation.Token);
         SampleResult business = Assert.IsType<SampleResult>(result.Value);
         SampleResult.Accepted accepted = Assert.IsType<SampleResult.Accepted>(business.Value);
+
         Assert.Equal(businessResult, accepted);
         Assert.Equal("анонимно", accepted.Value);
         Assert.Equal(1, next.CallCount);
@@ -118,13 +140,19 @@ public sealed class AuthorizationDecoratorTests
         var checker = new FakePermissionChecker(false);
         var next = new RecordingPipeline<SampleCommand, Result<SampleResult, PipelineError>>(
             (_, _) => Task.FromResult(AcceptedOuter("анонимно")));
-        var decorator = new AuthorizationDecorator<SampleCommand, SampleResult>(next, checker, policy);
+        var decorator = new AuthorizationDecorator<SampleCommand, SampleResult>(
+            next,
+            checker,
+            policy);
 
         // Checker не вызывается, а следующий этап выполняется.
         Result<SampleResult, PipelineError> result =
-            await decorator.ExecuteAsync(new SampleCommand("значение"), CancellationToken.None);
+            await decorator.ExecuteAsync(
+                new SampleCommand("значение"),
+                CancellationToken.None);
         SampleResult business = Assert.IsType<SampleResult>(result.Value);
         SampleResult.Accepted accepted = Assert.IsType<SampleResult.Accepted>(business.Value);
+
         Assert.Equal("анонимно", accepted.Value);
         Assert.Empty(checker.Calls);
         Assert.Equal(1, next.CallCount);
@@ -141,15 +169,23 @@ public sealed class AuthorizationDecoratorTests
         var checker = new FakePermissionChecker(false);
         var next = new RecordingPipeline<AuthenticatedCommand, Result<SampleResult, PipelineError>>(
             (_, _) => throw new Xunit.Sdk.XunitException("Следующий этап не должен вызываться."));
-        var decorator = new AuthorizationDecorator<AuthenticatedCommand, SampleResult>(next, checker, policy);
+        var decorator = new AuthorizationDecorator<AuthenticatedCommand, SampleResult>(
+            next,
+            checker,
+            policy);
 
         // Отказ представлен вариантом Unauthenticated внутри PipelineError, следующий этап не вызван.
         Result<SampleResult, PipelineError> result =
-            await decorator.ExecuteAsync(new AuthenticatedCommand("значение"), CancellationToken.None);
+            await decorator.ExecuteAsync(
+                new AuthenticatedCommand("значение"),
+                CancellationToken.None);
         PipelineError error = Assert.IsType<PipelineError>(result.Value);
         Unauthenticated unauthenticated = Assert.IsType<Unauthenticated>(error.Value);
+
         Assert.NotNull(unauthenticated);
-        Assert.Equal(["IsAuthenticated"], checker.Calls);
+        Assert.Equal(
+            ["IsAuthenticated"],
+            checker.Calls);
         Assert.Equal(0, next.CallCount);
     }
 
@@ -164,15 +200,23 @@ public sealed class AuthorizationDecoratorTests
         var checker = new FakePermissionChecker(true);
         var next = new RecordingPipeline<AuthenticatedCommand, Result<SampleResult, PipelineError>>(
             (_, _) => Task.FromResult(AcceptedOuter("доступно")));
-        var decorator = new AuthorizationDecorator<AuthenticatedCommand, SampleResult>(next, checker, policy);
+        var decorator = new AuthorizationDecorator<AuthenticatedCommand, SampleResult>(
+            next,
+            checker,
+            policy);
 
         // После успешной проверки личности следующий этап вызывается ровно один раз.
         Result<SampleResult, PipelineError> result =
-            await decorator.ExecuteAsync(new AuthenticatedCommand("значение"), CancellationToken.None);
+            await decorator.ExecuteAsync(
+                new AuthenticatedCommand("значение"),
+                CancellationToken.None);
         SampleResult business = Assert.IsType<SampleResult>(result.Value);
         SampleResult.Accepted accepted = Assert.IsType<SampleResult.Accepted>(business.Value);
+
         Assert.Equal("доступно", accepted.Value);
-        Assert.Equal(["IsAuthenticated"], checker.Calls);
+        Assert.Equal(
+            ["IsAuthenticated"],
+            checker.Calls);
         Assert.Equal(1, next.CallCount);
     }
 
@@ -184,18 +228,28 @@ public sealed class AuthorizationDecoratorTests
     {
         // Даже назначенное разрешение не помогает неаутентифицированному пользователю: сначала проверяется личность.
         AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ReadDocumentsCommand>();
-        var checker = new FakePermissionChecker(false, "Documents.Read");
+        var checker = new FakePermissionChecker(
+            false,
+            "Documents.Read");
         var next = new RecordingPipeline<ReadDocumentsCommand, Result<SampleResult, PipelineError>>(
             (_, _) => throw new Xunit.Sdk.XunitException("Следующий этап не должен вызываться."));
-        var decorator = new AuthorizationDecorator<ReadDocumentsCommand, SampleResult>(next, checker, policy);
+        var decorator = new AuthorizationDecorator<ReadDocumentsCommand, SampleResult>(
+            next,
+            checker,
+            policy);
 
         // HasPermission не вызывается, следующий этап не выполняется.
         Result<SampleResult, PipelineError> result =
-            await decorator.ExecuteAsync(new ReadDocumentsCommand("значение"), CancellationToken.None);
+            await decorator.ExecuteAsync(
+                new ReadDocumentsCommand("значение"),
+                CancellationToken.None);
         PipelineError error = Assert.IsType<PipelineError>(result.Value);
         Unauthenticated unauthenticated = Assert.IsType<Unauthenticated>(error.Value);
+
         Assert.NotNull(unauthenticated);
-        Assert.Equal(["IsAuthenticated"], checker.Calls);
+        Assert.Equal(
+            ["IsAuthenticated"],
+            checker.Calls);
         Assert.Equal(0, next.CallCount);
     }
 
@@ -210,15 +264,23 @@ public sealed class AuthorizationDecoratorTests
         var checker = new FakePermissionChecker(true);
         var next = new RecordingPipeline<ReadDocumentsCommand, Result<SampleResult, PipelineError>>(
             (_, _) => throw new Xunit.Sdk.XunitException("Следующий этап не должен вызываться."));
-        var decorator = new AuthorizationDecorator<ReadDocumentsCommand, SampleResult>(next, checker, policy);
+        var decorator = new AuthorizationDecorator<ReadDocumentsCommand, SampleResult>(
+            next,
+            checker,
+            policy);
 
         // Проверяется точное имя разрешения; отказ представлен вариантом Forbidden.
         Result<SampleResult, PipelineError> result =
-            await decorator.ExecuteAsync(new ReadDocumentsCommand("значение"), CancellationToken.None);
+            await decorator.ExecuteAsync(
+                new ReadDocumentsCommand("значение"),
+                CancellationToken.None);
         PipelineError error = Assert.IsType<PipelineError>(result.Value);
         Forbidden forbidden = Assert.IsType<Forbidden>(error.Value);
+
         Assert.NotNull(forbidden);
-        Assert.Equal(["IsAuthenticated", "HasPermission:Documents.Read"], checker.Calls);
+        Assert.Equal(
+            ["IsAuthenticated", "HasPermission:Documents.Read"],
+            checker.Calls);
         Assert.Equal(0, next.CallCount);
     }
 
@@ -230,21 +292,31 @@ public sealed class AuthorizationDecoratorTests
     {
         // Назначаем ровно требуемое разрешение и передаём отдельный токен отмены.
         AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ReadDocumentsCommand>();
-        var checker = new FakePermissionChecker(true, "Documents.Read");
+        var checker = new FakePermissionChecker(
+            true,
+            "Documents.Read");
         SampleResult businessResult = new SampleResult.Accepted("прочитано");
         var request = new ReadDocumentsCommand("значение");
         using var cancellation = new CancellationTokenSource();
         var next = new RecordingPipeline<ReadDocumentsCommand, Result<SampleResult, PipelineError>>(
             (_, _) => Task.FromResult<Result<SampleResult, PipelineError>>(businessResult));
-        var decorator = new AuthorizationDecorator<ReadDocumentsCommand, SampleResult>(next, checker, policy);
+        var decorator = new AuthorizationDecorator<ReadDocumentsCommand, SampleResult>(
+            next,
+            checker,
+            policy);
 
         // После успешной проверки разрешения следующий этап получает тот же запрос и токен.
-        Result<SampleResult, PipelineError> result = await decorator.ExecuteAsync(request, cancellation.Token);
+        Result<SampleResult, PipelineError> result = await decorator.ExecuteAsync(
+            request,
+            cancellation.Token);
         SampleResult business = Assert.IsType<SampleResult>(result.Value);
         SampleResult.Accepted accepted = Assert.IsType<SampleResult.Accepted>(business.Value);
+
         Assert.Equal(businessResult, accepted);
         Assert.Equal("прочитано", accepted.Value);
-        Assert.Equal(["IsAuthenticated", "HasPermission:Documents.Read"], checker.Calls);
+        Assert.Equal(
+            ["IsAuthenticated", "HasPermission:Documents.Read"],
+            checker.Calls);
         Assert.Equal(1, next.CallCount);
         Assert.Same(request, next.LastRequest);
         Assert.Equal(cancellation.Token, next.LastToken);
@@ -258,16 +330,24 @@ public sealed class AuthorizationDecoratorTests
     {
         // Назначено только первое разрешение: второе обязательно и должно привести к отказу.
         AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ExportDocumentsCommand>();
-        var checker = new FakePermissionChecker(true, "Documents.Read");
+        var checker = new FakePermissionChecker(
+            true,
+            "Documents.Read");
         var next = new RecordingPipeline<ExportDocumentsCommand, Result<SampleResult, PipelineError>>(
             (_, _) => throw new Xunit.Sdk.XunitException("Следующий этап не должен вызываться."));
-        var decorator = new AuthorizationDecorator<ExportDocumentsCommand, SampleResult>(next, checker, policy);
+        var decorator = new AuthorizationDecorator<ExportDocumentsCommand, SampleResult>(
+            next,
+            checker,
+            policy);
 
         // Оба разрешения проверены в порядке объявления, отказ — Forbidden, следующий этап не вызван.
         Result<SampleResult, PipelineError> result =
-            await decorator.ExecuteAsync(new ExportDocumentsCommand("значение"), CancellationToken.None);
+            await decorator.ExecuteAsync(
+                new ExportDocumentsCommand("значение"),
+                CancellationToken.None);
         PipelineError error = Assert.IsType<PipelineError>(result.Value);
         Forbidden forbidden = Assert.IsType<Forbidden>(error.Value);
+
         Assert.NotNull(forbidden);
         Assert.Equal(
             ["IsAuthenticated", "HasPermission:Documents.Read", "HasPermission:Documents.Export"],
@@ -283,18 +363,28 @@ public sealed class AuthorizationDecoratorTests
     {
         // Назначено только второе разрешение: первое отсутствует, поэтому проверка прекращается на нём.
         AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ExportDocumentsCommand>();
-        var checker = new FakePermissionChecker(true, "Documents.Export");
+        var checker = new FakePermissionChecker(
+            true,
+            "Documents.Export");
         var next = new RecordingPipeline<ExportDocumentsCommand, Result<SampleResult, PipelineError>>(
             (_, _) => throw new Xunit.Sdk.XunitException("Следующий этап не должен вызываться."));
-        var decorator = new AuthorizationDecorator<ExportDocumentsCommand, SampleResult>(next, checker, policy);
+        var decorator = new AuthorizationDecorator<ExportDocumentsCommand, SampleResult>(
+            next,
+            checker,
+            policy);
 
         // Первое отсутствующее разрешение даёт Forbidden; HasPermission вызывается только для него.
         Result<SampleResult, PipelineError> result =
-            await decorator.ExecuteAsync(new ExportDocumentsCommand("значение"), CancellationToken.None);
+            await decorator.ExecuteAsync(
+                new ExportDocumentsCommand("значение"),
+                CancellationToken.None);
         PipelineError error = Assert.IsType<PipelineError>(result.Value);
         Forbidden forbidden = Assert.IsType<Forbidden>(error.Value);
+
         Assert.NotNull(forbidden);
-        Assert.Equal(["IsAuthenticated", "HasPermission:Documents.Read"], checker.Calls);
+        Assert.Equal(
+            ["IsAuthenticated", "HasPermission:Documents.Read"],
+            checker.Calls);
         Assert.Equal(0, next.CallCount);
     }
 
@@ -306,16 +396,25 @@ public sealed class AuthorizationDecoratorTests
     {
         // Назначаем оба разрешения, чтобы политика с логическим И прошла полностью.
         AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ExportDocumentsCommand>();
-        var checker = new FakePermissionChecker(true, "Documents.Read", "Documents.Export");
+        var checker = new FakePermissionChecker(
+            true,
+            "Documents.Read",
+            "Documents.Export");
         var request = new ExportDocumentsCommand("значение");
         var next = new RecordingPipeline<ExportDocumentsCommand, Result<SampleResult, PipelineError>>(
             (_, _) => Task.FromResult(AcceptedOuter("экспортировано")));
-        var decorator = new AuthorizationDecorator<ExportDocumentsCommand, SampleResult>(next, checker, policy);
+        var decorator = new AuthorizationDecorator<ExportDocumentsCommand, SampleResult>(
+            next,
+            checker,
+            policy);
 
         // Проверяются личность и оба разрешения по порядку, затем выполняется следующий этап.
-        Result<SampleResult, PipelineError> result = await decorator.ExecuteAsync(request, CancellationToken.None);
+        Result<SampleResult, PipelineError> result = await decorator.ExecuteAsync(
+            request,
+            CancellationToken.None);
         SampleResult business = Assert.IsType<SampleResult>(result.Value);
         SampleResult.Accepted accepted = Assert.IsType<SampleResult.Accepted>(business.Value);
+
         Assert.Equal("экспортировано", accepted.Value);
         Assert.Equal(
             ["IsAuthenticated", "HasPermission:Documents.Read", "HasPermission:Documents.Export"],
@@ -332,16 +431,26 @@ public sealed class AuthorizationDecoratorTests
     {
         // Политика разрешения для запроса строится по атрибуту [RequirePermission] конкретного типа ProtectedQuery.
         AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ProtectedQuery>();
-        var checker = new FakePermissionChecker(true, "Documents.Read");
+        var checker = new FakePermissionChecker(
+            true,
+            "Documents.Read");
         var next = new RecordingPipeline<ProtectedQuery, Result<string, PipelineError>>(
             (_, _) => Task.FromResult<Result<string, PipelineError>>("защищённый ответ"));
-        var decorator = new AuthorizationDecorator<ProtectedQuery, string>(next, checker, policy);
+        var decorator = new AuthorizationDecorator<ProtectedQuery, string>(
+            next,
+            checker,
+            policy);
 
         // Успешная авторизация возвращает строковый бизнес-результат следующего этапа без обёртки.
         Result<string, PipelineError> result =
-            await decorator.ExecuteAsync(new ProtectedQuery("значение"), CancellationToken.None);
+            await decorator.ExecuteAsync(
+                new ProtectedQuery("значение"),
+                CancellationToken.None);
+
         Assert.Equal("защищённый ответ", Assert.IsType<string>(result.Value));
-        Assert.Equal(["IsAuthenticated", "HasPermission:Documents.Read"], checker.Calls);
+        Assert.Equal(
+            ["IsAuthenticated", "HasPermission:Documents.Read"],
+            checker.Calls);
         Assert.Equal(1, next.CallCount);
     }
 
@@ -353,19 +462,29 @@ public sealed class AuthorizationDecoratorTests
     {
         // Следующий этап возвращает внешний отказ валидации; авторизация уже пройдена.
         AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ReadDocumentsCommand>();
-        var checker = new FakePermissionChecker(true, "Documents.Read");
-        var validationFailed = new ValidationFailed([new FieldError("value", "Укажите значение.")]);
+        var checker = new FakePermissionChecker(
+            true,
+            "Documents.Read");
+        var validationFailed = new ValidationFailed([new FieldError(
+            "value",
+            "Укажите значение.")]);
         PipelineError expectedError = validationFailed;
         Result<SampleResult, PipelineError> expected = expectedError;
         var next = new RecordingPipeline<ReadDocumentsCommand, Result<SampleResult, PipelineError>>(
             (_, _) => Task.FromResult(expected));
-        var decorator = new AuthorizationDecorator<ReadDocumentsCommand, SampleResult>(next, checker, policy);
+        var decorator = new AuthorizationDecorator<ReadDocumentsCommand, SampleResult>(
+            next,
+            checker,
+            policy);
 
         // Декоратор не подменяет ValidationFailed и возвращает объект ошибки без изменений.
         Result<SampleResult, PipelineError> result =
-            await decorator.ExecuteAsync(new ReadDocumentsCommand("значение"), CancellationToken.None);
+            await decorator.ExecuteAsync(
+                new ReadDocumentsCommand("значение"),
+                CancellationToken.None);
         PipelineError error = Assert.IsType<PipelineError>(result.Value);
         ValidationFailed stored = Assert.IsType<ValidationFailed>(error.Value);
+
         Assert.Same(validationFailed, stored);
         Assert.Equal(1, next.CallCount);
     }
@@ -378,15 +497,23 @@ public sealed class AuthorizationDecoratorTests
     {
         // Checker пропускает запрос, а следующий этап выбрасывает техническое исключение.
         AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ReadDocumentsCommand>();
-        var checker = new FakePermissionChecker(true, "Documents.Read");
+        var checker = new FakePermissionChecker(
+            true,
+            "Documents.Read");
         var exception = new InvalidOperationException("Сбой следующего этапа.");
         var next = new RecordingPipeline<ReadDocumentsCommand, Result<SampleResult, PipelineError>>(
             (_, _) => Task.FromException<Result<SampleResult, PipelineError>>(exception));
-        var decorator = new AuthorizationDecorator<ReadDocumentsCommand, SampleResult>(next, checker, policy);
+        var decorator = new AuthorizationDecorator<ReadDocumentsCommand, SampleResult>(
+            next,
+            checker,
+            policy);
 
         // Исключение не превращается в PipelineError и выходит тем же объектом.
         InvalidOperationException thrown = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => decorator.ExecuteAsync(new ReadDocumentsCommand("значение"), CancellationToken.None));
+            () => decorator.ExecuteAsync(
+                new ReadDocumentsCommand("значение"),
+                CancellationToken.None));
+
         Assert.Same(exception, thrown);
         Assert.Equal(1, next.CallCount);
     }
@@ -400,16 +527,26 @@ public sealed class AuthorizationDecoratorTests
         // Имитируем технический сбой проверки личности.
         AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ReadDocumentsCommand>();
         var exception = new InvalidOperationException("Сбой проверки личности.");
-        var checker = new FakePermissionChecker(true, "Documents.Read") { IsAuthenticatedException = exception };
+        var checker = new FakePermissionChecker(
+            true,
+            "Documents.Read") { IsAuthenticatedException = exception };
         var next = new RecordingPipeline<ReadDocumentsCommand, Result<SampleResult, PipelineError>>(
             (_, _) => throw new Xunit.Sdk.XunitException("Следующий этап не должен вызываться."));
-        var decorator = new AuthorizationDecorator<ReadDocumentsCommand, SampleResult>(next, checker, policy);
+        var decorator = new AuthorizationDecorator<ReadDocumentsCommand, SampleResult>(
+            next,
+            checker,
+            policy);
 
         // Сбой checker-а не маскируется вариантом Unauthenticated.
         InvalidOperationException thrown = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => decorator.ExecuteAsync(new ReadDocumentsCommand("значение"), CancellationToken.None));
+            () => decorator.ExecuteAsync(
+                new ReadDocumentsCommand("значение"),
+                CancellationToken.None));
+
         Assert.Same(exception, thrown);
-        Assert.Equal(["IsAuthenticated"], checker.Calls);
+        Assert.Equal(
+            ["IsAuthenticated"],
+            checker.Calls);
         Assert.Equal(0, next.CallCount);
     }
 
@@ -422,16 +559,26 @@ public sealed class AuthorizationDecoratorTests
         // Имитируем технический сбой проверки разрешения.
         AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ReadDocumentsCommand>();
         var exception = new InvalidOperationException("Сбой проверки разрешения.");
-        var checker = new FakePermissionChecker(true, "Documents.Read") { HasPermissionException = exception };
+        var checker = new FakePermissionChecker(
+            true,
+            "Documents.Read") { HasPermissionException = exception };
         var next = new RecordingPipeline<ReadDocumentsCommand, Result<SampleResult, PipelineError>>(
             (_, _) => throw new Xunit.Sdk.XunitException("Следующий этап не должен вызываться."));
-        var decorator = new AuthorizationDecorator<ReadDocumentsCommand, SampleResult>(next, checker, policy);
+        var decorator = new AuthorizationDecorator<ReadDocumentsCommand, SampleResult>(
+            next,
+            checker,
+            policy);
 
         // Сбой checker-а не маскируется вариантом Forbidden.
         InvalidOperationException thrown = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => decorator.ExecuteAsync(new ReadDocumentsCommand("значение"), CancellationToken.None));
+            () => decorator.ExecuteAsync(
+                new ReadDocumentsCommand("значение"),
+                CancellationToken.None));
+
         Assert.Same(exception, thrown);
-        Assert.Equal(["IsAuthenticated", "HasPermission:Documents.Read"], checker.Calls);
+        Assert.Equal(
+            ["IsAuthenticated", "HasPermission:Documents.Read"],
+            checker.Calls);
         Assert.Equal(0, next.CallCount);
     }
 
@@ -443,16 +590,24 @@ public sealed class AuthorizationDecoratorTests
     {
         // Создаём уже отменённый токен и исправные зависимости, чтобы проверить порядок раннего выхода.
         AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ReadDocumentsCommand>();
-        var checker = new FakePermissionChecker(true, "Documents.Read");
+        var checker = new FakePermissionChecker(
+            true,
+            "Documents.Read");
         var next = new RecordingPipeline<ReadDocumentsCommand, Result<SampleResult, PipelineError>>(
             (_, _) => throw new Xunit.Sdk.XunitException("Следующий этап не должен вызываться."));
-        var decorator = new AuthorizationDecorator<ReadDocumentsCommand, SampleResult>(next, checker, policy);
+        var decorator = new AuthorizationDecorator<ReadDocumentsCommand, SampleResult>(
+            next,
+            checker,
+            policy);
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
 
         // Отмена имеет приоритет и не даёт обратиться к checker-у или следующему этапу.
         OperationCanceledException exception = await Assert.ThrowsAsync<OperationCanceledException>(
-            () => decorator.ExecuteAsync(new ReadDocumentsCommand("значение"), cancellation.Token));
+            () => decorator.ExecuteAsync(
+                new ReadDocumentsCommand("значение"),
+                cancellation.Token));
+
         Assert.Equal(cancellation.Token, exception.CancellationToken);
         Assert.Empty(checker.Calls);
         Assert.Equal(0, next.CallCount);
@@ -468,13 +623,19 @@ public sealed class AuthorizationDecoratorTests
         AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<SampleCommand>();
         var next = new RecordingPipeline<SampleCommand, Result<SampleResult, PipelineError>>(
             (_, _) => throw new Xunit.Sdk.XunitException("Следующий этап не должен вызываться."));
-        var decorator = new AuthorizationDecorator<SampleCommand, SampleResult>(next, null, policy);
+        var decorator = new AuthorizationDecorator<SampleCommand, SampleResult>(
+            next,
+            null,
+            policy);
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
 
         // Наблюдается штатное OperationCanceledException с исходным токеном.
         OperationCanceledException exception = await Assert.ThrowsAsync<OperationCanceledException>(
-            () => decorator.ExecuteAsync(new SampleCommand("значение"), cancellation.Token));
+            () => decorator.ExecuteAsync(
+                new SampleCommand("значение"),
+                cancellation.Token));
+
         Assert.Equal(cancellation.Token, exception.CancellationToken);
         Assert.Equal(0, next.CallCount);
     }
@@ -491,19 +652,29 @@ public sealed class AuthorizationDecoratorTests
         // Checker отменяет токен во время чтения IsAuthenticated, возвращая как false, так и true.
         AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ReadDocumentsCommand>();
         using var cancellation = new CancellationTokenSource();
-        var checker = new FakePermissionChecker(isAuthenticated, "Documents.Read")
+        var checker = new FakePermissionChecker(
+            isAuthenticated,
+            "Documents.Read")
         {
             OnIsAuthenticated = () => cancellation.Cancel()
         };
         var next = new RecordingPipeline<ReadDocumentsCommand, Result<SampleResult, PipelineError>>(
             (_, _) => throw new Xunit.Sdk.XunitException("Следующий этап не должен вызываться."));
-        var decorator = new AuthorizationDecorator<ReadDocumentsCommand, SampleResult>(next, checker, policy);
+        var decorator = new AuthorizationDecorator<ReadDocumentsCommand, SampleResult>(
+            next,
+            checker,
+            policy);
 
         // Отмена имеет приоритет над решением checker-а; разрешения уже не проверяются.
         OperationCanceledException exception = await Assert.ThrowsAsync<OperationCanceledException>(
-            () => decorator.ExecuteAsync(new ReadDocumentsCommand("значение"), cancellation.Token));
+            () => decorator.ExecuteAsync(
+                new ReadDocumentsCommand("значение"),
+                cancellation.Token));
+
         Assert.Equal(cancellation.Token, exception.CancellationToken);
-        Assert.Equal(["IsAuthenticated"], checker.Calls);
+        Assert.Equal(
+            ["IsAuthenticated"],
+            checker.Calls);
         Assert.Equal(0, next.CallCount);
     }
 
@@ -522,13 +693,21 @@ public sealed class AuthorizationDecoratorTests
         };
         var next = new RecordingPipeline<ReadDocumentsCommand, Result<SampleResult, PipelineError>>(
             (_, _) => throw new Xunit.Sdk.XunitException("Следующий этап не должен вызываться."));
-        var decorator = new AuthorizationDecorator<ReadDocumentsCommand, SampleResult>(next, checker, policy);
+        var decorator = new AuthorizationDecorator<ReadDocumentsCommand, SampleResult>(
+            next,
+            checker,
+            policy);
 
         // Наблюдается отмена, а не Forbidden; следующий этап не вызван.
         OperationCanceledException exception = await Assert.ThrowsAsync<OperationCanceledException>(
-            () => decorator.ExecuteAsync(new ReadDocumentsCommand("значение"), cancellation.Token));
+            () => decorator.ExecuteAsync(
+                new ReadDocumentsCommand("значение"),
+                cancellation.Token));
+
         Assert.Equal(cancellation.Token, exception.CancellationToken);
-        Assert.Equal(["IsAuthenticated", "HasPermission:Documents.Read"], checker.Calls);
+        Assert.Equal(
+            ["IsAuthenticated", "HasPermission:Documents.Read"],
+            checker.Calls);
         Assert.Equal(0, next.CallCount);
     }
 
@@ -541,7 +720,10 @@ public sealed class AuthorizationDecoratorTests
         // Checker отменяет токен на первом разрешении и возвращает true, что без проверки отмены привело бы к успеху.
         AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ExportDocumentsCommand>();
         using var cancellation = new CancellationTokenSource();
-        var checker = new FakePermissionChecker(true, "Documents.Read", "Documents.Export")
+        var checker = new FakePermissionChecker(
+            true,
+            "Documents.Read",
+            "Documents.Export")
         {
             OnHasPermission = permission =>
             {
@@ -553,13 +735,21 @@ public sealed class AuthorizationDecoratorTests
         };
         var next = new RecordingPipeline<ExportDocumentsCommand, Result<SampleResult, PipelineError>>(
             (_, _) => throw new Xunit.Sdk.XunitException("Следующий этап не должен вызываться."));
-        var decorator = new AuthorizationDecorator<ExportDocumentsCommand, SampleResult>(next, checker, policy);
+        var decorator = new AuthorizationDecorator<ExportDocumentsCommand, SampleResult>(
+            next,
+            checker,
+            policy);
 
         // После отмены второе разрешение не проверяется, следующий этап не вызывается.
         OperationCanceledException exception = await Assert.ThrowsAsync<OperationCanceledException>(
-            () => decorator.ExecuteAsync(new ExportDocumentsCommand("значение"), cancellation.Token));
+            () => decorator.ExecuteAsync(
+                new ExportDocumentsCommand("значение"),
+                cancellation.Token));
+
         Assert.Equal(cancellation.Token, exception.CancellationToken);
-        Assert.Equal(["IsAuthenticated", "HasPermission:Documents.Read"], checker.Calls);
+        Assert.Equal(
+            ["IsAuthenticated", "HasPermission:Documents.Read"],
+            checker.Calls);
         Assert.Equal(0, next.CallCount);
     }
 
@@ -572,6 +762,7 @@ public sealed class AuthorizationDecoratorTests
     {
         // Сначала получаем бизнес-union, затем штатным неявным преобразованием помещаем его в успешный внешний вариант.
         SampleResult businessResult = new SampleResult.Accepted(value);
+
         return businessResult;
     }
 }

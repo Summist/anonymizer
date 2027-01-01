@@ -16,7 +16,9 @@ public sealed class LoginCommandTests
     public void Constructor_WithCredentials_TrimsEmailAndPreservesPassword()
     {
         // Email можно обрезать по краям, а пароль значим полностью, включая пробелы.
-        var command = new LoginCommand("  Admin@Example.Test  ", "  correct-horse-battery  ");
+        var command = new LoginCommand(
+            "  Admin@Example.Test  ",
+            "  correct-horse-battery  ");
 
         // Проверяем нормализацию email и неизменность пароля.
         Assert.Equal("Admin@Example.Test", command.Email);
@@ -30,7 +32,9 @@ public sealed class LoginCommandTests
     public void Constructor_WithoutCredentials_UsesEmptyStrings()
     {
         // Null-значения не должны требовать проверок в обработчике до валидации команды.
-        var command = new LoginCommand(null, null);
+        var command = new LoginCommand(
+            null,
+            null);
 
         // Команда хранит пустые строки, которые отклоняет валидатор.
         Assert.Equal(string.Empty, command.Email);
@@ -44,7 +48,9 @@ public sealed class LoginCommandTests
     public void ToString_WithCredentials_DoesNotExposeCredentials()
     {
         // Создаём команду с явно узнаваемыми email и паролем.
-        var command = new LoginCommand("secret@example.test", "secret-password");
+        var command = new LoginCommand(
+            "secret@example.test",
+            "secret-password");
 
         // Автоматическое представление record-типа раскрыло бы оба секрета, поэтому оно переопределено.
         string text = command.ToString();

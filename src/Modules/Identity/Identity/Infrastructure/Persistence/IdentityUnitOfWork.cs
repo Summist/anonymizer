@@ -25,6 +25,7 @@ internal sealed class IdentityUnitOfWork : IIdentityUnitOfWork
     {
         // Подготовленные изменения принадлежат одному контексту запроса.
         ArgumentNullException.ThrowIfNull(dbContext);
+
         _dbContext = dbContext;
     }
 

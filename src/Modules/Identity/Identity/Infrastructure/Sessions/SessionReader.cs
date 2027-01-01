@@ -57,7 +57,9 @@ internal sealed class SessionReader : ISessionReader
     /// <param name="userId">Идентификатор владельца сессий.</param>
     /// <param name="cancellationToken">Отмена операции.</param>
     /// <returns>Список без хешей и токенов либо безопасный отказ.</returns>
-    public async Task<Result<IReadOnlyList<SessionDto>, OperationError>> ReadAsync(Guid userId, CancellationToken cancellationToken)
+    public async Task<Result<IReadOnlyList<SessionDto>, OperationError>> ReadAsync(
+        Guid userId,
+        CancellationToken cancellationToken)
     {
         // Отдельный контекст не обращается к ранее загруженным объектам запроса.
         cancellationToken.ThrowIfCancellationRequested();
@@ -74,7 +76,14 @@ internal sealed class SessionReader : ISessionReader
             .ConfigureAwait(false);
 
         // Повторно проверяем актуальные полномочия и сессию под блокировками.
-        if (!await SessionAccessGuard.CanAccessAsync(dbContext, actor, userId, IdentityPermissions.Sessions.ReadOthers, _timeProvider, cancellationToken).ConfigureAwait(false))
+        if (!await SessionAccessGuard.CanAccessAsync(
+                dbContext,
+                actor,
+                userId,
+                IdentityPermissions.Sessions.ReadOthers,
+                _timeProvider,
+                cancellationToken)
+            .ConfigureAwait(false))
         {
             return SessionAccessGuard.Unavailable();
         }

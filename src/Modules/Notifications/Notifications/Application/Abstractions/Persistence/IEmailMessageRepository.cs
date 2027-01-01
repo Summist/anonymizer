@@ -23,5 +23,7 @@ public interface IEmailMessageRepository
     /// <exception cref="OperationCanceledException">
     /// Операция отменена через <paramref name="cancellationToken"/>.
     /// </exception>
-    Task AddAsync(EmailMessage message, CancellationToken cancellationToken);
+    Task AddAsync(
+        EmailMessage message,
+        CancellationToken cancellationToken);
 }

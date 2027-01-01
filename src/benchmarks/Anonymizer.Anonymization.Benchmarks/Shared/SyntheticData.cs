@@ -47,6 +47,7 @@ internal static class SyntheticData
 
         // Заранее задаём ёмкость, чтобы построение большого текста не зависело от перераспределений StringBuilder.
         var builder = new StringBuilder(lineCount * LineLengthWithBreak);
+
         for (int i = 0; i < lineCount; i++)
         {
             builder.Append(SampleLine);
@@ -69,10 +70,13 @@ internal static class SyntheticData
 
         // Смещение каждой строки учитывает перевод строки, чтобы диапазон указывал точно на телефон.
         var ranges = new TextRange[lineCount];
+
         for (int i = 0; i < lineCount; i++)
         {
             long lineStart = i * (long)LineLengthWithBreak;
-            TextRange range = TextRange.Create(lineStart + PhoneOffset, PhoneLength) switch
+            TextRange range = TextRange.Create(
+                lineStart + PhoneOffset,
+                PhoneLength) switch
             {
                 TextRange value => value,
                 OperationError error => throw new InvalidOperationException(

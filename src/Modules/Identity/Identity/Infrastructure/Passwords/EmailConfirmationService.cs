@@ -13,23 +13,28 @@ internal sealed class EmailConfirmationService : IEmailConfirmationService
     /// <summary>
     /// Общая механика выпуска и защищённого погашения ссылок в транзакциях.
     /// </summary>
-    private readonly EmailActionWorkflow _workflow;
+    private readonly EmailActionService _emailActions;
 
     /// <summary>
     /// Создаёт сервис подтверждения почты.
     /// </summary>
-    /// <param name="workflow">Общая механика одноразовых ссылок.</param>
-    public EmailConfirmationService(EmailActionWorkflow workflow)
+    /// <param name="emailActions">Общая механика одноразовых ссылок.</param>
+    public EmailConfirmationService(EmailActionService emailActions)
     {
-        ArgumentNullException.ThrowIfNull(workflow);
+        ArgumentNullException.ThrowIfNull(emailActions);
 
-        _workflow = workflow;
+        _emailActions = emailActions;
     }
 
     /// <inheritdoc />
-    public Task<Result<Unit, OperationError>> RequestConfirmationAsync(string email, CancellationToken cancellationToken)
+    public Task<Result<Unit, OperationError>> RequestConfirmationAsync(
+        string email,
+        CancellationToken cancellationToken)
     {
-        return _workflow.RequestAsync(email, EmailActionWorkflow.Confirmation, cancellationToken);
+        return _emailActions.RequestAsync(
+            email,
+            EmailActionService.Confirmation,
+            cancellationToken);
     }
 
     /// <summary>
@@ -39,17 +44,26 @@ internal sealed class EmailConfirmationService : IEmailConfirmationService
     /// <param name="user">Новый пользователь.</param>
     /// <param name="cancellationToken">Отмена записи.</param>
     /// <returns>Задача сохранения запроса.</returns>
-    internal Task RequestConfirmationAsync(IdentityDbContext dbContext, User user, CancellationToken cancellationToken)
+    internal Task RequestConfirmationAsync(
+        IdentityDbContext dbContext,
+        User user,
+        CancellationToken cancellationToken)
     {
-        return _workflow.SaveRequestAsync(dbContext, user, EmailActionWorkflow.Confirmation, cancellationToken);
+        return _emailActions.SaveRequestAsync(
+            dbContext,
+            user,
+            EmailActionService.Confirmation,
+            cancellationToken);
     }
 
     /// <inheritdoc />
-    public Task<Result<Unit, OperationError>> ConfirmEmailAsync(string token, CancellationToken cancellationToken)
+    public Task<Result<Unit, OperationError>> ConfirmEmailAsync(
+        string token,
+        CancellationToken cancellationToken)
     {
-        return _workflow.RedeemAsync(
+        return _emailActions.RedeemAsync(
             token,
-            EmailActionWorkflow.Confirmation,
+            EmailActionService.Confirmation,
             ApplyConfirmationAsync,
             cancellationToken);
     }

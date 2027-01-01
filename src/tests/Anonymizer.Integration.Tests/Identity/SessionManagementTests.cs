@@ -66,8 +66,11 @@ public sealed class SessionManagementTests : IdentityDatabaseTestBase
         Use(current);
         Listing list = await ExecuteAsync<GetMySessionsQuery, Listing>(new GetMySessionsQuery());
         IReadOnlyList<SessionDto> items = Assert.IsAssignableFrom<IReadOnlyList<SessionDto>>(list.Value);
+
         Assert.Equal(2, items.Count);
+
         SessionDto item = Assert.Single(items, entry => entry.IsCurrent);
+
         Assert.Equal(current.SessionId, item.SessionId);
         Assert.Equal("192.0.2.1", item.IpAddress);
         Assert.Equal("Test/1", item.UserAgent);
@@ -82,14 +85,19 @@ public sealed class SessionManagementTests : IdentityDatabaseTestBase
             SessionRevocationReason.OtherSessions => await ExecuteAsync<LogoutOtherSessionsCommand, Change>(new LogoutOtherSessionsCommand()),
             _ => await ExecuteAsync<RevokeSessionCommand, Change>(new RevokeSessionCommand(other.SessionId))
         };
+
         Assert.IsType<Unit>(change.Value);
+
         Session[] rows = await ReadAsync();
+
         Assert.Equal(2, rows.Length);
+
         foreach (Session row in rows)
         {
             bool affected = row.Id == current.SessionId
                 ? reason is SessionRevocationReason.Logout or SessionRevocationReason.LogoutAll
                 : reason != SessionRevocationReason.Logout;
+
             Assert.Equal(affected, row.RevokedAtUtc.HasValue);
             Assert.Equal(affected ? reason : null, row.RevocationReason);
             Assert.Equal(affected ? current.UserId : null, row.RevokedByUserId);
@@ -108,22 +116,36 @@ public sealed class SessionManagementTests : IdentityDatabaseTestBase
         ValidatedSession second = await SignInAsync(true);
         Use(actor);
         Change mismatch = await ExecuteAsync<RevokeUserSessionCommand, Change>(
-            new RevokeUserSessionCommand(member.UserId, actor.SessionId));
+            new RevokeUserSessionCommand(
+                member.UserId,
+                actor.SessionId));
+
         Assert.IsType<OperationError>(mismatch.Value);
-        var command = new RevokeUserSessionCommand(member.UserId, member.SessionId);
+
+        var command = new RevokeUserSessionCommand(
+            member.UserId,
+            member.SessionId);
+
         Assert.IsType<Unit>((await ExecuteAsync<RevokeUserSessionCommand, Change>(command)).Value);
         Assert.IsType<Unit>((await ExecuteAsync<RevokeUserSessionCommand, Change>(command)).Value);
+
         Listing list = await ExecuteAsync<GetUserSessionsQuery, Listing>(new GetUserSessionsQuery(member.UserId));
         SessionDto remaining = Assert.Single(Assert.IsAssignableFrom<IReadOnlyList<SessionDto>>(list.Value));
+
         Assert.False(remaining.IsCurrent);
         Assert.Equal(second.SessionId, remaining.SessionId);
 
         // Массовый отзыв не должен затронуть вызывающего.
         Change all = await ExecuteAsync<RevokeUserSessionsCommand, Change>(new RevokeUserSessionsCommand(member.UserId));
+
         Assert.IsType<Unit>(all.Value);
+
         Session[] rows = await ReadAsync();
+
         Assert.Equal(actor.SessionId, Assert.Single(rows, row => row.RevokedAtUtc is null).Id);
-        Assert.All(rows.Where(row => row.UserId == member.UserId), row =>
+        Assert.All(
+            rows.Where(row => row.UserId == member.UserId),
+            row =>
         {
             Assert.Equal(actor.UserId, row.RevokedByUserId);
             Assert.Equal(SessionRevocationReason.Administrator, row.RevocationReason);
@@ -146,22 +168,38 @@ public sealed class SessionManagementTests : IdentityDatabaseTestBase
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         ISessionReader reader = scope.ServiceProvider.GetRequiredService<ISessionReader>();
         Use(member);
-        Listing own = await reader.ReadAsync(member.UserId, TestToken);
+        Listing own = await reader.ReadAsync(
+            member.UserId,
+            TestToken);
         SessionDto current = Assert.Single(Assert.IsAssignableFrom<IReadOnlyList<SessionDto>>(own.Value));
+
         Assert.Equal(member.SessionId, current.SessionId);
         Assert.True(current.IsCurrent);
-        Assert.IsType<OperationError>((await reader.ReadAsync(admin.UserId, TestToken)).Value);
-        Assert.IsType<OperationError>((await reader.ReadAsync(Guid.Empty, TestToken)).Value);
+        Assert.IsType<OperationError>((await reader.ReadAsync(
+            admin.UserId,
+            TestToken)).Value);
+        Assert.IsType<OperationError>((await reader.ReadAsync(
+            Guid.Empty,
+            TestToken)).Value);
 
         // Администратор видит свои и чужие сессии, но чужая не помечается текущей.
         Use(admin);
-        Listing adminOwn = await reader.ReadAsync(admin.UserId, TestToken);
+        Listing adminOwn = await reader.ReadAsync(
+            admin.UserId,
+            TestToken);
+
         Assert.True(Assert.Single(Assert.IsAssignableFrom<IReadOnlyList<SessionDto>>(adminOwn.Value)).IsCurrent);
-        Listing foreign = await reader.ReadAsync(member.UserId, TestToken);
+
+        Listing foreign = await reader.ReadAsync(
+            member.UserId,
+            TestToken);
         SessionDto other = Assert.Single(Assert.IsAssignableFrom<IReadOnlyList<SessionDto>>(foreign.Value));
+
         Assert.Equal(member.SessionId, other.SessionId);
         Assert.False(other.IsCurrent);
-        Assert.IsType<OperationError>((await reader.ReadAsync(Guid.Empty, TestToken)).Value);
+        Assert.IsType<OperationError>((await reader.ReadAsync(
+            Guid.Empty,
+            TestToken)).Value);
     }
 
     /// <summary>Отказ политики предшествует валидации, а владелец не может выбрать чужую сессию.</summary>
@@ -173,21 +211,29 @@ public sealed class SessionManagementTests : IdentityDatabaseTestBase
         ValidatedSession admin = await SignInAsync();
         await RegisterAsync();
         ValidatedSession member = await SignInAsync(true);
+
         Assert.IsType<Unauthenticated>((await ErrorAsync<LogoutCommand, Change>(new LogoutCommand())).Value);
+
         Use(member);
+
         Assert.IsType<Forbidden>((await ErrorAsync<GetUserSessionsQuery, Listing>(new GetUserSessionsQuery(Guid.Empty))).Value);
         Assert.IsType<Forbidden>((await ErrorAsync<RevokeUserSessionsCommand, Change>(new RevokeUserSessionsCommand(admin.UserId))).Value);
         Assert.IsType<Forbidden>((await ErrorAsync<RevokeUserSessionCommand, Change>(
-            new RevokeUserSessionCommand(admin.UserId, admin.SessionId))).Value);
+            new RevokeUserSessionCommand(
+                admin.UserId,
+                admin.SessionId))).Value);
         Assert.IsType<ValidationFailed>((await ErrorAsync<RevokeSessionCommand, Change>(new RevokeSessionCommand(Guid.Empty))).Value);
         Assert.IsType<OperationError>((await ExecuteAsync<RevokeSessionCommand, Change>(new RevokeSessionCommand(admin.SessionId))).Value);
 
         // Для администратора пустые идентификаторы отклоняет валидатор.
         Use(admin);
+
         Assert.IsType<ValidationFailed>((await ErrorAsync<GetUserSessionsQuery, Listing>(new GetUserSessionsQuery(Guid.Empty))).Value);
         Assert.IsType<ValidationFailed>((await ErrorAsync<RevokeUserSessionsCommand, Change>(new RevokeUserSessionsCommand(Guid.Empty))).Value);
         Assert.IsType<ValidationFailed>((await ErrorAsync<RevokeUserSessionCommand, Change>(
-            new RevokeUserSessionCommand(Guid.Empty, Guid.Empty))).Value);
+            new RevokeUserSessionCommand(
+                Guid.Empty,
+                Guid.Empty))).Value);
         Assert.All(await ReadAsync(), row => Assert.Null(row.RevokedAtUtc));
     }
 
@@ -204,12 +250,14 @@ public sealed class SessionManagementTests : IdentityDatabaseTestBase
         Use(member);
         Listing list = await ExecuteAsync<GetMySessionsQuery, Listing>(new GetMySessionsQuery());
         IReadOnlyList<SessionDto> entries = Assert.IsAssignableFrom<IReadOnlyList<SessionDto>>(list.Value);
+
         Assert.Equal(2, entries.Count);
         Assert.Contains(entries, row => row.SessionId == other.SessionId);
         Assert.IsType<Unit>((await ExecuteAsync<LogoutAllCommand, Change>(new LogoutAllCommand())).Value);
 
         // Даже сохранённые утверждения старой сессии не дают права на новое действие.
         Use(other);
+
         Assert.IsType<OperationError>((await ExecuteAsync<GetMySessionsQuery, Listing>(new GetMySessionsQuery())).Value);
         Assert.IsType<OperationError>((await ExecuteAsync<LogoutAllCommand, Change>(new LogoutAllCommand())).Value);
         Assert.Equal(admin.SessionId, Assert.Single(await ReadAsync(), row => row.RevokedAtUtc is null).Id);
@@ -226,14 +274,20 @@ public sealed class SessionManagementTests : IdentityDatabaseTestBase
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await dbContext.Database.ExecuteSqlAsync(
-            $"UPDATE identity.user_roles SET role_id = (SELECT id FROM identity.roles WHERE name = 'Admin') WHERE user_id <> {first.UserId}", TestToken);
+            $"UPDATE identity.user_roles SET role_id = (SELECT id FROM identity.roles WHERE name = 'Admin') WHERE user_id <> {first.UserId}",
+            TestToken);
         ValidatedSession second = await SignInAsync(true);
+
         Assert.Equal(first.Role, second.Role);
+
         Use(second);
+
         Assert.IsType<OperationError>((await ExecuteAsync<RevokeUserSessionsCommand, Change>(
             new RevokeUserSessionsCommand(second.UserId))).Value);
         Assert.IsType<Unit>((await ExecuteAsync<RevokeUserSessionCommand, Change>(
-            new RevokeUserSessionCommand(first.UserId, first.SessionId))).Value);
+            new RevokeUserSessionCommand(
+                first.UserId,
+                first.SessionId))).Value);
         Assert.Equal(second.SessionId, Assert.Single(await ReadAsync(), row => row.RevokedAtUtc is null).Id);
     }
 
@@ -250,7 +304,9 @@ public sealed class SessionManagementTests : IdentityDatabaseTestBase
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await dbContext.Database.ExecuteSqlAsync(
-            $"UPDATE identity.user_roles SET role_id = (SELECT id FROM identity.roles WHERE name = 'User') WHERE user_id = {actor.UserId}", TestToken);
+            $"UPDATE identity.user_roles SET role_id = (SELECT id FROM identity.roles WHERE name = 'User') WHERE user_id = {actor.UserId}",
+            TestToken);
+
         Assert.IsType<OperationError>((await ExecuteAsync<GetUserSessionsQuery, Listing>(new GetUserSessionsQuery(member.UserId))).Value);
         Assert.IsType<OperationError>((await ExecuteAsync<RevokeUserSessionsCommand, Change>(new RevokeUserSessionsCommand(member.UserId))).Value);
         Assert.All(await ReadAsync(), row => Assert.Null(row.RevokedAtUtc));
@@ -267,22 +323,28 @@ public sealed class SessionManagementTests : IdentityDatabaseTestBase
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await using IDbContextTransaction tx = await dbContext.Database.BeginTransactionAsync(TestToken);
-        await dbContext.Database.ExecuteSqlAsync($"SELECT id FROM identity.users WHERE id = {actor.UserId} FOR SHARE", TestToken);
+        await dbContext.Database.ExecuteSqlAsync(
+            $"SELECT id FROM identity.users WHERE id = {actor.UserId} FOR SHARE",
+            TestToken);
         await dbContext.Database.ExecuteSqlAsync(
             $"""
             INSERT INTO identity.sessions (id, user_id, token_hash, created_at_utc, expires_at_utc)
             VALUES ({Guid.NewGuid()}, {actor.UserId}, repeat('b', 64), now(), now() + interval '1 hour')
-            """, TestToken);
+            """,
+            TestToken);
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
         IPipeline<LogoutAllCommand, Result<Change, PipelineError>> pipeline =
             scope.ServiceProvider.GetRequiredService<IPipeline<LogoutAllCommand, Result<Change, PipelineError>>>();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pipeline.ExecuteAsync(new LogoutAllCommand(), cancelled.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pipeline.ExecuteAsync(
+            new LogoutAllCommand(),
+            cancelled.Token));
 
         // Ждём фактической блокировки второго подключения, затем разрешаем фиксацию входа.
         await using AsyncServiceScope observer = Services.CreateAsyncScope();
         IdentityDbContext monitorDbContext = observer.ServiceProvider.GetRequiredService<IdentityDbContext>();
         Task<Change> pending = ExecuteAsync<LogoutAllCommand, Change>(new LogoutAllCommand());
+
         while (!pending.IsCompleted && !await monitorDbContext.Database.SqlQuery<bool>(
             $"""
             SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database()
@@ -290,13 +352,19 @@ public sealed class SessionManagementTests : IdentityDatabaseTestBase
             """)
             .SingleAsync(TestToken))
         {
-            await Task.Delay(20, TestToken);
+            await Task.Delay(
+                20,
+                TestToken);
         }
 
         Assert.False(pending.IsCompleted);
+
         await tx.CommitAsync(TestToken);
+
         Assert.IsType<Unit>((await pending).Value);
+
         Session[] rows = await ReadAsync();
+
         Assert.Equal(2, rows.Length);
         Assert.All(rows, row => Assert.NotNull(row.RevokedAtUtc));
     }
@@ -306,9 +374,16 @@ public sealed class SessionManagementTests : IdentityDatabaseTestBase
     {
         // Регистрация назначает роль обычного пользователя.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        RegisterResult result = await SendAsync<RegisterCommand, RegisterResult>(scope.ServiceProvider,
-            new RegisterCommand("member@example.test", "member", "member-test-password", "Анна", "Тестова"));
-        Assert.IsType<UserDto>(result.Value);
+        RegisterResult result = await SendAsync<RegisterCommand, RegisterResult>(
+            scope.ServiceProvider,
+            new RegisterCommand(
+                "member@example.test",
+                "member",
+                "member-test-password",
+                "Анна",
+                "Тестова"));
+        UserDto member = Assert.IsType<UserDto>(result.Value);
+        await ConfirmMemberEmailAsync(member.Id);
     }
 
     /// <summary>Возвращает подтверждённую сессию после входа.</summary>
@@ -316,10 +391,15 @@ public sealed class SessionManagementTests : IdentityDatabaseTestBase
     private async Task<ValidatedSession> SignInAsync(bool member = false)
     {
         // Используем только проверенный токен.
-        LoginResult.Authenticated login = member ? await LoginAsync("member@example.test", "member-test-password") : await LoginAsync();
+        LoginResult.Authenticated login = member ? await LoginAsync(
+            "member@example.test",
+            "member-test-password") : await LoginAsync();
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
-        return Assert.IsType<ValidatedSession>((await validator.ValidateAsync(login.SessionToken, TestToken)).Value);
+
+        return Assert.IsType<ValidatedSession>((await validator.ValidateAsync(
+            login.SessionToken,
+            TestToken)).Value);
     }
 
     /// <summary>Устанавливает подтверждённую личность для тестового запроса.</summary>
@@ -328,9 +408,15 @@ public sealed class SessionManagementTests : IdentityDatabaseTestBase
     {
         // Идентификаторы и роль соответствуют результату проверки.
         var identity = new ClaimsIdentity("TestSession");
-        identity.AddClaim(new Claim(IdentityClaimTypes.UserId, session.UserId.ToString()));
-        identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, session.SessionId.ToString()));
-        identity.AddClaim(new Claim(IdentityClaimTypes.Role, session.Role.ToString()));
+        identity.AddClaim(new Claim(
+            IdentityClaimTypes.UserId,
+            session.UserId.ToString()));
+        identity.AddClaim(new Claim(
+            IdentityClaimTypes.SessionId,
+            session.SessionId.ToString()));
+        identity.AddClaim(new Claim(
+            IdentityClaimTypes.Role,
+            session.Role.ToString()));
         Services.GetRequiredService<IHttpContextAccessor>().HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(identity) };
     }
 
@@ -339,6 +425,7 @@ public sealed class SessionManagementTests : IdentityDatabaseTestBase
     {
         // Проверяем только зафиксированные изменения.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
+
         return await scope.ServiceProvider.GetRequiredService<IdentityDbContext>().Sessions.AsNoTracking().ToArrayAsync(TestToken);
     }
 
@@ -349,7 +436,10 @@ public sealed class SessionManagementTests : IdentityDatabaseTestBase
         // Внутренний результат проверяет вызывающий тест.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IPipeline<TRequest, Result<TResult, PipelineError>> pipeline = scope.ServiceProvider.GetRequiredService<IPipeline<TRequest, Result<TResult, PipelineError>>>();
-        return Assert.IsType<TResult>((await pipeline.ExecuteAsync(request, TestToken)).Value);
+
+        return Assert.IsType<TResult>((await pipeline.ExecuteAsync(
+            request,
+            TestToken)).Value);
     }
 
     /// <summary>Возвращает ожидаемый отказ конвейера.</summary>
@@ -359,6 +449,9 @@ public sealed class SessionManagementTests : IdentityDatabaseTestBase
         // Бизнес-обработчик не должен получить запрос.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IPipeline<TRequest, Result<TResult, PipelineError>> pipeline = scope.ServiceProvider.GetRequiredService<IPipeline<TRequest, Result<TResult, PipelineError>>>();
-        return Assert.IsType<PipelineError>((await pipeline.ExecuteAsync(request, TestToken)).Value);
+
+        return Assert.IsType<PipelineError>((await pipeline.ExecuteAsync(
+            request,
+            TestToken)).Value);
     }
 }

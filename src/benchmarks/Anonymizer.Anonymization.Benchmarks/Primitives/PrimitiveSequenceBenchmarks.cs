@@ -62,12 +62,30 @@ public class PrimitiveSequenceBenchmarks
         _buffer = new TextRange[_bufferCapacity];
 
         // Нагрузки с отказами имеют одинаковое число элементов и различаются только их расположением.
-        _mixed0 = PrimitiveInputs.CreateFailureRanges(_failureSeriesCount, 0, grouped: false);
-        _mixed1 = PrimitiveInputs.CreateFailureRanges(_failureSeriesCount, 1, grouped: false);
-        _mixed50 = PrimitiveInputs.CreateFailureRanges(_failureSeriesCount, 50, grouped: false);
-        _mixed100 = PrimitiveInputs.CreateFailureRanges(_failureSeriesCount, 100, grouped: false);
-        _grouped1 = PrimitiveInputs.CreateFailureRanges(_failureSeriesCount, 1, grouped: true);
-        _grouped50 = PrimitiveInputs.CreateFailureRanges(_failureSeriesCount, 50, grouped: true);
+        _mixed0 = PrimitiveInputs.CreateFailureRanges(
+            _failureSeriesCount,
+            0,
+            grouped: false);
+        _mixed1 = PrimitiveInputs.CreateFailureRanges(
+            _failureSeriesCount,
+            1,
+            grouped: false);
+        _mixed50 = PrimitiveInputs.CreateFailureRanges(
+            _failureSeriesCount,
+            50,
+            grouped: false);
+        _mixed100 = PrimitiveInputs.CreateFailureRanges(
+            _failureSeriesCount,
+            100,
+            grouped: false);
+        _grouped1 = PrimitiveInputs.CreateFailureRanges(
+            _failureSeriesCount,
+            1,
+            grouped: true);
+        _grouped50 = PrimitiveInputs.CreateFailureRanges(
+            _failureSeriesCount,
+            50,
+            grouped: true);
     }
 
     /// <summary>
@@ -85,6 +103,7 @@ public class PrimitiveSequenceBenchmarks
     {
         // Публичная проверка создаёт упаковку успешного TextRange на каждой находке.
         long checksum = 0;
+
         for (int i = 0; i < count; i++)
         {
             Finding finding = _readyFindings[i];
@@ -114,10 +133,14 @@ public class PrimitiveSequenceBenchmarks
     {
         // Внутренний потребитель проверяет только ошибку и не упаковывает подтверждённый диапазон.
         long checksum = 0;
+
         for (int i = 0; i < count; i++)
         {
             Finding finding = _readyFindings[i];
-            OperationError? error = PrimitiveCandidates.ValidateRangeCore(_source, finding.Range);
+            OperationError? error = PrimitiveCandidates.ValidateRangeCore(
+                _source,
+                finding.Range);
+
             if (error is not null)
             {
                 throw new InvalidOperationException(
@@ -145,15 +168,20 @@ public class PrimitiveSequenceBenchmarks
     {
         // Полная продуктовая цепочка платит упаковкой TextRange, Finding и результата проверки.
         long checksum = 0;
+
         for (int i = 0; i < count; i++)
         {
-            TextRange range = TextRange.Create(_starts[i], _lengths[i]) switch
+            TextRange range = TextRange.Create(
+                _starts[i],
+                _lengths[i]) switch
             {
                 TextRange value => value,
                 OperationError rangeError => throw new InvalidOperationException(
                     $"Невозможный отказ TextRange.Create на синтетических данных: {rangeError.Code}.")
             };
-            Finding finding = Finding.Create(range, _categories[i]) switch
+            Finding finding = Finding.Create(
+                range,
+                _categories[i]) switch
             {
                 Finding value => value,
                 OperationError findingError => throw new InvalidOperationException(
@@ -185,21 +213,29 @@ public class PrimitiveSequenceBenchmarks
     {
         // Фабрики сохраняют публичный контракт, но проверка уже не добавляет третью упаковку.
         long checksum = 0;
+
         for (int i = 0; i < count; i++)
         {
-            TextRange range = TextRange.Create(_starts[i], _lengths[i]) switch
+            TextRange range = TextRange.Create(
+                _starts[i],
+                _lengths[i]) switch
             {
                 TextRange value => value,
                 OperationError rangeError => throw new InvalidOperationException(
                     $"Невозможный отказ TextRange.Create на синтетических данных: {rangeError.Code}.")
             };
-            Finding finding = Finding.Create(range, _categories[i]) switch
+            Finding finding = Finding.Create(
+                range,
+                _categories[i]) switch
             {
                 Finding value => value,
                 OperationError findingError => throw new InvalidOperationException(
                     $"Невозможный отказ Finding.Create на синтетических данных: {findingError.Code}.")
             };
-            OperationError? error = PrimitiveCandidates.ValidateRangeCore(_source, finding.Range);
+            OperationError? error = PrimitiveCandidates.ValidateRangeCore(
+                _source,
+                finding.Range);
+
             if (error is not null)
             {
                 throw new InvalidOperationException(
@@ -227,21 +263,33 @@ public class PrimitiveSequenceBenchmarks
     {
         // Все три операции работают со структурами и out-параметрами, поэтому успех не выделяет память.
         long checksum = 0;
+
         for (int i = 0; i < count; i++)
         {
-            if (!PrimitiveCandidates.TryCreateRange(_starts[i], _lengths[i], out RangeCandidate range, out OperationError? rangeError))
+            if (!PrimitiveCandidates.TryCreateRange(
+                _starts[i],
+                _lengths[i],
+                out RangeCandidate range,
+                out OperationError? rangeError))
             {
                 throw new InvalidOperationException(
                     $"Невозможный отказ TryCreateRange на синтетических данных: {rangeError?.Code}.");
             }
 
-            if (!PrimitiveCandidates.TryCreateFinding(range, _categories[i], out FindingCandidate finding, out OperationError? findingError))
+            if (!PrimitiveCandidates.TryCreateFinding(
+                range,
+                _categories[i],
+                out FindingCandidate finding,
+                out OperationError? findingError))
             {
                 throw new InvalidOperationException(
                     $"Невозможный отказ TryCreateFinding на синтетических данных: {findingError?.Code}.");
             }
 
-            OperationError? validationError = PrimitiveCandidates.ValidateRangeCandidateCore(_source, finding.Range);
+            OperationError? validationError = PrimitiveCandidates.ValidateRangeCandidateCore(
+                _source,
+                finding.Range);
+
             if (validationError is not null)
             {
                 throw new InvalidOperationException(
@@ -266,6 +314,7 @@ public class PrimitiveSequenceBenchmarks
     {
         // Буфер устраняет аллокацию коллекции, но не упаковку успешного результата публичной проверки.
         long checksum = 0;
+
         for (int i = 0; i < count; i++)
         {
             Finding finding = _readyFindings[i];
@@ -300,11 +349,15 @@ public class PrimitiveSequenceBenchmarks
     {
         // Внутренний путь не упаковывает значение, а буфер только сохраняет уже готовые координаты.
         long checksum = 0;
+
         for (int i = 0; i < count; i++)
         {
             Finding finding = _readyFindings[i];
             checksum += finding.Range.Start + finding.Range.Length + (int)finding.Category;
-            OperationError? error = PrimitiveCandidates.ValidateRangeCore(_source, finding.Range);
+            OperationError? error = PrimitiveCandidates.ValidateRangeCore(
+                _source,
+                finding.Range);
+
             if (error is not null)
             {
                 throw new InvalidOperationException(
@@ -333,6 +386,7 @@ public class PrimitiveSequenceBenchmarks
     {
         // Даже если значение не нужно потребителю, публичный контракт уже упаковал его внутри ValidateRange.
         long accepted = 0;
+
         for (int i = 0; i < _failureSeriesCount; i++)
         {
             accepted += _source.ValidateRange(_readyFindings[i].Range) switch
@@ -355,9 +409,13 @@ public class PrimitiveSequenceBenchmarks
     {
         // Внутреннему потребителю признака достаточно проверить null без материализации значения и ошибки.
         long accepted = 0;
+
         for (int i = 0; i < _failureSeriesCount; i++)
         {
-            OperationError? error = PrimitiveCandidates.ValidateRangeCore(_source, _readyFindings[i].Range);
+            OperationError? error = PrimitiveCandidates.ValidateRangeCore(
+                _source,
+                _readyFindings[i].Range);
+
             if (error is not null)
             {
                 throw new InvalidOperationException(
@@ -385,6 +443,7 @@ public class PrimitiveSequenceBenchmarks
         // Публичный путь создаёт упаковку или ошибку на каждом элементе независимо от доли отказов.
         TextRange[] ranges = GetMixedRanges(failurePercent);
         long checksum = 0;
+
         for (int i = 0; i < ranges.Length; i++)
         {
             checksum += _source.ValidateRange(ranges[i]) switch
@@ -412,10 +471,13 @@ public class PrimitiveSequenceBenchmarks
         // Внутренний путь выделяет ошибку только на отказе, а успех обрабатывает без аллокаций.
         TextRange[] ranges = GetMixedRanges(failurePercent);
         long checksum = 0;
+
         for (int i = 0; i < ranges.Length; i++)
         {
             TextRange range = ranges[i];
-            OperationError? error = PrimitiveCandidates.ValidateRangeCore(_source, range);
+            OperationError? error = PrimitiveCandidates.ValidateRangeCore(
+                _source,
+                range);
             checksum += error is null ? range.Start + range.Length : error.Code.Length + error.Message.Length;
         }
 
@@ -435,6 +497,7 @@ public class PrimitiveSequenceBenchmarks
         // Сгруппированные отказы проверяют влияние локальности ветвей на публичный путь.
         TextRange[] ranges = GetGroupedRanges(failurePercent);
         long checksum = 0;
+
         for (int i = 0; i < ranges.Length; i++)
         {
             checksum += _source.ValidateRange(ranges[i]) switch
@@ -460,10 +523,13 @@ public class PrimitiveSequenceBenchmarks
         // Внутренний путь на сгруппированных отказах выделяет ошибки только в начале серии.
         TextRange[] ranges = GetGroupedRanges(failurePercent);
         long checksum = 0;
+
         for (int i = 0; i < ranges.Length; i++)
         {
             TextRange range = ranges[i];
-            OperationError? error = PrimitiveCandidates.ValidateRangeCore(_source, range);
+            OperationError? error = PrimitiveCandidates.ValidateRangeCore(
+                _source,
+                range);
             checksum += error is null ? range.Start + range.Length : error.Code.Length + error.Message.Length;
         }
 
@@ -485,7 +551,10 @@ public class PrimitiveSequenceBenchmarks
             1 => _mixed1,
             50 => _mixed50,
             100 => _mixed100,
-            _ => throw new ArgumentOutOfRangeException(nameof(failurePercent), failurePercent, "Нет подготовленной перемешанной серии.")
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(failurePercent),
+                failurePercent,
+                "Нет подготовленной перемешанной серии.")
         };
     }
 
@@ -502,7 +571,10 @@ public class PrimitiveSequenceBenchmarks
         {
             1 => _grouped1,
             50 => _grouped50,
-            _ => throw new ArgumentOutOfRangeException(nameof(failurePercent), failurePercent, "Нет подготовленной сгруппированной серии.")
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(failurePercent),
+                failurePercent,
+                "Нет подготовленной сгруппированной серии.")
         };
     }
 }

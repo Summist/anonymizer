@@ -35,9 +35,12 @@ public class RangeCreationBenchmarks
         // Каждый TextRangeClass — отдельный объект в куче; массив хранит ссылки на них.
         var ranges = new TextRangeClass[Count];
         long checksum = 0;
+
         for (int i = 0; i < Count; i++)
         {
-            var range = TextRangeClass.Create(i * 8L, 16L);
+            var range = TextRangeClass.Create(
+                i * 8L,
+                16L);
             ranges[i] = range;
             checksum += range.Start + range.Length + range.End;
         }
@@ -55,9 +58,12 @@ public class RangeCreationBenchmarks
         // Доменные TextRange лежат в массиве подряд: отдельных объектов в куче и ссылок на них нет.
         var ranges = new TextRange[Count];
         long checksum = 0;
+
         for (int i = 0; i < Count; i++)
         {
-            TextRange range = TextRange.Create(i * 8L, 16L) switch
+            TextRange range = TextRange.Create(
+                i * 8L,
+                16L) switch
             {
                 TextRange value => value,
                 OperationError error => throw new InvalidOperationException(

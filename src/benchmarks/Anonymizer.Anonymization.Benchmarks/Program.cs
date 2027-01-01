@@ -7,18 +7,24 @@ using BenchmarkDotNet.Running;
 if (args.Length > 0 && args[0] == "batch")
 {
     await ScanTextBatchStress.PrintAsync(args).ConfigureAwait(false);
+
     return;
 }
 
 if (args.Length > 0 && args[0] == "throughput")
 {
     ScanTextThroughputProbe.Run(args);
+
     return;
 }
 
-if (args.Length == 1 && string.Equals(args[0], "gc", StringComparison.OrdinalIgnoreCase))
+if (args.Length == 1 && string.Equals(
+    args[0],
+    "gc",
+    StringComparison.OrdinalIgnoreCase))
 {
     GcPressureProbe.Run();
+
     return;
 }
 

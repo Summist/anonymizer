@@ -26,7 +26,10 @@ internal readonly struct FindingOutcome
     /// <param name="value">Успешная модель находки или значение по умолчанию для отказа.</param>
     /// <param name="error">Безопасная ошибка отказа или <see langword="null"/> для успеха.</param>
     /// <param name="state">Состояние исхода: default, успех или отказ.</param>
-    private FindingOutcome(FindingCandidate value, OperationError? error, byte state)
+    private FindingOutcome(
+        FindingCandidate value,
+        OperationError? error,
+        byte state)
     {
         // Отдельное состояние не позволяет неинициализированной структуре выглядеть успешной находкой.
         _value = value;
@@ -75,7 +78,10 @@ internal readonly struct FindingOutcome
     public static FindingOutcome Success(FindingCandidate value)
     {
         // Явный флаг сохраняет различие между успехом и неинициализированным значением структуры.
-        return new FindingOutcome(value, null, _successState);
+        return new FindingOutcome(
+            value,
+            null,
+            _successState);
     }
 
     /// <summary>
@@ -86,7 +92,10 @@ internal readonly struct FindingOutcome
     public static FindingOutcome Failure(OperationError error)
     {
         // Ошибка — ссылочный тип, поэтому отказ не создаёт дополнительной упаковки при возврате структуры.
-        return new FindingOutcome(default, error, _failureState);
+        return new FindingOutcome(
+            default,
+            error,
+            _failureState);
     }
 
     /// <summary>
@@ -95,19 +104,23 @@ internal readonly struct FindingOutcome
     /// <param name="value">Успешная модель либо значение по умолчанию.</param>
     /// <param name="error">Ошибка отказа либо <see langword="null"/> для успеха и default.</param>
     /// <returns><see langword="true"/> только для явно успешного исхода.</returns>
-    public bool TryGetValue(out FindingCandidate value, out OperationError? error)
+    public bool TryGetValue(
+        out FindingCandidate value,
+        out OperationError? error)
     {
         // Для успеха значение копируется по out-параметру, а ошибка отсутствует.
         if (_state == _successState)
         {
             value = _value;
             error = null;
+
             return true;
         }
 
         // Отказ отдаёт сохранённую ошибку, а default остаётся неинициализированным.
         value = default;
         error = _state == _failureState ? _error : null;
+
         return false;
     }
 }

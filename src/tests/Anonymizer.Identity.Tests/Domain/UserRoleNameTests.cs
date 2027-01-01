@@ -17,7 +17,9 @@ public sealed class UserRoleNameTests
     [Theory]
     [InlineData(UserRole.Admin, "Admin")]
     [InlineData(UserRole.User, "User")]
-    public void TryGetRoleName_KnownRole_ReturnsTrueAndRoleName(UserRole role, string expectedRoleName)
+    public void TryGetRoleName_KnownRole_ReturnsTrueAndRoleName(
+        UserRole role,
+        string expectedRoleName)
     {
         // Преобразуем роль и одновременно проверяем результат и полученное каноническое имя.
         bool obtained = role.TryGetRoleName(out string roleName);
@@ -56,7 +58,9 @@ public sealed class UserRoleNameTests
     [InlineData((UserRole)0, false)]
     [InlineData((UserRole)99, false)]
     [InlineData(UserRole.Admin | UserRole.User, false)]
-    public void TryGetKnownRole_ReturnsOnlyKnownRole(UserRole? value, bool expected)
+    public void TryGetKnownRole_ReturnsOnlyKnownRole(
+        UserRole? value,
+        bool expected)
     {
         Assert.Equal(expected, value.TryGetKnownRole(out UserRole role));
         Assert.Equal(expected ? value.GetValueOrDefault() : default, role);
@@ -71,7 +75,9 @@ public sealed class UserRoleNameTests
     [InlineData((UserRole)0, false)]
     [InlineData((UserRole)99, false)]
     [InlineData(UserRole.Admin | UserRole.User, false)]
-    public void IsKnown_ReturnsTrueOnlyForSystemRoles(UserRole role, bool expected)
+    public void IsKnown_ReturnsTrueOnlyForSystemRoles(
+        UserRole role,
+        bool expected)
     {
         Assert.Equal(expected, role.IsKnown());
     }
@@ -82,7 +88,9 @@ public sealed class UserRoleNameTests
     [Theory]
     [InlineData("Admin", UserRole.Admin)]
     [InlineData("User", UserRole.User)]
-    public void TryGetSingleRole_OneKnownRole_ReturnsRole(string roleName, UserRole expected)
+    public void TryGetSingleRole_OneKnownRole_ReturnsRole(
+        string roleName,
+        UserRole expected)
     {
         IReadOnlyList<string> names = [roleName];
 

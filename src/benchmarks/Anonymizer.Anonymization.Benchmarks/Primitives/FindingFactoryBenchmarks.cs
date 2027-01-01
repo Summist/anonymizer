@@ -37,7 +37,9 @@ public class FindingFactoryBenchmarks
         PrimitiveEquivalence.EnsureEquivalent();
 
         // Диапазон создаётся один раз; его фабрика не входит в стоимость создания находки.
-        _range = PrimitiveInputs.CreateRange(123_456L, 16L);
+        _range = PrimitiveInputs.CreateRange(
+            123_456L,
+            16L);
         _candidateRange = RangeCandidate.FromValidated(_range);
         _category = EntityCategory.Inn;
     }
@@ -50,7 +52,9 @@ public class FindingFactoryBenchmarks
     public long Create_Valid_Result()
     {
         // Успешная структура Finding проходит через общий Result и упаковывается в ссылочный объект.
-        return Finding.Create(_range, _category) switch
+        return Finding.Create(
+            _range,
+            _category) switch
         {
             Finding finding => finding.Range.Start + finding.Range.Length + (int)finding.Category,
             OperationError error => throw new InvalidOperationException(
@@ -66,7 +70,9 @@ public class FindingFactoryBenchmarks
     public long Create_Valid_ControlResult()
     {
         // Контрольная модель повторяет форму и правила доменной находки для проверки сопоставимости.
-        return FindingCandidate.Create(_candidateRange, _category) switch
+        return FindingCandidate.Create(
+            _candidateRange,
+            _category) switch
         {
             FindingCandidate finding => finding.Range.Start + finding.Range.Length + (int)finding.Category,
             OperationError error => throw new InvalidOperationException(
@@ -131,6 +137,7 @@ public class FindingFactoryBenchmarks
                 out byte failure))
         {
             OperationError error = PrimitiveCandidates.CreateFindingError(failure);
+
             throw new InvalidOperationException(
                 $"Невозможный отказ TryCreateFindingCode на синтетических данных: {error.Code}.");
         }
@@ -146,8 +153,13 @@ public class FindingFactoryBenchmarks
     public long Create_Valid_Outcome()
     {
         // Явный исход хранит более крупную структуру значения, что позволяет измерить цену её копирования.
-        FindingOutcome outcome = PrimitiveCandidates.CreateFindingOutcome(_candidateRange, _category);
-        if (!outcome.TryGetValue(out FindingCandidate finding, out OperationError? error))
+        FindingOutcome outcome = PrimitiveCandidates.CreateFindingOutcome(
+            _candidateRange,
+            _category);
+
+        if (!outcome.TryGetValue(
+            out FindingCandidate finding,
+            out OperationError? error))
         {
             throw new InvalidOperationException(
                 $"Невозможный отказ FindingOutcome на синтетических данных: {error?.Code}.");
@@ -164,7 +176,9 @@ public class FindingFactoryBenchmarks
     public long Create_UndefinedCategory_Result()
     {
         // Неизвестная категория при валидном диапазоне даёт отдельный код отказа.
-        return Finding.Create(_range, (EntityCategory)999) switch
+        return Finding.Create(
+            _range,
+            (EntityCategory)999) switch
         {
             Finding => throw new InvalidOperationException("Невозможный успех Finding.Create с неизвестной категорией."),
             OperationError error => error.Code.Length + error.Message.Length
@@ -179,7 +193,9 @@ public class FindingFactoryBenchmarks
     public long Create_DefaultRange_Result()
     {
         // Default-диапазон отклоняется до проверки категории и создаёт безопасную ошибку.
-        return Finding.Create(default, _defaultCategory) switch
+        return Finding.Create(
+            default,
+            _defaultCategory) switch
         {
             Finding => throw new InvalidOperationException("Невозможный успех Finding.Create с диапазоном по умолчанию."),
             OperationError error => error.Code.Length + error.Message.Length
@@ -194,7 +210,9 @@ public class FindingFactoryBenchmarks
     public long Create_DefaultRangeAndUndefinedCategory_Result()
     {
         // При двух дефектах первым проверяется диапазон, поэтому возвращается код invalid_range.
-        return Finding.Create(default, _unknownCategory) switch
+        return Finding.Create(
+            default,
+            _unknownCategory) switch
         {
             Finding => throw new InvalidOperationException("Невозможный успех Finding.Create с двумя дефектами."),
             OperationError error => error.Code.Length + error.Message.Length

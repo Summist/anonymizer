@@ -29,15 +29,24 @@ public sealed class IntegrationEventRegistrationTests
         using ServiceProvider provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
         using IServiceScope scope = provider.CreateScope();
+
         Assert.NotNull(scope.ServiceProvider.GetKeyedService<IIntegrationEventPublisher>("identity"));
+
         IIntegrationEventSerializer serializer = provider.GetRequiredService<IIntegrationEventSerializer>();
 
         // Имя проверяем по контракту, а чтение выполняем через ту же регистрацию.
-        var change = new PasswordChanged(Guid.CreateVersion7(), DateTimeOffset.UnixEpoch, Guid.CreateVersion7());
+        var change = new PasswordChanged(
+            Guid.CreateVersion7(),
+            DateTimeOffset.UnixEpoch,
+            Guid.CreateVersion7());
         SerializedIntegrationEvent message = serializer.Serialize(change);
 
         Assert.Equal(PasswordChanged.EventType, message.EventType);
-        Assert.Equal(change, Assert.IsType<PasswordChanged>(serializer.Deserialize(message.EventType, message.Payload)));
+        Assert.Equal(
+            change,
+            Assert.IsType<PasswordChanged>(serializer.Deserialize(
+                message.EventType,
+                message.Payload)));
     }
 
     /// <summary>
@@ -55,11 +64,18 @@ public sealed class IntegrationEventRegistrationTests
         using ServiceProvider provider = services.BuildServiceProvider();
         using IServiceScope scope = provider.CreateScope();
         IIntegrationEventSerializer serializer = provider.GetRequiredService<IIntegrationEventSerializer>();
+
         Assert.Same(serializer, scope.ServiceProvider.GetRequiredService<IIntegrationEventSerializer>());
 
         // Оба издателя используют одну карту имён.
-        var change = new PasswordChanged(Guid.CreateVersion7(), DateTimeOffset.UnixEpoch, Guid.CreateVersion7());
-        var created = new TestEvent(Guid.CreateVersion7(), DateTimeOffset.UnixEpoch);
+        var change = new PasswordChanged(
+            Guid.CreateVersion7(),
+            DateTimeOffset.UnixEpoch,
+            Guid.CreateVersion7());
+        var created = new TestEvent(
+            Guid.CreateVersion7(),
+            DateTimeOffset.UnixEpoch);
+
         Assert.Equal(PasswordChanged.EventType, serializer.Serialize(change).EventType);
         Assert.Equal("test.created.v1", serializer.Serialize(created).EventType);
     }
@@ -77,7 +93,11 @@ public sealed class IntegrationEventRegistrationTests
 
         using ServiceProvider provider = services.BuildServiceProvider();
         IIntegrationEventSerializer serializer = Assert.Single(provider.GetServices<IIntegrationEventSerializer>());
-        var change = new PasswordChanged(Guid.CreateVersion7(), DateTimeOffset.UnixEpoch, Guid.CreateVersion7());
+        var change = new PasswordChanged(
+            Guid.CreateVersion7(),
+            DateTimeOffset.UnixEpoch,
+            Guid.CreateVersion7());
+
         Assert.Equal(PasswordChanged.EventType, serializer.Serialize(change).EventType);
     }
 
@@ -105,8 +125,11 @@ public sealed class IntegrationEventRegistrationTests
     {
         // Используем ограничения хранилища исходящих событий.
         var services = new ServiceCollection();
+
         Assert.Throws<ArgumentException>(() => services.AddIntegrationEvent<TestEvent>(" "));
-        Assert.Throws<ArgumentOutOfRangeException>(() => services.AddIntegrationEvent<TestEvent>(new string('a', 201)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => services.AddIntegrationEvent<TestEvent>(new string(
+            'a',
+            201)));
         Assert.Empty(services);
     }
 
@@ -120,11 +143,14 @@ public sealed class IntegrationEventRegistrationTests
         var services = new ServiceCollection();
         services.AddIdentityIntegrationEvents();
         using ServiceProvider provider = services.BuildServiceProvider();
+
         Assert.Null(provider.GetService<IIntegrationEventSerializer>());
     }
 
     /// <summary>
     /// Представляет событие второго издателя.
     /// </summary>
-    private sealed record TestEvent(Guid Id, DateTimeOffset OccurredAtUtc) : IIntegrationEvent;
+    private sealed record TestEvent(
+        Guid Id,
+        DateTimeOffset OccurredAtUtc) : IIntegrationEvent;
 }

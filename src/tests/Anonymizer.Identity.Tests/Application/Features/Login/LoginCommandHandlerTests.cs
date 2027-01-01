@@ -20,7 +20,14 @@ namespace Anonymizer.Identity.Tests.Application.Features.Login;
 /// </remarks>
 public sealed class LoginCommandHandlerTests
 {
-    private static readonly DateTimeOffset _now = new(2026, 12, 26, 12, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset _now = new(
+        2026,
+        12,
+        26,
+        12,
+        0,
+        0,
+        TimeSpan.Zero);
     private const string Email = "admin@example.test";
     private const string RawToken = "raw-session-token";
     private const string Password = "correct-horse-battery";
@@ -46,24 +53,33 @@ public sealed class LoginCommandHandlerTests
     {
         // Готовим активного пользователя и фейки, возвращающие успешный вход и выпуск сессии.
         User user = CreateActiveUser();
+        user.EmailConfirmed = expectedRole == UserRole.User;
         var users = new FakeUserRepository { FoundUser = user, RoleNames = [roleName] };
         var passwords = new FakePasswordVerifier { VerifyResult = true };
         var sessions = new FakeSessionIssuer
         {
-            Result = new SessionIssueResult.Issued(RawToken, _now.AddHours(12))
+            Result = new SessionIssueResult.Issued(
+                RawToken,
+                _now.AddHours(12))
         };
-        LoginCommandHandler handler = new(users, passwords, sessions);
+        LoginCommandHandler handler = new(
+            users,
+            passwords,
+            sessions);
         using var cancellation = new CancellationTokenSource();
         CancellationToken cancellationToken = cancellation.Token;
 
         // Email передан с пробелами по краям, чтобы проверить нормализацию команды.
         LoginResult result = await handler.HandleAsync(
-            new LoginCommand($"  {Email}  ", Password),
+            new LoginCommand(
+                $"  {Email}  ",
+                Password),
             cancellationToken);
 
         // Проверяем безопасный успешный вариант и данные снимка пользователя.
         LoginResult.Authenticated authenticated = Assert.IsType<LoginResult.Authenticated>(result.Value);
         UserDto dto = authenticated.User;
+
         Assert.Equal(user.Id, dto.Id);
         Assert.Equal(Email, dto.Email);
         Assert.Equal(Username, dto.Username);
@@ -76,6 +92,7 @@ public sealed class LoginCommandHandlerTests
 
         // Строковые представления не должны раскрывать сырой токен и персональные данные.
         string resultText = authenticated.ToString();
+
         Assert.DoesNotContain(RawToken, resultText);
         Assert.DoesNotContain(Email, resultText);
         Assert.DoesNotContain(Username, resultText);
@@ -99,6 +116,36 @@ public sealed class LoginCommandHandlerTests
     }
 
     /// <summary>
+    /// Обычный пользователь без подтверждённого адреса не получает сессию даже с верным паролем.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_UnconfirmedUser_DoesNotIssueSession()
+    {
+        User user = CreateActiveUser();
+        var users = new FakeUserRepository { FoundUser = user, RoleNames = [nameof(UserRole.User)] };
+        var passwords = new FakePasswordVerifier { VerifyResult = true };
+        var sessions = new FakeSessionIssuer
+        {
+            Result = new SessionIssueResult.Issued(
+                RawToken,
+                _now.AddHours(12))
+        };
+        LoginCommandHandler handler = new(
+            users,
+            passwords,
+            sessions);
+
+        LoginResult result = await handler.HandleAsync(
+            new LoginCommand(
+                Email,
+                Password),
+            CancellationToken.None);
+
+        Assert.IsType<LoginResult.InvalidCredentials>(result.Value);
+        Assert.Equal(0, sessions.CallCount);
+    }
+
+    /// <summary>
     /// Проверяет, что неизвестный email всё равно проходит проверку пароля и не раскрывается клиенту.
     /// </summary>
     /// <returns>Задача проверки отказа.</returns>
@@ -109,15 +156,21 @@ public sealed class LoginCommandHandlerTests
         var users = new FakeUserRepository { FoundUser = null };
         var passwords = new FakePasswordVerifier { VerifyResult = true };
         var sessions = new FakeSessionIssuer();
-        LoginCommandHandler handler = new(users, passwords, sessions);
+        LoginCommandHandler handler = new(
+            users,
+            passwords,
+            sessions);
 
         // Выполняем попытку входа для неизвестного email.
         LoginResult result = await handler.HandleAsync(
-            new LoginCommand(Email, Password),
+            new LoginCommand(
+                Email,
+                Password),
             CancellationToken.None);
 
         // Проверяем общий отказ и внутреннюю причину без email и пароля.
         LoginResult.InvalidCredentials failed = Assert.IsType<LoginResult.InvalidCredentials>(result.Value);
+
         Assert.Equal("Пользователь с указанным email не найден.", failed.Message);
         Assert.DoesNotContain(Email, failed.Message);
         Assert.DoesNotContain(Password, failed.Message);
@@ -141,15 +194,21 @@ public sealed class LoginCommandHandlerTests
         var users = new FakeUserRepository { FoundUser = user, RoleNames = [nameof(UserRole.Admin)] };
         var passwords = new FakePasswordVerifier { VerifyResult = false };
         var sessions = new FakeSessionIssuer();
-        LoginCommandHandler handler = new(users, passwords, sessions);
+        LoginCommandHandler handler = new(
+            users,
+            passwords,
+            sessions);
 
         // Выполняем вход с неверным паролем.
         LoginResult result = await handler.HandleAsync(
-            new LoginCommand(Email, Password),
+            new LoginCommand(
+                Email,
+                Password),
             CancellationToken.None);
 
         // Проверяем ожидаемый отказ и отсутствие любых операций с сессией.
         LoginResult.InvalidCredentials failed = Assert.IsType<LoginResult.InvalidCredentials>(result.Value);
+
         Assert.Equal("Неверный пароль.", failed.Message);
         Assert.Equal(1, passwords.CallCount);
         Assert.Same(user, passwords.RequestedUser);
@@ -170,15 +229,21 @@ public sealed class LoginCommandHandlerTests
         var users = new FakeUserRepository { FoundUser = user, RoleNames = [nameof(UserRole.Admin)] };
         var passwords = new FakePasswordVerifier { VerifyResult = true };
         var sessions = new FakeSessionIssuer();
-        LoginCommandHandler handler = new(users, passwords, sessions);
+        LoginCommandHandler handler = new(
+            users,
+            passwords,
+            sessions);
 
         // Выполняем вход деактивированного пользователя.
         LoginResult result = await handler.HandleAsync(
-            new LoginCommand(Email, Password),
+            new LoginCommand(
+                Email,
+                Password),
             CancellationToken.None);
 
         // Проверяем понятную внутреннюю причину и отсутствие сессии.
         LoginResult.InvalidCredentials failed = Assert.IsType<LoginResult.InvalidCredentials>(result.Value);
+
         Assert.Equal("Учётная запись деактивирована.", failed.Message);
         Assert.Equal(1, passwords.CallCount);
         Assert.Equal(0, users.GetRoleNamesCallCount);
@@ -226,7 +291,9 @@ public sealed class LoginCommandHandlerTests
     public async Task HandleAsync_UserWithoutEmail_ReturnsInvalidCredentialsWithProfileReason()
     {
         // Имитируем повреждённые данные, в которых отсутствует обязательный email.
-        await AssertInvalidProfileAsync(user => user.Email = "   ", "Учётная запись не содержит email.");
+        await AssertInvalidProfileAsync(
+            user => user.Email = "   ",
+            "Учётная запись не содержит email.");
     }
 
     /// <summary>
@@ -237,7 +304,9 @@ public sealed class LoginCommandHandlerTests
     public async Task HandleAsync_UserWithoutUsername_ReturnsInvalidCredentialsWithProfileReason()
     {
         // Имитируем повреждённые данные, в которых отсутствует обязательный username.
-        await AssertInvalidProfileAsync(user => user.UserName = "   ", "Учётная запись не содержит username.");
+        await AssertInvalidProfileAsync(
+            user => user.UserName = "   ",
+            "Учётная запись не содержит username.");
     }
 
     /// <summary>
@@ -252,17 +321,23 @@ public sealed class LoginCommandHandlerTests
         var users = new FakeUserRepository { FoundUser = user, RoleNames = [nameof(UserRole.Admin)] };
         var passwords = new FakePasswordVerifier { VerifyResult = true };
         var sessions = new FakeSessionIssuer { Result = new SessionIssueResult.CredentialsChanged() };
-        LoginCommandHandler handler = new(users, passwords, sessions);
+        LoginCommandHandler handler = new(
+            users,
+            passwords,
+            sessions);
         using var cancellation = new CancellationTokenSource();
         CancellationToken cancellationToken = cancellation.Token;
 
         // Выполняем вход, во время которого учётные данные уже изменились.
         LoginResult result = await handler.HandleAsync(
-            new LoginCommand(Email, Password),
+            new LoginCommand(
+                Email,
+                Password),
             cancellationToken);
 
         // Наружу возвращается общий отказ; внутренняя причина безопасна и не содержит персональных данных.
         LoginResult.InvalidCredentials failed = Assert.IsType<LoginResult.InvalidCredentials>(result.Value);
+
         Assert.Equal(CredentialsChangedMessage, failed.Message);
         Assert.DoesNotContain(Email, failed.Message);
         Assert.DoesNotContain(Password, failed.Message);
@@ -283,11 +358,18 @@ public sealed class LoginCommandHandlerTests
         var users = new FakeUserRepository { FindException = expected };
         var passwords = new FakePasswordVerifier { VerifyResult = true };
         var sessions = new FakeSessionIssuer();
-        LoginCommandHandler handler = new(users, passwords, sessions);
+        LoginCommandHandler handler = new(
+            users,
+            passwords,
+            sessions);
 
         // Ожидаем исходное исключение без маскировки бизнес-результатом.
         InvalidOperationException actual = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => handler.HandleAsync(new LoginCommand(Email, Password), CancellationToken.None));
+            () => handler.HandleAsync(
+                new LoginCommand(
+                    Email,
+                    Password),
+                CancellationToken.None));
 
         Assert.Same(expected, actual);
         Assert.Equal(0, passwords.CallCount);
@@ -307,11 +389,18 @@ public sealed class LoginCommandHandlerTests
         var users = new FakeUserRepository { FoundUser = user, RoleNames = [nameof(UserRole.Admin)] };
         var passwords = new FakePasswordVerifier { VerifyResult = true, ExceptionToThrow = expected };
         var sessions = new FakeSessionIssuer();
-        LoginCommandHandler handler = new(users, passwords, sessions);
+        LoginCommandHandler handler = new(
+            users,
+            passwords,
+            sessions);
 
         // Ожидаем исходное исключение и отсутствие обращения к выпуску сессии.
         InvalidOperationException actual = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => handler.HandleAsync(new LoginCommand(Email, Password), CancellationToken.None));
+            () => handler.HandleAsync(
+                new LoginCommand(
+                    Email,
+                    Password),
+                CancellationToken.None));
 
         Assert.Same(expected, actual);
         Assert.Equal(0, users.GetRoleNamesCallCount);
@@ -335,11 +424,18 @@ public sealed class LoginCommandHandlerTests
         };
         var passwords = new FakePasswordVerifier { VerifyResult = true };
         var sessions = new FakeSessionIssuer();
-        LoginCommandHandler handler = new(users, passwords, sessions);
+        LoginCommandHandler handler = new(
+            users,
+            passwords,
+            sessions);
 
         // Ожидаем исходное исключение и отсутствие обращения к выпуску сессии.
         InvalidOperationException actual = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => handler.HandleAsync(new LoginCommand(Email, Password), CancellationToken.None));
+            () => handler.HandleAsync(
+                new LoginCommand(
+                    Email,
+                    Password),
+                CancellationToken.None));
 
         Assert.Same(expected, actual);
         Assert.Equal(0, sessions.CallCount);
@@ -358,11 +454,18 @@ public sealed class LoginCommandHandlerTests
         var users = new FakeUserRepository { FoundUser = user, RoleNames = [nameof(UserRole.Admin)] };
         var passwords = new FakePasswordVerifier { VerifyResult = true };
         var sessions = new FakeSessionIssuer { ExceptionToThrow = expected };
-        LoginCommandHandler handler = new(users, passwords, sessions);
+        LoginCommandHandler handler = new(
+            users,
+            passwords,
+            sessions);
 
         // Ожидаем исходное техническое исключение выпуска сессии.
         InvalidOperationException actual = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => handler.HandleAsync(new LoginCommand(Email, Password), CancellationToken.None));
+            () => handler.HandleAsync(
+                new LoginCommand(
+                    Email,
+                    Password),
+                CancellationToken.None));
 
         Assert.Same(expected, actual);
         Assert.Equal(1, sessions.CallCount);
@@ -379,11 +482,16 @@ public sealed class LoginCommandHandlerTests
         var users = new FakeUserRepository();
         var passwords = new FakePasswordVerifier();
         var sessions = new FakeSessionIssuer();
-        LoginCommandHandler handler = new(users, passwords, sessions);
+        LoginCommandHandler handler = new(
+            users,
+            passwords,
+            sessions);
 
         // null-команда является ошибкой вызова, а не ожидаемым отказом.
         ArgumentNullException exception = await Assert.ThrowsAsync<ArgumentNullException>(
-            () => handler.HandleAsync(null!, CancellationToken.None));
+            () => handler.HandleAsync(
+                null!,
+                CancellationToken.None));
 
         Assert.Equal("command", exception.ParamName);
         Assert.Equal(0, users.FindByEmailCallCount);
@@ -404,11 +512,18 @@ public sealed class LoginCommandHandlerTests
         var users = new FakeUserRepository();
         var passwords = new FakePasswordVerifier();
         var sessions = new FakeSessionIssuer();
-        LoginCommandHandler handler = new(users, passwords, sessions);
+        LoginCommandHandler handler = new(
+            users,
+            passwords,
+            sessions);
 
         // Отмена должна иметь приоритет над обращением к портам.
         await Assert.ThrowsAsync<OperationCanceledException>(
-            () => handler.HandleAsync(new LoginCommand(Email, Password), cancellation.Token));
+            () => handler.HandleAsync(
+                new LoginCommand(
+                    Email,
+                    Password),
+                cancellation.Token));
 
         Assert.Equal(0, users.FindByEmailCallCount);
         Assert.Equal(0, passwords.CallCount);
@@ -472,15 +587,21 @@ public sealed class LoginCommandHandlerTests
         var users = new FakeUserRepository { FoundUser = user, RoleNames = roleNames };
         var passwords = new FakePasswordVerifier { VerifyResult = true };
         var sessions = new FakeSessionIssuer();
-        LoginCommandHandler handler = new(users, passwords, sessions);
+        LoginCommandHandler handler = new(
+            users,
+            passwords,
+            sessions);
 
         // Выполняем вход пользователя с повреждённым набором ролей.
         LoginResult result = await handler.HandleAsync(
-            new LoginCommand(Email, Password),
+            new LoginCommand(
+                Email,
+                Password),
             CancellationToken.None);
 
         // Ожидаем внутренний отказ и отсутствие выпуска сессии.
         LoginResult.InvalidCredentials failed = Assert.IsType<LoginResult.InvalidCredentials>(result.Value);
+
         Assert.Equal(InvalidCredentialsMessage, failed.Message);
         Assert.Equal(1, users.GetRoleNamesCallCount);
         Assert.Equal(0, sessions.CallCount);
@@ -492,7 +613,9 @@ public sealed class LoginCommandHandlerTests
     /// <param name="corrupt">Действие, повреждающее обязательное поле профиля.</param>
     /// <param name="expectedReason">Ожидаемая внутренняя причина отказа.</param>
     /// <returns>Задача проверки отказа.</returns>
-    private static async Task AssertInvalidProfileAsync(Action<User> corrupt, string expectedReason)
+    private static async Task AssertInvalidProfileAsync(
+        Action<User> corrupt,
+        string expectedReason)
     {
         // Пользователь и остальные данные валидны; повреждаем только проверяемое поле.
         User user = CreateActiveUser();
@@ -500,15 +623,21 @@ public sealed class LoginCommandHandlerTests
         var users = new FakeUserRepository { FoundUser = user, RoleNames = [nameof(UserRole.Admin)] };
         var passwords = new FakePasswordVerifier { VerifyResult = true };
         var sessions = new FakeSessionIssuer();
-        LoginCommandHandler handler = new(users, passwords, sessions);
+        LoginCommandHandler handler = new(
+            users,
+            passwords,
+            sessions);
 
         // Выполняем вход пользователя с повреждённым профилем.
         LoginResult result = await handler.HandleAsync(
-            new LoginCommand(Email, Password),
+            new LoginCommand(
+                Email,
+                Password),
             CancellationToken.None);
 
         // Проверяем внутреннюю причину и отсутствие выпуска сессии и утечки данных.
         LoginResult.InvalidCredentials failed = Assert.IsType<LoginResult.InvalidCredentials>(result.Value);
+
         Assert.Equal(expectedReason, failed.Message);
         Assert.Equal(1, users.GetRoleNamesCallCount);
         Assert.Equal(0, sessions.CallCount);

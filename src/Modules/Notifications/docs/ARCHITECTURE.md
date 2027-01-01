@@ -74,7 +74,7 @@ Notifications пока нет. В журнал нельзя выводить а�
 Для событий `identity.email-confirmation-requested.v1` и `identity.password-reset-requested.v1` зарегистрированы потребители
 `notifications.email-confirmation-requested.v1` и `notifications.password-reset-requested.v1`. Общий обработчик сохраняет задание. Квитанция и задание фиксируются
 вместе. После захвата задания [EmailActionRenderer](../Notifications/Application/Features/EmailDelivery/EmailActionRenderer.cs)
-запрашивает у [IEmailActionReader](../../Identity/Contracts/Users/IEmailActionReader.cs)
+запрашивает у [IEmailActionService](../../Identity/Contracts/Users/IEmailActionService.cs)
 данные для текущей попытки. Ссылка попадает в текст и HTML только в памяти.
 При повторе выпуск разрешён лишь для действующего запроса. Без настройки
 страниц хост не захватывает такие задания.

@@ -22,7 +22,10 @@ public sealed class ValidatedSessionTests
     public void Constructor_SetsValidatedIdentifiersAndActualRole()
     {
         // Создаём результат так же, как его возвращает валидатор после успешной проверки.
-        var validated = new ValidatedSession(_userId, _sessionId, UserRole.Admin);
+        var validated = new ValidatedSession(
+            _userId,
+            _sessionId,
+            UserRole.Admin);
 
         // Все три значения сохраняются без преобразований и подмены роли по умолчанию.
         Assert.Equal(_userId, validated.UserId);
@@ -37,9 +40,18 @@ public sealed class ValidatedSessionTests
     public void Equality_SameValues_AreEqualAndDifferentRoleIsNotEqual()
     {
         // Два результата с одинаковыми значениями равны, а смена роли даёт неравный результат.
-        var first = new ValidatedSession(_userId, _sessionId, UserRole.User);
-        var same = new ValidatedSession(_userId, _sessionId, UserRole.User);
-        var differentRole = new ValidatedSession(_userId, _sessionId, UserRole.Admin);
+        var first = new ValidatedSession(
+            _userId,
+            _sessionId,
+            UserRole.User);
+        var same = new ValidatedSession(
+            _userId,
+            _sessionId,
+            UserRole.User);
+        var differentRole = new ValidatedSession(
+            _userId,
+            _sessionId,
+            UserRole.Admin);
 
         // Проверяем равенство, хеш и различие по роли.
         Assert.Equal(first, same);
@@ -56,7 +68,9 @@ public sealed class ValidatedSessionTests
         // В результате нет токена, хеша и данных профиля — только проверенные значения и роль.
         string[] propertyNames = typeof(ValidatedSession).GetProperties()
             .Select(property => property.Name)
-            .OrderBy(name => name, StringComparer.Ordinal)
+            .OrderBy(
+                name => name,
+                StringComparer.Ordinal)
             .ToArray();
 
         // Состав свойств фиксирован и совпадает с позиционными параметрами записи.

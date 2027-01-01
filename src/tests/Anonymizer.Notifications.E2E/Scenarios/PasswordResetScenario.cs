@@ -29,8 +29,9 @@ internal static class PasswordResetScenario
     /// <returns>Задача ожидания первой неудачной попытки.</returns>
     internal static async Task RequestAsync(ScenarioContext context)
     {
-        // Входим через приложение, чтобы запрос сброса выполнялся с выданной cookie.
+        // После этапа подтверждения адреса получаем сессию через приложение.
         var login = new { email = ScenarioContext.Email, password = ScenarioContext.Password };
+
         await context.PostAsync(
             LoginPath,
             login,
@@ -40,6 +41,7 @@ internal static class PasswordResetScenario
             Path + "/request",
             new { email = ScenarioContext.Email },
             HttpStatusCode.Accepted);
+
         Guid id = await context.Identity.OutboxMessages
             .Where(item => item.EventType == PasswordResetRequested.EventType)
             .Select(item => item.Id)
@@ -64,12 +66,14 @@ internal static class PasswordResetScenario
             2,
             "Сброс пароля",
             Path);
+
         Guid sessionId = await context.Identity.Sessions
             .Where(session => session.RevokedAtUtc == null)
             .Select(session => session.Id)
             .SingleAsync(context.Token);
 
         var request = new { token, newPassword = ScenarioContext.NewPassword };
+
         await context.PostAsync(
             Path,
             request,
@@ -89,6 +93,7 @@ internal static class PasswordResetScenario
         // Старый пароль отклоняется. Только новый пароль открывает действующую сессию.
         var previous = new { email = ScenarioContext.Email, password = ScenarioContext.Password };
         var current = new { email = ScenarioContext.Email, password = ScenarioContext.NewPassword };
+
         await context.PostAsync(
             LoginPath,
             previous,

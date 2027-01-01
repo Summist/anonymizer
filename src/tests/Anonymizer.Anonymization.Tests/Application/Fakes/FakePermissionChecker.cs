@@ -30,6 +30,7 @@ public sealed class FakePermissionChecker : IPermissionChecker
         {
             // Фиксируем каждое обращение декоратора к признаку личности до возврата значения.
             IsAuthenticatedCallCount++;
+
             return _isAuthenticated;
         }
         set
@@ -74,6 +75,7 @@ public sealed class FakePermissionChecker : IPermissionChecker
     {
         // Проверяем массив до обращения к его элементам.
         ArgumentNullException.ThrowIfNull(permissions);
+
         foreach (string permission in permissions)
         {
             // Пустые имена не могут стать выданным системным разрешением.

@@ -26,7 +26,9 @@ public static class UserProfileMapper
     /// <exception cref="ArgumentNullException">
     /// <paramref name="user"/> или <paramref name="roleNames"/> равен <see langword="null"/>.
     /// </exception>
-    public static Result<UserDto, UserProfileViolation> Map(User user, IReadOnlyList<string> roleNames)
+    public static Result<UserDto, UserProfileViolation> Map(
+        User user,
+        IReadOnlyList<string> roleNames)
     {
         // Проверяем зависимости до чтения их полей, чтобы ошибка вызова была явной.
         ArgumentNullException.ThrowIfNull(user);
@@ -55,7 +57,9 @@ public static class UserProfileMapper
     /// поэтому дополнительный запрос ролей не требуется. Для чтения сохранённого профиля используется<br/>
     /// перегрузка, принимающая фактические имена ролей из БД. Неизвестное значение enum даёт <see cref="UserProfileViolation.InvalidRoleSet"/>.
     /// </remarks>
-    public static Result<UserDto, UserProfileViolation> MapCreated(User user, UserRole role)
+    public static Result<UserDto, UserProfileViolation> MapCreated(
+        User user,
+        UserRole role)
     {
         // Проверяем обязательную запись до преобразования значения роли и чтения её полей.
         ArgumentNullException.ThrowIfNull(user);
@@ -67,7 +71,9 @@ public static class UserProfileMapper
         }
 
         // Передаём точное каноническое имя роли в существующее ядро проверки и нормализации профиля.
-        return Map(user, [roleName]);
+        return Map(
+            user,
+            [roleName]);
     }
 
     /// <summary>
@@ -77,10 +83,14 @@ public static class UserProfileMapper
     /// <param name="role">Назначенная роль.</param>
     /// <returns>Проверенный снимок пользователя.</returns>
     /// <exception cref="InvalidOperationException">Порт вернул некорректный профиль после регистрации.</exception>
-    internal static UserDto MapRegistered(User user, UserRole role)
+    internal static UserDto MapRegistered(
+        User user,
+        UserRole role)
     {
         // Оба сценария регистрации получают проверенный профиль. Нарушение контракта не является отказом регистрации.
-        return MapCreated(user, role) switch
+        return MapCreated(
+            user,
+            role) switch
         {
             UserDto dto => dto,
             UserProfileViolation violation => throw new InvalidOperationException(
@@ -138,6 +148,7 @@ public static class UserProfileMapper
 
         // Email нормализуем и проверяем длину с форматом по тем же правилам, что домен и валидаторы.
         string email = EmailRules.Normalize(sourceEmail);
+
         if (email.Length > EmailRules.MaxLength || !EmailRules.IsValidFormat(email))
         {
             return UserProfileViolation.InvalidEmail;
@@ -145,6 +156,7 @@ public static class UserProfileMapper
 
         // Username нормализуем и проверяем длину с разрешённым латинским алфавитом.
         string username = UsernameRules.Normalize(sourceUsername);
+
         if (!UsernameRules.IsValid(username))
         {
             return UserProfileViolation.InvalidUsername;
@@ -152,6 +164,7 @@ public static class UserProfileMapper
 
         // Имя обязательно: проверяем непустоту, длину и допустимые символы после нормализации.
         string firstName = PersonNameRules.Normalize(sourceFirstName);
+
         if (!PersonNameRules.IsValidRequired(firstName))
         {
             return UserProfileViolation.InvalidFirstName;
@@ -159,6 +172,7 @@ public static class UserProfileMapper
 
         // Фамилия обязательна и проверяется по тем же правилам, что имя.
         string lastName = PersonNameRules.Normalize(sourceLastName);
+
         if (!PersonNameRules.IsValidRequired(lastName))
         {
             return UserProfileViolation.InvalidLastName;
@@ -166,12 +180,20 @@ public static class UserProfileMapper
 
         // Отчество необязательно: пробельное значение нормализуется в null, заданное проверяется по правилам.
         string? patronymic = PersonNameRules.NormalizeOptional(sourcePatronymic);
+
         if (!PersonNameRules.IsValidOptional(patronymic))
         {
             return UserProfileViolation.InvalidPatronymic;
         }
 
         // Возвращаем безопасный снимок с каноническими полями и проверенной ролью.
-        return new UserDto(id, email, username, role, firstName, lastName, patronymic);
+        return new UserDto(
+            id,
+            email,
+            username,
+            role,
+            firstName,
+            lastName,
+            patronymic);
     }
 }

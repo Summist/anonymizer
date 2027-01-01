@@ -11,7 +11,10 @@ namespace Anonymizer.Identity.Contracts.Events;
 /// <param name="Id">Идентификатор события, неизменный при повторной доставке.</param>
 /// <param name="OccurredAtUtc">Время смены пароля в UTC.</param>
 /// <param name="UserId">Идентификатор пользователя, сменившего пароль.</param>
-public sealed record PasswordChanged(Guid Id, DateTimeOffset OccurredAtUtc, Guid UserId)
+public sealed record PasswordChanged(
+    Guid Id,
+    DateTimeOffset OccurredAtUtc,
+    Guid UserId)
     : IIntegrationEvent, IJsonOnSerializing, IJsonOnDeserialized
 {
     /// <summary>

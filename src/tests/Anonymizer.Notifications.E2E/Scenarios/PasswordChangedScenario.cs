@@ -16,13 +16,24 @@ internal static class PasswordChangedScenario
     internal static async Task VerifyAsync(ScenarioContext context)
     {
         // Уведомление только сообщает об изменении пароля.
-        JsonElement message = await context.ReadEmailAsync(3, "Пароль изменён");
+        JsonElement message = await context.ReadEmailAsync(
+            3,
+            "Пароль изменён");
         string text = message.GetProperty("Text").GetString()!;
         string html = WebUtility.HtmlDecode(message.GetProperty("HTML").GetString()!);
 
-        ScenarioContext.Require(text.Contains("Анна", StringComparison.Ordinal)
-            && html.Contains("Анна", StringComparison.Ordinal), "Нет обращения к получателю.");
-        ScenarioContext.Require(!message.GetRawText().Contains("#token=", StringComparison.Ordinal),
+        ScenarioContext.Require(
+            text.Contains(
+                "Анна",
+                StringComparison.Ordinal)
+            && html.Contains(
+                "Анна",
+                StringComparison.Ordinal),
+            "Нет обращения к получателю.");
+        ScenarioContext.Require(
+            !message.GetRawText().Contains(
+                "#token=",
+                StringComparison.Ordinal),
             "Уведомление об изменении пароля содержит токен.");
     }
 }

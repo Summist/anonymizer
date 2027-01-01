@@ -24,8 +24,12 @@ public class ScanTextCandidateBenchmarks
     public void Setup()
     {
         // Эталон не использует ни один из измеряемых методов.
-        _input = ScanTextReference.CreateInput(16_384, Duplicates, Order);
+        _input = ScanTextReference.CreateInput(
+            16_384,
+            Duplicates,
+            Order);
         FindingDto[] expected = ScanTextReference.Normalize(_input);
+
         if (!expected.SequenceEqual(GrowingHash()) || !expected.SequenceEqual(SizedHash()) ||
             !expected.SequenceEqual(SortAndCompact()))
         {
@@ -38,7 +42,9 @@ public class ScanTextCandidateBenchmarks
     public FindingDto[] GrowingHash()
     {
         // Исходная стратегия без подсказки размера.
-        return Hash(_input, false);
+        return Hash(
+            _input,
+            false);
     }
 
     /// <summary>Задаёт ёмкость обеих коллекций до вставок.</summary>
@@ -46,7 +52,9 @@ public class ScanTextCandidateBenchmarks
     public FindingDto[] SizedHash()
     {
         // Верхняя оценка по числу входных находок.
-        return Hash(_input, true);
+        return Hash(
+            _input,
+            true);
     }
 
     /// <summary>Удаляет соседние повторы после упорядочения.</summary>
@@ -58,12 +66,15 @@ public class ScanTextCandidateBenchmarks
     }
 
     /// <summary>Собирает уникальные находки и сортирует только их.</summary>
-    internal static FindingDto[] Hash(Finding[] input, bool sized)
+    internal static FindingDto[] Hash(
+        Finding[] input,
+        bool sized)
     {
         // Пустая начальная ёмкость воспроизводит рост исходных коллекций.
         int capacity = sized ? input.Length : 0;
         var seen = new HashSet<Finding>(capacity);
         var values = new List<Finding>(capacity);
+
         foreach (Finding item in input)
         {
             if (seen.Add(item))
@@ -73,6 +84,7 @@ public class ScanTextCandidateBenchmarks
         }
 
         values.Sort(Compare);
+
         return Project(values);
     }
 
@@ -82,11 +94,15 @@ public class ScanTextCandidateBenchmarks
         // Сразу пропускаем соседние повторы, сохраняя исходный массив.
         var values = new List<Finding>(input.Length);
         bool ordered = true;
+
         foreach (Finding item in input)
         {
             if (values.Count > 0)
             {
-                int comparison = Compare(values[^1], item);
+                int comparison = Compare(
+                    values[^1],
+                    item);
+
                 if (comparison == 0)
                 {
                     continue;
@@ -102,6 +118,7 @@ public class ScanTextCandidateBenchmarks
         {
             values.Sort(Compare);
             int next = 1;
+
             for (int i = 1; i < values.Count; i++)
             {
                 if (values[next - 1] != values[i])
@@ -110,7 +127,9 @@ public class ScanTextCandidateBenchmarks
                 }
             }
 
-            values.RemoveRange(next, values.Count - next);
+            values.RemoveRange(
+                next,
+                values.Count - next);
         }
 
         return Project(values);
@@ -121,26 +140,34 @@ public class ScanTextCandidateBenchmarks
     {
         // Полностью материализуем выдачу, как в обработчике.
         var output = new FindingDto[values.Count];
+
         for (int i = 0; i < values.Count; i++)
         {
             Finding item = values[i];
-            output[i] = new FindingDto(item.Range.Start, item.Range.Length, item.Category);
+            output[i] = new FindingDto(
+                item.Range.Start,
+                item.Range.Length,
+                item.Category);
         }
 
         return output;
     }
 
     /// <summary>Сравнивает начало, длину и числовое значение категории.</summary>
-    internal static int Compare(Finding left, Finding right)
+    internal static int Compare(
+        Finding left,
+        Finding right)
     {
         // Категория нужна только при совпадении координат.
         int start = left.Range.Start.CompareTo(right.Range.Start);
+
         if (start != 0)
         {
             return start;
         }
 
         int length = left.Range.Length.CompareTo(right.Range.Length);
+
         return length != 0 ? length : ((int)left.Category).CompareTo((int)right.Category);
     }
 }

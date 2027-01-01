@@ -73,27 +73,48 @@ internal sealed class PasswordChangedEventHandler
     /// <param name="cancellationToken">Отмена обработки.</param>
     /// <returns>Успех при постановке или осознанном пропуске, иначе ошибка создания письма.</returns>
     /// <exception cref="OperationCanceledException">Обработка отменена.</exception>
-    public async Task<Result<Unit, OperationError>> HandleAsync(PasswordChangedEvent change, CancellationToken cancellationToken)
+    public async Task<Result<Unit, OperationError>> HandleAsync(
+        PasswordChangedEvent change,
+        CancellationToken cancellationToken)
     {
         // Отсутствие подтверждённого адреса окончательно для этого события.
         cancellationToken.ThrowIfCancellationRequested();
-        EmailRecipient? recipient = await _recipients.GetAsync(change.UserId, cancellationToken).ConfigureAwait(false);
+
+        EmailRecipient? recipient = await _recipients
+            .GetAsync(
+                change.UserId,
+                cancellationToken)
+            .ConfigureAwait(false);
+
         if (recipient is null)
         {
             return new Unit();
         }
 
         // В письме указываем время смены пароля, а в очереди учитываем время обработки.
-        var model = new PasswordChangedEmailModel(recipient.FirstName, change.OccurredAtUtc);
-        RenderedEmail email = await _renderer.RenderAsync(model, cancellationToken).ConfigureAwait(false);
+        var model = new PasswordChangedEmailModel(
+            recipient.FirstName,
+            change.OccurredAtUtc);
+        RenderedEmail email = await _renderer
+            .RenderAsync(
+                model,
+                cancellationToken)
+            .ConfigureAwait(false);
         Result<EmailMessage, OperationError> result = EmailMessage.Create(
-            recipient.Email, email.Subject, email.TextBody, _timeProvider.GetUtcNow(), email.HtmlBody);
+            recipient.Email,
+            email.Subject,
+            email.TextBody,
+            _timeProvider.GetUtcNow(),
+            email.HtmlBody);
 
         // Ошибку домена передаём владельцу транзакции.
         return result switch
         {
             OperationError error => error,
-            EmailMessage message => await SaveAsync(message, cancellationToken).ConfigureAwait(false)
+            EmailMessage message => await SaveAsync(
+                message,
+                cancellationToken)
+                .ConfigureAwait(false)
         };
     }
 
@@ -104,11 +125,20 @@ internal sealed class PasswordChangedEventHandler
     /// <param name="cancellationToken">Отмена записи.</param>
     /// <returns>Подтверждение записи письма.</returns>
     /// <exception cref="OperationCanceledException">Запись отменена.</exception>
-    private async Task<Unit> SaveAsync(EmailMessage message, CancellationToken cancellationToken)
+    private async Task<Unit> SaveAsync(
+        EmailMessage message,
+        CancellationToken cancellationToken)
     {
         // Фиксацией после сохранения письма управляет процессор входящей очереди.
-        await _repository.AddAsync(message, cancellationToken).ConfigureAwait(false);
-        await _unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await _repository
+            .AddAsync(
+                message,
+                cancellationToken)
+            .ConfigureAwait(false);
+        await _unitOfWork
+            .SaveChangesAsync(cancellationToken)
+            .ConfigureAwait(false);
+
         return new Unit();
     }
 }

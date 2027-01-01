@@ -20,20 +20,28 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
     public void Configure(EntityTypeBuilder<User> builder)
     {
         // Таблица пользователей принадлежит схеме identity и называется users.
-        builder.ToTable("users", "identity");
+        builder.ToTable(
+            "users",
+            "identity");
 
         // Первичный ключ — UUID пользователя.
         builder.HasKey(user => user.Id);
         builder.Property(user => user.Id).HasColumnName("id");
 
         // Email и username хранятся в исходном и нормализованном виде; длина согласована с доменом.
-        builder.Property(user => user.Email).HasColumnName("email").HasMaxLength(EmailRules.MaxLength);
+        builder.Property(user => user.Email)
+            .HasColumnName("email")
+            .HasMaxLength(EmailRules.MaxLength);
+
         builder.Property(user => user.NormalizedEmail)
             .HasColumnName("normalized_email")
             .HasMaxLength(EmailRules.MaxLength);
         // Ширина колонок username сохранена 320 из начальной миграции, чтобы не сужать их и не терять данные;
         // фактическую длину username 3–50 проверяют домен и валидатор Application.
-        builder.Property(user => user.UserName).HasColumnName("user_name").HasMaxLength(UsernameColumnMaxLength);
+        builder.Property(user => user.UserName)
+            .HasColumnName("user_name")
+            .HasMaxLength(UsernameColumnMaxLength);
+
         builder.Property(user => user.NormalizedUserName)
             .HasColumnName("normalized_user_name")
             .HasMaxLength(UsernameColumnMaxLength);
@@ -41,6 +49,7 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         // Служебные поля Identity сохраняют стандартные имена в snake_case.
         builder.Property(user => user.PasswordHash).HasColumnName("password_hash");
         builder.Property(user => user.SecurityStamp).HasColumnName("security_stamp");
+
         builder.Property(user => user.ConcurrencyStamp)
             .HasColumnName("concurrency_stamp")
             .IsConcurrencyToken();
@@ -54,6 +63,7 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
 
         // Доменные поля активности и момента создания хранятся в отдельных колонках.
         builder.Property(user => user.IsActive).HasColumnName("is_active");
+
         builder.Property(user => user.CreatedAtUtc)
             .HasColumnName("created_at_utc")
             .HasColumnType("timestamptz");
@@ -63,10 +73,12 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
             .HasColumnName("first_name")
             .HasMaxLength(PersonNameRules.MaxLength)
             .IsRequired();
+
         builder.Property(user => user.LastName)
             .HasColumnName("last_name")
             .HasMaxLength(PersonNameRules.MaxLength)
             .IsRequired();
+
         builder.Property(user => user.Patronymic)
             .HasColumnName("patronymic")
             .HasMaxLength(PersonNameRules.MaxLength);
@@ -75,6 +87,7 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.HasIndex(user => user.NormalizedEmail)
             .HasDatabaseName("ux_users_normalized_email")
             .IsUnique();
+
         builder.HasIndex(user => user.NormalizedUserName)
             .HasDatabaseName("ux_users_normalized_user_name")
             .IsUnique();

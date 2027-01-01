@@ -32,6 +32,7 @@ internal sealed class PermissionChecker : IPermissionChecker
     {
         // Проверяем зависимость до сохранения, чтобы ошибка конфигурации была явной.
         ArgumentNullException.ThrowIfNull(currentUser);
+
         _currentUser = currentUser;
     }
 
@@ -43,6 +44,8 @@ internal sealed class PermissionChecker : IPermissionChecker
     {
         // Проверяем полноту контекста и разрешение по одному снимку без повторного чтения личности.
         return _currentUser.Snapshot.AuthenticatedRole is UserRole role
-            && RolePermissions.HasPermission(role, permission);
+            && RolePermissions.HasPermission(
+                role,
+                permission);
     }
 }

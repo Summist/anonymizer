@@ -41,7 +41,6 @@ using Anonymizer.Identity.Infrastructure.Users;
 using Anonymizer.Infrastructure.Outbox;
 
 using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -127,11 +126,9 @@ public static class IdentityServiceCollectionExtensions
         services.AddHttpContextAccessor();
 
         // Регистрируем реализации портов Application: первичную настройку и атомарную регистрацию пользователей.
+        services.AddScoped<UserAccountCreator>();
         services.AddScoped<IInitialSetupService, InitialSetupService>();
-        services.AddScoped<IUserRegistrationService>(provider => new UserRegistrationService(
-            provider.GetRequiredService<IdentityDbContext>(),
-            provider.GetRequiredService<UserManager<User>>(),
-            provider.GetService<EmailConfirmationService>()));
+        services.AddScoped<IUserRegistrationService, UserRegistrationService>();
 
         // Чтение учётной записи и профиля выполняют репозитории без отслеживания.
         services.AddScoped<IUserRepository, UserRepository>();
@@ -145,15 +142,19 @@ public static class IdentityServiceCollectionExtensions
         // Издатель привязан к модулю; сериализатор с реестром событий предоставляет хост.
         services.AddKeyedScoped<IIntegrationEventPublisher>(
             "identity",
-            (provider, _) =>
-            new IdentityIntegrationEventPublisher(
-                provider.GetRequiredService<IdentityDbContext>(),
-                provider.GetRequiredService<IIntegrationEventSerializer>()));
+            (
+                provider,
+                _) =>
+                new IdentityIntegrationEventPublisher(
+                    provider.GetRequiredService<IdentityDbContext>(),
+                    provider.GetRequiredService<IIntegrationEventSerializer>()));
         services.AddScoped<IdentityOutboxStore>();
         services.AddKeyedScoped<IOutboxStore>(
             "identity",
-            (provider, _) =>
-            provider.GetRequiredService<IdentityOutboxStore>());
+            (
+                provider,
+                _) =>
+                provider.GetRequiredService<IdentityOutboxStore>());
 
         // Сервис токенов не зависит от области запроса и регистрируется singleton; выпуск и проверка сессий scoped.
         services.AddSingleton<ISessionTokenService, SessionTokenService>();
@@ -174,39 +175,88 @@ public static class IdentityServiceCollectionExtensions
 
         // Первичная настройка и создание пользователей проходят через общую валидацию.
         services.AddValidatedCommandPipeline<
-            SetupCommand, SetupResult, SetupCommandHandler, SetupCommandValidator>();
+            SetupCommand,
+            SetupResult,
+            SetupCommandHandler,
+            SetupCommandValidator>();
+
         services.AddValidatedCommandPipeline<
-            RegisterCommand, RegisterResult, RegisterCommandHandler, RegisterCommandValidator>();
+            RegisterCommand,
+            RegisterResult,
+            RegisterCommandHandler,
+            RegisterCommandValidator>();
+
         services.AddValidatedCommandPipeline<
-            CreateUserCommand, CreateUserResult, CreateUserCommandHandler, CreateUserCommandValidator>();
+            CreateUserCommand,
+            CreateUserResult,
+            CreateUserCommandHandler,
+            CreateUserCommandValidator>();
 
         // Запрос профиля не имеет входных полей, а вход требует валидации.
         services.AddValidatedCommandPipeline<
-            LoginCommand, LoginResult, LoginCommandHandler, LoginCommandValidator>();
+            LoginCommand,
+            LoginResult,
+            LoginCommandHandler,
+            LoginCommandValidator>();
+
         services.AddValidatedCommandPipeline<
-            ChangePasswordCommand, Result<Unit, OperationError>, ChangePasswordCommandHandler, ChangePasswordCommandValidator>();
+            ChangePasswordCommand,
+            Result<Unit, OperationError>,
+            ChangePasswordCommandHandler,
+            ChangePasswordCommandValidator>();
+
         services.AddQueryPipeline<
-            GetCurrentUserQuery, GetCurrentUserResult, GetCurrentUserQueryHandler>();
+            GetCurrentUserQuery,
+            GetCurrentUserResult,
+            GetCurrentUserQueryHandler>();
 
         // Обе группы операций используют одинаковую проверку владельца и актуальной сессии.
         services.AddScoped<ISessionReader, SessionReader>();
         services.AddScoped<ISessionRevocationService, SessionRevocationService>();
+
         services.AddCommandPipeline<
-            LogoutCommand, Result<Unit, OperationError>, LogoutCommandHandler>();
+            LogoutCommand,
+            Result<Unit, OperationError>,
+            LogoutCommandHandler>();
+
         services.AddCommandPipeline<
-            LogoutAllCommand, Result<Unit, OperationError>, LogoutAllCommandHandler>();
+            LogoutAllCommand,
+            Result<Unit, OperationError>,
+            LogoutAllCommandHandler>();
+
         services.AddCommandPipeline<
-            LogoutOtherSessionsCommand, Result<Unit, OperationError>, LogoutOtherSessionsCommandHandler>();
+            LogoutOtherSessionsCommand,
+            Result<Unit, OperationError>,
+            LogoutOtherSessionsCommandHandler>();
+
         services.AddValidatedCommandPipeline<
-            RevokeSessionCommand, Result<Unit, OperationError>, RevokeSessionCommandHandler, RevokeSessionCommandValidator>();
+            RevokeSessionCommand,
+            Result<Unit, OperationError>,
+            RevokeSessionCommandHandler,
+            RevokeSessionCommandValidator>();
+
         services.AddValidatedCommandPipeline<
-            RevokeUserSessionCommand, Result<Unit, OperationError>, RevokeUserSessionCommandHandler, RevokeUserSessionCommandValidator>();
+            RevokeUserSessionCommand,
+            Result<Unit, OperationError>,
+            RevokeUserSessionCommandHandler,
+            RevokeUserSessionCommandValidator>();
+
         services.AddValidatedCommandPipeline<
-            RevokeUserSessionsCommand, Result<Unit, OperationError>, RevokeUserSessionsCommandHandler, RevokeUserSessionsCommandValidator>();
+            RevokeUserSessionsCommand,
+            Result<Unit, OperationError>,
+            RevokeUserSessionsCommandHandler,
+            RevokeUserSessionsCommandValidator>();
+
         services.AddQueryPipeline<
-            GetMySessionsQuery, Result<IReadOnlyList<SessionDto>, OperationError>, GetMySessionsQueryHandler>();
+            GetMySessionsQuery,
+            Result<IReadOnlyList<SessionDto>, OperationError>,
+            GetMySessionsQueryHandler>();
+
         services.AddValidatedQueryPipeline<
-            GetUserSessionsQuery, Result<IReadOnlyList<SessionDto>, OperationError>, GetUserSessionsQueryHandler, GetUserSessionsQueryValidator>();
+            GetUserSessionsQuery,
+            Result<IReadOnlyList<SessionDto>, OperationError>,
+            GetUserSessionsQueryHandler,
+            GetUserSessionsQueryValidator>();
 
         // Возвращаем коллекцию для цепочки дальнейших регистраций в хосте.
         return services;
@@ -221,24 +271,35 @@ public static class IdentityServiceCollectionExtensions
     {
         // Секрет ссылки выдаётся только при подготовке письма.
         services.AddDataProtection();
-        services.AddScoped<EmailActionWorkflow>();
+        services.AddScoped<EmailActionService>();
         services.AddScoped<EmailConfirmationService>();
         services.AddScoped<IEmailConfirmationService>(provider => provider.GetRequiredService<EmailConfirmationService>());
         services.AddScoped<IPasswordResetService, PasswordResetService>();
-        services.AddScoped<IEmailActionReader>(provider => provider.GetRequiredService<EmailActionWorkflow>());
+        services.AddScoped<IEmailActionService>(provider => provider.GetRequiredService<EmailActionService>());
 
         services.AddValidatedCommandPipeline<
-            RequestEmailConfirmationCommand, Result<Unit, OperationError>,
-            RequestEmailConfirmationCommandHandler, RequestEmailConfirmationCommandValidator>();
+            RequestEmailConfirmationCommand,
+            Result<Unit, OperationError>,
+            RequestEmailConfirmationCommandHandler,
+            RequestEmailConfirmationCommandValidator>();
+
         services.AddValidatedCommandPipeline<
-            ConfirmEmailCommand, Result<Unit, OperationError>,
-            ConfirmEmailCommandHandler, ConfirmEmailCommandValidator>();
+            ConfirmEmailCommand,
+            Result<Unit, OperationError>,
+            ConfirmEmailCommandHandler,
+            ConfirmEmailCommandValidator>();
+
         services.AddValidatedCommandPipeline<
-            RequestPasswordResetCommand, Result<Unit, OperationError>,
-            RequestPasswordResetCommandHandler, RequestPasswordResetCommandValidator>();
+            RequestPasswordResetCommand,
+            Result<Unit, OperationError>,
+            RequestPasswordResetCommandHandler,
+            RequestPasswordResetCommandValidator>();
+
         services.AddValidatedCommandPipeline<
-            ResetPasswordCommand, Result<Unit, OperationError>,
-            ResetPasswordCommandHandler, ResetPasswordCommandValidator>();
+            ResetPasswordCommand,
+            Result<Unit, OperationError>,
+            ResetPasswordCommandHandler,
+            ResetPasswordCommandValidator>();
 
         return services;
     }
@@ -266,7 +327,9 @@ public static class IdentityServiceCollectionExtensions
         // Привязываем чтение показателей к тому же модулю, что и воркер.
         services.AddKeyedScoped<Func<CancellationToken, Task<(long Count, DateTimeOffset? Oldest)>>>(
             typeof(IdentityOutboxStore),
-            (provider, _) => provider.GetRequiredService<IdentityOutboxStore>().ReadQueueAsync);
+            (
+                provider,
+                _) => provider.GetRequiredService<IdentityOutboxStore>().ReadQueueAsync);
         services.AddHostedService<OutboxWorker<IdentityOutboxStore>>(provider =>
             new OutboxWorker<IdentityOutboxStore>(
                 provider.GetRequiredService<IServiceScopeFactory>(),

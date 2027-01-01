@@ -44,7 +44,9 @@ internal sealed class WebApiTestFactory : WebApplicationFactory<Program>
         builder.UseEnvironment(_environment);
 
         // Передаём строку через настройки хоста: они доступны Program ещё при чтении конфигурации.
-        builder.UseSetting("ConnectionStrings:Postgres", _connectionString);
+        builder.UseSetting(
+            "ConnectionStrings:Postgres",
+            _connectionString);
 
         // Дублируем значение последним источником конфигурации, чтобы локальные user-secrets не переопределили тест.
         builder.ConfigureAppConfiguration((_, configuration) =>

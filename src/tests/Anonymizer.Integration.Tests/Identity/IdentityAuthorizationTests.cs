@@ -150,6 +150,7 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
                     session.Role);
                 IPermissionChecker checker =
                     inspectionScope.ServiceProvider.GetRequiredService<IPermissionChecker>();
+
                 Assert.True(checker.IsAuthenticated);
                 Assert.False(checker.HasPermission(IdentityPermissions.Users.Create));
                 Assert.False(checker.HasPermission(IdentityPermissions.Users.CreateAdmin));
@@ -203,6 +204,7 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
                     "Тестов",
                     UserRole.Admin),
                 TestToken);
+
             Assert.Equal(
                 UserRole.Admin,
                 Assert.IsType<UserDto>(
@@ -217,10 +219,12 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
                 UserRole.Admin,
                 secondSession.Role);
             UseTrustedSession(secondSession);
+
             await using (AsyncServiceScope checkerScope = Services.CreateAsyncScope())
             {
                 IPermissionChecker checker =
                     checkerScope.ServiceProvider.GetRequiredService<IPermissionChecker>();
+
                 Assert.True(checker.HasPermission(IdentityPermissions.Users.Create));
                 Assert.True(checker.HasPermission(IdentityPermissions.Users.CreateAdmin));
             }
@@ -239,6 +243,7 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
                     "Тестова",
                     UserRole.User),
                 TestToken);
+
             Assert.Equal(
                 UserRole.User,
                 Assert.IsType<UserDto>(
@@ -257,6 +262,7 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
                     "Тестов",
                     UserRole.Admin),
                 TestToken);
+
             Assert.IsType<UserDto>(
                 Assert.IsType<CreateUserResult>(adminOuter.Value).Value);
             await AssertStoredCountsAsync(
@@ -358,6 +364,7 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
                     "Тестова",
                     UserRole.User),
                 TestToken);
+
             Assert.IsType<CreateUserResult.Forbidden>(
                 Assert.IsType<CreateUserResult>(outer.Value).Value);
             await AssertStoredCountsAsync(
@@ -387,6 +394,9 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
             UserRole.Admin,
             Assert.IsType<ValidatedSession>(firstValidation.Value).Role);
 
+        // Подтверждаем почту до смены роли, чтобы проверить именно смену разрешений.
+        await ConfirmMemberEmailAsync(owner.Id);
+
         // В другом контексте меняем системную роль владельца с Admin на User.
         await ReplaceRoleAsync(
             owner.Id,
@@ -406,6 +416,7 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
             await using AsyncServiceScope scope = Services.CreateAsyncScope();
             ICurrentUser currentUser = scope.ServiceProvider.GetRequiredService<ICurrentUser>();
             IPermissionChecker checker = scope.ServiceProvider.GetRequiredService<IPermissionChecker>();
+
             Assert.True(currentUser.IsAuthenticated);
             Assert.Equal(
                 UserRole.User,
@@ -453,6 +464,7 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
             // Предварительный PermissionChecker видит Admin из claims и пропускает команду.
             await using AsyncServiceScope scope = Services.CreateAsyncScope();
             IPermissionChecker checker = scope.ServiceProvider.GetRequiredService<IPermissionChecker>();
+
             Assert.True(checker.HasPermission(IdentityPermissions.Users.Create));
             Assert.True(checker.HasPermission(IdentityPermissions.Users.CreateAdmin));
 
@@ -471,6 +483,7 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
                 TestToken);
 
             CreateUserResult business = Assert.IsType<CreateUserResult>(outer.Value);
+
             Assert.IsType<CreateUserResult.Forbidden>(business.Value);
             await AssertStoredCountsAsync(
                 users: 1,
@@ -519,6 +532,7 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
                     TestToken);
 
             PipelineError error = Assert.IsType<PipelineError>(outer.Value);
+
             Assert.IsType<Anonymizer.BuildingBlocks.Results.Forbidden>(error.Value);
             await AssertStoredCountsAsync(
                 users: 2,
@@ -602,8 +616,10 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
                 "Тестова"),
             TestToken);
         RegisterResult business = Assert.IsType<RegisterResult>(outer.Value);
+        UserDto member = Assert.IsType<UserDto>(business.Value);
+        await ConfirmMemberEmailAsync(member.Id);
 
-        return Assert.IsType<UserDto>(business.Value);
+        return member;
     }
 
     /// <summary>
@@ -681,7 +697,9 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
         // Получаем scoped-зависимости текущего запроса в отдельной области.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IHttpContextAccessor accessor = scope.ServiceProvider.GetRequiredService<IHttpContextAccessor>();
+
         Assert.NotNull(accessor.HttpContext);
+
         ICurrentUser currentUser = scope.ServiceProvider.GetRequiredService<ICurrentUser>();
         Assert.Equal(
             callerId,

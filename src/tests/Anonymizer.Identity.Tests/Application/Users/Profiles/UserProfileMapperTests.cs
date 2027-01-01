@@ -13,7 +13,14 @@ namespace Anonymizer.Identity.Tests.Application.Users.Profiles;
 /// </summary>
 public sealed class UserProfileMapperTests
 {
-    private static readonly DateTimeOffset _createdAtUtc = new(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset _createdAtUtc = new(
+        2026,
+        12,
+        21,
+        12,
+        0,
+        0,
+        TimeSpan.Zero);
     private static readonly Guid _userId = Guid.Parse("33333333-3333-4333-8333-333333333333");
 
     private const string Email = "admin@example.test";
@@ -30,14 +37,19 @@ public sealed class UserProfileMapperTests
     [Theory]
     [InlineData(nameof(UserRole.Admin), UserRole.Admin)]
     [InlineData(nameof(UserRole.User), UserRole.User)]
-    public void Map_ValidUserWithSingleRole_ReturnsUserDto(string roleName, UserRole expectedRole)
+    public void Map_ValidUserWithSingleRole_ReturnsUserDto(
+        string roleName,
+        UserRole expectedRole)
     {
         // Создаём доменного пользователя с валидным профилем и передаём ровно одну известную роль.
         User user = CreateUser();
-        Result<UserDto, UserProfileViolation> result = UserProfileMapper.Map(user, [roleName]);
+        Result<UserDto, UserProfileViolation> result = UserProfileMapper.Map(
+            user,
+            [roleName]);
 
         // Проверяем успешный вариант и все поля снимка.
         UserDto dto = Assert.IsType<UserDto>(result.Value);
+
         Assert.Equal(user.Id, dto.Id);
         Assert.Equal(Email, dto.Email);
         Assert.Equal(Username, dto.Username);
@@ -69,7 +81,10 @@ public sealed class UserProfileMapperTests
         };
 
         // Маппер возвращает типизированное нарушение без исключения и персональных данных.
-        Result<UserDto, UserProfileViolation> result = UserProfileMapper.Map(CreateUser(), roleNames);
+        Result<UserDto, UserProfileViolation> result = UserProfileMapper.Map(
+            CreateUser(),
+            roleNames);
+
         Assert.IsType<UserProfileViolation>(result.Value);
         Assert.Equal(UserProfileViolation.InvalidRoleSet, result.Value);
     }
@@ -94,6 +109,7 @@ public sealed class UserProfileMapperTests
         // Проверяем успешный снимок и отсутствие пустой строки вместо необязательного отчества.
         Result<UserDto, UserProfileViolation> result = UserProfileMapper.Map(profile);
         UserDto dto = Assert.IsType<UserDto>(result.Value);
+
         Assert.Equal(_userId, dto.Id);
         Assert.Equal("Admin@Example.Test", dto.Email);
         Assert.Equal("admin", dto.Username);
@@ -123,7 +139,9 @@ public sealed class UserProfileMapperTests
     [InlineData("lastName", null)]
     [InlineData("lastName", "   ")]
     [InlineData("lastName", "Иванов2")]
-    public void Map_InvalidRequiredField_ReturnsRespectiveViolation(string field, string? value)
+    public void Map_InvalidRequiredField_ReturnsRespectiveViolation(
+        string field,
+        string? value)
     {
         // Создаём валидный профиль и портим ровно одно проверяемое поле.
         UserProfile profile = CreateProfile(
@@ -142,6 +160,7 @@ public sealed class UserProfileMapperTests
             "lastName" => UserProfileViolation.InvalidLastName,
             _ => throw new ArgumentOutOfRangeException(nameof(field))
         };
+
         Assert.Equal(expected, Assert.IsType<UserProfileViolation>(result.Value));
     }
 
@@ -154,6 +173,7 @@ public sealed class UserProfileMapperTests
         // Заданное отчество проверяется по тем же правилам символов и длины, что остальные поля ФИО.
         UserProfile profile = CreateProfile(patronymic: "Петрович2");
         Result<UserDto, UserProfileViolation> result = UserProfileMapper.Map(profile);
+
         Assert.Equal(
             UserProfileViolation.InvalidPatronymic,
             Assert.IsType<UserProfileViolation>(result.Value));
@@ -166,15 +186,33 @@ public sealed class UserProfileMapperTests
     public void Map_MultipleViolations_ReturnsFirstViolationDeterministically()
     {
         // Роли проверяются раньше полей профиля, поэтому при одновременно пустых полях возвращается нарушение ролей.
-        var profile = new UserProfile(_userId, null, null, null, null, null, true, []);
+        var profile = new UserProfile(
+            _userId,
+            null,
+            null,
+            null,
+            null,
+            null,
+            true,
+            []);
         Result<UserDto, UserProfileViolation> result = UserProfileMapper.Map(profile);
+
         Assert.Equal(
             UserProfileViolation.InvalidRoleSet,
             Assert.IsType<UserProfileViolation>(result.Value));
 
         // При корректной роли первым проверяется email, даже если username и имя тоже некорректны.
-        var fieldsProfile = new UserProfile(_userId, "not-an-email", null, null, null, null, true, [nameof(UserRole.Admin)]);
+        var fieldsProfile = new UserProfile(
+            _userId,
+            "not-an-email",
+            null,
+            null,
+            null,
+            null,
+            true,
+            [nameof(UserRole.Admin)]);
         Result<UserDto, UserProfileViolation> fieldsResult = UserProfileMapper.Map(fieldsProfile);
+
         Assert.Equal(
             UserProfileViolation.InvalidEmail,
             Assert.IsType<UserProfileViolation>(fieldsResult.Value));
@@ -194,6 +232,7 @@ public sealed class UserProfileMapperTests
             LastName,
             Patronymic,
             _createdAtUtc);
+
         return Assert.IsType<User>(result.Value);
     }
 

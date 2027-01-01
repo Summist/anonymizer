@@ -24,7 +24,9 @@ internal sealed class IdentityIntegrationEventPublisher : IIntegrationEventPubli
     /// </summary>
     /// <param name="dbContext">Контекст текущей операции Identity.</param>
     /// <param name="serializer">Сериализатор интеграционных событий.</param>
-    public IdentityIntegrationEventPublisher(IdentityDbContext dbContext, IIntegrationEventSerializer serializer)
+    public IdentityIntegrationEventPublisher(
+        IdentityDbContext dbContext,
+        IIntegrationEventSerializer serializer)
     {
         // Сохранение сообщения должно использовать тот же контекст, что и бизнес-изменения.
         ArgumentNullException.ThrowIfNull(dbContext);
@@ -35,10 +37,13 @@ internal sealed class IdentityIntegrationEventPublisher : IIntegrationEventPubli
     }
 
     /// <inheritdoc />
-    public Task PublishAsync(IIntegrationEvent integrationEvent, CancellationToken cancellationToken)
+    public Task PublishAsync(
+        IIntegrationEvent integrationEvent,
+        CancellationToken cancellationToken)
     {
         // Отменённая операция не должна изменять состояние контекста.
         ArgumentNullException.ThrowIfNull(integrationEvent);
+
         cancellationToken.ThrowIfCancellationRequested();
 
         // Сериализуем событие и сохраняем его исходный идентификатор.

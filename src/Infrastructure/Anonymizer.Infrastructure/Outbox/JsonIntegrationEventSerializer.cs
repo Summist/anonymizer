@@ -53,12 +53,20 @@ public sealed class JsonIntegrationEventSerializer : IIntegrationEventSerializer
 
             if (!typeof(IIntegrationEvent).IsAssignableFrom(type) || type.IsAbstract || type.ContainsGenericParameters)
             {
-                throw new ArgumentException("Необходимо зарегистрировать конкретный тип интеграционного события.", nameof(eventTypes));
+                throw new ArgumentException(
+                    "Необходимо зарегистрировать конкретный тип интеграционного события.",
+                    nameof(eventTypes));
             }
 
-            if (!types.TryAdd(name, type) || !names.TryAdd(type, name))
+            if (!types.TryAdd(
+                name,
+                type) || !names.TryAdd(
+                    type,
+                    name))
             {
-                throw new ArgumentException("Соответствие имени и типа события должно быть однозначным.", nameof(eventTypes));
+                throw new ArgumentException(
+                    "Соответствие имени и типа события должно быть однозначным.",
+                    nameof(eventTypes));
             }
         }
 
@@ -75,7 +83,9 @@ public sealed class JsonIntegrationEventSerializer : IIntegrationEventSerializer
 
         Type type = integrationEvent.GetType();
 
-        if (!_eventNames.TryGetValue(type, out string? name))
+        if (!_eventNames.TryGetValue(
+            type,
+            out string? name))
         {
             throw new InvalidOperationException("Тип интеграционного события не зарегистрирован.");
         }
@@ -88,7 +98,9 @@ public sealed class JsonIntegrationEventSerializer : IIntegrationEventSerializer
             type,
             _serializerOptions);
 
-        return new SerializedIntegrationEvent(name, payload);
+        return new SerializedIntegrationEvent(
+            name,
+            payload);
     }
 
     /// <summary>
@@ -103,13 +115,17 @@ public sealed class JsonIntegrationEventSerializer : IIntegrationEventSerializer
     }
 
     /// <inheritdoc />
-    public IIntegrationEvent Deserialize(string eventType, string payload)
+    public IIntegrationEvent Deserialize(
+        string eventType,
+        string payload)
     {
         // Не разрешаем типы из содержимого сообщения или произвольного имени CLR.
         ArgumentException.ThrowIfNullOrWhiteSpace(eventType);
         ArgumentException.ThrowIfNullOrWhiteSpace(payload);
 
-        if (!_eventTypes.TryGetValue(eventType, out Type? type))
+        if (!_eventTypes.TryGetValue(
+            eventType,
+            out Type? type))
         {
             throw new InvalidOperationException("Имя интеграционного события не зарегистрировано.");
         }
@@ -121,7 +137,9 @@ public sealed class JsonIntegrationEventSerializer : IIntegrationEventSerializer
 
         ValidateTimestamp(root);
 
-        if (root.Deserialize(type, _serializerOptions) is not IIntegrationEvent integrationEvent)
+        if (root.Deserialize(
+            type,
+            _serializerOptions) is not IIntegrationEvent integrationEvent)
         {
             throw new JsonException("Не удалось восстановить интеграционное событие.");
         }
@@ -145,7 +163,9 @@ public sealed class JsonIntegrationEventSerializer : IIntegrationEventSerializer
         {
             foreach (JsonProperty property in root.EnumerateObject())
             {
-                if (!property.Name.Equals(nameof(IIntegrationEvent.OccurredAtUtc), StringComparison.OrdinalIgnoreCase))
+                if (!property.Name.Equals(
+                    nameof(IIntegrationEvent.OccurredAtUtc),
+                    StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
@@ -160,7 +180,9 @@ public sealed class JsonIntegrationEventSerializer : IIntegrationEventSerializer
         }
 
         // Разбор календарной даты и точности дробной части оставляем стандартному преобразователю.
-        if (timestamp is null || (!timestamp.EndsWith('Z') && !timestamp.EndsWith("+00:00", StringComparison.Ordinal)))
+        if (timestamp is null || (!timestamp.EndsWith('Z') && !timestamp.EndsWith(
+            "+00:00",
+            StringComparison.Ordinal)))
         {
             throw new JsonException("Время возникновения события должно явно указывать всемирное время.");
         }

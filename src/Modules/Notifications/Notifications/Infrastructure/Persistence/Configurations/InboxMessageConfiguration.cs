@@ -18,10 +18,20 @@ internal sealed class InboxMessageConfiguration : IEntityTypeConfiguration<Inbox
     {
         // Сравнение идентификаторов получателя должно учитывать регистр.
         builder.ToTable("inbox_messages");
+
         builder.HasKey(receipt => new { receipt.EventId, receipt.ConsumerId });
-        builder.Property(receipt => receipt.EventId).HasColumnName("event_id").ValueGeneratedNever();
-        builder.Property(receipt => receipt.ConsumerId).HasColumnName("consumer_id")
-            .HasMaxLength(InboxMessage.MaxConsumerIdLength).UseCollation("C").IsRequired();
-        builder.Property(receipt => receipt.ProcessedAtUtc).HasColumnName("processed_at_utc");
+
+        builder.Property(receipt => receipt.EventId)
+            .HasColumnName("event_id")
+            .ValueGeneratedNever();
+
+        builder.Property(receipt => receipt.ConsumerId)
+            .HasColumnName("consumer_id")
+            .HasMaxLength(InboxMessage.MaxConsumerIdLength)
+            .UseCollation("C")
+            .IsRequired();
+
+        builder.Property(receipt => receipt.ProcessedAtUtc)
+            .HasColumnName("processed_at_utc");
     }
 }

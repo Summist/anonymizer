@@ -15,7 +15,9 @@ public sealed record ResetPasswordCommand : ICommand<Result<Unit, OperationError
     /// </summary>
     /// <param name="token">Значение одноразовой ссылки из письма.</param>
     /// <param name="newPassword">Новый пароль без нормализации.</param>
-    public ResetPasswordCommand(string? token, string? newPassword)
+    public ResetPasswordCommand(
+        string? token,
+        string? newPassword)
     {
         Token = token ?? string.Empty;
         NewPassword = newPassword ?? string.Empty;

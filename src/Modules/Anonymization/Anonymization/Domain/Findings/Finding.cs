@@ -38,7 +38,9 @@ public readonly record struct Finding
     /// </summary>
     /// <param name="range">Проверенный диапазон текста.</param>
     /// <param name="category">Проверенная поддерживаемая категория сущности.</param>
-    private Finding(TextRange range, EntityCategory category)
+    private Finding(
+        TextRange range,
+        EntityCategory category)
     {
         // Конструктор закрыт: снаружи находка создаётся только фабричным методом, проверяющим инварианты.
         Range = range;
@@ -64,10 +66,16 @@ public readonly record struct Finding
     /// При нескольких нарушениях возвращается код первого проверенного правила. Сообщения отказов безопасны и не содержат<br/>
     /// координат, категорий или исходного текста.
     /// </remarks>
-    public static Result<Finding, OperationError> Create(TextRange range, EntityCategory category)
+    public static Result<Finding, OperationError> Create(
+        TextRange range,
+        EntityCategory category)
     {
         // Обе точки входа используют одни правила. Только публичный метод упаковывает успех.
-        if (TryCreate(range, category, out Finding value, out OperationError? error))
+        if (TryCreate(
+            range,
+            category,
+            out Finding value,
+            out OperationError? error))
         {
             return value;
         }
@@ -77,16 +85,21 @@ public readonly record struct Finding
 
     /// <summary>Проверяет вход и возвращает значение без упаковки для массового создания.</summary>
     /// <returns>При успехе заполнено значение, иначе возвращается причина отказа.</returns>
-    internal static bool TryCreate(TextRange range, EntityCategory category,
-        out Finding value, [NotNullWhen(false)] out OperationError? error)
+    internal static bool TryCreate(
+        TextRange range,
+        EntityCategory category,
+        out Finding value,
+        [NotNullWhen(false)] out OperationError? error)
     {
         // default(TextRange) и иное пустое значение дают Length <= 0; такая находка не указывает на место в тексте.
         if (range.Start < 0 || range.Length <= 0)
         {
             value = default;
+
             error = new OperationError(
                 AnonymizationErrorCodes.InvalidRange,
                 "Диапазон находки не инициализирован или имеет недопустимые координаты.");
+
             return false;
         }
 
@@ -95,15 +108,21 @@ public readonly record struct Finding
         if (category is not (EntityCategory.Phone or EntityCategory.Email or EntityCategory.Inn))
         {
             value = default;
+
             error = new OperationError(
                 AnonymizationErrorCodes.InvalidCategory,
                 "Категория находки не входит в поддерживаемый набор категорий.");
+
             return false;
         }
 
         // Оба значения проверены, поэтому создаём неизменяемую находку-значение.
         error = null;
-        value = new Finding(range, category);
+
+        value = new Finding(
+            range,
+            category);
+
         return true;
     }
 }

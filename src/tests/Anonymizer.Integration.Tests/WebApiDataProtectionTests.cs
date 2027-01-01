@@ -30,23 +30,40 @@ public sealed class WebApiDataProtectionTests : IDisposable
         // Каталог существует до запуска и остаётся после остановки процесса.
         string shared = _directory.CreateSubdirectory("shared").FullName;
         string separate = _directory.CreateSubdirectory("separate").FullName;
-        using var factory = new WebApiTestFactory("Host=localhost", "Development");
+        using var factory = new WebApiTestFactory(
+            "Host=localhost",
+            "Development");
 
         string payload;
-        using (WebApplicationFactory<Program> first = CreateHost(factory, shared))
+
+        using (WebApplicationFactory<Program> first = CreateHost(
+            factory,
+            shared))
         {
             payload = CreateProtector(first).Protect("test-data");
-            Assert.NotEmpty(Directory.GetFiles(shared, "key-*.xml"));
 
-            using WebApplicationFactory<Program> second = CreateHost(factory, shared);
+            Assert.NotEmpty(Directory.GetFiles(
+                shared,
+                "key-*.xml"));
+
+            using WebApplicationFactory<Program> second = CreateHost(
+                factory,
+                shared);
+
             Assert.Equal("test-data", CreateProtector(second).Unprotect(payload));
         }
 
         // После остановки обоих экземпляров остаются только файлы тома.
-        using WebApplicationFactory<Program> restarted = CreateHost(factory, shared);
+        using WebApplicationFactory<Program> restarted = CreateHost(
+            factory,
+            shared);
+
         Assert.Equal("test-data", CreateProtector(restarted).Unprotect(payload));
 
-        using WebApplicationFactory<Program> isolated = CreateHost(factory, separate);
+        using WebApplicationFactory<Program> isolated = CreateHost(
+            factory,
+            separate);
+
         Assert.Throws<CryptographicException>(() => CreateProtector(isolated).Unprotect(payload));
     }
 
@@ -60,21 +77,36 @@ public sealed class WebApiDataProtectionTests : IDisposable
         string path = _directory.CreateSubdirectory("keys").FullName;
         string password = Guid.NewGuid().ToString("N");
         string certificate = CreateCertificate(password);
-        using var factory = new WebApiTestFactory("Host=localhost", "Production");
+        using var factory = new WebApiTestFactory(
+            "Host=localhost",
+            "Production");
 
         string payload;
-        using (WebApplicationFactory<Program> first = CreateHost(factory, path, certificate, password))
+
+        using (WebApplicationFactory<Program> first = CreateHost(
+            factory,
+            path,
+            certificate,
+            password))
         {
             payload = CreateProtector(first).Protect("test-data");
         }
 
         // Секрет в файле ключа должен быть зашифрован.
-        string key = Assert.Single(Directory.GetFiles(path, "key-*.xml"));
+        string key = Assert.Single(Directory.GetFiles(
+            path,
+            "key-*.xml"));
         var document = XDocument.Load(key);
+
         Assert.Contains(document.Descendants(), element => element.Name.LocalName == "encryptedSecret");
         Assert.DoesNotContain(document.Descendants(), element => element.Name.LocalName == "masterKey");
 
-        using WebApplicationFactory<Program> restarted = CreateHost(factory, path, certificate, password);
+        using WebApplicationFactory<Program> restarted = CreateHost(
+            factory,
+            path,
+            certificate,
+            password);
+
         Assert.Equal("test-data", CreateProtector(restarted).Unprotect(payload));
     }
 
@@ -87,16 +119,33 @@ public sealed class WebApiDataProtectionTests : IDisposable
         // Выпускаем ключ и перезапускаем хост с другим действующим сертификатом.
         string path = _directory.CreateSubdirectory("keys").FullName;
         string password = Guid.NewGuid().ToString("N");
-        using var factory = new WebApiTestFactory("Host=localhost", "Production");
-        using (WebApplicationFactory<Program> first = CreateHost(factory, path, CreateCertificate(password), password))
+        using var factory = new WebApiTestFactory(
+            "Host=localhost",
+            "Production");
+
+        using (WebApplicationFactory<Program> first = CreateHost(
+            factory,
+            path,
+            CreateCertificate(password),
+            password))
         {
             _ = CreateProtector(first).Protect("test-data");
         }
 
-        using WebApplicationFactory<Program> restarted = CreateHost(factory, path, CreateCertificate(password), password);
+        using WebApplicationFactory<Program> restarted = CreateHost(
+            factory,
+            path,
+            CreateCertificate(password),
+            password);
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => restarted.Services);
-        Assert.Contains("сертификат", error.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Single(Directory.GetFiles(path, "key-*.xml"));
+
+        Assert.Contains(
+            "сертификат",
+            error.Message,
+            StringComparison.OrdinalIgnoreCase);
+        Assert.Single(Directory.GetFiles(
+            path,
+            "key-*.xml"));
     }
 
     /// <summary>
@@ -107,19 +156,34 @@ public sealed class WebApiDataProtectionTests : IDisposable
     {
         // Подключение сертификата не меняет файлы, выпущенные до настройки защиты.
         string path = _directory.CreateSubdirectory("keys").FullName;
-        using (var development = new WebApiTestFactory("Host=localhost", "Development"))
-        using (WebApplicationFactory<Program> host = CreateHost(development, path))
+
+        using (var development = new WebApiTestFactory(
+            "Host=localhost",
+            "Development"))
+        using (WebApplicationFactory<Program> host = CreateHost(
+            development,
+            path))
         {
             _ = CreateProtector(host).Protect("test-data");
         }
 
         string password = Guid.NewGuid().ToString("N");
         string certificate = CreateCertificate(password);
-        using var production = new WebApiTestFactory("Host=localhost", "Production");
-        using WebApplicationFactory<Program> restarted = CreateHost(production, path, certificate, password);
+        using var production = new WebApiTestFactory(
+            "Host=localhost",
+            "Production");
+        using WebApplicationFactory<Program> restarted = CreateHost(
+            production,
+            path,
+            certificate,
+            password);
 
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => restarted.Services);
-        Assert.Contains("незашифрованные", error.Message, StringComparison.Ordinal);
+
+        Assert.Contains(
+            "незашифрованные",
+            error.Message,
+            StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -129,16 +193,28 @@ public sealed class WebApiDataProtectionTests : IDisposable
     public void Production_EmailActionsWithoutDirectory_RejectsStartup()
     {
         // Ошибка конфигурации должна возникнуть до подключения обработчиков почты.
-        using var factory = new WebApiTestFactory("Host=localhost", "Production");
+        using var factory = new WebApiTestFactory(
+            "Host=localhost",
+            "Production");
         using WebApplicationFactory<Program> host = factory.WithWebHostBuilder(builder =>
         {
-            builder.UseSetting("Notifications:Enabled", "true");
-            builder.UseSetting("Notifications:PublicOrigin", "https://example.test");
-            builder.UseSetting("DataProtection:KeysPath", "");
+            builder.UseSetting(
+                "Notifications:Enabled",
+                "true");
+            builder.UseSetting(
+                "Notifications:PublicOrigin",
+                "https://example.test");
+            builder.UseSetting(
+                "DataProtection:KeysPath",
+                "");
         });
 
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => host.Services);
-        Assert.Contains("DataProtection:KeysPath", error.Message, StringComparison.Ordinal);
+
+        Assert.Contains(
+            "DataProtection:KeysPath",
+            error.Message,
+            StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -148,11 +224,19 @@ public sealed class WebApiDataProtectionTests : IDisposable
     public void Production_MissingCertificate_RejectsStartupBeforeWritingKeys()
     {
         // Хост не должен успеть записать открытый ключ при неполных настройках.
-        using var factory = new WebApiTestFactory("Host=localhost", "Production");
-        using WebApplicationFactory<Program> host = CreateHost(factory, _directory.FullName);
+        using var factory = new WebApiTestFactory(
+            "Host=localhost",
+            "Production");
+        using WebApplicationFactory<Program> host = CreateHost(
+            factory,
+            _directory.FullName);
 
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => host.Services);
-        Assert.Contains("DataProtection:CertificatePath", error.Message, StringComparison.Ordinal);
+
+        Assert.Contains(
+            "DataProtection:CertificatePath",
+            error.Message,
+            StringComparison.Ordinal);
         Assert.Empty(_directory.GetFiles());
     }
 
@@ -166,12 +250,25 @@ public sealed class WebApiDataProtectionTests : IDisposable
         string password = Guid.NewGuid().ToString("N");
         string certificate = CreateCertificate(Guid.NewGuid().ToString("N"));
         string path = _directory.CreateSubdirectory("keys").FullName;
-        using var factory = new WebApiTestFactory("Host=localhost", "Production");
-        using WebApplicationFactory<Program> host = CreateHost(factory, path, certificate, password);
+        using var factory = new WebApiTestFactory(
+            "Host=localhost",
+            "Production");
+        using WebApplicationFactory<Program> host = CreateHost(
+            factory,
+            path,
+            certificate,
+            password);
 
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => host.Services);
-        Assert.DoesNotContain(password, error.ToString(), StringComparison.Ordinal);
-        Assert.DoesNotContain(certificate, error.ToString(), StringComparison.Ordinal);
+
+        Assert.DoesNotContain(
+            password,
+            error.ToString(),
+            StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            certificate,
+            error.ToString(),
+            StringComparison.Ordinal);
         Assert.Empty(Directory.GetFiles(path));
     }
 
@@ -182,14 +279,29 @@ public sealed class WebApiDataProtectionTests : IDisposable
     public void Development_UnavailableDirectory_RejectsStartup()
     {
         // Файл на месте каталога воспроизводит отказ на любой платформе.
-        string path = Path.Combine(_directory.FullName, "not-a-directory");
-        File.WriteAllText(path, string.Empty);
-        using var factory = new WebApiTestFactory("Host=localhost", "Development");
-        using WebApplicationFactory<Program> host = CreateHost(factory, path);
+        string path = Path.Combine(
+            _directory.FullName,
+            "not-a-directory");
+        File.WriteAllText(
+            path,
+            string.Empty);
+        using var factory = new WebApiTestFactory(
+            "Host=localhost",
+            "Development");
+        using WebApplicationFactory<Program> host = CreateHost(
+            factory,
+            path);
 
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => host.Services);
-        Assert.Contains("DataProtection:KeysPath", error.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain(path, error.ToString(), StringComparison.Ordinal);
+
+        Assert.Contains(
+            "DataProtection:KeysPath",
+            error.Message,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            path,
+            error.ToString(),
+            StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -201,12 +313,25 @@ public sealed class WebApiDataProtectionTests : IDisposable
     {
         // Сертификат не добавляется в системное хранилище доверенных издателей.
         using var key = RSA.Create(2048);
-        var request = new CertificateRequest("CN=example.test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var request = new CertificateRequest(
+            "CN=example.test",
+            key,
+            HashAlgorithmName.SHA256,
+            RSASignaturePadding.Pkcs1);
         DateTimeOffset now = DateTimeOffset.UtcNow;
-        using X509Certificate2 certificate = request.CreateSelfSigned(now.AddMinutes(-1), now.AddDays(1));
+        using X509Certificate2 certificate = request.CreateSelfSigned(
+            now.AddMinutes(-1),
+            now.AddDays(1));
 
-        string path = Path.Combine(_directory.FullName, "certificate.pfx");
-        File.WriteAllBytes(path, certificate.Export(X509ContentType.Pfx, password));
+        string path = Path.Combine(
+            _directory.FullName,
+            "certificate.pfx");
+        File.WriteAllBytes(
+            path,
+            certificate.Export(
+                X509ContentType.Pfx,
+                password));
+
         return path;
     }
 
@@ -236,11 +361,18 @@ public sealed class WebApiDataProtectionTests : IDisposable
         // Настройки действуют только для одного экземпляра приложения.
         return factory.WithWebHostBuilder(builder =>
         {
-            builder.UseSetting("DataProtection:KeysPath", path);
+            builder.UseSetting(
+                "DataProtection:KeysPath",
+                path);
+
             if (certificate is not null)
             {
-                builder.UseSetting("DataProtection:CertificatePath", certificate);
-                builder.UseSetting("DataProtection:CertificatePassword", password);
+                builder.UseSetting(
+                    "DataProtection:CertificatePath",
+                    certificate);
+                builder.UseSetting(
+                    "DataProtection:CertificatePassword",
+                    password);
             }
         });
     }

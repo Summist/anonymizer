@@ -19,7 +19,11 @@ public class FindingDeduplicationBenchmarks
     public void Setup()
     {
         // На отсортированных данных достаточно сравнить соседние значения.
-        _input = ScanTextReference.CreateInput(16_384, Duplicates, "sorted");
+        _input = ScanTextReference.CreateInput(
+            16_384,
+            Duplicates,
+            "sorted");
+
         if (!Hash().SequenceEqual(Adjacent()))
         {
             throw new InvalidOperationException("Различаются результаты удаления повторов.");
@@ -33,6 +37,7 @@ public class FindingDeduplicationBenchmarks
         // Выходная ёмкость у обоих алгоритмов одинаковая.
         var seen = new HashSet<Finding>(_input.Length);
         var values = new List<Finding>(_input.Length);
+
         foreach (Finding item in _input)
         {
             if (seen.Add(item))
@@ -50,6 +55,7 @@ public class FindingDeduplicationBenchmarks
     {
         // Упорядоченность гарантирует смежность всех копий.
         var values = new List<Finding>(_input.Length);
+
         foreach (Finding item in _input)
         {
             if (values.Count == 0 || values[^1] != item)

@@ -168,7 +168,7 @@ Identity-эндпоинты (их нет) и не описаны здесь по
 
 - `IdentityServiceCollectionExtensionsTests.SetupPipeline_UnverifiedSecret_RejectsBeforeDatabaseAccess`
   проверяет отсутствие конфигурации, пустые, неверные и несовпадающие значения,
-  регистр и пробелы. Все случаи дают `InvalidSetupSecret` до соединения с БД.
+  регистр и пробелы. Пустой секрет в конвейере даёт `ValidationFailed`; непустой, но неверный секрет и прямой вызов порта дают `InvalidSetupSecret` до соединения с БД.
 - `IdentityInitialSetupTests.SetupPipeline_MissingSecret_RejectsWithoutCreatingAdministrator`
   проверяет отказ через конвейер и порт и последующий успех с верным секретом.
 - `TryCreateAdministratorAsync_AfterUsersDeletedAndProviderRecreated_RejectsReplay`
@@ -540,7 +540,7 @@ dotnet run -c Release --project src/benchmarks/Anonymizer.Identity.Benchmarks/An
 - Нет автоматического теста, вызывающего сбой `transaction.CommitAsync` в
   `SessionIssuer` или `UserRegistrationService`: тесты моделируют сбой до
   commit (`SavingChanges`, `SavedChanges`) и проверяют откат и очистку.
-- Нет unit-тестов на внутренние классы `UserAccountWriter` и
+- Нет unit-тестов на внутренние классы `UserAccountCreator` и
   `UserRegistrationService` в изоляции от PostgreSQL: они проверяются
   интеграционно через публичные конвейеры и порт, а их ветки отказов — на
   реальной БД.

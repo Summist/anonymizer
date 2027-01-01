@@ -55,6 +55,9 @@ public sealed class SessionAuthenticationTests : IdentityDatabaseTestBase
             sessionId,
             UserRole.Admin);
 
+        // Подтверждённая почта сохраняет действительность сессии после смены роли.
+        await ConfirmMemberEmailAsync(login.User.Id);
+
         // Меняем назначение в базе, сохраняя выданный при входе токен.
         await dbContext.Database.ExecuteSqlAsync(
             $"""
@@ -69,6 +72,62 @@ public sealed class SessionAuthenticationTests : IdentityDatabaseTestBase
             login,
             sessionId,
             UserRole.User);
+        AssertTokenNotLogged(
+            logs,
+            login.SessionToken);
+    }
+
+    /// <summary>
+    /// Смена роли неподтверждённого администратора на User делает существующий токен недействительным.
+    /// </summary>
+    [Fact]
+    public async Task Authenticate_UnconfirmedAdminDemotedToUser_ClearsCookieAndAllowsAnonymousRequest()
+    {
+        await SetupAsync();
+        LoginResult.Authenticated login = await LoginAsync();
+
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Guid sessionId = await dbContext.Sessions.Select(session => session.Id).SingleAsync(TestToken);
+
+        using var logs = new RecordingLoggerProvider();
+        await using var host = new WebApiTestFactory(
+            ConnectionString,
+            "Development",
+            logs);
+        await AssertIdentityAsync(
+            host,
+            login,
+            sessionId,
+            UserRole.Admin);
+
+        // Администратор мог войти без подтверждения, но теперь к нему применяются условия роли User.
+        Assert.False(await dbContext.Users
+            .Where(user => user.Id == login.User.Id)
+            .Select(user => user.EmailConfirmed)
+            .SingleAsync(TestToken));
+        await dbContext.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE identity.user_roles
+            SET role_id = (SELECT id FROM identity.roles WHERE name = {nameof(UserRole.User)})
+            WHERE user_id = {login.User.Id}
+            """,
+            TestToken);
+
+        HttpContext response = await host.Server.SendAsync(
+            context =>
+            {
+                context.Request.Path = "/openapi/v1.json";
+                context.Request.Headers.Cookie = $"__Host-anonymizer.session={login.SessionToken}";
+            },
+            TestToken);
+
+        Assert.Equal(
+            StatusCodes.Status200OK,
+            response.Response.StatusCode);
+        Assert.Empty(response.User.Claims);
+        Assert.False(response.User.Identity?.IsAuthenticated);
+        Assert.Single(response.Response.GetTypedHeaders().SetCookie);
         AssertTokenNotLogged(
             logs,
             login.SessionToken);

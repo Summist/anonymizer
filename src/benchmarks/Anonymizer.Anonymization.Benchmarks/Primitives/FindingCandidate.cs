@@ -29,7 +29,9 @@ internal readonly record struct FindingCandidate
     /// </summary>
     /// <param name="range">Проверенный диапазон.</param>
     /// <param name="category">Проверенная поддерживаемая категория.</param>
-    private FindingCandidate(RangeCandidate range, EntityCategory category)
+    private FindingCandidate(
+        RangeCandidate range,
+        EntityCategory category)
     {
         // Закрытый конструктор удерживает инварианты внутри фабрик и служебного конструктора стенда.
         Range = range;
@@ -42,7 +44,9 @@ internal readonly record struct FindingCandidate
     /// <param name="range">Проверяемый диапазон модели.</param>
     /// <param name="category">Проверяемая категория.</param>
     /// <returns>Успешная модель или ошибка невалидного диапазона либо неизвестной категории.</returns>
-    public static Result<FindingCandidate, OperationError> Create(RangeCandidate range, EntityCategory category)
+    public static Result<FindingCandidate, OperationError> Create(
+        RangeCandidate range,
+        EntityCategory category)
     {
         // Сначала проверяется диапазон, включая переполнение конца, чтобы приоритет отказа совпадал с доменом.
         if (!range.IsValid())
@@ -61,7 +65,9 @@ internal readonly record struct FindingCandidate
         }
 
         // Оба значения проверены, поэтому возвращаем модель по значению.
-        return new FindingCandidate(range, category);
+        return new FindingCandidate(
+            range,
+            category);
     }
 
     /// <summary>
@@ -70,9 +76,13 @@ internal readonly record struct FindingCandidate
     /// <param name="range">Проверенный диапазон модели.</param>
     /// <param name="category">Проверенная поддерживаемая категория.</param>
     /// <returns>Модель находки.</returns>
-    internal static FindingCandidate FromValidated(RangeCandidate range, EntityCategory category)
+    internal static FindingCandidate FromValidated(
+        RangeCandidate range,
+        EntityCategory category)
     {
         // Служебный конструктор нужен только кандидатам стенда после собственной проверки инвариантов.
-        return new FindingCandidate(range, category);
+        return new FindingCandidate(
+            range,
+            category);
     }
 }

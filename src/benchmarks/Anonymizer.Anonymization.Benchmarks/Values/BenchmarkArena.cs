@@ -39,6 +39,7 @@ internal sealed class BenchmarkArena<T>
         arena._count = 0;
         arena._inUse = true;
         arena.EnsureCapacity(capacity);
+
         return arena;
     }
 
@@ -60,6 +61,7 @@ internal sealed class BenchmarkArena<T>
     {
         // Отрицательная длина не имеет смысла; ноль допустим и даёт пустой участок.
         ArgumentOutOfRangeException.ThrowIfNegative(length);
+
         if (!_inUse)
         {
             throw new InvalidOperationException("Арена уже возвращена в пул.");
@@ -74,7 +76,11 @@ internal sealed class BenchmarkArena<T>
         // Bump-allocator: просто сдвигаем счётчик и отдаём срез уже выделенного буфера.
         int start = _count;
         _count += length;
-        return new ArraySegment<T>(_buffer, start, length);
+
+        return new ArraySegment<T>(
+            _buffer,
+            start,
+            length);
     }
 
     /// <summary>

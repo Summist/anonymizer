@@ -33,6 +33,7 @@ public sealed class IdentityDatabaseTests : IClassFixture<PostgresDatabaseFixtur
     {
         // Проверяем зависимость и сохраняем фикстуру для строки подключения.
         ArgumentNullException.ThrowIfNull(fixture);
+
         _fixture = fixture;
     }
 
@@ -47,7 +48,9 @@ public sealed class IdentityDatabaseTests : IClassFixture<PostgresDatabaseFixtur
         DbContextOptions<IdentityDbContext> options = new DbContextOptionsBuilder<IdentityDbContext>()
             .UseNpgsql(
                 _fixture.ConnectionString,
-                npgsql => npgsql.MigrationsHistoryTable("__EFMigrationsHistory", "identity"))
+                npgsql => npgsql.MigrationsHistoryTable(
+                    "__EFMigrationsHistory",
+                    "identity"))
             .Options;
         await using var dbContext = new IdentityDbContext(options);
 
@@ -60,6 +63,7 @@ public sealed class IdentityDatabaseTests : IClassFixture<PostgresDatabaseFixtur
             .OrderBy(role => role.Name)
             .Select(role => role.Name!)
             .ToListAsync();
+
         Assert.Equal(_expectedRoles, roles);
 
         // Проверяем, что таблицы пользователей, ролей и сессий созданы в схеме identity.
@@ -97,7 +101,9 @@ public sealed class IdentityDatabaseTests : IClassFixture<PostgresDatabaseFixtur
         DbContextOptions<IdentityDbContext> options = new DbContextOptionsBuilder<IdentityDbContext>()
             .UseNpgsql(
                 connectionString,
-                npgsql => npgsql.MigrationsHistoryTable("__EFMigrationsHistory", "identity"))
+                npgsql => npgsql.MigrationsHistoryTable(
+                    "__EFMigrationsHistory",
+                    "identity"))
             .Options;
         await using var dbContext = new IdentityDbContext(options);
 
@@ -107,6 +113,7 @@ public sealed class IdentityDatabaseTests : IClassFixture<PostgresDatabaseFixtur
 
         // Вставляем синтетическую легаси-запись старой схемы и назначаем ей роль Admin.
         var legacyUserId = Guid.Parse("55555555-5555-4555-8555-555555555555");
+
         await using (var connection = new NpgsqlConnection(connectionString))
         {
             await connection.OpenAsync();
@@ -122,7 +129,9 @@ public sealed class IdentityDatabaseTests : IClassFixture<PostgresDatabaseFixtur
                      FALSE, FALSE, 0);
                 """,
                 connection);
-            insertUser.Parameters.AddWithValue("id", legacyUserId);
+            insertUser.Parameters.AddWithValue(
+                "id",
+                legacyUserId);
             await insertUser.ExecuteNonQueryAsync();
             await using var insertRole = new NpgsqlCommand(
                 """
@@ -130,7 +139,9 @@ public sealed class IdentityDatabaseTests : IClassFixture<PostgresDatabaseFixtur
                 SELECT @id, id FROM identity.roles WHERE name = 'Admin';
                 """,
                 connection);
-            insertRole.Parameters.AddWithValue("id", legacyUserId);
+            insertRole.Parameters.AddWithValue(
+                "id",
+                legacyUserId);
             await insertRole.ExecuteNonQueryAsync();
         }
 
@@ -143,10 +154,13 @@ public sealed class IdentityDatabaseTests : IClassFixture<PostgresDatabaseFixtur
 
         // Обновление базы с пользователем должно сразу закрыть первичную настройку.
         await dbContext.Database.MigrateAsync();
+
         Assert.True(await dbContext.Database
             .SqlQuery<bool>($"SELECT completed AS \"Value\" FROM identity.setup_completion")
             .SingleAsync());
+
         Session session = await dbContext.Sessions.AsNoTracking().SingleAsync();
+
         Assert.Equal(legacyUserId, session.UserId);
         Assert.Null(session.LastActivityAtUtc);
         Assert.Null(session.IpAddress);
@@ -155,6 +169,7 @@ public sealed class IdentityDatabaseTests : IClassFixture<PostgresDatabaseFixtur
         Assert.Null(session.RevocationReason);
         Assert.Null(session.RevokedByUserId);
         Assert.Empty(await dbContext.OutboxMessages.AsNoTracking().ToListAsync());
+
         User legacyUser = await dbContext.Users.AsNoTracking().SingleAsync(user => user.Id == legacyUserId);
 
         // Реальные ФИО не придумываются: миграция оставляет пустые строки и null-отчество.
@@ -164,7 +179,10 @@ public sealed class IdentityDatabaseTests : IClassFixture<PostgresDatabaseFixtur
 
         // Общий маппер не пропускает повреждённый профиль в DTO и возвращает типизированное нарушение.
         Result<UserDto, UserProfileViolation> mapped =
-            UserProfileMapper.Map(legacyUser, [nameof(UserRole.Admin)]);
+            UserProfileMapper.Map(
+                legacyUser,
+                [nameof(UserRole.Admin)]);
+
         Assert.Equal(
             UserProfileViolation.InvalidFirstName,
             Assert.IsType<UserProfileViolation>(mapped.Value));
@@ -179,7 +197,9 @@ public sealed class IdentityDatabaseTests : IClassFixture<PostgresDatabaseFixtur
         // Имя базы генерируем из GUID: пользовательский ввод в SQL-команду не попадает.
         string databaseName = $"identity_migration_{Guid.NewGuid():N}";
         await using NpgsqlConnection adminConnection = await _fixture.DataSource.OpenConnectionAsync();
-        await using var createDatabase = new NpgsqlCommand($"CREATE DATABASE \"{databaseName}\"", adminConnection);
+        await using var createDatabase = new NpgsqlCommand(
+            $"CREATE DATABASE \"{databaseName}\"",
+            adminConnection);
         await createDatabase.ExecuteNonQueryAsync();
 
         // Подменяем только имя базы, сохраняя хост, порт и учётные данные тестового контейнера.
@@ -187,6 +207,7 @@ public sealed class IdentityDatabaseTests : IClassFixture<PostgresDatabaseFixtur
         {
             Database = databaseName
         };
+
         return builder.ConnectionString;
     }
 }

@@ -5,7 +5,9 @@ namespace Anonymizer.Notifications.Application.Features.PasswordChanged;
 /// </summary>
 /// <param name="FirstName">Имя для приветствия.</param>
 /// <param name="ChangedAtUtc">Момент смены пароля.</param>
-public sealed record PasswordChangedEmailModel(string FirstName, DateTimeOffset ChangedAtUtc)
+public sealed record PasswordChangedEmailModel(
+    string FirstName,
+    DateTimeOffset ChangedAtUtc)
 {
     /// <summary>
     /// Возвращает название модели без данных получателя.

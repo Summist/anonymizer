@@ -36,16 +36,28 @@ public sealed class AnonymizationServiceCollectionExtensionsTests
         services.AddAnonymizationModule();
 
         // Единственный внешний контракт сценария — IPipeline<ScanTextQuery, Result<ScannedTextDto, PipelineError>>.
-        ServiceDescriptor descriptor = Assert.Single(services, item => item.ServiceType == UnifiedPipelineType());
+        ServiceDescriptor descriptor = Assert.Single(
+            services,
+            item => item.ServiceType == UnifiedPipelineType());
+
         Assert.Equal(ServiceLifetime.Scoped, descriptor.Lifetime);
 
         // Старые внешние формы с ValidationFailed и прямым DTO не должны публиковаться даже как совместимость.
         Type legacyValidationPipeline = typeof(IPipeline<,>).MakeGenericType(
             typeof(ScanTextQuery),
-            typeof(Result<,>).MakeGenericType(typeof(ScannedTextDto), typeof(ValidationFailed)));
-        Type legacyDirectPipeline = typeof(IPipeline<,>).MakeGenericType(typeof(ScanTextQuery), typeof(ScannedTextDto));
-        Assert.DoesNotContain(services, item => item.ServiceType == legacyValidationPipeline);
-        Assert.DoesNotContain(services, item => item.ServiceType == legacyDirectPipeline);
+            typeof(Result<,>).MakeGenericType(
+                typeof(ScannedTextDto),
+                typeof(ValidationFailed)));
+        Type legacyDirectPipeline = typeof(IPipeline<,>).MakeGenericType(
+            typeof(ScanTextQuery),
+            typeof(ScannedTextDto));
+
+        Assert.DoesNotContain(
+            services,
+            item => item.ServiceType == legacyValidationPipeline);
+        Assert.DoesNotContain(
+            services,
+            item => item.ServiceType == legacyDirectPipeline);
     }
 
     /// <summary>
@@ -65,6 +77,7 @@ public sealed class AnonymizationServiceCollectionExtensionsTests
         // Разрешение обязано пройти конструкторы handler-а, декораторов и адаптера.
         IPipeline<ScanTextQuery, Result<ScannedTextDto, PipelineError>> pipeline =
             scope.ServiceProvider.GetRequiredService<IPipeline<ScanTextQuery, Result<ScannedTextDto, PipelineError>>>();
+
         Assert.NotNull(pipeline);
     }
 
@@ -79,7 +92,10 @@ public sealed class AnonymizationServiceCollectionExtensionsTests
         services.AddAnonymizationModule();
 
         // Ищем единственный дескриптор IValidator<ScanTextQuery> и проверяем его реализацию и lifetime.
-        ServiceDescriptor descriptor = Assert.Single(services, item => item.ServiceType == typeof(IValidator<ScanTextQuery>));
+        ServiceDescriptor descriptor = Assert.Single(
+            services,
+            item => item.ServiceType == typeof(IValidator<ScanTextQuery>));
+
         Assert.Equal(ServiceLifetime.Scoped, descriptor.Lifetime);
         Assert.Equal(typeof(ScanTextQueryValidator), descriptor.ImplementationType);
     }
@@ -96,7 +112,10 @@ public sealed class AnonymizationServiceCollectionExtensionsTests
         services.AddQueryValidator<ScanTextQuery, ScanTextQueryValidator>();
 
         // TryAddEnumerable общего API сравнивает тип реализации и оставляет один scoped дескриптор.
-        ServiceDescriptor descriptor = Assert.Single(services, item => item.ServiceType == typeof(IValidator<ScanTextQuery>));
+        ServiceDescriptor descriptor = Assert.Single(
+            services,
+            item => item.ServiceType == typeof(IValidator<ScanTextQuery>));
+
         Assert.Equal(ServiceLifetime.Scoped, descriptor.Lifetime);
         Assert.Equal(typeof(ScanTextQueryValidator), descriptor.ImplementationType);
     }
@@ -166,7 +185,9 @@ public sealed class AnonymizationServiceCollectionExtensionsTests
 
         // Выполняем валидный запрос: контейнер и handler обязаны дойти до обоих зарегистрированных детекторов.
         Result<ScannedTextDto, PipelineError> result =
-            await pipeline.ExecuteAsync(new ScanTextQuery("Синтетический текст для проверки DI."), CancellationToken.None);
+            await pipeline.ExecuteAsync(
+                new ScanTextQuery("Синтетический текст для проверки DI."),
+                CancellationToken.None);
 
         // Успешный DTO находится в успешной ветке внешнего Result, а оба фейка вызваны по одному разу.
         Assert.IsType<ScannedTextDto>(result.Value);
@@ -189,8 +210,12 @@ public sealed class AnonymizationServiceCollectionExtensionsTests
 
         // Защита конструктора handler-а не должна позволять успешно сканировать текст без единого детектора.
         ArgumentException exception = Assert.Throws<ArgumentException>(() => ResolvePipeline(scope));
+
         Assert.Equal("detectors", exception.ParamName);
-        Assert.Contains("Нужен хотя бы один детектор сущностей.", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            "Нужен хотя бы один детектор сущностей.",
+            exception.Message,
+            StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -208,6 +233,7 @@ public sealed class AnonymizationServiceCollectionExtensionsTests
 
         // Общий AuthorizationDecorator обязан отказать в создании защищённого конвейера без checker-а.
         InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() => ResolvePipeline(scope));
+
         Assert.Contains(nameof(ScanTextQuery), exception.Message, StringComparison.Ordinal);
         Assert.Contains(nameof(IPermissionChecker), exception.Message, StringComparison.Ordinal);
     }
@@ -228,7 +254,10 @@ public sealed class AnonymizationServiceCollectionExtensionsTests
             () => services.AddAnonymizationModule());
 
         // Текст указывает конфликтующий сценарий, а коллекция остаётся ровно прежней.
-        Assert.Contains("Конвейер для ScanTextQuery уже зарегистрирован.", exception.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            "Конвейер для ScanTextQuery уже зарегистрирован.",
+            exception.Message,
+            StringComparison.Ordinal);
         Assert.Equal(before, services.ToArray());
     }
 
@@ -248,11 +277,20 @@ public sealed class AnonymizationServiceCollectionExtensionsTests
         ServiceDescriptor handlerDescriptor = Assert.Single(
             services,
             item => item.IsKeyedService && item.KeyedImplementationType == typeof(ScanTextQueryHandler));
+
         Assert.Equal(ServiceLifetime.Scoped, handlerDescriptor.Lifetime);
 
         // Pipeline и валидатор существуют как scoped-дескрипторы.
-        Assert.Equal(ServiceLifetime.Scoped, Assert.Single(services, item => item.ServiceType == UnifiedPipelineType()).Lifetime);
-        Assert.Equal(ServiceLifetime.Scoped, Assert.Single(services, item => item.ServiceType == typeof(IValidator<ScanTextQuery>)).Lifetime);
+        Assert.Equal(
+            ServiceLifetime.Scoped,
+            Assert.Single(
+                services,
+                item => item.ServiceType == UnifiedPipelineType()).Lifetime);
+        Assert.Equal(
+            ServiceLifetime.Scoped,
+            Assert.Single(
+                services,
+                item => item.ServiceType == typeof(IValidator<ScanTextQuery>)).Lifetime);
 
         // В пределах scope компоненты переиспользуются, а разные scope получают независимые экземпляры.
         using ServiceProvider provider = CreateProvider(services);
@@ -264,6 +302,7 @@ public sealed class AnonymizationServiceCollectionExtensionsTests
         IValidator<ScanTextQuery> firstValidator = firstScope.ServiceProvider.GetRequiredService<IValidator<ScanTextQuery>>();
         IValidator<ScanTextQuery> repeatedValidator = firstScope.ServiceProvider.GetRequiredService<IValidator<ScanTextQuery>>();
         IValidator<ScanTextQuery> secondValidator = secondScope.ServiceProvider.GetRequiredService<IValidator<ScanTextQuery>>();
+
         Assert.Same(firstPipeline, repeatedPipeline);
         Assert.NotSame(firstPipeline, secondPipeline);
         Assert.Same(firstValidator, repeatedValidator);
@@ -314,7 +353,12 @@ public sealed class AnonymizationServiceCollectionExtensionsTests
     private static Type UnifiedPipelineType()
     {
         // Собираем закрытый generic-тип из публичного IPipeline, общего Result и безопасного DTO.
-        Type resultType = typeof(Result<,>).MakeGenericType(typeof(ScannedTextDto), typeof(PipelineError));
-        return typeof(IPipeline<,>).MakeGenericType(typeof(ScanTextQuery), resultType);
+        Type resultType = typeof(Result<,>).MakeGenericType(
+            typeof(ScannedTextDto),
+            typeof(PipelineError));
+
+        return typeof(IPipeline<,>).MakeGenericType(
+            typeof(ScanTextQuery),
+            resultType);
     }
 }

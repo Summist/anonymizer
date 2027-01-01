@@ -15,6 +15,7 @@ WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 // Читаем обязательную строку подключения из ConnectionStrings:Postgres; секретов в репозитории нет.
 string? connectionString = builder.Configuration.GetConnectionString("Postgres");
+
 if (string.IsNullOrWhiteSpace(connectionString))
 {
     throw new InvalidOperationException(
@@ -62,6 +63,7 @@ if (notificationsEnabled)
         retryBaseDelay: TimeSpan.FromSeconds(10),
         retryMaxDelay: TimeSpan.FromMinutes(5),
         processingTimeout: TimeSpan.FromSeconds(30)));
+
     builder.Services.AddEmailDeliveryWorker(
         smtp,
         builder.Environment.IsDevelopment());

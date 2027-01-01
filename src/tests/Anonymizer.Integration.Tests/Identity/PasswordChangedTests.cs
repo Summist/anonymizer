@@ -25,7 +25,10 @@ public sealed class PasswordChangedTests
     public void SerializeAndDeserialize_PasswordChanged_PreservesVersionAndFields()
     {
         // Проверяем фактический формат исходящей очереди без подключения к базе.
-        var change = new PasswordChanged(Guid.CreateVersion7(), DateTimeOffset.UnixEpoch, Guid.CreateVersion7());
+        var change = new PasswordChanged(
+            Guid.CreateVersion7(),
+            DateTimeOffset.UnixEpoch,
+            Guid.CreateVersion7());
         SerializedIntegrationEvent serialized = _serializer.Serialize(change);
 
         Assert.Equal("identity.password-changed.v1", serialized.EventType);
@@ -33,13 +36,17 @@ public sealed class PasswordChangedTests
         // Закрытый список полей исключает попадание пароля, адреса и содержимого письма.
         using var document = JsonDocument.Parse(serialized.Payload);
         JsonElement payload = document.RootElement;
+
         Assert.Equal(3, payload.GetPropertyCount());
         Assert.Equal(change.Id, payload.GetProperty("id").GetGuid());
         Assert.Equal(change.UserId, payload.GetProperty("userId").GetGuid());
         Assert.Equal(change.OccurredAtUtc, payload.GetProperty("occurredAtUtc").GetDateTimeOffset());
 
         // Получатель должен восстановить тот же тип и значения.
-        PasswordChanged restored = Assert.IsType<PasswordChanged>(_serializer.Deserialize(serialized.EventType, serialized.Payload));
+        PasswordChanged restored = Assert.IsType<PasswordChanged>(_serializer.Deserialize(
+            serialized.EventType,
+            serialized.Payload));
+
         Assert.Equal(change, restored);
         Assert.Equal(nameof(PasswordChanged), restored.ToString());
     }
@@ -58,7 +65,9 @@ public sealed class PasswordChangedTests
     [InlineData("occurredAtUtc", "0001-01-01T00:00:00Z")]
     [InlineData("occurredAtUtc", "2026-12-29T12:00:00")]
     [InlineData("occurredAtUtc", "2026-12-29T12:00:00+03:00")]
-    public void Deserialize_InvalidField_RejectsPayload(string field, string? value)
+    public void Deserialize_InvalidField_RejectsPayload(
+        string field,
+        string? value)
     {
         // Меняем только одно поле в заведомо корректной записи первой версии.
         var payload = new JsonObject
@@ -78,7 +87,9 @@ public sealed class PasswordChangedTests
         }
 
         // Такое сообщение должно получить окончательный отказ при чтении очереди.
-        Assert.Throws<JsonException>(() => _serializer.Deserialize(PasswordChanged.EventType, payload.ToJsonString()));
+        Assert.Throws<JsonException>(() => _serializer.Deserialize(
+            PasswordChanged.EventType,
+            payload.ToJsonString()));
     }
 
     /// <summary>
@@ -88,7 +99,11 @@ public sealed class PasswordChangedTests
     public void Serialize_EmptyUserId_RejectsEvent()
     {
         // Пустой идентификатор пользователя нельзя передавать получателям.
-        var change = new PasswordChanged(Guid.CreateVersion7(), DateTimeOffset.UnixEpoch, Guid.Empty);
+        var change = new PasswordChanged(
+            Guid.CreateVersion7(),
+            DateTimeOffset.UnixEpoch,
+            Guid.Empty);
+
         Assert.Throws<JsonException>(() => _serializer.Serialize(change));
     }
 }

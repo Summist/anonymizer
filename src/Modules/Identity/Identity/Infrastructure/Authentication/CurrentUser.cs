@@ -99,7 +99,10 @@ internal sealed class CurrentUser : ICurrentUser
     {
         // Пустой идентификатор не представляет действительного пользователя или сессию.
         return Guid.TryParse(
-            value,
-            out Guid identifier) && identifier != Guid.Empty ? identifier : null;
+                value,
+                out Guid identifier)
+            && identifier != Guid.Empty
+                ? identifier
+                : null;
     }
 }

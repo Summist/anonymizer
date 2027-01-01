@@ -40,26 +40,48 @@ internal sealed class SmtpEmailSender : IEmailSender
     /// <returns>Приём письма сервером или безопасное описание отказа.</returns>
     /// <exception cref="ArgumentNullException">Не передано письмо.</exception>
     /// <exception cref="OperationCanceledException">Вызов отменён.</exception>
-    public async Task<EmailSendResult> SendAsync(EmailDeliveryRequest request, CancellationToken cancellationToken)
+    public async Task<EmailSendResult> SendAsync(
+        EmailDeliveryRequest request,
+        CancellationToken cancellationToken)
     {
         // Один срок охватывает подключение, вход и передачу сообщения.
         ArgumentNullException.ThrowIfNull(request);
+
         cancellationToken.ThrowIfCancellationRequested();
+
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         limit.CancelAfter(TimeSpan.FromSeconds(_options.TimeoutSeconds));
 
         using MimeMessage message = CreateMessage(request);
         using var client = new SmtpClient();
+
         try
         {
-            await client.ConnectAsync(_options.Host, _options.Port, _options.SocketOptions, limit.Token).ConfigureAwait(false);
+            await client
+                .ConnectAsync(
+                    _options.Host,
+                    _options.Port,
+                    _options.SocketOptions,
+                    limit.Token)
+                .ConfigureAwait(false);
+
             if (_options.Username is not null)
             {
-                await client.AuthenticateAsync(_options.Username, _options.Password!, limit.Token).ConfigureAwait(false);
+                await client
+                    .AuthenticateAsync(
+                        _options.Username,
+                        _options.Password!,
+                        limit.Token)
+                    .ConfigureAwait(false);
             }
 
             // После положительного ответа закрытие соединения не должно запустить повтор отправки.
-            await client.SendAsync(message, limit.Token).ConfigureAwait(false);
+            await client
+                .SendAsync(
+                    message,
+                    limit.Token)
+                .ConfigureAwait(false);
+
             return new EmailSendResult.Sent();
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && limit.IsCancellationRequested)
@@ -75,12 +97,15 @@ internal sealed class SmtpEmailSender : IEmailSender
         {
             // Ответ сервера может содержать персональные данные.
             return new EmailSendResult.PermanentFailure(
-                new OperationError(NotificationErrorCodes.DeliveryRejected, "Почтовый сервер отклонил письмо."));
+                new OperationError(
+                    NotificationErrorCodes.DeliveryRejected,
+                    "Почтовый сервер отклонил письмо."));
         }
         catch (Exception error) when (error is IOException or SocketException or SmtpProtocolException)
         {
             // Разрыв соединения при остановке службы не считается попыткой.
             cancellationToken.ThrowIfCancellationRequested();
+
             return TemporaryFailure();
         }
     }
@@ -101,8 +126,13 @@ internal sealed class SmtpEmailSender : IEmailSender
             Subject = request.Subject,
             Body = body.ToMessageBody()
         };
-        message.From.Add(new MailboxAddress(_options.FromName, _options.FromAddress));
-        message.To.Add(new MailboxAddress(string.Empty, request.Recipient));
+        message.From.Add(new MailboxAddress(
+            _options.FromName,
+            _options.FromAddress));
+        message.To.Add(new MailboxAddress(
+            string.Empty,
+            request.Recipient));
+
         return message;
     }
 
@@ -114,6 +144,8 @@ internal sealed class SmtpEmailSender : IEmailSender
     {
         // Решение о сроке следующей попытки принимает обработчик очереди.
         return new EmailSendResult.TransientFailure(
-            new OperationError(NotificationErrorCodes.DeliveryUnavailable, "Почтовый сервер временно недоступен."));
+            new OperationError(
+                NotificationErrorCodes.DeliveryUnavailable,
+                "Почтовый сервер временно недоступен."));
     }
 }

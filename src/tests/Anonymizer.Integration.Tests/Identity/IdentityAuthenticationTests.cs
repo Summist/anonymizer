@@ -49,16 +49,21 @@ public sealed class IdentityAuthenticationTests : IdentityDatabaseTestBase
         // Создаём администратора штатным сценарием первичной настройки.
         UserDto owner = await SetupAsync();
         string passwordHashBefore;
+
         await using (AsyncServiceScope beforeScope = Services.CreateAsyncScope())
         {
             IdentityDbContext beforeDbContext = beforeScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            User before = await beforeDbContext.Users.AsNoTracking().SingleAsync(user => user.Id == owner.Id, TestToken);
+            User before = await beforeDbContext.Users.AsNoTracking().SingleAsync(
+                user => user.Id == owner.Id,
+                TestToken);
             passwordHashBefore = before.PasswordHash!;
+
             Assert.False(string.IsNullOrWhiteSpace(passwordHashBefore));
         }
 
         // Входим с email в другом регистре и пробелами по краям: команда нормализует адрес.
         LoginResult.Authenticated login = await LoginAsync("  OWNER@EXAMPLE.TEST  ");
+
         Assert.Equal(owner, login.User);
         Assert.True(SessionTokenFormat.IsValid(login.SessionToken));
 
@@ -68,7 +73,10 @@ public sealed class IdentityAuthenticationTests : IdentityDatabaseTestBase
         IdentityDbContext dbContext = services.GetRequiredService<IdentityDbContext>();
         ISessionTokenService tokens = services.GetRequiredService<ISessionTokenService>();
         string expectedHash = tokens.Hash(login.SessionToken);
-        Session session = await dbContext.Sessions.AsNoTracking().SingleAsync(item => item.TokenHash == expectedHash, TestToken);
+        Session session = await dbContext.Sessions.AsNoTracking().SingleAsync(
+            item => item.TokenHash == expectedHash,
+            TestToken);
+
         Assert.Equal(owner.Id, session.UserId);
         Assert.Null(session.RevokedAtUtc);
         Assert.Equal(SessionLifetime.Default, session.ExpiresAtUtc - session.CreatedAtUtc);
@@ -78,7 +86,10 @@ public sealed class IdentityAuthenticationTests : IdentityDatabaseTestBase
         Assert.Equal(64, session.TokenHash.Length);
 
         // Вход не выполняет неявный rehash: сохранённый хеш пароля остаётся прежним.
-        User ownerAfterLogin = await dbContext.Users.AsNoTracking().SingleAsync(user => user.Id == owner.Id, TestToken);
+        User ownerAfterLogin = await dbContext.Users.AsNoTracking().SingleAsync(
+            user => user.Id == owner.Id,
+            TestToken);
+
         Assert.Equal(passwordHashBefore, ownerAfterLogin.PasswordHash);
         Assert.Equal(1, await dbContext.Sessions.CountAsync(TestToken));
     }
@@ -97,20 +108,30 @@ public sealed class IdentityAuthenticationTests : IdentityDatabaseTestBase
         IdentityDbContext dbContext = services.GetRequiredService<IdentityDbContext>();
         LoginResult missing = await SendAsync<LoginCommand, LoginResult>(
             services,
-            new LoginCommand("none@example.test", OwnerPassword));
+            new LoginCommand(
+                "none@example.test",
+                OwnerPassword));
         LoginResult wrong = await SendAsync<LoginCommand, LoginResult>(
             services,
-            new LoginCommand(OwnerEmail, "different-password"));
+            new LoginCommand(
+                OwnerEmail,
+                "different-password"));
+
         Assert.IsType<LoginResult.InvalidCredentials>(missing.Value);
         Assert.IsType<LoginResult.InvalidCredentials>(wrong.Value);
 
         // После деактивации даже верный пароль не создаёт сессию.
-        User user = await dbContext.Users.SingleAsync(item => item.Id == owner.Id, TestToken);
+        User user = await dbContext.Users.SingleAsync(
+            item => item.Id == owner.Id,
+            TestToken);
         user.Deactivate();
         await dbContext.SaveChangesAsync(TestToken);
         LoginResult disabled = await SendAsync<LoginCommand, LoginResult>(
             services,
-            new LoginCommand(OwnerEmail, OwnerPassword));
+            new LoginCommand(
+                OwnerEmail,
+                OwnerPassword));
+
         Assert.IsType<LoginResult.InvalidCredentials>(disabled.Value);
         Assert.False(await dbContext.Sessions.AsNoTracking().AnyAsync(TestToken));
     }
@@ -134,12 +155,17 @@ public sealed class IdentityAuthenticationTests : IdentityDatabaseTestBase
         await using AsyncServiceScope loginScope = Services.CreateAsyncScope();
         LoginResult result = await SendAsync<LoginCommand, LoginResult>(
             loginScope.ServiceProvider,
-            new LoginCommand(OwnerEmail, OwnerPassword));
+            new LoginCommand(
+                OwnerEmail,
+                OwnerPassword));
         LoginResult.InvalidCredentials failed = Assert.IsType<LoginResult.InvalidCredentials>(result.Value);
+
         Assert.Equal("Учётная запись не содержит имени.", failed.Message);
         Assert.DoesNotContain(OwnerEmail, failed.Message);
         Assert.DoesNotContain(OwnerPassword, failed.Message);
+
         IdentityDbContext readDbContext = loginScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+
         Assert.False(await readDbContext.Sessions.AsNoTracking().AnyAsync(TestToken));
     }
 
@@ -154,11 +180,15 @@ public sealed class IdentityAuthenticationTests : IdentityDatabaseTestBase
         UserDto owner = await SetupAsync();
         var sessionId = Guid.NewGuid();
         IHttpContextAccessor accessor = Services.GetRequiredService<IHttpContextAccessor>();
-        accessor.HttpContext = CreateHttpContext(owner.Id, sessionId);
+        accessor.HttpContext = CreateHttpContext(
+            owner.Id,
+            sessionId);
+
         try
         {
             await using AsyncServiceScope scope = Services.CreateAsyncScope();
             ICurrentUser currentUser = scope.ServiceProvider.GetRequiredService<ICurrentUser>();
+
             Assert.Equal(owner.Id, currentUser.UserId);
             Assert.Equal(sessionId, currentUser.SessionId);
 
@@ -167,8 +197,11 @@ public sealed class IdentityAuthenticationTests : IdentityDatabaseTestBase
                 scope.ServiceProvider.GetRequiredService<
                     IPipeline<GetCurrentUserQuery, Result<GetCurrentUserResult, PipelineError>>>();
             Result<GetCurrentUserResult, PipelineError> result =
-                await pipeline.ExecuteAsync(new GetCurrentUserQuery(), TestToken);
+                await pipeline.ExecuteAsync(
+                    new GetCurrentUserQuery(),
+                    TestToken);
             GetCurrentUserResult business = Assert.IsType<GetCurrentUserResult>(result.Value);
+
             Assert.Equal(owner, Assert.IsType<UserDto>(business.Value));
         }
         finally
@@ -188,7 +221,10 @@ public sealed class IdentityAuthenticationTests : IdentityDatabaseTestBase
         // Создаём администратора и задаём доверенную личность его сессии в HttpContext.
         UserDto owner = await SetupAsync();
         IHttpContextAccessor accessor = Services.GetRequiredService<IHttpContextAccessor>();
-        accessor.HttpContext = CreateHttpContext(owner.Id, Guid.NewGuid());
+        accessor.HttpContext = CreateHttpContext(
+            owner.Id,
+            Guid.NewGuid());
+
         try
         {
             await using AsyncServiceScope scope = Services.CreateAsyncScope();
@@ -205,14 +241,20 @@ public sealed class IdentityAuthenticationTests : IdentityDatabaseTestBase
                 scope.ServiceProvider,
                 command);
             UserDto created = Assert.IsType<UserDto>(result.Value);
+
             Assert.Equal(UserRole.Admin, created.Role);
             Assert.Equal("other@example.test", created.Email);
 
             // Созданная запись сохранена и активна, сессия для неё не выпускалась.
             IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            User stored = await dbContext.Users.AsNoTracking().SingleAsync(user => user.Id == created.Id, TestToken);
+            User stored = await dbContext.Users.AsNoTracking().SingleAsync(
+                user => user.Id == created.Id,
+                TestToken);
+
             Assert.True(stored.IsActive);
-            Assert.False(await dbContext.Sessions.AsNoTracking().AnyAsync(session => session.UserId == created.Id, TestToken));
+            Assert.False(await dbContext.Sessions.AsNoTracking().AnyAsync(
+                session => session.UserId == created.Id,
+                TestToken));
         }
         finally
         {
@@ -227,13 +269,22 @@ public sealed class IdentityAuthenticationTests : IdentityDatabaseTestBase
     /// <param name="userId">Идентификатор аутентифицированного пользователя.</param>
     /// <param name="sessionId">Идентификатор проверенной серверной сессии.</param>
     /// <returns>HTTP-контекст с доверенными claims для теста адаптера.</returns>
-    private static DefaultHttpContext CreateHttpContext(Guid userId, Guid sessionId)
+    private static DefaultHttpContext CreateHttpContext(
+        Guid userId,
+        Guid sessionId)
     {
         // AuthenticationType делает identity аутентифицированной; реальный обработчик аутентификации в этой задаче не реализуется.
         var identity = new ClaimsIdentity(authenticationType: "TestSession");
-        identity.AddClaim(new Claim(IdentityClaimTypes.UserId, userId.ToString()));
-        identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, sessionId.ToString()));
-        identity.AddClaim(new Claim(IdentityClaimTypes.Role, nameof(UserRole.Admin)));
+        identity.AddClaim(new Claim(
+            IdentityClaimTypes.UserId,
+            userId.ToString()));
+        identity.AddClaim(new Claim(
+            IdentityClaimTypes.SessionId,
+            sessionId.ToString()));
+        identity.AddClaim(new Claim(
+            IdentityClaimTypes.Role,
+            nameof(UserRole.Admin)));
+
         return new DefaultHttpContext { User = new ClaimsPrincipal(identity) };
     }
 }

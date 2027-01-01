@@ -13,6 +13,8 @@ internal sealed class RevokeUserSessionsCommandValidator : AbstractValidator<Rev
     public RevokeUserSessionsCommandValidator()
     {
         // Пустой идентификатор не обозначает массовую операцию.
-        RuleFor(request => request.UserId).NotEmpty().WithMessage("Укажите идентификатор пользователя.");
+        RuleFor(request => request.UserId)
+            .NotEmpty()
+            .WithMessage("Укажите идентификатор пользователя.");
     }
 }

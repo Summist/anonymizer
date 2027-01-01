@@ -14,7 +14,10 @@ public sealed class ChangePasswordCommandTests
     public void Command_PreservesPasswordsAndHidesThemInText()
     {
         // Пробелы в начале и конце участвуют в проверке хеша.
-        var command = new ChangePasswordCommand(" old ", " new-password ");
+        var command = new ChangePasswordCommand(
+            " old ",
+            " new-password ");
+
         Assert.Equal(" old ", command.CurrentPassword);
         Assert.Equal(" new-password ", command.NewPassword);
         Assert.Equal(nameof(ChangePasswordCommand), command.ToString());
@@ -31,14 +34,25 @@ public sealed class ChangePasswordCommandTests
     [InlineData(129, 12, "CurrentPassword")]
     [InlineData(5, 11, "NewPassword")]
     [InlineData(5, 129, "NewPassword")]
-    public void Validate_AppliesSeparateLimits(int currentLength, int newLength, string? field)
+    public void Validate_AppliesSeparateLimits(
+        int currentLength,
+        int newLength,
+        string? field)
     {
         // Ранее допустимый короткий пароль должен дойти до проверки хеша.
-        var command = new ChangePasswordCommand(new string('x', currentLength), new string('y', newLength));
+        var command = new ChangePasswordCommand(
+            new string(
+                'x',
+                currentLength),
+            new string(
+                'y',
+                newLength));
         ValidationResult result = new ChangePasswordCommandValidator().Validate(command);
+
         if (field is null)
         {
             Assert.Empty(result.Errors);
+
             return;
         }
 
@@ -51,9 +65,22 @@ public sealed class ChangePasswordCommandTests
     {
         // Проверяем оба поля одновременно, включая пробельный пароль допустимой длины.
         var validator = new ChangePasswordCommandValidator();
-        Assert.Equal(2, validator.Validate(new ChangePasswordCommand(null, new string(' ', 12))).Errors.Count);
-        var command = new ChangePasswordCommand(new string('x', 129), "too-short");
+
+        Assert.Equal(
+            2,
+            validator.Validate(new ChangePasswordCommand(
+                null,
+                new string(
+                    ' ',
+                    12))).Errors.Count);
+
+        var command = new ChangePasswordCommand(
+            new string(
+                'x',
+                129),
+            "too-short");
         string errors = validator.Validate(command).ToString();
+
         Assert.DoesNotContain(command.CurrentPassword, errors);
         Assert.DoesNotContain(command.NewPassword, errors);
     }

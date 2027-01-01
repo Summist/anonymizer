@@ -16,12 +16,16 @@ public sealed class SessionTokenFormatTests
     public void IsValid_ValidToken_ReturnsTrue()
     {
         // Проверяем все классы допустимых символов: буквы, цифры, дефис и подчёркивание.
-        string token = new string('A', 41) + "-_";
+        string token = new string(
+            'A',
+            41) + "-_";
 
         // Длина 43 и алфавит base64url без дополнения удовлетворяют правилу.
         Assert.Equal(SessionTokenFormat.Length, token.Length);
         Assert.True(SessionTokenFormat.IsValid(token));
-        Assert.True(SessionTokenFormat.IsValid(new string('0', SessionTokenFormat.Length)));
+        Assert.True(SessionTokenFormat.IsValid(new string(
+            '0',
+            SessionTokenFormat.Length)));
     }
 
     /// <summary>
@@ -54,7 +58,9 @@ public sealed class SessionTokenFormatTests
     public void IsValid_InvalidAlphabetSymbol_ReturnsFalse(char invalidSymbol)
     {
         // Подменяем последний символ корректного по длине токена недопустимым.
-        string token = new string('a', SessionTokenFormat.Length - 1) + invalidSymbol;
+        string token = new string(
+            'a',
+            SessionTokenFormat.Length - 1) + invalidSymbol;
 
         // Алфавит base64url без дополнения не допускает такой символ.
         Assert.False(SessionTokenFormat.IsValid(token));

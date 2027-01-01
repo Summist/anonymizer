@@ -59,7 +59,11 @@ internal sealed class SessionRevocationService : ISessionRevocationService
     public Task<Result<Unit, OperationError>> LogoutAsync(CancellationToken cancellationToken)
     {
         // Идентификатор берётся из того же снимка, что и владелец.
-        return ChangeAsync(null, null, SessionRevocationReason.Logout, cancellationToken);
+        return ChangeAsync(
+            null,
+            null,
+            SessionRevocationReason.Logout,
+            cancellationToken);
     }
 
     /// <summary>
@@ -68,11 +72,18 @@ internal sealed class SessionRevocationService : ISessionRevocationService
     /// <param name="keepCurrent">Исключить текущую сессию.</param>
     /// <param name="cancellationToken">Отмена операции.</param>
     /// <returns>Подтверждение или безопасный отказ.</returns>
-    public Task<Result<Unit, OperationError>> LogoutAllAsync(bool keepCurrent, CancellationToken cancellationToken)
+    public Task<Result<Unit, OperationError>> LogoutAllAsync(
+        bool keepCurrent,
+        CancellationToken cancellationToken)
     {
         // Условие исключения текущего устройства определяет сценарий.
         SessionRevocationReason reason = keepCurrent ? SessionRevocationReason.OtherSessions : SessionRevocationReason.LogoutAll;
-        return ChangeAsync(null, null, reason, cancellationToken);
+
+        return ChangeAsync(
+            null,
+            null,
+            reason,
+            cancellationToken);
     }
 
     /// <summary>
@@ -81,10 +92,16 @@ internal sealed class SessionRevocationService : ISessionRevocationService
     /// <param name="sessionId">Идентификатор сессии.</param>
     /// <param name="cancellationToken">Отмена операции.</param>
     /// <returns>Подтверждение или безопасный отказ.</returns>
-    public Task<Result<Unit, OperationError>> RevokeAsync(Guid sessionId, CancellationToken cancellationToken)
+    public Task<Result<Unit, OperationError>> RevokeAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken)
     {
         // Условие по владельцу остаётся обязательным даже при точном идентификаторе.
-        return ChangeAsync(null, sessionId, SessionRevocationReason.SelectedSession, cancellationToken);
+        return ChangeAsync(
+            null,
+            sessionId,
+            SessionRevocationReason.SelectedSession,
+            cancellationToken);
     }
 
     /// <summary>
@@ -94,10 +111,17 @@ internal sealed class SessionRevocationService : ISessionRevocationService
     /// <param name="sessionId">Выбранная сессия или отсутствие ограничения.</param>
     /// <param name="cancellationToken">Отмена операции.</param>
     /// <returns>Подтверждение или безопасный отказ.</returns>
-    public Task<Result<Unit, OperationError>> RevokeForUserAsync(Guid userId, Guid? sessionId, CancellationToken cancellationToken)
+    public Task<Result<Unit, OperationError>> RevokeForUserAsync(
+        Guid userId,
+        Guid? sessionId,
+        CancellationToken cancellationToken)
     {
         // Инициатор определяется только подтверждённой сессией администратора.
-        return ChangeAsync(userId, sessionId, SessionRevocationReason.Administrator, cancellationToken);
+        return ChangeAsync(
+            userId,
+            sessionId,
+            SessionRevocationReason.Administrator,
+            cancellationToken);
     }
 
     /// <summary>
@@ -137,7 +161,14 @@ internal sealed class SessionRevocationService : ISessionRevocationService
             .ConfigureAwait(false);
 
         // Повторно проверяем актуальные полномочия и сессию под блокировками.
-        if (!await SessionAccessGuard.CanAccessAsync(dbContext, actor, ownerId, IdentityPermissions.Sessions.RevokeOthers, _timeProvider, cancellationToken).ConfigureAwait(false))
+        if (!await SessionAccessGuard.CanAccessAsync(
+                dbContext,
+                actor,
+                ownerId,
+                IdentityPermissions.Sessions.RevokeOthers,
+                _timeProvider,
+                cancellationToken)
+            .ConfigureAwait(false))
         {
             return SessionAccessGuard.Unavailable();
         }
@@ -180,7 +211,10 @@ internal sealed class SessionRevocationService : ISessionRevocationService
                 continue;
             }
 
-            switch (session.Revoke(now, actor.UserId, reason))
+            switch (session.Revoke(
+                    now,
+                    actor.UserId,
+                    reason))
             {
                 case Session:
                     break;
@@ -191,9 +225,11 @@ internal sealed class SessionRevocationService : ISessionRevocationService
 
         // Одна фиксация охватывает все устройства и сохраняет исходные сведения при повторе.
         var unitOfWork = new IdentityUnitOfWork(dbContext);
+
         await unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         cancellationToken.ThrowIfCancellationRequested();
+
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
 
         return new Unit();

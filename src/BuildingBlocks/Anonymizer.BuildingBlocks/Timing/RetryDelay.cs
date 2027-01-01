@@ -13,17 +13,32 @@ public static class RetryDelay
     /// <param name="maximum">Верхняя граница задержки.</param>
     /// <returns>Срок ожидания следующей попытки.</returns>
     /// <exception cref="ArgumentOutOfRangeException">Номер попытки или диапазон недопустимы.</exception>
-    public static TimeSpan GetDelay(int attemptNumber, TimeSpan initial, TimeSpan maximum)
+    public static TimeSpan GetDelay(
+        int attemptNumber,
+        TimeSpan initial,
+        TimeSpan maximum)
     {
         // Проверяем границы до вычислений, чтобы избежать переполнения.
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(attemptNumber);
-        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(initial, TimeSpan.Zero);
-        ArgumentOutOfRangeException.ThrowIfLessThan(maximum, initial);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(
+            initial,
+            TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfLessThan(
+            maximum,
+            initial);
 
         long ticks = initial.Ticks;
+
         for (int attempt = 1; attempt < attemptNumber && ticks < maximum.Ticks; attempt++)
         {
-            ticks = ticks > maximum.Ticks / 2 ? maximum.Ticks : ticks * 2;
+            // Проверяем предел до удвоения, чтобы избежать переполнения.
+            if (ticks > maximum.Ticks / 2)
+            {
+                ticks = maximum.Ticks;
+                break;
+            }
+
+            ticks *= 2;
         }
 
         return TimeSpan.FromTicks(ticks);

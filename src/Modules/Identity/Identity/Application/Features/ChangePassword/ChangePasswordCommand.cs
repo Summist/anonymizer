@@ -15,7 +15,9 @@ public sealed record ChangePasswordCommand : ICommand<Result<Unit, OperationErro
     /// </summary>
     /// <param name="currentPassword">Текущий пароль для проверки хеша.</param>
     /// <param name="newPassword">Новый пароль для установки.</param>
-    public ChangePasswordCommand(string? currentPassword, string? newPassword)
+    public ChangePasswordCommand(
+        string? currentPassword,
+        string? newPassword)
     {
         // Отсутствие значения обрабатывает валидатор, пробелы значимы для хеша.
         CurrentPassword = currentPassword ?? string.Empty;

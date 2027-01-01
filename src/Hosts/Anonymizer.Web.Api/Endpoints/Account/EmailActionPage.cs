@@ -24,6 +24,7 @@ internal static class EmailActionPage
         string nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(18));
         context.Response.Headers.CacheControl = "no-store";
         context.Response.Headers["Referrer-Policy"] = "no-referrer";
+
         context.Response.Headers.ContentSecurityPolicy =
             $"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; " +
             "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";

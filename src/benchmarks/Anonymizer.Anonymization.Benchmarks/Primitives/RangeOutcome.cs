@@ -26,7 +26,10 @@ internal readonly struct RangeOutcome
     /// <param name="value">Успешное значение или значение по умолчанию для отказа.</param>
     /// <param name="error">Ошибка для неуспешного исхода или <see langword="null"/> для успеха.</param>
     /// <param name="state">Одно из состояний: успех, отказ или неинициализированное значение.</param>
-    private RangeOutcome(RangeCandidate value, OperationError? error, byte state)
+    private RangeOutcome(
+        RangeCandidate value,
+        OperationError? error,
+        byte state)
     {
         // Поля разделены, чтобы потребитель мог проверить исход без преобразования структуры в общий union.
         _value = value;
@@ -75,7 +78,10 @@ internal readonly struct RangeOutcome
     public static RangeOutcome Success(RangeCandidate value)
     {
         // Явный флаг отличает успех от default, даже если координаты успешного значения равны нулю.
-        return new RangeOutcome(value, null, _successState);
+        return new RangeOutcome(
+            value,
+            null,
+            _successState);
     }
 
     /// <summary>
@@ -86,7 +92,10 @@ internal readonly struct RangeOutcome
     public static RangeOutcome Failure(OperationError error)
     {
         // Ссылка на ошибку сохраняется без дополнительной упаковки и доступна потребителю после проверки состояния.
-        return new RangeOutcome(default, error, _failureState);
+        return new RangeOutcome(
+            default,
+            error,
+            _failureState);
     }
 
     /// <summary>
@@ -95,19 +104,23 @@ internal readonly struct RangeOutcome
     /// <param name="value">Успешное значение или значение по умолчанию.</param>
     /// <param name="error">Ошибка отказа, либо <see langword="null"/> для успеха и default.</param>
     /// <returns><see langword="true"/> только для явно успешного исхода.</returns>
-    public bool TryGetValue(out RangeCandidate value, out OperationError? error)
+    public bool TryGetValue(
+        out RangeCandidate value,
+        out OperationError? error)
     {
         // Для успеха ошибка всегда отсутствует, а значение копируется вызывающему по out-параметру.
         if (_state == _successState)
         {
             value = _value;
             error = null;
+
             return true;
         }
 
         // Отказ возвращает ошибку, а default остаётся неинициализированным и не притворяется отказом.
         value = default;
         error = _state == _failureState ? _error : null;
+
         return false;
     }
 }

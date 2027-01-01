@@ -12,7 +12,14 @@ namespace Anonymizer.Identity.Tests.Domain;
 /// </summary>
 public sealed class UserTests
 {
-    private static readonly DateTimeOffset _createdAtUtc = new(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset _createdAtUtc = new(
+        2026,
+        12,
+        21,
+        12,
+        0,
+        0,
+        TimeSpan.Zero);
 
     private const string ValidEmail = "admin@example.test";
     private const string ValidUsername = "admin";
@@ -71,6 +78,7 @@ public sealed class UserTests
 
         // Отсутствующее отчество сохраняется как null, остальные поля остаются заполненными.
         User user = Assert.IsType<User>(result.Value);
+
         Assert.Null(user.Patronymic);
         Assert.Equal(ValidFirstName, user.FirstName);
         Assert.Equal(ValidLastName, user.LastName);
@@ -107,7 +115,11 @@ public sealed class UserTests
     public void Create_EmailAtMaxLength_IsAccepted()
     {
         // Формируем синтетический email длиной ровно 320 символов, чтобы проверить границу включительно.
-        string email = string.Concat(new string('a', 307), "@example.test");
+        string email = string.Concat(
+            new string(
+                'a',
+                307),
+            "@example.test");
 
         // На границе ограничения домен обязан вернуть созданного пользователя.
         Result<User, OperationError> result = User.Create(
@@ -119,6 +131,7 @@ public sealed class UserTests
             _createdAtUtc);
 
         User user = Assert.IsType<User>(result.Value);
+
         Assert.Equal(email, user.Email);
         Assert.Equal(EmailRules.MaxLength, user.Email!.Length);
     }
@@ -130,7 +143,11 @@ public sealed class UserTests
     public void Create_EmailLongerThan320Characters_ReturnsInvalidEmailFailure()
     {
         // Формируем синтетический email длиной 321 символ, чтобы выйти за верхнюю границу.
-        string email = string.Concat(new string('a', 308), "@example.test");
+        string email = string.Concat(
+            new string(
+                'a',
+                308),
+            "@example.test");
 
         // Ожидаем вариант отказа с кодом InvalidEmail до обращения к каким-либо внешним сервисам.
         Result<User, OperationError> result = User.Create(
@@ -185,7 +202,9 @@ public sealed class UserTests
     public void Create_UsernameLongerThanMaxLength_ReturnsInvalidUsernameFailure()
     {
         // Формируем username на один символ длиннее верхней границы.
-        string username = new('a', UsernameRules.MaxLength + 1);
+        string username = new(
+            'a',
+            UsernameRules.MaxLength + 1);
 
         Result<User, OperationError> result = User.Create(
             ValidEmail,
@@ -227,7 +246,10 @@ public sealed class UserTests
             null,
             _createdAtUtc);
 
-        AssertValidationFailure(result, IdentityErrorCodes.InvalidFirstName, expectedMessage);
+        AssertValidationFailure(
+            result,
+            IdentityErrorCodes.InvalidFirstName,
+            expectedMessage);
     }
 
     /// <summary>
@@ -254,7 +276,10 @@ public sealed class UserTests
             null,
             _createdAtUtc);
 
-        AssertValidationFailure(result, IdentityErrorCodes.InvalidLastName, expectedMessage);
+        AssertValidationFailure(
+            result,
+            IdentityErrorCodes.InvalidLastName,
+            expectedMessage);
     }
 
     /// <summary>
@@ -264,7 +289,9 @@ public sealed class UserTests
     public void Create_NameLongerThanMaxLength_ReturnsRespectiveFailure()
     {
         // Формируем значения на один символ длиннее верхней границы.
-        string tooLongName = new('а', PersonNameRules.MaxLength + 1);
+        string tooLongName = new(
+            'а',
+            PersonNameRules.MaxLength + 1);
 
         Result<User, OperationError> firstNameResult = User.Create(
             ValidEmail,
@@ -322,7 +349,9 @@ public sealed class UserTests
     public void Create_PatronymicLongerThanMaxLength_ReturnsInvalidPatronymicFailure()
     {
         // Формируем отчество на один символ длиннее верхней границы.
-        string tooLongPatronymic = new('а', PersonNameRules.MaxLength + 1);
+        string tooLongPatronymic = new(
+            'а',
+            PersonNameRules.MaxLength + 1);
 
         Result<User, OperationError> result = User.Create(
             ValidEmail,

@@ -11,7 +11,7 @@ public sealed class QueueMetrics : IDisposable
     /// <summary>
     /// Источник времени для расчёта возраста и интервала чтения очереди.
     /// </summary>
-    private readonly TimeProvider _clock;
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>
     /// Общие метки показателей конкретной очереди.
@@ -48,28 +48,38 @@ public sealed class QueueMetrics : IDisposable
     /// </summary>
     /// <param name="meterName">Имя источника измерений.</param>
     /// <param name="prefix">Общая часть имён показателей очереди.</param>
-    /// <param name="clock">Часы для расчёта возраста и интервала чтения.</param>
+    /// <param name="timeProvider">Часы для расчёта возраста и интервала чтения.</param>
     /// <param name="store">Имя хранилища для очередей нескольких модулей.</param>
     public QueueMetrics(
         string meterName,
         string prefix,
-        TimeProvider clock,
+        TimeProvider timeProvider,
         string? store = null)
     {
         // Метка хранилища нужна только при общем источнике для нескольких очередей.
-        _clock = clock;
+        _timeProvider = timeProvider;
 
         if (store is not null)
         {
-            _tags.Add("store", store);
+            _tags.Add(
+                "store",
+                store);
         }
 
         Meter = new Meter(meterName);
 
-        _attempts = Meter.CreateCounter<long>($"{prefix}.attempts", "{attempt}");
-        _duration = Meter.CreateHistogram<double>($"{prefix}.attempt.duration", "s");
-        _pending = Meter.CreateGauge<long>($"{prefix}.pending", "{message}");
-        _oldestAge = Meter.CreateGauge<double>($"{prefix}.oldest.age", "s");
+        _attempts = Meter.CreateCounter<long>(
+            $"{prefix}.attempts",
+            "{attempt}");
+        _duration = Meter.CreateHistogram<double>(
+            $"{prefix}.attempt.duration",
+            "s");
+        _pending = Meter.CreateGauge<long>(
+            $"{prefix}.pending",
+            "{message}");
+        _oldestAge = Meter.CreateGauge<double>(
+            $"{prefix}.oldest.age",
+            "s");
     }
 
     /// <summary>
@@ -82,14 +92,24 @@ public sealed class QueueMetrics : IDisposable
     /// </summary>
     /// <param name="outcome">Стабильное имя исхода.</param>
     /// <param name="elapsed">Длительность попытки с сохранением результата.</param>
-    public void RecordAttempt(string outcome, TimeSpan elapsed)
+    public void RecordAttempt(
+        string outcome,
+        TimeSpan elapsed)
     {
         // Метка исхода относится только к попыткам.
         TagList tags = _tags;
-        tags.Add("outcome", outcome);
 
-        _attempts.Add(1, in tags);
-        _duration.Record(elapsed.TotalSeconds, in tags);
+        tags.Add(
+            "outcome",
+            outcome);
+
+        _attempts.Add(
+            1,
+            in tags);
+
+        _duration.Record(
+            elapsed.TotalSeconds,
+            in tags);
     }
 
     /// <summary>
@@ -97,14 +117,23 @@ public sealed class QueueMetrics : IDisposable
     /// </summary>
     /// <param name="count">Число незавершённых сообщений.</param>
     /// <param name="oldest">Время создания старейшего сообщения или отсутствие записей.</param>
-    public void RecordQueue(long count, DateTimeOffset? oldest)
+    public void RecordQueue(
+        long count,
+        DateTimeOffset? oldest)
     {
         // Пустой очереди и сообщениям из будущего соответствует нулевой возраст.
-        DateTimeOffset now = _clock.GetUtcNow();
+        DateTimeOffset now = _timeProvider.GetUtcNow();
         double age = oldest.HasValue ? (now - oldest.Value).TotalSeconds : 0;
 
-        _pending.Record(count, in _tags);
-        _oldestAge.Record(Math.Max(0, age), in _tags);
+        _pending.Record(
+            count,
+            in _tags);
+
+        _oldestAge.Record(
+            Math.Max(
+                0,
+                age),
+            in _tags);
     }
 
     /// <summary>
@@ -128,16 +157,16 @@ public sealed class QueueMetrics : IDisposable
         }
 
         // Ограничиваем частоту и при недоступной базе.
-        if (_lastMeasurement is long last && _clock.GetElapsedTime(last) < TimeSpan.FromSeconds(30))
+        if (_lastMeasurement is long last && _timeProvider.GetElapsedTime(last) < TimeSpan.FromSeconds(30))
         {
             return;
         }
 
-        _lastMeasurement = _clock.GetTimestamp();
+        _lastMeasurement = _timeProvider.GetTimestamp();
 
         using var timeout = new CancellationTokenSource(
             TimeSpan.FromSeconds(5),
-            _clock);
+            _timeProvider);
 
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(
             timeout.Token,

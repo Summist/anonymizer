@@ -570,8 +570,8 @@ extension-методов преобразования ошибок. `IJobQueue` 
     `Repositories/` (`SessionRepository`, `UserRepository`,
     `UserProfileReader`) и `IdentityUnitOfWork`;
   - `Infrastructure/Setup`: `InitialSetupService`;
-    `Infrastructure/Registration`: `UserRegistrationService`,
-    `UserAccountWriter`, `UserAccountWriteResult`;
+    `Infrastructure/Registration`: `UserRegistrationService`;
+    `Infrastructure/Users`: `UserAccountCreator`, `UserAccountCreationResult`;
   - `Infrastructure/DependencyInjection`: `AddIdentityModule`.
 - `Identity.Contracts` содержит события и контракты чтения данных для писем.
   Хост всегда регистрирует Identity и сериализатор событий.

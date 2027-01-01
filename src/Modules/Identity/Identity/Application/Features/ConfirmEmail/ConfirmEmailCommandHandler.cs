@@ -38,6 +38,8 @@ internal sealed class ConfirmEmailCommandHandler
         CancellationToken cancellationToken)
     {
         // Проверка состояния владельца выполняется в транзакции.
-        return _service.ConfirmEmailAsync(request.Token, cancellationToken);
+        return _service.ConfirmEmailAsync(
+            request.Token,
+            cancellationToken);
     }
 }

@@ -30,7 +30,9 @@ internal sealed class GetMySessionsQueryHandler
     /// <param name="sessions">Порт чтения активных сессий.</param>
     /// <param name="currentUser">Доверенный текущий пользователь.</param>
     /// <exception cref="ArgumentNullException">Хотя бы одна зависимость равна <see langword="null"/>.</exception>
-    public GetMySessionsQueryHandler(ISessionReader sessions, ICurrentUser currentUser)
+    public GetMySessionsQueryHandler(
+        ISessionReader sessions,
+        ICurrentUser currentUser)
     {
         ArgumentNullException.ThrowIfNull(sessions);
         ArgumentNullException.ThrowIfNull(currentUser);
@@ -45,19 +47,26 @@ internal sealed class GetMySessionsQueryHandler
     /// <param name="request">Входные данные сценария.</param>
     /// <param name="cancellationToken">Отмена операции.</param>
     /// <returns>Результат операции или безопасный отказ.</returns>
-    public Task<Result<IReadOnlyList<SessionDto>, OperationError>> HandleAsync(GetMySessionsQuery request, CancellationToken cancellationToken)
+    public Task<Result<IReadOnlyList<SessionDto>, OperationError>> HandleAsync(
+        GetMySessionsQuery request,
+        CancellationToken cancellationToken)
     {
         // Владелец собственного списка определяется доверенным контекстом, а не входными данными.
         ArgumentNullException.ThrowIfNull(request);
+
         cancellationToken.ThrowIfCancellationRequested();
 
         if (!_currentUser.UserId.TryGetNonEmpty(out Guid userId))
         {
             return Task.FromResult<Result<IReadOnlyList<SessionDto>, OperationError>>(
-                new OperationError(IdentityErrorCodes.SessionUnavailable, "Операция с сессиями недоступна."));
+                new OperationError(
+                    IdentityErrorCodes.SessionUnavailable,
+                    "Операция с сессиями недоступна."));
         }
 
         // Сервис повторно проверяет доступ и актуальность сессии внутри транзакции.
-        return _sessions.ReadAsync(userId, cancellationToken);
+        return _sessions.ReadAsync(
+            userId,
+            cancellationToken);
     }
 }

@@ -23,7 +23,14 @@ public sealed class RegisterCommandHandlerTests
     /// <summary>
     /// Фиксированный момент создания учётной записи в UTC.
     /// </summary>
-    private static readonly DateTimeOffset _createdAtUtc = new(2026, 12, 26, 12, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset _createdAtUtc = new(
+        2026,
+        12,
+        26,
+        12,
+        0,
+        0,
+        TimeSpan.Zero);
 
     /// <summary>
     /// Нормализованный email, который должен получить порт регистрации.
@@ -73,10 +80,13 @@ public sealed class RegisterCommandHandlerTests
         using var cancellation = new CancellationTokenSource();
 
         // Выполняем команду с отдельным токеном, чтобы проверить его передачу в порт.
-        RegisterResult result = await handler.HandleAsync(command, cancellation.Token);
+        RegisterResult result = await handler.HandleAsync(
+            command,
+            cancellation.Token);
 
         // Проверяем успешный исход и поля снимка созданной учётной записи.
         UserDto dto = Assert.IsType<UserDto>(result.Value);
+
         Assert.Equal(created.Id, dto.Id);
         Assert.Equal(Email, dto.Email);
         Assert.Equal(Username, dto.Username);
@@ -91,6 +101,7 @@ public sealed class RegisterCommandHandlerTests
 
         // Проверяем нормализацию профиля, сохранение пробелов пароля, момент создания и токен отмены.
         UserAccountInput account = Assert.IsAssignableFrom<UserAccountInput>(registration.RequestedRegisterAccount);
+
         Assert.Equal(Email, account.Email);
         Assert.Equal(Username, account.Username);
         Assert.Equal(Password, account.Password);
@@ -114,7 +125,9 @@ public sealed class RegisterCommandHandlerTests
         RegisterCommandHandler handler = CreateHandler(registration);
 
         // Выполняем команду и проверяем, что отказ дошёл до результата сценария без исключения.
-        RegisterResult result = await handler.HandleAsync(CreateValidCommand(), CancellationToken.None);
+        RegisterResult result = await handler.HandleAsync(
+            CreateValidCommand(),
+            CancellationToken.None);
 
         // Ожидаем собственный вложенный вариант результата команды и ровно один вызов порта.
         Assert.IsType<RegisterResult.SetupRequired>(result.Value);
@@ -135,7 +148,9 @@ public sealed class RegisterCommandHandlerTests
         RegisterCommandHandler handler = CreateHandler(registration);
 
         // Выполняем команду и проверяем ожидаемый бизнес-отказ.
-        RegisterResult result = await handler.HandleAsync(CreateValidCommand(), CancellationToken.None);
+        RegisterResult result = await handler.HandleAsync(
+            CreateValidCommand(),
+            CancellationToken.None);
 
         // Конфликт возвращается общим типом RegistrationConflict без исключения.
         Assert.IsType<RegistrationConflict>(result.Value);
@@ -156,7 +171,9 @@ public sealed class RegisterCommandHandlerTests
         RegisterCommandHandler handler = CreateHandler(registration);
 
         // Выполняем команду и проверяем ожидаемый бизнес-отказ.
-        RegisterResult result = await handler.HandleAsync(CreateValidCommand(), CancellationToken.None);
+        RegisterResult result = await handler.HandleAsync(
+            CreateValidCommand(),
+            CancellationToken.None);
 
         // Недоступность роли возвращается без подмены конфликтом или успехом.
         Assert.IsType<RegistrationRoleUnavailable>(result.Value);
@@ -181,7 +198,9 @@ public sealed class RegisterCommandHandlerTests
 
         // Ожидаем отмену до обращения к сервису регистрации.
         await Assert.ThrowsAsync<OperationCanceledException>(
-            () => handler.HandleAsync(CreateValidCommand(), cancellation.Token));
+            () => handler.HandleAsync(
+                CreateValidCommand(),
+                cancellation.Token));
 
         // Побочных вызовов порта быть не должно.
         Assert.Equal(0, registration.RegisterCallCount);
@@ -202,7 +221,9 @@ public sealed class RegisterCommandHandlerTests
 
         // Исключение должно дойти до вызывающего кода без преобразования в бизнес-отказ.
         InvalidOperationException actual = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => handler.HandleAsync(CreateValidCommand(), CancellationToken.None));
+            () => handler.HandleAsync(
+                CreateValidCommand(),
+                CancellationToken.None));
 
         // Сверяем исходное исключение и факт одного вызова порта.
         Assert.Same(expected, actual);
@@ -223,7 +244,9 @@ public sealed class RegisterCommandHandlerTests
 
         // Ожидаем ошибку контракта вызова до любого обращения к сервису.
         ArgumentNullException exception = await Assert.ThrowsAsync<ArgumentNullException>(
-            () => handler.HandleAsync(null!, CancellationToken.None));
+            () => handler.HandleAsync(
+                null!,
+                CancellationToken.None));
 
         // Проверяем имя параметра и отсутствие вызовов порта.
         Assert.Equal("command", exception.ParamName);
@@ -306,6 +329,8 @@ public sealed class RegisterCommandHandlerTests
         // Время фиксируем, чтобы проверять передачу createdAtUtc без зависимости от системных часов.
         var timeProvider = new FakeTimeProvider(_createdAtUtc);
 
-        return new RegisterCommandHandler(registration, timeProvider);
+        return new RegisterCommandHandler(
+            registration,
+            timeProvider);
     }
 }

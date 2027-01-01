@@ -27,30 +27,46 @@ public sealed class EmailDeliveryMetricsTests
     [Theory]
     [InlineData(EmailMessageStatus.Pending, "retry", LogLevel.Warning)]
     [InlineData(EmailMessageStatus.Failed, "failed", LogLevel.Error)]
-    public void RecordAttempt_Refusal_ReportsOnlyOutcome(EmailMessageStatus status, string outcome, LogLevel level)
+    public void RecordAttempt_Refusal_ReportsOnlyOutcome(
+        EmailMessageStatus status,
+        string outcome,
+        LogLevel level)
     {
         // Подписываемся только на измерения почтовой очереди.
         using var logs = new RecordingLoggerProvider();
-        using var metrics = new EmailDeliveryMetrics(TimeProvider.System, logs.CreateLogger("test"));
+        using var metrics = new EmailDeliveryMetrics(
+            TimeProvider.System,
+            logs.CreateLogger("test"));
         var measurements = new ConcurrentQueue<EmailMeasurement>();
         using MeterListener listener = EmailMeasurement.Subscribe(measurements);
 
         // Идентификатор допустим только в журнале.
         var id = Guid.CreateVersion7();
-        metrics.RecordAttempt(id, status, TimeSpan.FromMilliseconds(250));
+        metrics.RecordAttempt(
+            id,
+            status,
+            TimeSpan.FromMilliseconds(250));
 
         EmailMeasurement attempt = Assert.Single(measurements, item => item.Name == "notifications.email.attempts");
         EmailMeasurement duration = Assert.Single(measurements, item => item.Name == "notifications.email.attempt.duration");
+
         Assert.Equal(1, attempt.Value);
         Assert.Equal(0.25, duration.Value);
 
-        var expected = new KeyValuePair<string, object?>("outcome", outcome);
+        var expected = new KeyValuePair<string, object?>(
+            "outcome",
+            outcome);
+
         Assert.Equal(expected, Assert.Single(attempt.Tags));
         Assert.Equal(expected, Assert.Single(duration.Tags));
 
         RecordingLoggerProvider.RecordedLogEntry entry = Assert.Single(logs.Entries);
+
         Assert.Equal(level, entry.Level);
-        Assert.Contains(id.ToString(), entry.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            id.ToString(),
+            entry.Message,
+            StringComparison.Ordinal);
         Assert.Null(entry.ExceptionText);
     }
 
@@ -62,43 +78,68 @@ public sealed class EmailDeliveryMetricsTests
     public async Task MeasureAsync_ReadySubscriber_ThrottlesReadsAndRecoversAfterFailure()
     {
         // Без слушателя запрос в базу не выполняется.
-        var clock = new TestClock();
+        var timeProvider = new TestClock();
         using var logs = new RecordingLoggerProvider();
-        using var metrics = new EmailDeliveryMetrics(clock, logs.CreateLogger("test"));
+        using var metrics = new EmailDeliveryMetrics(
+            timeProvider,
+            logs.CreateLogger("test"));
         int reads = 0;
         Func<CancellationToken, Task<EmailQueueSnapshot>> read = token =>
         {
             Assert.True(token.CanBeCanceled);
+
             reads++;
+
             if (reads == 1)
             {
                 throw new InvalidOperationException("Скрытые данные");
             }
 
-            return Task.FromResult(new EmailQueueSnapshot(7, 3, 1, DateTimeOffset.UnixEpoch));
+            return Task.FromResult(new EmailQueueSnapshot(
+                7,
+                3,
+                1,
+                DateTimeOffset.UnixEpoch));
         };
 
-        await metrics.MeasureAsync(read, CancellationToken.None);
+        await metrics.MeasureAsync(
+            read,
+            CancellationToken.None);
+
         Assert.Equal(0, reads);
 
         // Достаточно подписки на один дополнительный показатель.
         var ready = new ConcurrentQueue<EmailMeasurement>();
-        using MeterListener listener = EmailMeasurement.Subscribe(ready, "notifications.email.ready");
+        using MeterListener listener = EmailMeasurement.Subscribe(
+            ready,
+            "notifications.email.ready");
 
-        await metrics.MeasureAsync(read, CancellationToken.None);
+        await metrics.MeasureAsync(
+            read,
+            CancellationToken.None);
         RecordingLoggerProvider.RecordedLogEntry entry = Assert.Single(logs.Entries);
+
         Assert.Equal(LogLevel.Warning, entry.Level);
         Assert.Null(entry.ExceptionText);
-        Assert.DoesNotContain("Скрытые данные", entry.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "Скрытые данные",
+            entry.Message,
+            StringComparison.Ordinal);
 
         // Пустой снимок при сбое исказил бы состояние очереди.
-        clock.Seconds = 29;
-        await metrics.MeasureAsync(read, CancellationToken.None);
+        timeProvider.Seconds = 29;
+        await metrics.MeasureAsync(
+            read,
+            CancellationToken.None);
+
         Assert.Equal(1, reads);
         Assert.Empty(ready);
 
-        clock.Seconds = 30;
-        await metrics.MeasureAsync(read, CancellationToken.None);
+        timeProvider.Seconds = 30;
+        await metrics.MeasureAsync(
+            read,
+            CancellationToken.None);
+
         Assert.Equal(2, reads);
         Assert.Equal(3, Assert.Single(ready).Value);
     }
@@ -111,14 +152,22 @@ public sealed class EmailDeliveryMetricsTests
     public async Task MeasureAsync_QueueDrained_ResetsAllGauges()
     {
         // У каждого показателя своё значение, чтобы обнаружить перепутанные поля.
-        var clock = new TestClock { Seconds = 90 };
+        var timeProvider = new TestClock { Seconds = 90 };
         using var logs = new RecordingLoggerProvider();
-        using var metrics = new EmailDeliveryMetrics(clock, logs.CreateLogger("test"));
+        using var metrics = new EmailDeliveryMetrics(
+            timeProvider,
+            logs.CreateLogger("test"));
         var measurements = new ConcurrentQueue<EmailMeasurement>();
         using MeterListener listener = EmailMeasurement.Subscribe(measurements);
 
-        var snapshot = new EmailQueueSnapshot(7, 3, 1, DateTimeOffset.UnixEpoch);
-        await metrics.MeasureAsync(_ => Task.FromResult(snapshot), CancellationToken.None);
+        var snapshot = new EmailQueueSnapshot(
+            7,
+            3,
+            1,
+            DateTimeOffset.UnixEpoch);
+        await metrics.MeasureAsync(
+            _ => Task.FromResult(snapshot),
+            CancellationToken.None);
 
         Assert.Equal(7, Assert.Single(measurements, item => item.Name == "notifications.email.pending").Value);
         Assert.Equal(3, Assert.Single(measurements, item => item.Name == "notifications.email.ready").Value);
@@ -127,10 +176,16 @@ public sealed class EmailDeliveryMetricsTests
         Assert.All(measurements, item => Assert.Empty(item.Tags));
 
         // После обработки последнего письма не должно остаться старых значений.
-        clock.Seconds += 30;
+        timeProvider.Seconds += 30;
         measurements.Clear();
-        var empty = new EmailQueueSnapshot(0, 0, 0, null);
-        await metrics.MeasureAsync(_ => Task.FromResult(empty), CancellationToken.None);
+        var empty = new EmailQueueSnapshot(
+            0,
+            0,
+            0,
+            null);
+        await metrics.MeasureAsync(
+            _ => Task.FromResult(empty),
+            CancellationToken.None);
 
         Assert.Equal(4, measurements.Count);
         Assert.All(measurements, item => Assert.Equal(0, item.Value));
@@ -171,7 +226,10 @@ public sealed class EmailDeliveryMetricsTests
 /// <param name="Name">Имя показателя.</param>
 /// <param name="Value">Измеренное значение.</param>
 /// <param name="Tags">Метки конкретного измерения.</param>
-internal sealed record EmailMeasurement(string Name, double Value, KeyValuePair<string, object?>[] Tags)
+internal sealed record EmailMeasurement(
+    string Name,
+    double Value,
+    KeyValuePair<string, object?>[] Tags)
 {
     /// <summary>
     /// Подписывается на показатели писем до запуска фоновой службы.
@@ -179,7 +237,9 @@ internal sealed record EmailMeasurement(string Name, double Value, KeyValuePair<
     /// <param name="measurements">Приёмник измерений из потока воркера.</param>
     /// <param name="name">Один показатель или все при отсутствии ограничения.</param>
     /// <returns>Подписка на время проверки.</returns>
-    internal static MeterListener Subscribe(ConcurrentQueue<EmailMeasurement> measurements, string? name = null)
+    internal static MeterListener Subscribe(
+        ConcurrentQueue<EmailMeasurement> measurements,
+        string? name = null)
     {
         // Исключаем инструменты других очередей, работающих в том же процессе.
         var listener = new MeterListener();
@@ -192,10 +252,17 @@ internal sealed record EmailMeasurement(string Name, double Value, KeyValuePair<
         };
 
         listener.SetMeasurementEventCallback<long>((instrument, value, tags, _) =>
-            measurements.Enqueue(new EmailMeasurement(instrument.Name, value, tags.ToArray())));
+            measurements.Enqueue(new EmailMeasurement(
+                instrument.Name,
+                value,
+                tags.ToArray())));
         listener.SetMeasurementEventCallback<double>((instrument, value, tags, _) =>
-            measurements.Enqueue(new EmailMeasurement(instrument.Name, value, tags.ToArray())));
+            measurements.Enqueue(new EmailMeasurement(
+                instrument.Name,
+                value,
+                tags.ToArray())));
         listener.Start();
+
         return listener;
     }
 }

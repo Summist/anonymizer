@@ -101,7 +101,9 @@ public sealed class EmailMessage
     /// </summary>
     /// <param name="leaseId">Новый ключ захвата.</param>
     /// <param name="expiresAtUtc">Срок действия ключа.</param>
-    internal void AcquireLease(Guid leaseId, DateTimeOffset expiresAtUtc)
+    internal void AcquireLease(
+        Guid leaseId,
+        DateTimeOffset expiresAtUtc)
     {
         // Доступность проверяется в запросе захвата под блокировкой строки.
         LeaseId = leaseId;
@@ -116,7 +118,12 @@ public sealed class EmailMessage
     /// <param name="textBody">Текст письма.</param>
     /// <param name="htmlBody">Дополнительная версия письма с разметкой.</param>
     /// <param name="createdAtUtc">Момент создания.</param>
-    private EmailMessage(string recipient, string subject, string textBody, string? htmlBody, DateTimeOffset createdAtUtc)
+    private EmailMessage(
+        string recipient,
+        string subject,
+        string textBody,
+        string? htmlBody,
+        DateTimeOffset createdAtUtc)
     {
         // Содержимое остаётся одним и тем же при всех попытках отправки.
         Id = Guid.CreateVersion7();
@@ -138,10 +145,18 @@ public sealed class EmailMessage
     /// <param name="userId">Владелец ссылки.</param>
     /// <param name="now">Момент постановки в очередь.</param>
     /// <returns>Задание без адреса, текста и секрета.</returns>
-    internal static EmailMessage ScheduleAction(Guid requestId, Guid userId, DateTimeOffset now)
+    internal static EmailMessage ScheduleAction(
+        Guid requestId,
+        Guid userId,
+        DateTimeOffset now)
     {
         // До проверки запроса в модуле учётных записей данные письма недоступны.
-        return new EmailMessage(string.Empty, string.Empty, string.Empty, null, now.ToUniversalTime())
+        return new EmailMessage(
+            string.Empty,
+            string.Empty,
+            string.Empty,
+            null,
+            now.ToUniversalTime())
         {
             Id = requestId,
             ActionUserId = userId
@@ -167,31 +182,50 @@ public sealed class EmailMessage
         // Возвращаем первую ошибку в порядке полей письма.
         if (!IsValidRecipient(recipient))
         {
-            return new OperationError(NotificationErrorCodes.InvalidRecipient, "Укажите один адрес электронной почты.");
+            return new OperationError(
+                NotificationErrorCodes.InvalidRecipient,
+                "Укажите один адрес электронной почты.");
         }
 
         if (!IsValidSubject(subject))
         {
-            return new OperationError(NotificationErrorCodes.InvalidSubject, "Недопустимая тема письма.");
+            return new OperationError(
+                NotificationErrorCodes.InvalidSubject,
+                "Недопустимая тема письма.");
         }
 
-        if (!IsValidBody(textBody, MaxTextBodyLength))
+        if (!IsValidBody(
+            textBody,
+            MaxTextBodyLength))
         {
-            return new OperationError(NotificationErrorCodes.InvalidBody, "Недопустимый текст письма.");
+            return new OperationError(
+                NotificationErrorCodes.InvalidBody,
+                "Недопустимый текст письма.");
         }
 
-        if (htmlBody is not null && !IsValidBody(htmlBody, MaxHtmlBodyLength))
+        if (htmlBody is not null && !IsValidBody(
+            htmlBody,
+            MaxHtmlBodyLength))
         {
-            return new OperationError(NotificationErrorCodes.InvalidHtmlBody, "Недопустимое содержимое письма с разметкой.");
+            return new OperationError(
+                NotificationErrorCodes.InvalidHtmlBody,
+                "Недопустимое содержимое письма с разметкой.");
         }
 
         if (createdAtUtc == default)
         {
-            return new OperationError(NotificationErrorCodes.InvalidCreationTime, "Не задано время создания письма.");
+            return new OperationError(
+                NotificationErrorCodes.InvalidCreationTime,
+                "Не задано время создания письма.");
         }
 
         // От момента создания отсчитывается срок первой попытки.
-        return new EmailMessage(recipient, subject, textBody, htmlBody, createdAtUtc.ToUniversalTime());
+        return new EmailMessage(
+            recipient,
+            subject,
+            textBody,
+            htmlBody,
+            createdAtUtc.ToUniversalTime());
     }
 
     /// <summary>
@@ -202,7 +236,10 @@ public sealed class EmailMessage
     public Result<EmailMessage, OperationError> MarkAsSent(DateTimeOffset sentAtUtc)
     {
         // Приём сервером завершает попытки, но не подтверждает прочтение письма.
-        return RecordAttempt(sentAtUtc, EmailMessageStatus.Sent, null);
+        return RecordAttempt(
+            sentAtUtc,
+            EmailMessageStatus.Sent,
+            null);
     }
 
     /// <summary>
@@ -211,11 +248,17 @@ public sealed class EmailMessage
     /// <param name="failedAtUtc">Момент завершения попытки.</param>
     /// <param name="nextAttemptAtUtc">Срок повтора или отсутствие срока при окончательном отказе.</param>
     /// <returns>Обновлённое письмо или отказ без изменения состояния.</returns>
-    public Result<EmailMessage, OperationError> RegisterFailure(DateTimeOffset failedAtUtc, DateTimeOffset? nextAttemptAtUtc)
+    public Result<EmailMessage, OperationError> RegisterFailure(
+        DateTimeOffset failedAtUtc,
+        DateTimeOffset? nextAttemptAtUtc)
     {
         // Решение о числе повторов и задержке принимает вызывающий код.
         EmailMessageStatus status = nextAttemptAtUtc.HasValue ? EmailMessageStatus.Pending : EmailMessageStatus.Failed;
-        return RecordAttempt(failedAtUtc, status, nextAttemptAtUtc);
+
+        return RecordAttempt(
+            failedAtUtc,
+            status,
+            nextAttemptAtUtc);
     }
 
     /// <summary>
@@ -238,12 +281,17 @@ public sealed class EmailMessage
         }
 
         // Разборщик допускает имя перед адресом. Принимаем только сам адрес.
-        if (!MailAddress.TryCreate(recipient, out MailAddress? address))
+        if (!MailAddress.TryCreate(
+            recipient,
+            out MailAddress? address))
         {
             return false;
         }
 
-        return string.Equals(address.Address, recipient, StringComparison.Ordinal);
+        return string.Equals(
+            address.Address,
+            recipient,
+            StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -266,7 +314,9 @@ public sealed class EmailMessage
     /// <param name="body">Текст или разметка письма.</param>
     /// <param name="maxLength">Предел длины для выбранной версии.</param>
     /// <returns>Допустим ли текст письма.</returns>
-    private static bool IsValidBody([NotNullWhen(true)] string? body, int maxLength)
+    private static bool IsValidBody(
+        [NotNullWhen(true)] string? body,
+        int maxLength)
     {
         // В тексте разрешены переносы строк, но запрещён нулевой символ.
         return body is not null
@@ -283,22 +333,30 @@ public sealed class EmailMessage
     /// <param name="retryAtUtc">Следующий срок для повторяемого отказа.</param>
     /// <returns>Письмо с результатом попытки или отказ без изменения состояния.</returns>
     private Result<EmailMessage, OperationError> RecordAttempt(
-        DateTimeOffset attemptedAtUtc, EmailMessageStatus status, DateTimeOffset? retryAtUtc)
+        DateTimeOffset attemptedAtUtc,
+        EmailMessageStatus status,
+        DateTimeOffset? retryAtUtc)
     {
         // Проверяем состояние и оба срока до изменения счётчика.
         if (NextAttemptAtUtc is not { } dueAtUtc)
         {
-            return new OperationError(NotificationErrorCodes.AlreadyCompleted, "Отправка письма уже завершена.");
+            return new OperationError(
+                NotificationErrorCodes.AlreadyCompleted,
+                "Отправка письма уже завершена.");
         }
 
         if (attemptedAtUtc < dueAtUtc)
         {
-            return new OperationError(NotificationErrorCodes.InvalidAttemptTime, "Срок отправки письма ещё не наступил.");
+            return new OperationError(
+                NotificationErrorCodes.InvalidAttemptTime,
+                "Срок отправки письма ещё не наступил.");
         }
 
         if (retryAtUtc <= attemptedAtUtc)
         {
-            return new OperationError(NotificationErrorCodes.InvalidRetryTime, "Повтор должен быть позже текущей попытки.");
+            return new OperationError(
+                NotificationErrorCodes.InvalidRetryTime,
+                "Повтор должен быть позже текущей попытки.");
         }
 
         // Срок повтора и момент окончательного завершения взаимоисключающие.
@@ -308,6 +366,7 @@ public sealed class EmailMessage
         Status = status;
         NextAttemptAtUtc = retryAtUtc?.ToUniversalTime();
         CompletedAtUtc = retryAtUtc.HasValue ? null : attemptedAtUtc.ToUniversalTime();
+
         return this;
     }
 }

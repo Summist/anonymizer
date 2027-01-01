@@ -35,14 +35,24 @@ public sealed class UserEmailRecipientReaderTests : IdentityDatabaseTestBase
         UserDto owner = await SetupAsync();
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IUserEmailRecipientReader reader = scope.ServiceProvider.GetRequiredService<IUserEmailRecipientReader>();
-        Assert.Null(await reader.GetAsync(owner.Id, TestToken));
-        Assert.Null(await reader.GetAsync(Guid.CreateVersion7(), TestToken));
+
+        Assert.Null(await reader.GetAsync(
+            owner.Id,
+            TestToken));
+        Assert.Null(await reader.GetAsync(
+            Guid.CreateVersion7(),
+            TestToken));
 
         // Подготавливаем состояние базы, пока сценарий подтверждения почты ещё не реализован.
         IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await dbContext.Database.ExecuteSqlAsync($"UPDATE identity.users SET email_confirmed = true WHERE id = {owner.Id}", TestToken);
+        await dbContext.Database.ExecuteSqlAsync(
+            $"UPDATE identity.users SET email_confirmed = true WHERE id = {owner.Id}",
+            TestToken);
 
-        EmailRecipient recipient = Assert.IsType<EmailRecipient>(await reader.GetAsync(owner.Id, TestToken));
+        EmailRecipient recipient = Assert.IsType<EmailRecipient>(await reader.GetAsync(
+            owner.Id,
+            TestToken));
+
         Assert.Equal(OwnerEmail, recipient.Email);
         Assert.Equal("Иван", recipient.FirstName);
         Assert.Equal(nameof(EmailRecipient), recipient.ToString());

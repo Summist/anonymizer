@@ -8,4 +8,7 @@ namespace Anonymizer.Anonymization.Benchmarks.Serialization;
 /// <param name="Start">Начало диапазона в UTF-16-координатах.</param>
 /// <param name="Length">Длина диапазона в UTF-16 code units.</param>
 /// <param name="Category">Категория возможных персональных данных.</param>
-internal readonly record struct FindingJsonDto(long Start, long Length, EntityCategory Category);
+internal readonly record struct FindingJsonDto(
+    long Start,
+    long Length,
+    EntityCategory Category);

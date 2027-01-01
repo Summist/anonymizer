@@ -17,8 +17,11 @@ internal sealed class NotificationsDbContextFactory : IDesignTimeDbContextFactor
     {
         // Создание миграции не требует открытого соединения с рабочей базой.
         DbContextOptions<NotificationsDbContext> options = new DbContextOptionsBuilder<NotificationsDbContext>()
-            .UseNpgsql("Host=localhost;Database=notifications_design;Username=design",
-                postgres => postgres.MigrationsHistoryTable("__EFMigrationsHistory", NotificationsDbContext.Schema))
+            .UseNpgsql(
+                "Host=localhost;Database=notifications_design;Username=design",
+                postgres => postgres.MigrationsHistoryTable(
+                    "__EFMigrationsHistory",
+                    NotificationsDbContext.Schema))
             .Options;
 
         return new NotificationsDbContext(options);

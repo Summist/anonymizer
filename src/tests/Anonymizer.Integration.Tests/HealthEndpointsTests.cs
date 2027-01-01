@@ -26,6 +26,7 @@ public sealed class HealthEndpointsTests
     {
         // Проверяем зависимость и сохраняем ссылку для построения строк подключения.
         ArgumentNullException.ThrowIfNull(fixture);
+
         _fixture = fixture;
     }
 
@@ -40,7 +41,9 @@ public sealed class HealthEndpointsTests
         using HttpClient client = factory.CreateClient();
 
         // Liveness не должен обращаться к БД и обязан ответить фиксированным JSON.
-        using HttpResponseMessage response = await client.GetAsync("/health/live", CancellationToken.None);
+        using HttpResponseMessage response = await client.GetAsync(
+            "/health/live",
+            CancellationToken.None);
         string body = await response.Content.ReadAsStringAsync(CancellationToken.None);
 
         // Проверяем статус, тип содержимого и точное тело без лишних полей.
@@ -60,7 +63,9 @@ public sealed class HealthEndpointsTests
         using HttpClient client = factory.CreateClient();
 
         // Проверка готовности должна открыть соединение, выполнить SELECT 1 и вернуть успешный статус.
-        using HttpResponseMessage response = await client.GetAsync("/health/ready", CancellationToken.None);
+        using HttpResponseMessage response = await client.GetAsync(
+            "/health/ready",
+            CancellationToken.None);
         string body = await response.Content.ReadAsStringAsync(CancellationToken.None);
 
         // Тело успешного ответа совпадает с liveness и не содержит дополнительных подробностей.
@@ -81,40 +86,80 @@ public sealed class HealthEndpointsTests
         var logs = new RecordingLoggerProvider();
 
         // Поднимаем хост с недоступной БД и перехватываем все записи логгера.
-        using var factory = new WebApiTestFactory(unavailableConnectionString, loggerProvider: logs);
+        using var factory = new WebApiTestFactory(
+            unavailableConnectionString,
+            loggerProvider: logs);
         using HttpClient client = factory.CreateClient();
 
         // Readiness обязан вернуть 503 с обобщённым статусом, не раскрывая детали подключения.
-        using HttpResponseMessage response = await client.GetAsync("/health/ready", CancellationToken.None);
+        using HttpResponseMessage response = await client.GetAsync(
+            "/health/ready",
+            CancellationToken.None);
         string body = await response.Content.ReadAsStringAsync(CancellationToken.None);
 
         // В теле только статус: ни пароля, ни строки подключения, ни имени исключения и стектрейса.
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         Assert.Equal("{\"status\":\"unavailable\"}", body);
-        Assert.DoesNotContain(password, body, StringComparison.Ordinal);
-        Assert.DoesNotContain("Host=", body, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("Npgsql", body, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("Exception", body, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain(" at ", body, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            password,
+            body,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "Host=",
+            body,
+            StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(
+            "Npgsql",
+            body,
+            StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(
+            "Exception",
+            body,
+            StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(
+            " at ",
+            body,
+            StringComparison.Ordinal);
 
         // В логах готовности должно быть только безопасное предупреждение без секрета и текста исключения.
         Assert.Contains(
             logs.Entries,
-            entry => entry.Category.Contains("HealthEndpoints", StringComparison.Ordinal)
-                && entry.Message.Contains("готовности", StringComparison.Ordinal));
+            entry => entry.Category.Contains(
+                "HealthEndpoints",
+                StringComparison.Ordinal)
+                && entry.Message.Contains(
+                    "готовности",
+                    StringComparison.Ordinal));
         Assert.All(
-            logs.Entries.Where(entry => entry.Category.Contains("HealthEndpoints", StringComparison.Ordinal)),
+            logs.Entries.Where(entry => entry.Category.Contains(
+                "HealthEndpoints",
+                StringComparison.Ordinal)),
             entry =>
             {
                 // Сообщение не содержит пароля и полной строки подключения.
-                Assert.DoesNotContain(password, entry.Message, StringComparison.Ordinal);
-                Assert.DoesNotContain(unavailableConnectionString, entry.Message, StringComparison.Ordinal);
-                Assert.DoesNotContain("Host=", entry.Message, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain(
+                    password,
+                    entry.Message,
+                    StringComparison.Ordinal);
+                Assert.DoesNotContain(
+                    unavailableConnectionString,
+                    entry.Message,
+                    StringComparison.Ordinal);
+                Assert.DoesNotContain(
+                    "Host=",
+                    entry.Message,
+                    StringComparison.OrdinalIgnoreCase);
 
                 // В лог не передавался объект исключения, поэтому стектрейс отсутствует.
                 Assert.Null(entry.ExceptionText);
-                Assert.DoesNotContain(" at ", entry.Message, StringComparison.Ordinal);
-                Assert.DoesNotContain("StackTrace", entry.Message, StringComparison.Ordinal);
+                Assert.DoesNotContain(
+                    " at ",
+                    entry.Message,
+                    StringComparison.Ordinal);
+                Assert.DoesNotContain(
+                    "StackTrace",
+                    entry.Message,
+                    StringComparison.Ordinal);
             });
     }
 
@@ -133,14 +178,19 @@ public sealed class HealthEndpointsTests
 
         // Замеряем время запроса: собственный лимит readiness должен сработать примерно через две секунды.
         var stopwatch = Stopwatch.StartNew();
-        using HttpResponseMessage response = await client.GetAsync("/health/ready", CancellationToken.None);
+        using HttpResponseMessage response = await client.GetAsync(
+            "/health/ready",
+            CancellationToken.None);
         stopwatch.Stop();
         string body = await response.Content.ReadAsStringAsync(CancellationToken.None);
 
         // Ответ безопасный и быстрый: без ожидания стандартного таймаута Npgsql в 15 секунд.
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         Assert.Equal("{\"status\":\"unavailable\"}", body);
-        Assert.InRange(stopwatch.Elapsed, TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(10));
+        Assert.InRange(
+            stopwatch.Elapsed,
+            TimeSpan.FromSeconds(1.5),
+            TimeSpan.FromSeconds(10));
     }
 
     /// <summary>
@@ -150,20 +200,34 @@ public sealed class HealthEndpointsTests
     public async Task GetOpenApiDocument_InDevelopment_ReturnsDocumentWithHealthRoutes()
     {
         // В Development хост включает генерацию OpenAPI и отдаёт документ v1.
-        using var factory = new WebApiTestFactory(_fixture.ConnectionString, "Development");
+        using var factory = new WebApiTestFactory(
+            _fixture.ConnectionString,
+            "Development");
         using HttpClient client = factory.CreateClient();
-        using HttpResponseMessage response = await client.GetAsync("/openapi/v1.json", CancellationToken.None);
+        using HttpResponseMessage response = await client.GetAsync(
+            "/openapi/v1.json",
+            CancellationToken.None);
         string body = await response.Content.ReadAsStringAsync(CancellationToken.None);
 
         // Документ должен быть JSON и описывать оба health-маршрута методом GET.
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+
         using var document = JsonDocument.Parse(body);
         JsonElement paths = document.RootElement.GetProperty("paths");
-        Assert.True(paths.TryGetProperty("/health/live", out JsonElement livePath));
-        Assert.True(paths.TryGetProperty("/health/ready", out JsonElement readyPath));
-        Assert.True(livePath.TryGetProperty("get", out _));
-        Assert.True(readyPath.TryGetProperty("get", out _));
+
+        Assert.True(paths.TryGetProperty(
+            "/health/live",
+            out JsonElement livePath));
+        Assert.True(paths.TryGetProperty(
+            "/health/ready",
+            out JsonElement readyPath));
+        Assert.True(livePath.TryGetProperty(
+            "get",
+            out _));
+        Assert.True(readyPath.TryGetProperty(
+            "get",
+            out _));
     }
 
     /// <summary>
@@ -173,11 +237,16 @@ public sealed class HealthEndpointsTests
     public async Task GetOpenApiDocument_OutsideDevelopment_ReturnsNotFound()
     {
         // В Production маршрут OpenAPI не должен регистрироваться.
-        using var factory = new WebApiTestFactory(_fixture.ConnectionString, "Production");
+        using var factory = new WebApiTestFactory(
+            _fixture.ConnectionString,
+            "Production");
         using HttpClient client = factory.CreateClient();
 
         // Запрос к незарегистрированному маршруту возвращает 404.
-        using HttpResponseMessage response = await client.GetAsync("/openapi/v1.json", CancellationToken.None);
+        using HttpResponseMessage response = await client.GetAsync(
+            "/openapi/v1.json",
+            CancellationToken.None);
+
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
@@ -217,12 +286,15 @@ public sealed class HealthEndpointsTests
     private static int GetClosedLoopbackPort()
     {
         // Слушатель с портом 0 получает свободный эфемерный порт от операционной системы.
-        var listener = new TcpListener(IPAddress.Loopback, 0);
+        var listener = new TcpListener(
+            IPAddress.Loopback,
+            0);
         listener.Start();
         int port = ((IPEndPoint)listener.LocalEndpoint).Port;
 
         // После остановки слушателя подключение к порту должно получить отказ.
         listener.Stop();
+
         return port;
     }
 }

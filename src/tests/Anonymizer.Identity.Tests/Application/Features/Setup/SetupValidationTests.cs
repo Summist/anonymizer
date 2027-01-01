@@ -13,7 +13,14 @@ namespace Anonymizer.Identity.Tests.Application.Features.Setup;
 /// </summary>
 public sealed class SetupValidationTests
 {
-    private static readonly DateTimeOffset _createdAtUtc = new(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset _createdAtUtc = new(
+        2026,
+        12,
+        21,
+        12,
+        0,
+        0,
+        TimeSpan.Zero);
 
     /// <summary>
     /// Проверяет, что невалидный ввод возвращает PipelineError с ValidationFailed и не вызывает сервис setup.
@@ -23,7 +30,9 @@ public sealed class SetupValidationTests
     {
         // Создаём реальный бизнес-обработчик с фейковым сервисом и оборачиваем его в валидируемый конвейер.
         var setup = new FakeInitialSetupService();
-        var handler = new SetupCommandHandler(setup, new FakeTimeProvider(_createdAtUtc));
+        var handler = new SetupCommandHandler(
+            setup,
+            new FakeTimeProvider(_createdAtUtc));
         ValidationDecorator<SetupCommand, SetupResult> pipeline = CreatePipeline(handler);
         var command = new SetupCommand(
             "not-an-email",
@@ -31,15 +40,21 @@ public sealed class SetupValidationTests
             "short",
             "Иван",
             "Иванов",
-            "Иванович");
+            setupSecret: new string(
+                'A',
+                64),
+            patronymic: "Иванович");
 
         // Вызываем конвейер с ошибками email и пароля.
         Result<SetupResult, PipelineError> outer =
-            await pipeline.ExecuteAsync(command, CancellationToken.None);
+            await pipeline.ExecuteAsync(
+                command,
+                CancellationToken.None);
 
         // Ошибки находятся в PipelineError.ValidationFailed снаружи бизнес-union и читаются первым вариантом.
         PipelineError error = Assert.IsType<PipelineError>(outer.Value);
         ValidationFailed failed = Assert.IsType<ValidationFailed>(error.Value);
+
         Assert.Collection(
             failed.Errors,
             fieldError =>
@@ -63,7 +78,9 @@ public sealed class SetupValidationTests
     {
         // Фейковый сервис без администратора возвращает бизнес-вариант SetupAlreadyInitialized.
         var setup = new FakeInitialSetupService();
-        var handler = new SetupCommandHandler(setup, new FakeTimeProvider(_createdAtUtc));
+        var handler = new SetupCommandHandler(
+            setup,
+            new FakeTimeProvider(_createdAtUtc));
         ValidationDecorator<SetupCommand, SetupResult> pipeline = CreatePipeline(handler);
         var command = new SetupCommand(
             "admin@example.test",
@@ -71,14 +88,20 @@ public sealed class SetupValidationTests
             "correct-horse-battery",
             "Иван",
             "Иванов",
-            "Иванович");
+            setupSecret: new string(
+                'A',
+                64),
+            patronymic: "Иванович");
 
         // Конвейер успешно валидирует ввод и один раз вызывает бизнес-обработчик.
         Result<SetupResult, PipelineError> outer =
-            await pipeline.ExecuteAsync(command, CancellationToken.None);
+            await pipeline.ExecuteAsync(
+                command,
+                CancellationToken.None);
 
         // Внешний успех содержит бизнес-union, а внутри него — ожидаемый бизнес-вариант, а не PipelineError.
         SetupResult business = Assert.IsType<SetupResult>(outer.Value);
+
         Assert.IsType<SetupAlreadyInitialized>(business.Value);
         Assert.Equal(1, setup.CallCount);
     }
@@ -93,6 +116,7 @@ public sealed class SetupValidationTests
     {
         // Адаптер помещает бизнес-результат в успешный внешний Result, а декоратор проверяет вход.
         var adapter = new CommandHandlerAdapter<SetupCommand, SetupResult>(handler);
+
         return new ValidationDecorator<SetupCommand, SetupResult>(
             adapter,
             [new SetupCommandValidator()]);

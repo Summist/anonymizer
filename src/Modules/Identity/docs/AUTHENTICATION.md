@@ -8,6 +8,11 @@ Identity выпускает непрозрачный токен при вход�
 Хост выдаёт cookie при входе, проверяет её при следующих запросах и удаляет
 недействительную cookie. Профиль и выход доступны для текущей сессии.
 
+
+Вход и действительность серверной сессии обычного пользователя (`User`) требуют
+подтверждённого email. Для `Admin` подтверждение необязательно; активность
+учётной записи обязательна для обеих ролей. Запросить письмо и подтвердить
+адрес можно до входа.
 ## Пароли
 
 ### Создание и хеширование
@@ -33,13 +38,13 @@ Identity выпускает непрозрачный токен при вход�
 3. Только для `Setup` сервис сначала проверяет [секрет настройки](../README.md#одноразовый-секрет-первичной-настройки)
    и в транзакции резервирует единственную отметку `identity.setup_completion`.
    Затем инфраструктурный сервис создаёт доменного `User` через `User.Create`
-   (профиль, но не пароль) и вызывает `UserAccountWriter.CreateAsync(user, password, role, ct)`.
-4. `UserAccountWriter` вызывает `UserManager<User>.CreateAsync(user, password)`.
+   (профиль, но не пароль) и вызывает `UserAccountCreator.CreateAsync(user, password, role, ct)`.
+4. `UserAccountCreator` вызывает `UserManager<User>.CreateAsync(user, password)`.
    `UserManager` проверяет username и пароль по настроенным опциям Identity,
    нормализует `NormalizedUserName`/`NormalizedEmail`, хеширует пароль через
    `IPasswordHasher<User>`, заполняет `PasswordHash`, `SecurityStamp` и
    служебные поля. Открытый пароль не сохраняется.
-5. `UserAccountWriter` находит целевую роль по `normalized_name` с
+5. `UserAccountCreator` находит целевую роль по `normalized_name` с
    `FOR SHARE`, проверяет точное исходное имя роли, вызывает
    `UserManager.AddToRoleAsync(user, canonicalRoleName)` и
    `IdentityDbContext.SaveChangesAsync` в уже открытой транзакции
@@ -63,7 +68,7 @@ Identity выпускает непрозрачный токен при вход�
 sequenceDiagram
     participant Handler as Обработчик Setup, Register или CreateUser
     participant Service as InitialSetupService или UserRegistrationService
-    participant Writer as UserAccountWriter
+    participant Writer as UserAccountCreator
     participant Manager as UserManager
     participant Hasher as IPasswordHasher
     participant RoleManager as Роль и identity.user_roles
@@ -240,7 +245,7 @@ sequenceDiagram
 1. Проверить `user` на `null` и отмену. При `ChangeTracker.HasChanges()`
    выбросить `InvalidOperationException` до выпуска токена и открытия
    транзакции. Несохранённые изменения остаются у вызывающего кода.
-2. Получить `createdAtUtc = _clock.GetUtcNow()`.
+2. Получить `createdAtUtc = _timeProvider.GetUtcNow()`.
 3. Выпустить `rawToken = _tokens.Issue()` и вычислить
    `tokenHash = _tokens.Hash(rawToken)`.
 4. Вызвать `Session.Create(user.Id, tokenHash, createdAtUtc, SessionLifetime.Default)`.
@@ -601,9 +606,9 @@ sequenceDiagram
 
 | Ответ | Причина |
 |---|---|
-| `400 pipeline.validation_failed` | Ошибки полей учётной записи |
+| `400 pipeline.validation_failed` | Ошибки полей учётной записи, отсутствующий или пустой секрет |
 | `403 identity.csrf_rejected` | Проверка CSRF не пройдена или соединение без HTTPS |
-| `403 identity.invalid_setup_secret` | Секрет не задан, имеет неверный формат или не совпадает |
+| `403 identity.invalid_setup_secret` | Непустой секрет имеет неверный формат, не совпадает или конфигурация сервера отсутствует |
 | `409 identity.setup_already_completed` | Верный секрет, но первичная настройка уже закрыта |
 | `429` | Превышены 15 запросов с IP-адреса за минуту на экземпляр API. У входа отдельный лимит |
 | `500 identity.setup_failed` | Служба не смогла создать администратора или назначить роль. Причина остаётся в журнале |
@@ -614,7 +619,7 @@ sequenceDiagram
 ### Вход по HTTP
 
 1. Получите [токен CSRF](#защита-от-csrf) и отправьте по HTTPS `POST /api/auth/login`
-   с полями `email` и `password` в JSON. Вход доступен без сессии и без настройки почты.
+   с полями `email` и `password` в JSON. Маршрут доступен без сессии и независимо от настройки почты. Для роли `User` нужен подтверждённый email, для `Admin` подтверждение необязательно.
    При повторном входе токен запроса должен соответствовать текущей личности.
 2. [LoginEndpoint](../Identity/Presentation/Endpoints/Authentication/LoginEndpoint.cs)
    передаёт `LoginCommand` в существующий конвейер. Ошибки полей дают `400`.

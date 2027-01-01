@@ -65,6 +65,7 @@ internal sealed class SyntheticEntityDetector : IEntityDetector
     {
         // Завершённая задача создаётся один раз в подготовке, чтобы не приписывать её стоимость обработчику.
         Task<IReadOnlyList<Finding>> readyTask = Task.FromResult(findings);
+
         return new SyntheticEntityDetector(readyTask);
     }
 
@@ -87,12 +88,23 @@ internal sealed class SyntheticEntityDetector : IEntityDetector
     {
         // Число создаваемых находок не может выйти за пределы любого подготовленного массива.
         ArgumentOutOfRangeException.ThrowIfNegative(count);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(count, starts.Length);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(count, lengths.Length);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(count, categories.Length);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            count,
+            starts.Length);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            count,
+            lengths.Length);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            count,
+            categories.Length);
 
         // Массивы не копируются: это подготовленные входы, а не результат измерения.
-        return new SyntheticEntityDetector(starts, lengths, categories, count, coordinateOffset);
+        return new SyntheticEntityDetector(
+            starts,
+            lengths,
+            categories,
+            count,
+            coordinateOffset);
     }
 
     /// <summary>
@@ -102,7 +114,9 @@ internal sealed class SyntheticEntityDetector : IEntityDetector
     /// <param name="cancellationToken">Токен отмены операции.</param>
     /// <returns>Задача с готовым или созданным списком находок.</returns>
     /// <exception cref="InvalidOperationException">Невозможный отказ доменной фабрики на подготовленных координатах.</exception>
-    public Task<IReadOnlyList<Finding>> DetectAsync(SourceText text, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<Finding>> DetectAsync(
+        SourceText text,
+        CancellationToken cancellationToken)
     {
         // Детектор обязан уважать уже запрошенную отмену до возврата даже готового списка.
         cancellationToken.ThrowIfCancellationRequested();
@@ -122,23 +136,39 @@ internal sealed class SyntheticEntityDetector : IEntityDetector
 
         // Массив результата создаётся в каждом вызове, как и сами доменные значения.
         var created = new Finding[_count];
-        Fill(created, false, cancellationToken);
+        Fill(
+            created,
+            false,
+            cancellationToken);
         // Создание завершённой задачи входит в стоимость режима создания находок.
         IReadOnlyList<Finding> result = created;
+
         return Task.FromResult(result);
     }
 
     /// <summary>Создаёт всю выдачу с общими правилами и выбранным способом передачи результата.</summary>
-    internal void Fill(Span<Finding> created, bool publicFactories, CancellationToken cancellationToken)
+    internal void Fill(
+        Span<Finding> created,
+        bool publicFactories,
+        CancellationToken cancellationToken)
     {
         // Контрольный вариант сохраняет исходные публичные вызовы для парного сравнения.
         long[] starts = _starts!;
         long[] lengths = _lengths!;
         EntityCategory[] categories = _categories!;
-        ArgumentOutOfRangeException.ThrowIfNotEqual(created.Length, _count);
+        ArgumentOutOfRangeException.ThrowIfNotEqual(
+            created.Length,
+            _count);
+
         if (publicFactories)
         {
-            FillPublic(created, starts, lengths, categories, cancellationToken);
+            FillPublic(
+                created,
+                starts,
+                lengths,
+                categories,
+                cancellationToken);
+
             return;
         }
 
@@ -146,8 +176,17 @@ internal sealed class SyntheticEntityDetector : IEntityDetector
         for (int i = 0; i < created.Length; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!TextRange.TryCreate(starts[i] + _coordinateOffset, lengths[i], out TextRange range, out OperationError? error)
-                || !Finding.TryCreate(range, categories[i], out created[i], out error))
+
+            if (!TextRange.TryCreate(
+                starts[i] + _coordinateOffset,
+                lengths[i],
+                out TextRange range,
+                out OperationError? error)
+                || !Finding.TryCreate(
+                    range,
+                    categories[i],
+                    out created[i],
+                    out error))
             {
                 throw new InvalidOperationException($"Некорректная синтетическая находка: {error.Code}.");
             }
@@ -155,21 +194,29 @@ internal sealed class SyntheticEntityDetector : IEntityDetector
     }
 
     /// <summary>Воспроизводит исходный путь через публичные фабрики на том же массиве координат.</summary>
-    private void FillPublic(Span<Finding> created, long[] starts, long[] lengths,
-        EntityCategory[] categories, CancellationToken cancellationToken)
+    private void FillPublic(
+        Span<Finding> created,
+        long[] starts,
+        long[] lengths,
+        EntityCategory[] categories,
+        CancellationToken cancellationToken)
     {
         // Оба успешных результата содержат структуры, поэтому измеряется и стоимость их упаковки.
         for (int i = 0; i < created.Length; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             // Фабрики диапазона и находки вызываются заново; невозможный отказ содержит только безопасный код.
-            TextRange range = TextRange.Create(starts[i] + _coordinateOffset, lengths[i]) switch
+            TextRange range = TextRange.Create(
+                starts[i] + _coordinateOffset,
+                lengths[i]) switch
             {
                 TextRange value => value,
                 OperationError error => throw new InvalidOperationException(
                     $"Невозможный отказ TextRange.Create на синтетических данных: {error.Code}.")
             };
-            created[i] = Finding.Create(range, categories[i]) switch
+            created[i] = Finding.Create(
+                range,
+                categories[i]) switch
             {
                 Finding value => value,
                 OperationError error => throw new InvalidOperationException(

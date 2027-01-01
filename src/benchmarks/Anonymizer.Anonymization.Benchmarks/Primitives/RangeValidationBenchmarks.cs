@@ -45,14 +45,19 @@ public class RangeValidationBenchmarks
 
         // Диапазоны берутся из заранее созданных находок и потому гарантированно не разрезают суррогаты.
         _validRanges = new TextRange[_maxValidationCount];
+
         for (int i = 0; i < _validRanges.Length; i++)
         {
             _validRanges[i] = PrimitiveInputs.DenseFindings[i].Range;
         }
 
         // Отдельные входы представляют разрез эмодзи и корректный диапазон за концом окна.
-        _splitRange = PrimitiveInputs.CreateRange(0L, 1L);
-        _outOfBoundsRange = PrimitiveInputs.CreateRange(PrimitiveInputs.ScanTextLength, 1L);
+        _splitRange = PrimitiveInputs.CreateRange(
+            0L,
+            1L);
+        _outOfBoundsRange = PrimitiveInputs.CreateRange(
+            PrimitiveInputs.ScanTextLength,
+            1L);
     }
 
     /// <summary>
@@ -68,6 +73,7 @@ public class RangeValidationBenchmarks
     {
         // Публичный ValidateRange упаковывает успешный TextRange в общий union на каждой итерации.
         long checksum = 0;
+
         for (int i = 0; i < count; i++)
         {
             checksum += _source.ValidateRange(_validRanges[i]) switch
@@ -94,9 +100,12 @@ public class RangeValidationBenchmarks
     {
         // Контрольная модель показывает ожидаемую цену того же представления результата.
         long checksum = 0;
+
         for (int i = 0; i < count; i++)
         {
-            checksum += PrimitiveCandidates.ValidateRangeControlResult(_source, _validRanges[i]) switch
+            checksum += PrimitiveCandidates.ValidateRangeControlResult(
+                _source,
+                _validRanges[i]) switch
             {
                 RangeCandidate range => range.Start + range.Length,
                 OperationError error => throw new InvalidOperationException(
@@ -120,10 +129,15 @@ public class RangeValidationBenchmarks
     {
         // На успехе ошибка равна null, а структура диапазона не упаковывается.
         long checksum = 0;
+
         for (int i = 0; i < count; i++)
         {
             TextRange range = _validRanges[i];
-            if (!PrimitiveCandidates.TryValidateRangeFull(_source, range, out OperationError? error))
+
+            if (!PrimitiveCandidates.TryValidateRangeFull(
+                _source,
+                range,
+                out OperationError? error))
             {
                 throw new InvalidOperationException(
                     $"Невозможный отказ TryValidateRangeFull на синтетических данных: {error?.Code}.");
@@ -148,10 +162,15 @@ public class RangeValidationBenchmarks
     {
         // Изолируется способ передачи структуры; алгоритм проверки совпадает с TryFullError.
         long checksum = 0;
+
         for (int i = 0; i < count; i++)
         {
             TextRange range = _validRanges[i];
-            if (!PrimitiveCandidates.TryValidateRangeIn(_source, in range, out OperationError? error))
+
+            if (!PrimitiveCandidates.TryValidateRangeIn(
+                _source,
+                in range,
+                out OperationError? error))
             {
                 throw new InvalidOperationException(
                     $"Невозможный отказ TryValidateRangeIn на синтетических данных: {error?.Code}.");
@@ -176,12 +195,18 @@ public class RangeValidationBenchmarks
     {
         // Потребителю признака отказа не нужна материализованная ошибка на успешном пути.
         long checksum = 0;
+
         for (int i = 0; i < count; i++)
         {
             TextRange range = _validRanges[i];
-            if (!PrimitiveCandidates.TryValidateRangeCode(_source, range, out byte failure))
+
+            if (!PrimitiveCandidates.TryValidateRangeCode(
+                _source,
+                range,
+                out byte failure))
             {
                 OperationError error = PrimitiveCandidates.MaterializeValidationError(failure);
+
                 throw new InvalidOperationException(
                     $"Невозможный отказ TryValidateRangeCode на синтетических данных: {error.Code}.");
             }
@@ -205,10 +230,16 @@ public class RangeValidationBenchmarks
     {
         // Копирование специализированной структуры может влиять на время сильнее, чем отсутствие упаковки.
         long checksum = 0;
+
         for (int i = 0; i < count; i++)
         {
-            RangeOutcome outcome = PrimitiveCandidates.ValidateRangeOutcome(_source, _validRanges[i]);
-            if (!outcome.TryGetValue(out RangeCandidate range, out OperationError? error))
+            RangeOutcome outcome = PrimitiveCandidates.ValidateRangeOutcome(
+                _source,
+                _validRanges[i]);
+
+            if (!outcome.TryGetValue(
+                out RangeCandidate range,
+                out OperationError? error))
             {
                 throw new InvalidOperationException(
                     $"Невозможный отказ RangeOutcome на синтетических данных: {error?.Code}.");
@@ -233,10 +264,14 @@ public class RangeValidationBenchmarks
     {
         // Внутренний потребитель проверяет только отсутствие ошибки и не создаёт Result на успехе.
         long checksum = 0;
+
         for (int i = 0; i < count; i++)
         {
             TextRange range = _validRanges[i];
-            OperationError? error = PrimitiveCandidates.ValidateRangeCore(_source, range);
+            OperationError? error = PrimitiveCandidates.ValidateRangeCore(
+                _source,
+                range);
+
             if (error is not null)
             {
                 throw new InvalidOperationException(
@@ -262,6 +297,7 @@ public class RangeValidationBenchmarks
     {
         // Потребитель получает готовые локальные границы для чтения без повторного вычитания смещения.
         long checksum = 0;
+
         for (int i = 0; i < count; i++)
         {
             OperationError? error = PrimitiveCandidates.ValidateRangeCoreWithLocals(
@@ -269,6 +305,7 @@ public class RangeValidationBenchmarks
                 _validRanges[i],
                 out int localStart,
                 out int localEnd);
+
             if (error is not null)
             {
                 throw new InvalidOperationException(
@@ -304,7 +341,10 @@ public class RangeValidationBenchmarks
     public long Validate_SplitSurrogatePair_InternalError()
     {
         // На отказе внутренний путь создаёт ту же самую безопасную ошибку, что и публичный.
-        OperationError? error = PrimitiveCandidates.ValidateRangeCore(_source, _splitRange);
+        OperationError? error = PrimitiveCandidates.ValidateRangeCore(
+            _source,
+            _splitRange);
+
         if (error is null)
         {
             throw new InvalidOperationException("Невозможный успех ValidateRangeCore для разреза пары.");
@@ -336,7 +376,10 @@ public class RangeValidationBenchmarks
     public long Validate_OutOfBounds_InternalError()
     {
         // Внутренний путь сохраняет тот же код и сообщение выхода за окно.
-        OperationError? error = PrimitiveCandidates.ValidateRangeCore(_source, _outOfBoundsRange);
+        OperationError? error = PrimitiveCandidates.ValidateRangeCore(
+            _source,
+            _outOfBoundsRange);
+
         if (error is null)
         {
             throw new InvalidOperationException("Невозможный успех ValidateRangeCore для диапазона вне окна.");
@@ -368,7 +411,10 @@ public class RangeValidationBenchmarks
     public long Validate_Default_InternalError()
     {
         // Внутренний путь не подменяет default пустым успешным диапазоном.
-        OperationError? error = PrimitiveCandidates.ValidateRangeCore(_source, default);
+        OperationError? error = PrimitiveCandidates.ValidateRangeCore(
+            _source,
+            default);
+
         if (error is null)
         {
             throw new InvalidOperationException("Невозможный успех ValidateRangeCore для default.");

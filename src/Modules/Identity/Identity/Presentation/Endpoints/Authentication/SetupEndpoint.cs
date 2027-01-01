@@ -64,13 +64,13 @@ internal static partial class SetupEndpoint
         response.Headers.CacheControl = "no-store";
 
         var command = new SetupCommand(
-            request.Email,
-            request.Username,
-            request.Password,
-            request.FirstName,
-            request.LastName,
-            request.Patronymic,
-            request.SetupSecret);
+            request.Email ?? string.Empty,
+            request.Username ?? string.Empty,
+            request.Password ?? string.Empty,
+            request.FirstName ?? string.Empty,
+            request.LastName ?? string.Empty,
+            setupSecret: request.SetupSecret ?? string.Empty,
+            patronymic: request.Patronymic);
 
         Result<SetupResult, PipelineError> result =
             await pipeline
@@ -111,7 +111,7 @@ internal static partial class SetupEndpoint
         ILogger logger,
         InitialSetupFailureReason reason)
     {
-        // Не различаем отсутствующий, неверный и не настроенный на сервере секрет.
+        // Отсутствие секрета выявляет валидатор. Неверный или не настроенный на сервере секрет не различаем.
         if (reason == InitialSetupFailureReason.InvalidSetupSecret)
         {
             return TypedResults.Problem(

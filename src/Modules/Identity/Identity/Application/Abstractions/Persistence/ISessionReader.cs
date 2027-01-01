@@ -14,5 +14,7 @@ public interface ISessionReader
     /// <param name="userId">Идентификатор владельца сессий.</param>
     /// <param name="cancellationToken">Отмена операции.</param>
     /// <returns>Список без секретов или безопасный отказ.</returns>
-    Task<Result<IReadOnlyList<SessionDto>, OperationError>> ReadAsync(Guid userId, CancellationToken cancellationToken);
+    Task<Result<IReadOnlyList<SessionDto>, OperationError>> ReadAsync(
+        Guid userId,
+        CancellationToken cancellationToken);
 }

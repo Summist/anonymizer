@@ -217,8 +217,8 @@ generic-методы `AddCommandPipeline`, `AddQueryPipeline`,
   тип `SetupCommand`, `RegisterCommand` и `CreateUserCommand`; он нормализует
   email, username, ФИО и необязательное отчество и не обрезает пароль.
   `UserCreationValidator<TCommand>` содержит общие правила и сообщения
-  FluentValidation; `SetupCommandValidator` и `RegisterCommandValidator` только
-  наследуют их, `CreateUserCommandValidator` добавляет правило известной роли
+  FluentValidation; `RegisterCommandValidator` наследует их, `SetupCommandValidator`
+  добавляет проверку наличия секрета, `CreateUserCommandValidator` — правило известной роли
   через `role.IsKnown()`. Нормативные правила и сообщения
   не менялись; `RegisterCommand` роли не содержит, `CreateUserCommand`
   принимает роль перед необязательным отчеством.
@@ -231,11 +231,11 @@ generic-методы `AddCommandPipeline`, `AddQueryPipeline`,
   `AddIdentityModule` также регистрирует оба новых валидируемых конвейера
   (`Register` и `CreateUser`) через `AddValidatedCommandPipeline`; их
   обработчики скрыты keyed-регистрацией.
-  Оба сценария используют общий `internal UserAccountWriter`: он создаёт
+  Оба сценария используют общий `internal UserAccountCreator`: он создаёт
   пользователя через `UserManager.CreateAsync`, ищет роль по `NormalizedName`,
   требует точного исходного имени роли (`TryParseRoleName` против
   канонического имени), назначает роль по каноническому имени и сохраняет
-  изменения. Writer не владеет транзакцией, не откатывает и не очищает
+  изменения. Creator не владеет транзакцией, не откатывает и не очищает
   контекст и не перехватывает технические исключения. `InitialSetupService`
   переведён на этот writer с сохранением своей транзакции, табличной
   блокировки, приоритета доменной ошибки и прежних вариантов отказа.

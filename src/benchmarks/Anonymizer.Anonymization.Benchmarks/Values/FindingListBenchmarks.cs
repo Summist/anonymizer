@@ -38,10 +38,15 @@ public class FindingListBenchmarks
         // Список ссылок растёт и копирует только ссылки; сами находки и диапазоны остаются отдельными объектами.
         var findings = new List<FindingClass>();
         long checksum = 0;
+
         for (int i = 0; i < Count; i++)
         {
-            var range = TextRangeClass.Create(i * 8L, 16L);
-            var finding = FindingClass.Create(range, EntityCategory.Phone);
+            var range = TextRangeClass.Create(
+                i * 8L,
+                16L);
+            var finding = FindingClass.Create(
+                range,
+                EntityCategory.Phone);
             findings.Add(finding);
             checksum += finding.Range.Start + finding.Range.Length + (int)finding.Category;
         }
@@ -59,15 +64,20 @@ public class FindingListBenchmarks
         // При росте списка структуры копируются целиком; зато каждая находка не создаёт объектов в куче.
         var findings = new List<Finding>();
         long checksum = 0;
+
         for (int i = 0; i < Count; i++)
         {
-            TextRange range = TextRange.Create(i * 8L, 16L) switch
+            TextRange range = TextRange.Create(
+                i * 8L,
+                16L) switch
             {
                 TextRange value => value,
                 OperationError error => throw new InvalidOperationException(
                     $"Невозможный отказ TextRange.Create на синтетических данных: {error.Code}.")
             };
-            Finding finding = Finding.Create(range, EntityCategory.Phone) switch
+            Finding finding = Finding.Create(
+                range,
+                EntityCategory.Phone) switch
             {
                 Finding value => value,
                 OperationError error => throw new InvalidOperationException(
@@ -90,15 +100,20 @@ public class FindingListBenchmarks
         // Если количество известно заранее, список не перераспределяет и не копирует внутренний массив.
         var findings = new List<Finding>(Count);
         long checksum = 0;
+
         for (int i = 0; i < Count; i++)
         {
-            TextRange range = TextRange.Create(i * 8L, 16L) switch
+            TextRange range = TextRange.Create(
+                i * 8L,
+                16L) switch
             {
                 TextRange value => value,
                 OperationError error => throw new InvalidOperationException(
                     $"Невозможный отказ TextRange.Create на синтетических данных: {error.Code}.")
             };
-            Finding finding = Finding.Create(range, EntityCategory.Phone) switch
+            Finding finding = Finding.Create(
+                range,
+                EntityCategory.Phone) switch
             {
                 Finding value => value,
                 OperationError error => throw new InvalidOperationException(

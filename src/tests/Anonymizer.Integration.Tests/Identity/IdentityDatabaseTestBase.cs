@@ -69,10 +69,13 @@ public abstract class IdentityDatabaseTestBase : IClassFixture<PostgresDatabaseF
     /// </summary>
     /// <param name="fixture">Общий для класса экземпляр PostgreSQL.</param>
     /// <param name="configure">Дополнительная настройка зависимостей теста.</param>
-    protected IdentityDatabaseTestBase(PostgresDatabaseFixture fixture, Action<IServiceCollection>? configure = null)
+    protected IdentityDatabaseTestBase(
+        PostgresDatabaseFixture fixture,
+        Action<IServiceCollection>? configure = null)
     {
         // База и зависимости принадлежат только текущему тесту.
         ArgumentNullException.ThrowIfNull(fixture);
+
         _fixture = fixture;
         var connection = new NpgsqlConnectionStringBuilder(fixture.ConnectionString) { Database = _databaseName };
         var services = new ServiceCollection();
@@ -93,7 +96,9 @@ public abstract class IdentityDatabaseTestBase : IClassFixture<PostgresDatabaseF
         // Имя базы получено только из случайного идентификатора теста.
         using var limit = new CancellationTokenSource(OperationTimeout);
         await using NpgsqlConnection connection = await _fixture.DataSource.OpenConnectionAsync(limit.Token);
-        await using var create = new NpgsqlCommand($"CREATE DATABASE \"{_databaseName}\"", connection);
+        await using var create = new NpgsqlCommand(
+            $"CREATE DATABASE \"{_databaseName}\"",
+            connection);
         await create.ExecuteNonQueryAsync(limit.Token);
 
         // Применяем миграции так же, как при первичной настройке.
@@ -137,9 +142,37 @@ public abstract class IdentityDatabaseTestBase : IClassFixture<PostgresDatabaseF
     {
         // Отдельная область исключает чтение данных из отслеживаемых сущностей.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        var command = new SetupCommand(OwnerEmail, "owner", OwnerPassword, "Иван", "Тестов", setupSecret: SetupSecret);
-        SetupResult result = await SendAsync<SetupCommand, SetupResult>(scope.ServiceProvider, command);
+        var command = new SetupCommand(
+            OwnerEmail,
+            "owner",
+            OwnerPassword,
+            "Иван",
+            "Тестов",
+            setupSecret: SetupSecret);
+        SetupResult result = await SendAsync<SetupCommand, SetupResult>(
+            scope.ServiceProvider,
+            command);
+
         return Assert.IsType<UserDto>(result.Value);
+    }
+
+    /// <summary>
+    /// Подготавливает подтверждённый адрес для тестов, не проверяющих доставку писем.
+    /// </summary>
+    protected async Task ConfirmMemberEmailAsync(Guid userId)
+    {
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+
+        int updated = await dbContext.Users
+            .Where(user => user.Id == userId)
+            .ExecuteUpdateAsync(
+                setters => setters.SetProperty(
+                    user => user.EmailConfirmed,
+                    true),
+                TestToken);
+
+        Assert.Equal(1, updated);
     }
 
     /// <summary>
@@ -148,11 +181,18 @@ public abstract class IdentityDatabaseTestBase : IClassFixture<PostgresDatabaseF
     /// <param name="email">Адрес пользователя.</param>
     /// <param name="password">Тестовый пароль.</param>
     /// <returns>Созданная сессия и профиль.</returns>
-    protected async Task<LoginResult.Authenticated> LoginAsync(string email = OwnerEmail, string password = OwnerPassword)
+    protected async Task<LoginResult.Authenticated> LoginAsync(
+        string email = OwnerEmail,
+        string password = OwnerPassword)
     {
         // Каждый вход должен создавать собственную сессию.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        LoginResult result = await SendAsync<LoginCommand, LoginResult>(scope.ServiceProvider, new LoginCommand(email, password));
+        LoginResult result = await SendAsync<LoginCommand, LoginResult>(
+            scope.ServiceProvider,
+            new LoginCommand(
+                email,
+                password));
+
         return Assert.IsType<LoginResult.Authenticated>(result.Value);
     }
 
@@ -164,13 +204,18 @@ public abstract class IdentityDatabaseTestBase : IClassFixture<PostgresDatabaseF
     /// <param name="services">Зависимости запроса.</param>
     /// <param name="command">Проверяемая команда.</param>
     /// <returns>Результат обработчика после успешной валидации полей.</returns>
-    protected async Task<TResult> SendAsync<TCommand, TResult>(IServiceProvider services, TCommand command)
+    protected async Task<TResult> SendAsync<TCommand, TResult>(
+        IServiceProvider services,
+        TCommand command)
         where TCommand : ICommand<TResult>
     {
         // Снимаем общий внешний Result конвейера; успешный бизнес-исход проверяет сам тест.
         IPipeline<TCommand, Result<TResult, PipelineError>> pipeline =
             services.GetRequiredService<IPipeline<TCommand, Result<TResult, PipelineError>>>();
-        Result<TResult, PipelineError> result = await pipeline.ExecuteAsync(command, TestToken);
+        Result<TResult, PipelineError> result = await pipeline.ExecuteAsync(
+            command,
+            TestToken);
+
         return Assert.IsType<TResult>(result.Value);
     }
 
@@ -184,20 +229,33 @@ public abstract class IdentityDatabaseTestBase : IClassFixture<PostgresDatabaseF
         LoginResult.Authenticated login = await LoginAsync();
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
-        ValidatedSession session = Assert.IsType<ValidatedSession>((await validator.ValidateAsync(login.SessionToken, TestToken)).Value);
+        ValidatedSession session = Assert.IsType<ValidatedSession>((await validator.ValidateAsync(
+            login.SessionToken,
+            TestToken)).Value);
         var identity = new ClaimsIdentity("TestSession");
-        identity.AddClaim(new Claim(IdentityClaimTypes.UserId, session.UserId.ToString()));
-        identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, session.SessionId.ToString()));
-        identity.AddClaim(new Claim(IdentityClaimTypes.Role, session.Role.ToString()));
+        identity.AddClaim(new Claim(
+            IdentityClaimTypes.UserId,
+            session.UserId.ToString()));
+        identity.AddClaim(new Claim(
+            IdentityClaimTypes.SessionId,
+            session.SessionId.ToString()));
+        identity.AddClaim(new Claim(
+            IdentityClaimTypes.Role,
+            session.Role.ToString()));
 
         // Доставка события должна работать без контекста запроса.
         IHttpContextAccessor accessor = Services.GetRequiredService<IHttpContextAccessor>();
         accessor.HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(identity) };
+
         try
         {
-            var command = new ChangePasswordCommand(OwnerPassword, "replacement-test-password");
+            var command = new ChangePasswordCommand(
+                OwnerPassword,
+                "replacement-test-password");
             Result<Unit, OperationError> result = await SendAsync<ChangePasswordCommand, Result<Unit, OperationError>>(
-                scope.ServiceProvider, command);
+                scope.ServiceProvider,
+                command);
+
             Assert.IsType<Unit>(result.Value);
         }
         finally

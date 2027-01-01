@@ -54,13 +54,21 @@ public sealed class EmailCleanupOptions
         // Нулевой срок мог бы привести к удалению только что отправленных писем.
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(SentRetentionDays);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(FailedRetentionDays);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(SentRetentionDays, MaxRetentionDays);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(FailedRetentionDays, MaxRetentionDays);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            SentRetentionDays,
+            MaxRetentionDays);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            FailedRetentionDays,
+            MaxRetentionDays);
 
         // Ограничиваем период возможностями таймера и размер одной операции удаления.
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(IntervalHours);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(IntervalHours, MaxIntervalHours);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            IntervalHours,
+            MaxIntervalHours);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(BatchSize);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(BatchSize, MaxBatchSize);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            BatchSize,
+            MaxBatchSize);
     }
 }

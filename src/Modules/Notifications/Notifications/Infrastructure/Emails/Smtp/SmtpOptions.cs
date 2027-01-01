@@ -74,7 +74,9 @@ public sealed class SmtpOptions
         }
 
         // Имя и адрес попадут в заголовок письма.
-        if (string.IsNullOrWhiteSpace(FromAddress) || !MailboxAddress.TryParse(FromAddress, out MailboxAddress? sender)
+        if (string.IsNullOrWhiteSpace(FromAddress) || !MailboxAddress.TryParse(
+            FromAddress,
+            out MailboxAddress? sender)
             || sender.Address != FromAddress || !FromAddress.Contains('@') || FromName is null || FromName.Any(char.IsControl))
         {
             throw new ArgumentException("Неверно указаны адрес или имя отправителя.");
@@ -82,6 +84,7 @@ public sealed class SmtpOptions
 
         // Анонимная отправка разрешена, частично заданные учётные данные отклоняем.
         bool authenticated = Username is not null || Password is not null;
+
         if (authenticated && (string.IsNullOrWhiteSpace(Username) || string.IsNullOrWhiteSpace(Password)))
         {
             throw new ArgumentException("Для входа на почтовый сервер требуются имя и пароль.");

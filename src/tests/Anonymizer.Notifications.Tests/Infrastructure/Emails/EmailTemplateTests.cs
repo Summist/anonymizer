@@ -20,7 +20,14 @@ public sealed class EmailTemplateTests
 {
     private static readonly Uri _confirmation = new Uri("https://example.test/confirm");
     private static readonly Uri _reset = new Uri("https://example.test/reset");
-    private static readonly DateTimeOffset _time = new DateTimeOffset(2026, 12, 29, 15, 5, 0, TimeSpan.FromHours(3));
+    private static readonly DateTimeOffset _time = new DateTimeOffset(
+        2026,
+        12,
+        29,
+        15,
+        5,
+        0,
+        TimeSpan.FromHours(3));
     private const string SampleToken = "sample+value&next=/demo?#";
 
     /// <summary>
@@ -33,25 +40,52 @@ public sealed class EmailTemplateTests
         using ServiceProvider provider = CreateProvider();
         RenderedEmail[] emails =
         [
-            await RenderAsync(provider, new PasswordChangedEmailModel("Первый", _time)),
-            await RenderAsync(provider, new EmailConfirmationEmailModel("Второй", SampleToken, _time)),
-            await RenderAsync(provider, new PasswordResetEmailModel("Третий", SampleToken, _time))
+            await RenderAsync(
+                provider,
+                new PasswordChangedEmailModel(
+                    "Первый",
+                    _time)),
+            await RenderAsync(
+                provider,
+                new EmailConfirmationEmailModel(
+                    "Второй",
+                    SampleToken,
+                    _time)),
+            await RenderAsync(
+                provider,
+                new PasswordResetEmailModel(
+                    "Третий",
+                    SampleToken,
+                    _time))
         ];
 
         foreach (RenderedEmail email in emails)
         {
             // Повторное применение макета дублировало бы заголовок и подпись.
             const string footer = "Это автоматическое письмо от сервиса «Анонимизатор». Отвечать на него не нужно.";
+
             Assert.NotNull(email.HtmlBody);
+
             string html = WebUtility.HtmlDecode(email.HtmlBody);
             string[] lines = html.Split('\n');
-            Assert.Single(lines, line => line.Contains("<!doctype html>", StringComparison.Ordinal));
+
+            Assert.Single(
+                lines,
+                line => line.Contains(
+                    "<!doctype html>",
+                    StringComparison.Ordinal));
             Assert.Contains($"<title>{email.Subject}</title>", html, StringComparison.Ordinal);
-            Assert.Single(lines, line => line.Contains(footer, StringComparison.Ordinal));
+            Assert.Single(
+                lines,
+                line => line.Contains(
+                    footer,
+                    StringComparison.Ordinal));
             Assert.EndsWith(footer, email.TextBody, StringComparison.Ordinal);
 
             // Полный адрес из текста находится в атрибуте ссылки, остальные строки видны в письме.
-            foreach (string line in email.TextBody.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            foreach (string line in email.TextBody.Split(
+                '\n',
+                StringSplitOptions.RemoveEmptyEntries))
             {
                 Assert.Contains(line, html, StringComparison.Ordinal);
             }
@@ -67,15 +101,22 @@ public sealed class EmailTemplateTests
         // Проверяем вывод символов разметки только как текста.
         using ServiceProvider provider = CreateProvider();
         const string name = "Тест <b>Имя</b> & \"А\"";
-        var model = new PasswordChangedEmailModel(name, _time);
-        RenderedEmail email = await RenderAsync(provider, model);
+        var model = new PasswordChangedEmailModel(
+            name,
+            _time);
+        RenderedEmail email = await RenderAsync(
+            provider,
+            model);
 
         Assert.Equal("Пароль изменён", email.Subject);
         Assert.Contains(name, email.TextBody, StringComparison.Ordinal);
         Assert.Contains("29.12.2026 12:05 UTC", email.TextBody, StringComparison.Ordinal);
         Assert.NotNull(email.HtmlBody);
         Assert.Contains(name, WebUtility.HtmlDecode(email.HtmlBody), StringComparison.Ordinal);
-        Assert.Contains("29.12.2026 12:05 UTC", WebUtility.HtmlDecode(email.HtmlBody), StringComparison.Ordinal);
+        Assert.Contains(
+            "29.12.2026 12:05 UTC",
+            WebUtility.HtmlDecode(email.HtmlBody),
+            StringComparison.Ordinal);
         Assert.DoesNotContain("<b>", email.HtmlBody, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("href=", email.HtmlBody, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(name, model.ToString(), StringComparison.Ordinal);
@@ -92,21 +133,37 @@ public sealed class EmailTemplateTests
     {
         // Символы внутри одноразового значения не могут добавить параметр или фрагмент.
         using ServiceProvider provider = CreateProvider();
-        var resetModel = new PasswordResetEmailModel("Тест", SampleToken, _time);
-        var confirmationModel = new EmailConfirmationEmailModel("Тест", SampleToken, _time);
+        var resetModel = new PasswordResetEmailModel(
+            "Тест",
+            SampleToken,
+            _time);
+        var confirmationModel = new EmailConfirmationEmailModel(
+            "Тест",
+            SampleToken,
+            _time);
         RenderedEmail email = reset
-            ? await RenderAsync(provider, resetModel)
-            : await RenderAsync(provider, confirmationModel);
+            ? await RenderAsync(
+                provider,
+                resetModel)
+            : await RenderAsync(
+                provider,
+                confirmationModel);
 
         string url = (reset ? _reset : _confirmation).AbsoluteUri + "#token=sample%2Bvalue%26next%3D%2Fdemo%3F%23";
+
         Assert.Equal(reset ? "Сброс пароля" : "Подтверждение электронной почты", email.Subject);
         Assert.Contains(url, email.TextBody, StringComparison.Ordinal);
         Assert.Contains("29.12.2026 12:05 UTC", email.TextBody, StringComparison.Ordinal);
         Assert.NotNull(email.HtmlBody);
+
         string html = WebUtility.HtmlDecode(email.HtmlBody);
+
         Assert.Contains($"href=\"{url}\"", html, StringComparison.Ordinal);
         Assert.Contains("29.12.2026 12:05 UTC", html, StringComparison.Ordinal);
-        Assert.Contains(reset ? "Задать новый пароль" : "Подтвердить адрес", html, StringComparison.Ordinal);
+        Assert.Contains(
+            reset ? "Задать новый пароль" : "Подтвердить адрес",
+            html,
+            StringComparison.Ordinal);
         Assert.DoesNotContain(SampleToken, resetModel.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain(SampleToken, confirmationModel.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain(url, email.ToString(), StringComparison.Ordinal);
@@ -120,15 +177,25 @@ public sealed class EmailTemplateTests
     {
         // Один и тот же зарегистрированный обработчик вызывается из разных задач.
         using ServiceProvider provider = CreateProvider();
-        RenderedEmail[] emails = await Task.WhenAll(Enumerable.Range(0, 12).Select(index => Task.Run(() =>
-            RenderAsync(provider, new PasswordChangedEmailModel($"Tester-{index:D2}", _time)))));
+        RenderedEmail[] emails = await Task.WhenAll(Enumerable.Range(
+            0,
+            12).Select(index => Task.Run(() =>
+            RenderAsync(
+                provider,
+                new PasswordChangedEmailModel(
+                    $"Tester-{index:D2}",
+                    _time)))));
 
         for (int index = 0; index < emails.Length; index++)
         {
             string name = $"Tester-{index:D2}";
+
             Assert.Contains(name, emails[index].TextBody, StringComparison.Ordinal);
             Assert.Contains(name, emails[index].HtmlBody, StringComparison.Ordinal);
-            Assert.DoesNotContain($"Tester-{(index + 1) % emails.Length:D2}", emails[index].HtmlBody, StringComparison.Ordinal);
+            Assert.DoesNotContain(
+                $"Tester-{(index + 1) % emails.Length:D2}",
+                emails[index].HtmlBody,
+                StringComparison.Ordinal);
         }
     }
 
@@ -145,10 +212,17 @@ public sealed class EmailTemplateTests
     public void AddNotificationEmailTemplates_InvalidEndpoint_RejectsConfiguration(string endpoint)
     {
         // Обе ссылки проверяются во время регистрации.
-        var invalid = new Uri(endpoint, UriKind.RelativeOrAbsolute);
+        var invalid = new Uri(
+            endpoint,
+            UriKind.RelativeOrAbsolute);
         var services = new ServiceCollection();
-        Assert.Throws<ArgumentException>(() => services.AddNotificationEmailTemplates(invalid, _reset));
-        Assert.Throws<ArgumentException>(() => services.AddNotificationEmailTemplates(_confirmation, invalid));
+
+        Assert.Throws<ArgumentException>(() => services.AddNotificationEmailTemplates(
+            invalid,
+            _reset));
+        Assert.Throws<ArgumentException>(() => services.AddNotificationEmailTemplates(
+            _confirmation,
+            invalid));
     }
 
     /// <summary>
@@ -159,13 +233,28 @@ public sealed class EmailTemplateTests
     {
         // Ошибка содержит имя параметра без переданного значения.
         using ServiceProvider provider = CreateProvider();
-        foreach (string token in new[] { " ", "a\nb", new string('a', 2049) })
+
+        foreach (string token in new[] { " ", "a\nb", new string(
+            'a',
+            2049) })
         {
             ArgumentException error = await Assert.ThrowsAsync<ArgumentException>(() =>
-                RenderAsync(provider, new EmailConfirmationEmailModel("Тест", token, _time)));
+                RenderAsync(
+                    provider,
+                    new EmailConfirmationEmailModel(
+                        "Тест",
+                        token,
+                        _time)));
+
             Assert.Equal("token", error.ParamName);
+
             await Assert.ThrowsAsync<ArgumentException>(() =>
-                RenderAsync(provider, new PasswordResetEmailModel("Тест", token, _time)));
+                RenderAsync(
+                    provider,
+                    new PasswordResetEmailModel(
+                        "Тест",
+                        token,
+                        _time)));
         }
     }
 
@@ -178,9 +267,17 @@ public sealed class EmailTemplateTests
         // Одна строка имени не должна добавлять абзацы в текстовое письмо.
         using ServiceProvider provider = CreateProvider();
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            RenderAsync(provider, new PasswordChangedEmailModel("Имя\nТекст", _time)));
+            RenderAsync(
+                provider,
+                new PasswordChangedEmailModel(
+                    "Имя\nТекст",
+                    _time)));
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            RenderAsync(provider, new PasswordChangedEmailModel("Тест", default)));
+            RenderAsync(
+                provider,
+                new PasswordChangedEmailModel(
+                    "Тест",
+                    default)));
     }
 
     /// <summary>
@@ -191,11 +288,15 @@ public sealed class EmailTemplateTests
     {
         // Проверяем отмену без ожидания таймера.
         using ServiceProvider provider = CreateProvider();
-        var model = new PasswordChangedEmailModel("Тест", _time);
+        var model = new PasswordChangedEmailModel(
+            "Тест",
+            _time);
         var token = new CancellationToken(canceled: true);
         IEmailTemplateRenderer<PasswordChangedEmailModel> renderer =
             provider.GetRequiredService<IEmailTemplateRenderer<PasswordChangedEmailModel>>();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => renderer.RenderAsync(model, token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => renderer.RenderAsync(
+            model,
+            token));
     }
 
     /// <summary>
@@ -206,7 +307,10 @@ public sealed class EmailTemplateTests
     {
         // Приложение само задаёт доверенные адреса действий.
         var services = new ServiceCollection();
-        services.AddNotificationEmailTemplates(_confirmation, _reset);
+        services.AddNotificationEmailTemplates(
+            _confirmation,
+            _reset);
+
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
     }
 
@@ -217,12 +321,17 @@ public sealed class EmailTemplateTests
     /// <param name="provider">Контейнер шаблонов.</param>
     /// <param name="model">Данные для письма.</param>
     /// <returns>Сформированное содержимое письма.</returns>
-    private static async Task<RenderedEmail> RenderAsync<TModel>(IServiceProvider provider, TModel model)
+    private static async Task<RenderedEmail> RenderAsync<TModel>(
+        IServiceProvider provider,
+        TModel model)
         where TModel : class
     {
         // Используем только синтетические данные и проверяем общие ограничения вёрстки.
         IEmailTemplateRenderer<TModel> renderer = provider.GetRequiredService<IEmailTemplateRenderer<TModel>>();
-        RenderedEmail email = await renderer.RenderAsync(model, CancellationToken.None);
+        RenderedEmail email = await renderer.RenderAsync(
+            model,
+            CancellationToken.None);
+
         Assert.NotNull(email.HtmlBody);
         Assert.Contains("<html", email.HtmlBody, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Анонимизатор", email.HtmlBody, StringComparison.Ordinal);
@@ -232,10 +341,22 @@ public sealed class EmailTemplateTests
 
         // Хранилище и почтовый сервер для проверки передачи содержимого не нужны.
         EmailMessage message = Assert.IsType<EmailMessage>(
-            EmailMessage.Create("test@example.test", email.Subject, email.TextBody, _time, email.HtmlBody).Value);
-        var request = new EmailDeliveryRequest(message.Id, message.Recipient, message.Subject, message.TextBody, message.HtmlBody);
+            EmailMessage.Create(
+                "test@example.test",
+                email.Subject,
+                email.TextBody,
+                _time,
+                email.HtmlBody).Value);
+        var request = new EmailDeliveryRequest(
+            message.Id,
+            message.Recipient,
+            message.Subject,
+            message.TextBody,
+            message.HtmlBody);
+
         Assert.Equal(email.TextBody, request.TextBody);
         Assert.Equal(email.HtmlBody, request.HtmlBody);
+
         return email;
     }
 }

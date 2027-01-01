@@ -45,7 +45,9 @@ internal static class PrimitiveEquivalence
     /// <param name="left">Первый отказ или <see langword="null"/>.</param>
     /// <param name="right">Второй отказ или <see langword="null"/>.</param>
     /// <returns><see langword="true"/>, если оба отказа отсутствуют или равны по значению.</returns>
-    private static bool SameError(OperationError? left, OperationError? right)
+    private static bool SameError(
+        OperationError? left,
+        OperationError? right)
     {
         // Отсутствие ошибки означает успех; иначе сравниваются записи целиком, включая безопасное сообщение.
         return left is null ? right is null : left.Equals(right);
@@ -84,6 +86,7 @@ internal static class PrimitiveEquivalence
     {
         // Линейный конгруэнтный генератор не зависит от реализации System.Random в конкретной версии .NET.
         state = unchecked(state * 6364136223846793005UL + 1442695040888963407UL);
+
         return unchecked((long)(state >> 1));
     }
 
@@ -112,10 +115,12 @@ internal static class PrimitiveEquivalence
         // Дополнительные случаи с фиксированным seed расширяют проверку случайными границами long.
         const int generatedCount = 512;
         ulong state = PrimitiveInputs.Seed;
+
         for (int i = 0; i < fixedCases.Length + generatedCount; i++)
         {
             long start;
             long length;
+
             if (i < fixedCases.Length)
             {
                 // Сначала проверяются заранее известные граничные пары.
@@ -130,7 +135,9 @@ internal static class PrimitiveEquivalence
             }
 
             // Доменная фабрика служит эталоном успешного значения или безопасного отказа.
-            (bool Ok, long Start, long Length, OperationError? Error) actual = TextRange.Create(start, length) switch
+            (bool Ok, long Start, long Length, OperationError? Error) actual = TextRange.Create(
+                start,
+                length) switch
             {
                 TextRange value => (true, value.Start, value.Length, (OperationError?)null),
                 OperationError error => (false, 0L, 0L, error),
@@ -139,33 +146,65 @@ internal static class PrimitiveEquivalence
             string caseId = $"range-{i}";
 
             // Контрольная модель с тем же Result должна повторить и значение, и ошибку.
-            (bool Ok, long Start, long Length, OperationError? Error) control = RangeCandidate.Create(start, length) switch
+            (bool Ok, long Start, long Length, OperationError? Error) control = RangeCandidate.Create(
+                start,
+                length) switch
             {
                 RangeCandidate value => (true, value.Start, value.Length, (OperationError?)null),
                 OperationError error => (false, 0L, 0L, error),
                 null => throw new InvalidOperationException("RangeCandidate.Create вернул null вместо union-значения.")
             };
+
             if (actual.Ok != control.Ok
                 || (actual.Ok && (actual.Start != control.Start || actual.Length != control.Length))
-                || !SameError(actual.Error, control.Error))
+                || !SameError(
+                    actual.Error,
+                    control.Error))
             {
-                Fail("control-result", caseId, "value-or-error-mismatch", start, length);
+                Fail(
+                    "control-result",
+                    caseId,
+                    "value-or-error-mismatch",
+                    start,
+                    length);
             }
 
             // Try-вариант с полной ошибкой не должен отличаться от фабрики ни на одном исходе.
-            bool fullOk = PrimitiveCandidates.TryCreateRange(start, length, out RangeCandidate fullValue, out OperationError? fullError);
+            bool fullOk = PrimitiveCandidates.TryCreateRange(
+                start,
+                length,
+                out RangeCandidate fullValue,
+                out OperationError? fullError);
+
             if (actual.Ok != fullOk
                 || (actual.Ok && (actual.Start != fullValue.Start || actual.Length != fullValue.Length))
-                || !SameError(actual.Error, fullError))
+                || !SameError(
+                    actual.Error,
+                    fullError))
             {
-                Fail("try-full-error", caseId, "value-or-error-mismatch", start, length);
+                Fail(
+                    "try-full-error",
+                    caseId,
+                    "value-or-error-mismatch",
+                    start,
+                    length);
             }
 
             // Промежуточный код отказа после материализации обязан нести ту же информацию.
-            bool codeOk = PrimitiveCandidates.TryCreateRangeCode(start, length, out RangeCandidate codeValue, out byte failure);
+            bool codeOk = PrimitiveCandidates.TryCreateRangeCode(
+                start,
+                length,
+                out RangeCandidate codeValue,
+                out byte failure);
+
             if (actual.Ok != codeOk)
             {
-                Fail("try-code", caseId, "success-flag-mismatch", start, length);
+                Fail(
+                    "try-code",
+                    caseId,
+                    "success-flag-mismatch",
+                    start,
+                    length);
             }
 
             if (actual.Ok)
@@ -173,7 +212,12 @@ internal static class PrimitiveEquivalence
                 // На успехе проверяются координаты и отсутствие материализованной ошибки.
                 if (actual.Start != codeValue.Start || actual.Length != codeValue.Length)
                 {
-                    Fail("try-code", caseId, "value-mismatch", start, length);
+                    Fail(
+                        "try-code",
+                        caseId,
+                        "value-mismatch",
+                        start,
+                        length);
                 }
             }
             else
@@ -182,27 +226,57 @@ internal static class PrimitiveEquivalence
                 OperationError? materialized = failure == PrimitiveCandidates.RangeFailureNone
                     ? null
                     : PrimitiveCandidates.CreateRangeError(failure);
-                if (!SameError(actual.Error, materialized))
+
+                if (!SameError(
+                    actual.Error,
+                    materialized))
                 {
-                    Fail("try-code-materialized", caseId, "error-mismatch", start, length);
+                    Fail(
+                        "try-code-materialized",
+                        caseId,
+                        "error-mismatch",
+                        start,
+                        length);
                 }
             }
 
             // Размещение холодной ветви не должно менять наблюдаемое значение или ошибку.
-            bool coldOk = PrimitiveCandidates.TryCreateRangeColdFailure(start, length, out RangeCandidate coldValue, out OperationError? coldError);
+            bool coldOk = PrimitiveCandidates.TryCreateRangeColdFailure(
+                start,
+                length,
+                out RangeCandidate coldValue,
+                out OperationError? coldError);
+
             if (actual.Ok != coldOk
                 || (actual.Ok && (actual.Start != coldValue.Start || actual.Length != coldValue.Length))
-                || !SameError(actual.Error, coldError))
+                || !SameError(
+                    actual.Error,
+                    coldError))
             {
-                Fail("try-cold-failure", caseId, "value-or-error-mismatch", start, length);
+                Fail(
+                    "try-cold-failure",
+                    caseId,
+                    "value-or-error-mismatch",
+                    start,
+                    length);
             }
 
             // Специализированная структура должна различать успех, отказ и отсутствие значения.
-            RangeOutcome outcome = PrimitiveCandidates.CreateRangeOutcome(start, length);
-            bool outcomeOk = outcome.TryGetValue(out RangeCandidate outcomeValue, out OperationError? outcomeError);
+            RangeOutcome outcome = PrimitiveCandidates.CreateRangeOutcome(
+                start,
+                length);
+            bool outcomeOk = outcome.TryGetValue(
+                out RangeCandidate outcomeValue,
+                out OperationError? outcomeError);
+
             if (outcome.IsSuccess != actual.Ok || outcome.IsFailure == actual.Ok || outcomeOk != actual.Ok)
             {
-                Fail("range-outcome", caseId, "state-mismatch", start, length);
+                Fail(
+                    "range-outcome",
+                    caseId,
+                    "state-mismatch",
+                    start,
+                    length);
             }
 
             if (actual.Ok)
@@ -210,22 +284,42 @@ internal static class PrimitiveEquivalence
                 // Для успеха сверяются координаты и отсутствие ошибки в исходе.
                 if (actual.Start != outcomeValue.Start || actual.Length != outcomeValue.Length || outcome.Error is not null)
                 {
-                    Fail("range-outcome", caseId, "value-mismatch", start, length);
+                    Fail(
+                        "range-outcome",
+                        caseId,
+                        "value-mismatch",
+                        start,
+                        length);
                 }
             }
-            else if (!SameError(actual.Error, outcomeError))
+            else if (!SameError(
+                actual.Error,
+                outcomeError))
             {
                 // Для отказа сравнивается сохранённая безопасная ошибка.
-                Fail("range-outcome", caseId, "error-mismatch", start, length);
+                Fail(
+                    "range-outcome",
+                    caseId,
+                    "error-mismatch",
+                    start,
+                    length);
             }
         }
 
         // Значение по умолчанию не должно выглядеть успехом, отказом или валидным диапазоном.
         RangeOutcome defaultOutcome = default;
+
         if (defaultOutcome.IsSuccess || defaultOutcome.IsFailure || defaultOutcome.Error is not null
-            || defaultOutcome.TryGetValue(out _, out OperationError? defaultError) || defaultError is not null)
+            || defaultOutcome.TryGetValue(
+                out _,
+                out OperationError? defaultError) || defaultError is not null)
         {
-            Fail("range-outcome-default", "default", "default-state-mismatch", 0L, 0L);
+            Fail(
+                "range-outcome-default",
+                "default",
+                "default-state-mismatch",
+                0L,
+                0L);
         }
     }
 
@@ -252,21 +346,35 @@ internal static class PrimitiveEquivalence
         // Для каждого диапазона, включая default и default с ненулевой длиной модели, проверяются все категории.
         (bool Valid, long Start, long Length, RangeCandidate Candidate)[] ranges =
         [
-            (true, 0L, 1L, RangeCandidate.FromValidatedCoordinates(0L, 1L)),
-            (true, 6L, 16L, RangeCandidate.FromValidatedCoordinates(6L, 16L)),
-            (true, long.MaxValue - 5L, 5L, RangeCandidate.FromValidatedCoordinates(long.MaxValue - 5L, 5L)),
+            (true, 0L, 1L, RangeCandidate.FromValidatedCoordinates(
+                0L,
+                1L)),
+            (true, 6L, 16L, RangeCandidate.FromValidatedCoordinates(
+                6L,
+                16L)),
+            (true, long.MaxValue - 5L, 5L, RangeCandidate.FromValidatedCoordinates(
+                long.MaxValue - 5L,
+                5L)),
             (false, 0L, 0L, default),
-            (false, 0L, -1L, RangeCandidate.FromValidatedCoordinates(0L, -1L)),
-            (false, long.MaxValue, 1L, RangeCandidate.FromValidatedCoordinates(long.MaxValue, 1L))
+            (false, 0L, -1L, RangeCandidate.FromValidatedCoordinates(
+                0L,
+                -1L)),
+            (false, long.MaxValue, 1L, RangeCandidate.FromValidatedCoordinates(
+                long.MaxValue,
+                1L))
         ];
+
         for (int rangeIndex = 0; rangeIndex < ranges.Length; rangeIndex++)
         {
             (bool Valid, long Start, long Length, RangeCandidate Candidate) rangeCase = ranges[rangeIndex];
             TextRange actualRange;
+
             if (rangeCase.Valid)
             {
                 // Валидный доменный диапазон создаётся публичной фабрикой.
-                actualRange = TextRange.Create(rangeCase.Start, rangeCase.Length) switch
+                actualRange = TextRange.Create(
+                    rangeCase.Start,
+                    rangeCase.Length) switch
                 {
                     TextRange value => value,
                     OperationError error => throw new InvalidOperationException(
@@ -289,7 +397,9 @@ internal static class PrimitiveEquivalence
             {
                 EntityCategory category = categories[categoryIndex];
                 (bool Ok, long Start, long Length, EntityCategory Category, OperationError? Error) actual =
-                    Finding.Create(actualRange, category) switch
+                    Finding.Create(
+                        actualRange,
+                        category) switch
                     {
                         Finding value => (true, value.Range.Start, value.Range.Length, value.Category, (OperationError?)null),
                         OperationError error => (false, 0L, 0L, default, error),
@@ -299,17 +409,27 @@ internal static class PrimitiveEquivalence
 
                 // Контрольная запись с тем же Enum.IsDefined должна повторить результат домена.
                 (bool Ok, long Start, long Length, EntityCategory Category, OperationError? Error) control =
-                    FindingCandidate.Create(rangeCase.Candidate, category) switch
+                    FindingCandidate.Create(
+                        rangeCase.Candidate,
+                        category) switch
                     {
                         FindingCandidate value => (true, value.Range.Start, value.Range.Length, value.Category, (OperationError?)null),
                         OperationError error => (false, 0L, 0L, default, error),
                         null => throw new InvalidOperationException("FindingCandidate.Create вернул null вместо union-значения.")
                     };
+
                 if (actual.Ok != control.Ok
                     || (actual.Ok && (actual.Start != control.Start || actual.Length != control.Length || actual.Category != control.Category))
-                    || !SameError(actual.Error, control.Error))
+                    || !SameError(
+                        actual.Error,
+                        control.Error))
                 {
-                    Fail("finding-control-result", caseId, "value-or-error-mismatch", rangeCase.Start, rangeCase.Length);
+                    Fail(
+                        "finding-control-result",
+                        caseId,
+                        "value-or-error-mismatch",
+                        rangeCase.Start,
+                        rangeCase.Length);
                 }
 
                 // Try-вариант без упаковки должен вернуть те же значения и ошибку.
@@ -318,11 +438,19 @@ internal static class PrimitiveEquivalence
                     category,
                     out FindingCandidate fullValue,
                     out OperationError? fullError);
+
                 if (actual.Ok != fullOk
                     || (actual.Ok && (actual.Start != fullValue.Range.Start || actual.Length != fullValue.Range.Length || actual.Category != fullValue.Category))
-                    || !SameError(actual.Error, fullError))
+                    || !SameError(
+                        actual.Error,
+                        fullError))
                 {
-                    Fail("finding-try-full-error", caseId, "value-or-error-mismatch", rangeCase.Start, rangeCase.Length);
+                    Fail(
+                        "finding-try-full-error",
+                        caseId,
+                        "value-or-error-mismatch",
+                        rangeCase.Start,
+                        rangeCase.Length);
                 }
 
                 // Явная проверка категории через switch должна быть неотличима от Enum.IsDefined.
@@ -331,11 +459,19 @@ internal static class PrimitiveEquivalence
                     category,
                     out FindingCandidate switchValue,
                     out OperationError? switchError);
+
                 if (actual.Ok != switchOk
                     || (actual.Ok && (actual.Start != switchValue.Range.Start || actual.Length != switchValue.Range.Length || actual.Category != switchValue.Category))
-                    || !SameError(actual.Error, switchError))
+                    || !SameError(
+                        actual.Error,
+                        switchError))
                 {
-                    Fail("finding-try-switch", caseId, "value-or-error-mismatch", rangeCase.Start, rangeCase.Length);
+                    Fail(
+                        "finding-try-switch",
+                        caseId,
+                        "value-or-error-mismatch",
+                        rangeCase.Start,
+                        rangeCase.Length);
                 }
 
                 // Промежуточный код после материализации должен нести ту же причину отказа.
@@ -344,9 +480,15 @@ internal static class PrimitiveEquivalence
                     category,
                     out FindingCandidate codeValue,
                     out byte failure);
+
                 if (actual.Ok != codeOk)
                 {
-                    Fail("finding-try-code", caseId, "success-flag-mismatch", rangeCase.Start, rangeCase.Length);
+                    Fail(
+                        "finding-try-code",
+                        caseId,
+                        "success-flag-mismatch",
+                        rangeCase.Start,
+                        rangeCase.Length);
                 }
 
                 if (actual.Ok)
@@ -356,7 +498,12 @@ internal static class PrimitiveEquivalence
                         || actual.Length != codeValue.Range.Length
                         || actual.Category != codeValue.Category)
                     {
-                        Fail("finding-try-code", caseId, "value-mismatch", rangeCase.Start, rangeCase.Length);
+                        Fail(
+                            "finding-try-code",
+                            caseId,
+                            "value-mismatch",
+                            rangeCase.Start,
+                            rangeCase.Length);
                     }
                 }
                 else
@@ -365,18 +512,36 @@ internal static class PrimitiveEquivalence
                     OperationError? materialized = failure == PrimitiveCandidates.RangeFailureNone
                         ? null
                         : PrimitiveCandidates.CreateFindingError(failure);
-                    if (!SameError(actual.Error, materialized))
+
+                    if (!SameError(
+                        actual.Error,
+                        materialized))
                     {
-                        Fail("finding-try-code-materialized", caseId, "error-mismatch", rangeCase.Start, rangeCase.Length);
+                        Fail(
+                            "finding-try-code-materialized",
+                            caseId,
+                            "error-mismatch",
+                            rangeCase.Start,
+                            rangeCase.Length);
                     }
                 }
 
                 // Специализированный исход должен явно различать успех, отказ и отсутствие значения.
-                FindingOutcome outcome = PrimitiveCandidates.CreateFindingOutcome(rangeCase.Candidate, category);
-                bool outcomeOk = outcome.TryGetValue(out FindingCandidate outcomeValue, out OperationError? outcomeError);
+                FindingOutcome outcome = PrimitiveCandidates.CreateFindingOutcome(
+                    rangeCase.Candidate,
+                    category);
+                bool outcomeOk = outcome.TryGetValue(
+                    out FindingCandidate outcomeValue,
+                    out OperationError? outcomeError);
+
                 if (outcome.IsSuccess != actual.Ok || outcome.IsFailure == actual.Ok || outcomeOk != actual.Ok)
                 {
-                    Fail("finding-outcome", caseId, "state-mismatch", rangeCase.Start, rangeCase.Length);
+                    Fail(
+                        "finding-outcome",
+                        caseId,
+                        "state-mismatch",
+                        rangeCase.Start,
+                        rangeCase.Length);
                 }
 
                 if (actual.Ok)
@@ -387,18 +552,31 @@ internal static class PrimitiveEquivalence
                         || actual.Category != outcomeValue.Category
                         || outcome.Error is not null)
                     {
-                        Fail("finding-outcome", caseId, "value-mismatch", rangeCase.Start, rangeCase.Length);
+                        Fail(
+                            "finding-outcome",
+                            caseId,
+                            "value-mismatch",
+                            rangeCase.Start,
+                            rangeCase.Length);
                     }
                 }
-                else if (!SameError(actual.Error, outcomeError))
+                else if (!SameError(
+                    actual.Error,
+                    outcomeError))
                 {
-                    Fail("finding-outcome", caseId, "error-mismatch", rangeCase.Start, rangeCase.Length);
+                    Fail(
+                        "finding-outcome",
+                        caseId,
+                        "error-mismatch",
+                        rangeCase.Start,
+                        rangeCase.Length);
                 }
             }
         }
 
         // Отдельно сверяются способы проверки категории на фиксированных и сгенерированных значениях.
         ulong state = PrimitiveInputs.Seed;
+
         for (int i = 0; i < 4096; i++)
         {
             int raw = i < categories.Length
@@ -407,9 +585,15 @@ internal static class PrimitiveEquivalence
             var category = (EntityCategory)raw;
             bool byEnum = PrimitiveCandidates.IsCategoryDefinedByEnum(category);
             bool bySwitch = PrimitiveCandidates.IsCategoryDefinedBySwitch(category);
+
             if (byEnum != bySwitch)
             {
-                Fail("category-switch", $"category-{i}", "validity-mismatch", raw, 0L);
+                Fail(
+                    "category-switch",
+                    $"category-{i}",
+                    "validity-mismatch",
+                    raw,
+                    0L);
             }
         }
     }
@@ -436,6 +620,7 @@ internal static class PrimitiveEquivalence
             "\uDE00\uD83D",
             "a😀b\r\nе\u0301Жz"
         ];
+
         for (int textIndex = 0; textIndex < texts.Length; textIndex++)
         {
             string text = texts[textIndex];
@@ -446,10 +631,13 @@ internal static class PrimitiveEquivalence
                 (long)int.MaxValue + 19L,
                 long.MaxValue - text.Length
             ];
+
             for (int offsetIndex = 0; offsetIndex < offsets.Length; offsetIndex++)
             {
                 long offset = offsets[offsetIndex];
-                SourceText source = SourceText.Create(text, offset) switch
+                SourceText source = SourceText.Create(
+                    text,
+                    offset) switch
                 {
                     SourceText value => value,
                     OperationError error => throw new InvalidOperationException(
@@ -457,12 +645,19 @@ internal static class PrimitiveEquivalence
                 };
 
                 // default проверяется отдельно до перебора координат.
-                VerifyValidationCase(source, default, textIndex, offsetIndex, 0, 0);
+                VerifyValidationCase(
+                    source,
+                    default,
+                    textIndex,
+                    offsetIndex,
+                    0,
+                    0);
 
                 // Перебираются все локальные границы, включая выход за окно на одну-две единицы.
                 for (int localStart = -1; localStart <= text.Length + 1; localStart++)
                 {
                     long globalStart = offset + localStart;
+
                     if (globalStart < 0)
                     {
                         // Публичный TextRange.Create не позволяет создать отрицательное начало.
@@ -472,14 +667,23 @@ internal static class PrimitiveEquivalence
                     for (int localEnd = localStart + 1; localEnd <= text.Length + 2; localEnd++)
                     {
                         long length = localEnd - localStart;
+
                         if (length > long.MaxValue - globalStart)
                         {
                             // Переполняющий конец нельзя передать в публичные методы через TextRange.Create.
                             continue;
                         }
 
-                        TextRange range = PrimitiveInputs.CreateRange(globalStart, length);
-                        VerifyValidationCase(source, range, textIndex, offsetIndex, localStart, length);
+                        TextRange range = PrimitiveInputs.CreateRange(
+                            globalStart,
+                            length);
+                        VerifyValidationCase(
+                            source,
+                            range,
+                            textIndex,
+                            offsetIndex,
+                            localStart,
+                            length);
                     }
                 }
             }
@@ -515,26 +719,56 @@ internal static class PrimitiveEquivalence
         // Все варианты проверки должны совпасть с доменом по исходу, координатам и ошибке.
         (bool Ok, OperationError? Error)[] results =
         [
-            RunControlValidation(source, range),
-            RunTryFull(source, range),
-            RunTryIn(source, range),
-            RunTryOutcome(source, range),
-            RunTryCodeMaterialized(source, range)
+            RunControlValidation(
+                source,
+                range),
+            RunTryFull(
+                source,
+                range),
+            RunTryIn(
+                source,
+                range),
+            RunTryOutcome(
+                source,
+                range),
+            RunTryCodeMaterialized(
+                source,
+                range)
         ];
         string[] variants = ["validation-control-result", "validation-try-full", "validation-try-in", "validation-outcome", "validation-code-materialized"];
+
         for (int i = 0; i < results.Length; i++)
         {
-            if (actual.Ok != results[i].Ok || !SameError(actual.Error, results[i].Error))
+            if (actual.Ok != results[i].Ok || !SameError(
+                actual.Error,
+                results[i].Error))
             {
-                Fail(variants[i], caseId, "outcome-mismatch", range.Start, length, source.Offset);
+                Fail(
+                    variants[i],
+                    caseId,
+                    "outcome-mismatch",
+                    range.Start,
+                    length,
+                    source.Offset);
             }
         }
 
         // Внутренний путь с ошибкой или null должен дать ту же причину отказа без изменения контракта.
-        OperationError? coreError = PrimitiveCandidates.ValidateRangeCore(source, range);
-        if (actual.Ok != (coreError is null) || !SameError(actual.Error, coreError))
+        OperationError? coreError = PrimitiveCandidates.ValidateRangeCore(
+            source,
+            range);
+
+        if (actual.Ok != (coreError is null) || !SameError(
+            actual.Error,
+            coreError))
         {
-            Fail("validation-internal-error", caseId, "outcome-mismatch", range.Start, length, source.Offset);
+            Fail(
+                "validation-internal-error",
+                caseId,
+                "outcome-mismatch",
+                range.Start,
+                length,
+                source.Offset);
         }
 
         // Вариант с локальными границами проверяет и их значения на успехе.
@@ -543,9 +777,18 @@ internal static class PrimitiveEquivalence
             range,
             out int localStartValue,
             out int localEndValue);
-        if (actual.Ok != (localsError is null) || !SameError(actual.Error, localsError))
+
+        if (actual.Ok != (localsError is null) || !SameError(
+            actual.Error,
+            localsError))
         {
-            Fail("validation-locals", caseId, "outcome-mismatch", range.Start, length, source.Offset);
+            Fail(
+                "validation-locals",
+                caseId,
+                "outcome-mismatch",
+                range.Start,
+                length,
+                source.Offset);
         }
 
         if (actual.Ok)
@@ -553,9 +796,16 @@ internal static class PrimitiveEquivalence
             // После успешной проверки локальные границы обязаны точно соответствовать глобальным координатам.
             long expectedLocalStart = range.Start - source.Offset;
             long expectedLocalEnd = range.End - source.Offset;
+
             if (localStartValue != expectedLocalStart || localEndValue != expectedLocalEnd)
             {
-                Fail("validation-locals", caseId, "bounds-mismatch", range.Start, length, source.Offset);
+                Fail(
+                    "validation-locals",
+                    caseId,
+                    "bounds-mismatch",
+                    range.Start,
+                    length,
+                    source.Offset);
             }
         }
 
@@ -565,42 +815,84 @@ internal static class PrimitiveEquivalence
             string value => (true, value, (OperationError?)null),
             OperationError error => (false, null, error)
         };
-        (bool Ok, string? Value, OperationError? Error) recomputed = PrimitiveCandidates.GetTextRecomputed(source, range) switch
+        (bool Ok, string? Value, OperationError? Error) recomputed = PrimitiveCandidates.GetTextRecomputed(
+            source,
+            range) switch
         {
             string value => (true, value, (OperationError?)null),
             OperationError error => (false, null, error)
         };
-        (bool Ok, string? Value, OperationError? Error) singleLocal = PrimitiveCandidates.GetTextSingleLocal(source, range) switch
+        (bool Ok, string? Value, OperationError? Error) singleLocal = PrimitiveCandidates.GetTextSingleLocal(
+            source,
+            range) switch
         {
             string value => (true, value, (OperationError?)null),
             OperationError error => (false, null, error)
         };
+
         if (actualText.Ok != recomputed.Ok
-            || (actualText.Ok && !string.Equals(actualText.Value, recomputed.Value, StringComparison.Ordinal))
-            || !SameError(actualText.Error, recomputed.Error))
+            || (actualText.Ok && !string.Equals(
+                actualText.Value,
+                recomputed.Value,
+                StringComparison.Ordinal))
+            || !SameError(
+                actualText.Error,
+                recomputed.Error))
         {
-            Fail("get-text-recomputed", caseId, "text-or-error-mismatch", range.Start, length, source.Offset);
+            Fail(
+                "get-text-recomputed",
+                caseId,
+                "text-or-error-mismatch",
+                range.Start,
+                length,
+                source.Offset);
         }
 
         if (actualText.Ok != singleLocal.Ok
-            || (actualText.Ok && !string.Equals(actualText.Value, singleLocal.Value, StringComparison.Ordinal))
-            || !SameError(actualText.Error, singleLocal.Error))
+            || (actualText.Ok && !string.Equals(
+                actualText.Value,
+                singleLocal.Value,
+                StringComparison.Ordinal))
+            || !SameError(
+                actualText.Error,
+                singleLocal.Error))
         {
-            Fail("get-text-single-local", caseId, "text-or-error-mismatch", range.Start, length, source.Offset);
+            Fail(
+                "get-text-single-local",
+                caseId,
+                "text-or-error-mismatch",
+                range.Start,
+                length,
+                source.Offset);
         }
 
         // Для одного входа причины отказа проверки и чтения обязаны совпадать по значению.
-        if (!actual.Ok && !SameError(actual.Error, actualText.Error))
+        if (!actual.Ok && !SameError(
+            actual.Error,
+            actualText.Error))
         {
-            Fail("get-text-error", caseId, "error-mismatch", range.Start, length, source.Offset);
+            Fail(
+                "get-text-error",
+                caseId,
+                "error-mismatch",
+                range.Start,
+                length,
+                source.Offset);
         }
 
         // Передача диапазона по значению и по in должна давать одинаковую наблюдаемую сумму полей.
         long byValue = PrimitiveCandidates.SumRangeByValue(range);
         long byReference = PrimitiveCandidates.SumRangeIn(in range);
+
         if (byValue != byReference)
         {
-            Fail("range-in-parameter", caseId, "checksum-mismatch", range.Start, length, source.Offset);
+            Fail(
+                "range-in-parameter",
+                caseId,
+                "checksum-mismatch",
+                range.Start,
+                length,
+                source.Offset);
         }
     }
 
@@ -610,10 +902,14 @@ internal static class PrimitiveEquivalence
     /// <param name="source">Окно текста.</param>
     /// <param name="range">Проверяемый диапазон.</param>
     /// <returns>Нормализованный исход без обращения к внутреннему представлению union.</returns>
-    private static (bool Ok, OperationError? Error) RunControlValidation(SourceText source, TextRange range)
+    private static (bool Ok, OperationError? Error) RunControlValidation(
+        SourceText source,
+        TextRange range)
     {
         // Явный switch по результату сохраняет стиль доменного кода и не использует .Value.
-        return PrimitiveCandidates.ValidateRangeControlResult(source, range) switch
+        return PrimitiveCandidates.ValidateRangeControlResult(
+            source,
+            range) switch
         {
             RangeCandidate => (true, (OperationError?)null),
             OperationError error => (false, error)
@@ -626,10 +922,16 @@ internal static class PrimitiveEquivalence
     /// <param name="source">Окно текста.</param>
     /// <param name="range">Проверяемый диапазон.</param>
     /// <returns>Нормализованный исход.</returns>
-    private static (bool Ok, OperationError? Error) RunTryFull(SourceText source, TextRange range)
+    private static (bool Ok, OperationError? Error) RunTryFull(
+        SourceText source,
+        TextRange range)
     {
         // Логическое значение уже говорит об успехе, а ошибка заполнена только на отказе.
-        bool ok = PrimitiveCandidates.TryValidateRangeFull(source, range, out OperationError? error);
+        bool ok = PrimitiveCandidates.TryValidateRangeFull(
+            source,
+            range,
+            out OperationError? error);
+
         return (ok, error);
     }
 
@@ -639,10 +941,16 @@ internal static class PrimitiveEquivalence
     /// <param name="source">Окно текста.</param>
     /// <param name="range">Проверяемый диапазон.</param>
     /// <returns>Нормализованный исход.</returns>
-    private static (bool Ok, OperationError? Error) RunTryIn(SourceText source, TextRange range)
+    private static (bool Ok, OperationError? Error) RunTryIn(
+        SourceText source,
+        TextRange range)
     {
         // Передача по in не должна менять результат или создавать иную ошибку.
-        bool ok = PrimitiveCandidates.TryValidateRangeIn(source, in range, out OperationError? error);
+        bool ok = PrimitiveCandidates.TryValidateRangeIn(
+            source,
+            in range,
+            out OperationError? error);
+
         return (ok, error);
     }
 
@@ -652,11 +960,18 @@ internal static class PrimitiveEquivalence
     /// <param name="source">Окно текста.</param>
     /// <param name="range">Проверяемый диапазон.</param>
     /// <returns>Нормализованный исход.</returns>
-    private static (bool Ok, OperationError? Error) RunTryOutcome(SourceText source, TextRange range)
+    private static (bool Ok, OperationError? Error) RunTryOutcome(
+        SourceText source,
+        TextRange range)
     {
         // Структура исхода проверяется через TryGetValue, чтобы default не считался успехом.
-        RangeOutcome outcome = PrimitiveCandidates.ValidateRangeOutcome(source, range);
-        bool ok = outcome.TryGetValue(out _, out OperationError? error);
+        RangeOutcome outcome = PrimitiveCandidates.ValidateRangeOutcome(
+            source,
+            range);
+        bool ok = outcome.TryGetValue(
+            out _,
+            out OperationError? error);
+
         return (ok, error);
     }
 
@@ -666,11 +981,17 @@ internal static class PrimitiveEquivalence
     /// <param name="source">Окно текста.</param>
     /// <param name="range">Проверяемый диапазон.</param>
     /// <returns>Нормализованный исход.</returns>
-    private static (bool Ok, OperationError? Error) RunTryCodeMaterialized(SourceText source, TextRange range)
+    private static (bool Ok, OperationError? Error) RunTryCodeMaterialized(
+        SourceText source,
+        TextRange range)
     {
         // На успехе ошибка отсутствует, а на отказе код преобразуется в ту же безопасную запись.
-        bool ok = PrimitiveCandidates.TryValidateRangeCode(source, range, out byte failure);
+        bool ok = PrimitiveCandidates.TryValidateRangeCode(
+            source,
+            range,
+            out byte failure);
         OperationError? error = ok ? null : PrimitiveCandidates.MaterializeValidationError(failure);
+
         return (ok, error);
     }
 }

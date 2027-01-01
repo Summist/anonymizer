@@ -31,13 +31,27 @@ public sealed class RegistrationPipelineTests
         await using AsyncServiceScope scope = provider.CreateAsyncScope();
         IPipeline<RegisterCommand, Result<RegisterResult, PipelineError>> pipeline =
             scope.ServiceProvider.GetRequiredService<IPipeline<RegisterCommand, Result<RegisterResult, PipelineError>>>();
-        var command = new RegisterCommand(null, null, null, null, null);
+        var command = new RegisterCommand(
+            null,
+            null,
+            null,
+            null,
+            null);
 
-        Result<RegisterResult, PipelineError> result = await pipeline.ExecuteAsync(command, CancellationToken.None);
+        Result<RegisterResult, PipelineError> result = await pipeline.ExecuteAsync(
+            command,
+            CancellationToken.None);
 
         // Внешняя ошибка конвейера содержит ValidationFailed, а не бизнес-результат.
         PipelineError error = Assert.IsType<PipelineError>(result.Value);
-        AssertFields(Assert.IsType<ValidationFailed>(error.Value), "email", "username", "password", "firstName", "lastName");
+        AssertFields(
+            Assert.IsType<ValidationFailed>(error.Value),
+            "email",
+            "username",
+            "password",
+            "firstName",
+            "lastName");
+
         Assert.Null(scope.ServiceProvider.GetService<ICommandHandler<RegisterCommand, RegisterResult>>());
         Assert.Null(scope.ServiceProvider.GetService<RegisterCommandHandler>());
     }
@@ -54,14 +68,31 @@ public sealed class RegistrationPipelineTests
         await using AsyncServiceScope scope = provider.CreateAsyncScope();
         IPipeline<CreateUserCommand, Result<CreateUserResult, PipelineError>> pipeline =
             scope.ServiceProvider.GetRequiredService<IPipeline<CreateUserCommand, Result<CreateUserResult, PipelineError>>>();
-        var command = new CreateUserCommand("invalid", "a b", "short", "Анна2", " ", (UserRole)99, "2");
+        var command = new CreateUserCommand(
+            "invalid",
+            "a b",
+            "short",
+            "Анна2",
+            " ",
+            (UserRole)99,
+            "2");
 
-        Result<CreateUserResult, PipelineError> result = await pipeline.ExecuteAsync(command, CancellationToken.None);
+        Result<CreateUserResult, PipelineError> result = await pipeline.ExecuteAsync(
+            command,
+            CancellationToken.None);
 
         // Администратор авторизован, поэтому ошибки профиля и роли приходят в PipelineError.ValidationFailed.
         PipelineError error = Assert.IsType<PipelineError>(result.Value);
-        AssertFields(Assert.IsType<ValidationFailed>(error.Value),
-            "email", "username", "password", "firstName", "lastName", "patronymic", "role");
+        AssertFields(
+            Assert.IsType<ValidationFailed>(error.Value),
+            "email",
+            "username",
+            "password",
+            "firstName",
+            "lastName",
+            "patronymic",
+            "role");
+
         Assert.Null(scope.ServiceProvider.GetService<ICommandHandler<CreateUserCommand, CreateUserResult>>());
         Assert.Null(scope.ServiceProvider.GetService<CreateUserCommandHandler>());
     }
@@ -83,11 +114,24 @@ public sealed class RegistrationPipelineTests
             scope.ServiceProvider.GetRequiredService<IPipeline<CreateUserCommand, Result<CreateUserResult, PipelineError>>>();
 
         OperationCanceledException first = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            registration.ExecuteAsync(new RegisterCommand(
-                "reader@example.test", "reader", "test-password", "Анна", "Тестова"), token));
+            registration.ExecuteAsync(
+                new RegisterCommand(
+                "reader@example.test",
+                "reader",
+                "test-password",
+                "Анна",
+                "Тестова"),
+                token));
         OperationCanceledException second = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            creation.ExecuteAsync(new CreateUserCommand(
-                "member@example.test", "member", "test-password", "Анна", "Тестова", UserRole.User), token));
+            creation.ExecuteAsync(
+                new CreateUserCommand(
+                "member@example.test",
+                "member",
+                "test-password",
+                "Анна",
+                "Тестова",
+                UserRole.User),
+                token));
 
         Assert.Equal(token, first.CancellationToken);
         Assert.Equal(token, second.CancellationToken);
@@ -109,6 +153,7 @@ public sealed class RegistrationPipelineTests
             Role = UserRole.Admin,
             IsAuthenticated = true
         });
+
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
 
@@ -117,11 +162,16 @@ public sealed class RegistrationPipelineTests
     /// </summary>
     /// <param name="failure">Ошибки внешнего результата.</param>
     /// <param name="expected">Ожидаемые имена полей.</param>
-    private static void AssertFields(ValidationFailed failure, params string[] expected)
+    private static void AssertFields(
+        ValidationFailed failure,
+        params string[] expected)
     {
         // Сортировка сохраняет повторные ошибки и позволяет обнаружить дублирование валидаторов.
-        Assert.Equal(expected.Order(StringComparer.Ordinal),
+        Assert.Equal(
+            expected.Order(StringComparer.Ordinal),
             failure.Errors.Select(error => error.Field).Order(StringComparer.Ordinal));
-        Assert.All(failure.Errors, error => Assert.False(string.IsNullOrWhiteSpace(error.Message)));
+        Assert.All(
+            failure.Errors,
+            error => Assert.False(string.IsNullOrWhiteSpace(error.Message)));
     }
 }

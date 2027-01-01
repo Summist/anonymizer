@@ -24,6 +24,7 @@ internal sealed class IdentityOutboxStore : IOutboxStore
     {
         // Каждая операция получает отдельный контекст и свою транзакцию.
         ArgumentNullException.ThrowIfNull(contextFactory);
+
         _contextFactory = contextFactory;
     }
 
@@ -36,24 +37,35 @@ internal sealed class IdentityOutboxStore : IOutboxStore
     {
         // Снимок не захватывает строки для доставки и не загружает содержимое событий.
         await using IdentityDbContext dbContext = await _contextFactory.CreateDbContextAsync(cancellationToken);
+
         var snapshot = await dbContext.OutboxMessages
             .Where(message => message.ProcessedAtUtc == null && message.FailedAtUtc == null)
             .GroupBy(_ => 1)
-            .Select(group => new { Count = group.LongCount(), Oldest = group.Min(message => message.OccurredAtUtc) })
+            .Select(group => new
+            {
+                Count = group.LongCount(),
+                Oldest = group.Min(message => message.OccurredAtUtc)
+            })
             .SingleOrDefaultAsync(cancellationToken);
 
-        return (snapshot?.Count ?? 0, snapshot?.Oldest);
+        return (
+            snapshot?.Count ?? 0,
+            snapshot?.Oldest);
     }
 
     /// <inheritdoc />
     public async Task<bool> ProcessNextAsync(
-        DateTimeOffset nowUtc, Func<OutboxMessage, CancellationToken, Task> process, CancellationToken cancellationToken)
+        DateTimeOffset nowUtc,
+        Func<OutboxMessage, CancellationToken, Task> process,
+        CancellationToken cancellationToken)
     {
         // Создаём локальную транзакцию; она удержит блокировку до фиксации результата.
         ArgumentNullException.ThrowIfNull(process);
+
         cancellationToken.ThrowIfCancellationRequested();
 
         await using IdentityDbContext dbContext = await _contextFactory.CreateDbContextAsync(cancellationToken);
+
         await using IDbContextTransaction transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
         // Пропускаем уже захваченные конкурентами строки и выбираем не более одной готовой записи.
@@ -75,12 +87,17 @@ internal sealed class IdentityOutboxStore : IOutboxStore
         if (message is null)
         {
             await transaction.CommitAsync(cancellationToken);
+
             return false;
         }
 
         // Обработчик определяет результат, а хранилище гарантирует единственную фиксацию попытки.
         int attemptCount = message.AttemptCount;
-        await process(message, cancellationToken);
+
+        await process(
+            message,
+            cancellationToken);
+
         cancellationToken.ThrowIfCancellationRequested();
 
         if (message.AttemptCount != attemptCount + 1)
@@ -90,6 +107,7 @@ internal sealed class IdentityOutboxStore : IOutboxStore
 
         // При любом исключении незавершённая транзакция освобождает строку без фиксации.
         await dbContext.SaveChangesAsync(cancellationToken);
+
         await transaction.CommitAsync(cancellationToken);
 
         return true;

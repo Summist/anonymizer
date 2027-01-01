@@ -28,7 +28,9 @@ public sealed class FakeUserProfileReader : IUserProfileReader
     /// <param name="userId">Идентификатор запрошенного пользователя.</param>
     /// <param name="cancellationToken">Токен отмены операции.</param>
     /// <returns>Задача с заранее заданным профилем или <see langword="null"/>.</returns>
-    public Task<UserProfile?> GetByIdAsync(Guid userId, CancellationToken cancellationToken)
+    public Task<UserProfile?> GetByIdAsync(
+        Guid userId,
+        CancellationToken cancellationToken)
     {
         // Считаем обращения, чтобы тесты могли убедиться в отсутствии лишних запросов.
         CallCount++;

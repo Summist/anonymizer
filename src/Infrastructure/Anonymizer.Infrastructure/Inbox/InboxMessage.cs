@@ -46,7 +46,10 @@ public sealed class InboxMessage
     /// <returns>Квитанция для записи в транзакции получателя.</returns>
     /// <exception cref="ArgumentException">Некорректный идентификатор события или получателя.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Превышено ограничение длины имени или не задан момент обработки.</exception>
-    public static InboxMessage Create(Guid eventId, string consumerId, DateTimeOffset processedAtUtc)
+    public static InboxMessage Create(
+        Guid eventId,
+        string consumerId,
+        DateTimeOffset processedAtUtc)
     {
         // Не допускаем неоднозначных ключей и отсутствующего момента обработки.
         ValidateEventId(eventId);
@@ -54,7 +57,9 @@ public sealed class InboxMessage
 
         if (processedAtUtc == default)
         {
-            throw new ArgumentOutOfRangeException(nameof(processedAtUtc), "Момент обработки события должен быть задан.");
+            throw new ArgumentOutOfRangeException(
+                nameof(processedAtUtc),
+                "Момент обработки события должен быть задан.");
         }
 
         return new InboxMessage
@@ -75,7 +80,9 @@ public sealed class InboxMessage
         // Пустой ключ объединял бы разные события одного получателя.
         if (eventId == Guid.Empty)
         {
-            throw new ArgumentException("Идентификатор события не может быть пустым.", nameof(eventId));
+            throw new ArgumentException(
+                "Идентификатор события не может быть пустым.",
+                nameof(eventId));
         }
     }
 
@@ -89,13 +96,18 @@ public sealed class InboxMessage
     {
         // Ограничиваем длину и алфавит стабильного имени получателя.
         ArgumentException.ThrowIfNullOrWhiteSpace(consumerId);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(consumerId.Length, MaxConsumerIdLength, nameof(consumerId));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            consumerId.Length,
+            MaxConsumerIdLength,
+            nameof(consumerId));
 
         foreach (char character in consumerId)
         {
             if (!char.IsAsciiLetterOrDigit(character) && character is not ('.' or '-' or '_'))
             {
-                throw new ArgumentException("Имя получателя должно содержать только латинские буквы, цифры, точки, дефисы или подчёркивания.", nameof(consumerId));
+                throw new ArgumentException(
+                    "Имя получателя должно содержать только латинские буквы, цифры, точки, дефисы или подчёркивания.",
+                    nameof(consumerId));
             }
         }
     }

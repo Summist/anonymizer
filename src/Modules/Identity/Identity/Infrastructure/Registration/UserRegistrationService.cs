@@ -5,6 +5,7 @@ using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Infrastructure.Passwords;
 using Anonymizer.Identity.Infrastructure.Persistence;
+using Anonymizer.Identity.Infrastructure.Users;
 
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -21,7 +22,7 @@ namespace Anonymizer.Identity.Infrastructure.Registration;
 /// Каждый сценарий проверяет свои предусловия в транзакции записи. Только успешное назначение роли
 /// разрешает фиксацию. При выходе без фиксации освобождение транзакции откатывает изменения.
 /// </remarks>
-public sealed class UserRegistrationService : IUserRegistrationService
+internal sealed class UserRegistrationService : IUserRegistrationService
 {
     /// <summary>
     /// Имя уникального ограничения нормализованного email.
@@ -41,7 +42,7 @@ public sealed class UserRegistrationService : IUserRegistrationService
     /// <summary>
     /// Компонент записи учётной записи и назначения роли.
     /// </summary>
-    private readonly UserAccountWriter _accountWriter;
+    private readonly UserAccountCreator _accountCreator;
 
     /// <summary>
     /// Выпуск ссылок при настроенной доставке писем.
@@ -52,31 +53,19 @@ public sealed class UserRegistrationService : IUserRegistrationService
     /// Создаёт сервис регистрации с общим для проверки и записи контекстом.
     /// </summary>
     /// <param name="dbContext">Контекст хранилища пользователей.</param>
-    /// <param name="userManager">Менеджер пользователей для хеширования паролей и назначения ролей.</param>
-    /// <exception cref="ArgumentNullException">Одна из зависимостей не задана.</exception>
-    public UserRegistrationService(IdentityDbContext dbContext, UserManager<User> userManager)
+    /// <param name="accountCreator">Компонент создания пользователя и назначения роли.</param>
+    /// <param name="emailConfirmation">Сервис ссылок или отсутствие почтовых сценариев.</param>
+    /// <exception cref="ArgumentNullException">Одна из обязательных зависимостей не задана.</exception>
+    public UserRegistrationService(
+        IdentityDbContext dbContext,
+        UserAccountCreator accountCreator,
+        EmailConfirmationService? emailConfirmation = null)
     {
-        // Проверка прав и запись должны использовать одно подключение и одну транзакцию.
         ArgumentNullException.ThrowIfNull(dbContext);
-        ArgumentNullException.ThrowIfNull(userManager);
+        ArgumentNullException.ThrowIfNull(accountCreator);
 
         _dbContext = dbContext;
-        _accountWriter = new UserAccountWriter(dbContext, userManager);
-    }
-
-    /// <summary>
-    /// Подключает подтверждение почты к транзакции самостоятельной регистрации.
-    /// </summary>
-    /// <param name="dbContext">Контекст регистрации.</param>
-    /// <param name="userManager">Менеджер пользователей.</param>
-    /// <param name="emailConfirmation">Сервис ссылок или отсутствие почтовых сценариев.</param>
-    internal UserRegistrationService(
-        IdentityDbContext dbContext,
-        UserManager<User> userManager,
-        EmailConfirmationService? emailConfirmation)
-        : this(dbContext, userManager)
-    {
-        // Базовая регистрация продолжает работать без настройки почты.
+        _accountCreator = accountCreator;
         _emailConfirmation = emailConfirmation;
     }
 
@@ -88,11 +77,13 @@ public sealed class UserRegistrationService : IUserRegistrationService
     {
         // Регистрация не должна занять место первого администратора.
         ArgumentNullException.ThrowIfNull(account);
+
         cancellationToken.ThrowIfCancellationRequested();
 
         await using IDbContextTransaction transaction = await _dbContext.Database
             .BeginTransactionAsync(cancellationToken)
             .ConfigureAwait(false);
+
         if (!await _dbContext.Users.AnyAsync(cancellationToken).ConfigureAwait(false))
         {
             return new SelfRegistrationResult.SetupRequired();
@@ -100,7 +91,11 @@ public sealed class UserRegistrationService : IUserRegistrationService
 
         // Роль самостоятельной регистрации задаётся сценарием и не зависит от входных данных.
         RegistrationWriteResult result = await CreateAndCommitAsync(
-                transaction, account, UserRole.User, createdAtUtc, _emailConfirmation, cancellationToken)
+                transaction,
+                account,
+                UserRole.User,
+                createdAtUtc,
+                cancellationToken)
             .ConfigureAwait(false);
 
         return result switch
@@ -121,14 +116,19 @@ public sealed class UserRegistrationService : IUserRegistrationService
     {
         // Проверяем контракт порта до открытия транзакции.
         ArgumentNullException.ThrowIfNull(account);
+
         if (administratorId == Guid.Empty)
         {
-            throw new ArgumentException("Идентификатор администратора не может быть пустым.", nameof(administratorId));
+            throw new ArgumentException(
+                "Идентификатор администратора не может быть пустым.",
+                nameof(administratorId));
         }
 
         if (!role.IsKnown())
         {
-            throw new ArgumentException("Роль не входит в фиксированный набор системных ролей.", nameof(role));
+            throw new ArgumentException(
+                "Роль не входит в фиксированный набор системных ролей.",
+                nameof(role));
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -137,13 +137,21 @@ public sealed class UserRegistrationService : IUserRegistrationService
         await using IDbContextTransaction transaction = await _dbContext.Database
             .BeginTransactionAsync(cancellationToken)
             .ConfigureAwait(false);
-        if (!await LockAndCheckAdministratorAsync(administratorId, cancellationToken).ConfigureAwait(false))
+
+        if (!await LockAndCheckAdministratorAsync(
+                administratorId,
+                cancellationToken)
+            .ConfigureAwait(false))
         {
             return new AdministrativeUserCreationResult.Forbidden();
         }
 
         RegistrationWriteResult result = await CreateAndCommitAsync(
-                transaction, account, role, createdAtUtc, confirmation: null, cancellationToken)
+                transaction,
+                account,
+                role,
+                createdAtUtc,
+                cancellationToken)
             .ConfigureAwait(false);
 
         return result switch
@@ -160,7 +168,9 @@ public sealed class UserRegistrationService : IUserRegistrationService
     /// <param name="administratorId">Идентификатор вызывающего пользователя.</param>
     /// <param name="cancellationToken">Токен отмены запросов и ожидания блокировок.</param>
     /// <returns>Признак того, что вызывающий активен и имеет только роль администратора.</returns>
-    private async Task<bool> LockAndCheckAdministratorAsync(Guid administratorId, CancellationToken cancellationToken)
+    private async Task<bool> LockAndCheckAdministratorAsync(
+        Guid administratorId,
+        CancellationToken cancellationToken)
     {
         // Блокируем конкретного пользователя до чтения назначений. Проверка внешнего ключа при добавлении
         // ещё одной роли также дождётся завершения этой транзакции.
@@ -173,6 +183,7 @@ public sealed class UserRegistrationService : IUserRegistrationService
                 """)
             .SingleOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
+
         if (!isActive)
         {
             return false;
@@ -202,7 +213,6 @@ public sealed class UserRegistrationService : IUserRegistrationService
     /// <param name="account">Проверенные данные учётной записи.</param>
     /// <param name="role">Роль новой учётной записи.</param>
     /// <param name="createdAtUtc">Момент создания в UTC.</param>
-    /// <param name="confirmation">Запрос подтверждения только при самостоятельной регистрации.</param>
     /// <param name="cancellationToken">Токен отмены записи и фиксации.</param>
     /// <returns>Пользователь, конфликт уникальности или отказ назначения роли.</returns>
     /// <exception cref="InvalidOperationException">Домен или хранилище отклонили проверенные данные.</exception>
@@ -213,12 +223,17 @@ public sealed class UserRegistrationService : IUserRegistrationService
         UserAccountInput account,
         UserRole role,
         DateTimeOffset createdAtUtc,
-        EmailConfirmationService? confirmation,
         CancellationToken cancellationToken)
     {
         // После валидации отказ доменной фабрики означает расхождение правил, а не конфликт имён.
         Result<User, OperationError> profile = User.Create(
-            account.Email, account.Username, account.FirstName, account.LastName, account.Patronymic, createdAtUtc);
+            account.Email,
+            account.Username,
+            account.FirstName,
+            account.LastName,
+            account.Patronymic,
+            createdAtUtc);
+
         User user = profile switch
         {
             User created => created,
@@ -227,13 +242,20 @@ public sealed class UserRegistrationService : IUserRegistrationService
         };
 
         bool committed = false;
+
         try
         {
             // Ограничиваем обработку дублей самой записью, чтобы не маскировать сбои фиксации.
-            UserAccountWriteResult written;
+            UserAccountCreationResult written;
+
             try
             {
-                written = await _accountWriter.CreateAsync(user, account.Password, role, cancellationToken)
+                written = await _accountCreator
+                    .CreateAsync(
+                        user,
+                        account.Password,
+                        role,
+                        cancellationToken)
                     .ConfigureAwait(false);
             }
             catch (DbUpdateException exception) when (IsDuplicateConstraintViolation(exception))
@@ -244,21 +266,26 @@ public sealed class UserRegistrationService : IUserRegistrationService
             if (written.Succeeded)
             {
                 // Письмо станет доступно обработчику только после фиксации пользователя и его роли.
-                if (confirmation is not null)
+                if (role == UserRole.User && _emailConfirmation is not null)
                 {
-                    await confirmation.RequestConfirmationAsync(_dbContext, user, cancellationToken)
+                    await _emailConfirmation
+                        .RequestConfirmationAsync(
+                            _dbContext,
+                            user,
+                            cancellationToken)
                         .ConfigureAwait(false);
                 }
 
                 await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+
                 committed = true;
             }
 
             return written switch
             {
                 User created => created,
-                UserAccountWriteResult.CreationRejected rejected => MapRejection(rejected.ErrorCodes),
-                UserAccountWriteResult.RoleUnavailable => new RegistrationRoleUnavailable()
+                UserAccountCreationResult.CreationRejected rejected => MapRejection(rejected.ErrorCodes),
+                UserAccountCreationResult.RoleUnavailable => new RegistrationRoleUnavailable()
             };
         }
         finally
@@ -308,4 +335,7 @@ public sealed class UserRegistrationService : IUserRegistrationService
 /// <summary>
 /// Общие исходы записи после успешной проверки предусловий обоих сценариев регистрации.
 /// </summary>
-internal readonly union RegistrationWriteResult(User, RegistrationConflict, RegistrationRoleUnavailable);
+internal readonly union RegistrationWriteResult(
+    User,
+    RegistrationConflict,
+    RegistrationRoleUnavailable);

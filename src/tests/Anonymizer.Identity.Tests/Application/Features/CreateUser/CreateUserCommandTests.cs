@@ -24,8 +24,13 @@ public sealed class CreateUserCommandTests
     {
         // Пробелы пароля остаются значимыми и при создании записи администратором.
         var command = new CreateUserCommand(
-            "  Member@Example.Test  ", "  member.one  ", "  test password  ",
-            "  Анна   Мария  ", " Тестова ", role, "  Ивановна  ");
+            "  Member@Example.Test  ",
+            "  member.one  ",
+            "  test password  ",
+            "  Анна   Мария  ",
+            " Тестова ",
+            role,
+            "  Ивановна  ");
         var validator = new CreateUserCommandValidator();
         ValidationResult result = await validator.ValidateAsync(command);
 
@@ -52,7 +57,12 @@ public sealed class CreateUserCommandTests
     {
         // Неизвестное значение нельзя молча заменить одной из разрешённых ролей.
         var command = new CreateUserCommand(
-            "member@example.test", "member", "test-password", "Анна", "Тестова", (UserRole)value);
+            "member@example.test",
+            "member",
+            "test-password",
+            "Анна",
+            "Тестова",
+            (UserRole)value);
         var validator = new CreateUserCommandValidator();
         ValidationResult result = await validator.ValidateAsync(command);
 
@@ -71,7 +81,14 @@ public sealed class CreateUserCommandTests
     {
         // Для нового пользователя применяется политика создания пароля.
         var command = new CreateUserCommand(
-            "member@example.test", "member", new string('a', length), "Анна", "Тестова", UserRole.User);
+            "member@example.test",
+            "member",
+            new string(
+                'a',
+                length),
+            "Анна",
+            "Тестова",
+            UserRole.User);
         var validator = new CreateUserCommandValidator();
         ValidationResult result = await validator.ValidateAsync(command);
 

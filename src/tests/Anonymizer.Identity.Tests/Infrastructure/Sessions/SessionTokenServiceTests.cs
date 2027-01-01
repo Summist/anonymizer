@@ -33,10 +33,13 @@ public sealed class SessionTokenServiceTests
         // Два вызова не должны повторять токен, а каждый токен кодирует ровно 32 случайных байта.
         string first = tokens.Issue();
         string second = tokens.Issue();
+
         Assert.NotEqual(first, second);
         Assert.True(SessionTokenFormat.IsValid(first));
         Assert.True(SessionTokenFormat.IsValid(second));
+
         byte[] bytes = WebEncoders.Base64UrlDecode(first);
+
         Assert.Equal(32, bytes.Length);
         Assert.Equal(first, WebEncoders.Base64UrlEncode(bytes));
     }
@@ -55,6 +58,7 @@ public sealed class SessionTokenServiceTests
         // Ожидаемый хеш вычисляется независимо стандартным SHA-256.
         string expected = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(issued)));
         string actual = tokens.Hash(issued);
+
         Assert.Equal(expected, actual);
         Assert.Equal(64, actual.Length);
         Assert.Equal(actual, actual.ToLowerInvariant());
@@ -86,6 +90,7 @@ public sealed class SessionTokenServiceTests
         // Сервис токенов не обращается к БД; строгая проверка scopes не должна требовать подключения.
         var services = new ServiceCollection();
         services.AddIdentityModule(UnusedConnectionString);
+
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
 }

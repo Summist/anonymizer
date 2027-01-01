@@ -14,7 +14,11 @@ namespace Anonymizer.Notifications.Infrastructure.Workers;
 internal sealed class EmailDeliveryWorker : BackgroundService
 {
     private static readonly Action<ILogger, string, Exception?> _logFailure = LoggerMessage.Define<string>(
-        LogLevel.Error, new EventId(1, "EmailDeliveryFailed"), "Сбой отправки почты. Тип ошибки {ExceptionType}.");
+        LogLevel.Error,
+        new EventId(
+            1,
+            "EmailDeliveryFailed"),
+        "Сбой отправки почты. Тип ошибки {ExceptionType}.");
 
     /// <summary>
     /// Фабрика отдельных областей зависимостей.
@@ -24,7 +28,7 @@ internal sealed class EmailDeliveryWorker : BackgroundService
     /// <summary>
     /// Источник времени фонового опроса очереди.
     /// </summary>
-    private readonly TimeProvider _clock;
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>
     /// Журнал технических сбоев доставки писем.
@@ -35,19 +39,19 @@ internal sealed class EmailDeliveryWorker : BackgroundService
     /// Создаёт экземпляр с переданными зависимостями.
     /// </summary>
     /// <param name="scopes">Области зависимостей отдельных попыток.</param>
-    /// <param name="clock">Часы фонового цикла.</param>
+    /// <param name="timeProvider">Часы фонового цикла.</param>
     /// <param name="logger">Журнал технических сбоев.</param>
     public EmailDeliveryWorker(
         IServiceScopeFactory scopes,
-        TimeProvider clock,
+        TimeProvider timeProvider,
         ILogger<EmailDeliveryWorker> logger)
     {
         ArgumentNullException.ThrowIfNull(scopes);
-        ArgumentNullException.ThrowIfNull(clock);
+        ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(logger);
 
         _scopes = scopes;
-        _clock = clock;
+        _timeProvider = timeProvider;
         _logger = logger;
     }
 
@@ -59,18 +63,27 @@ internal sealed class EmailDeliveryWorker : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // Измерения общие для всех пачек, а область зависимостей своя у каждой попытки.
-        using var metrics = new EmailDeliveryMetrics(_clock, _logger);
+        using var metrics = new EmailDeliveryMetrics(
+            _timeProvider,
+            _logger);
 
         await QueuePolling.RunAsync(
             _scopes,
-            _clock,
+            _timeProvider,
             10,
             TimeSpan.FromSeconds(1),
             (services, token) => services.GetRequiredService<EmailDeliveryProcessor>()
-                .ProcessNextAsync(token, metrics.RecordAttempt),
-            type => _logFailure(_logger, type, null),
+                .ProcessNextAsync(
+                    token,
+                    metrics.RecordAttempt),
+            type => _logFailure(
+                _logger,
+                type,
+                null),
             stoppingToken,
-            beforeBatch: token => metrics.MeasureAsync(ReadQueueAsync, token));
+            beforeBatch: token => metrics.MeasureAsync(
+                ReadQueueAsync,
+                token));
     }
 
     /// <summary>
@@ -83,6 +96,9 @@ internal sealed class EmailDeliveryWorker : BackgroundService
         // Создаём область только по запросу подписчиков на снимок.
         await using AsyncServiceScope scope = _scopes.CreateAsyncScope();
         IEmailDeliveryStore store = scope.ServiceProvider.GetRequiredService<IEmailDeliveryStore>();
-        return await store.ReadQueueAsync(cancellationToken).ConfigureAwait(false);
+
+        return await store
+            .ReadQueueAsync(cancellationToken)
+            .ConfigureAwait(false);
     }
 }

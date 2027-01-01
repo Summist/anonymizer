@@ -19,7 +19,11 @@ public class FindingSortingBenchmarks
     public void Setup()
     {
         // Исходный массив сохраняется для каждого следующего вызова.
-        _input = ScanTextReference.CreateInput(16_384, 0, Order);
+        _input = ScanTextReference.CreateInput(
+            16_384,
+            0,
+            Order);
+
         if (!FullSort().SequenceEqual(Adaptive()))
         {
             throw new InvalidOperationException("Различается порядок находок.");
@@ -32,7 +36,10 @@ public class FindingSortingBenchmarks
     {
         // В обе цены входит копия массива.
         Finding[] output = _input.ToArray();
-        Array.Sort(output, ScanTextCandidateBenchmarks.Compare);
+        Array.Sort(
+            output,
+            ScanTextCandidateBenchmarks.Compare);
+
         return output;
     }
 
@@ -44,14 +51,21 @@ public class FindingSortingBenchmarks
         Finding[] output = _input.ToArray();
         bool ascending = true;
         bool descending = true;
+
         for (int i = 1; i < output.Length; i++)
         {
-            int comparison = ScanTextCandidateBenchmarks.Compare(output[i - 1], output[i]);
+            int comparison = ScanTextCandidateBenchmarks.Compare(
+                output[i - 1],
+                output[i]);
             ascending &= comparison <= 0;
             descending &= comparison >= 0;
+
             if (!ascending && !descending)
             {
-                Array.Sort(output, ScanTextCandidateBenchmarks.Compare);
+                Array.Sort(
+                    output,
+                    ScanTextCandidateBenchmarks.Compare);
+
                 return output;
             }
         }

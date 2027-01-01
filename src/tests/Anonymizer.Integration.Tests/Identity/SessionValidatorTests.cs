@@ -34,9 +34,16 @@ namespace Anonymizer.Integration.Tests.Identity;
 [Trait("Category", "Integration")]
 public sealed class SessionValidatorTests : IdentityDatabaseTestBase
 {
-    private static readonly DateTimeOffset _initialTimeUtc = new(2026, 12, 26, 10, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset _initialTimeUtc = new(
+        2026,
+        12,
+        26,
+        10,
+        0,
+        0,
+        TimeSpan.Zero);
 
-    private readonly AdjustableTimeProvider _clock;
+    private readonly AdjustableTimeProvider _timeProvider;
 
     /// <summary>Активность записывается с интервалом пять минут без изменения срока действия.</summary>
     [Fact]
@@ -48,15 +55,23 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         Session initial = await ReadSingleSessionAsync();
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
-        _clock.SetUtcNow(_initialTimeUtc.AddMinutes(1));
-        Assert.IsType<ValidatedSession>((await validator.ValidateAsync(login.SessionToken, TestToken)).Value);
+        _timeProvider.SetUtcNow(_initialTimeUtc.AddMinutes(1));
+
+        Assert.IsType<ValidatedSession>((await validator.ValidateAsync(
+            login.SessionToken,
+            TestToken)).Value);
         Assert.Equal(_initialTimeUtc, (await ReadSingleSessionAsync()).LastActivityAtUtc);
 
         // На границе интервала меняется только отметка активности.
-        _clock.SetUtcNow(_initialTimeUtc.AddMinutes(5));
-        Assert.IsType<ValidatedSession>((await validator.ValidateAsync(login.SessionToken, TestToken)).Value);
+        _timeProvider.SetUtcNow(_initialTimeUtc.AddMinutes(5));
+
+        Assert.IsType<ValidatedSession>((await validator.ValidateAsync(
+            login.SessionToken,
+            TestToken)).Value);
+
         Session updated = await ReadSingleSessionAsync();
-        Assert.Equal(_clock.GetUtcNow(), updated.LastActivityAtUtc);
+
+        Assert.Equal(_timeProvider.GetUtcNow(), updated.LastActivityAtUtc);
         Assert.Equal(initial.ExpiresAtUtc, updated.ExpiresAtUtc);
     }
 
@@ -65,7 +80,9 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
     /// </summary>
     /// <param name="fixture">Общий для класса экземпляр PostgreSQL.</param>
     public SessionValidatorTests(PostgresDatabaseFixture fixture)
-        : this(fixture, new AdjustableTimeProvider(_initialTimeUtc))
+        : this(
+            fixture,
+            new AdjustableTimeProvider(_initialTimeUtc))
     {
         // Публичный конструктор создаёт для каждого теста собственные часы и изолированную базу.
     }
@@ -74,12 +91,16 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
     /// Создаёт тест с заранее созданными управляемыми часами.
     /// </summary>
     /// <param name="fixture">Общий для класса экземпляр PostgreSQL.</param>
-    /// <param name="clock">Часы, возвращающие заданный тестом момент времени.</param>
-    private SessionValidatorTests(PostgresDatabaseFixture fixture, AdjustableTimeProvider clock)
-        : base(fixture, services =>
+    /// <param name="timeProvider">Часы, возвращающие заданный тестом момент времени.</param>
+    private SessionValidatorTests(
+        PostgresDatabaseFixture fixture,
+        AdjustableTimeProvider timeProvider)
+        : base(
+            fixture,
+            services =>
         {
             // Последняя регистрация TimeProvider заменяет системные часы модуля управляемыми часами теста.
-            services.AddSingleton<TimeProvider>(clock);
+            services.AddSingleton<TimeProvider>(timeProvider);
             // Наблюдатель принадлежит изолированному контейнеру одного теста и разделяется фабрикой контекстов.
             services.AddSingleton<SessionQueryObserver>();
             services.ConfigureDbContext<IdentityDbContext>((provider, options) =>
@@ -87,7 +108,7 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         })
     {
         // Сохраняем часы, чтобы тест мог проверять границу абсолютного срока сессии.
-        _clock = clock;
+        _timeProvider = timeProvider;
     }
 
     /// <summary>
@@ -105,8 +126,11 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         // Валидатор должен вернуть только идентификаторы, совпадающие с сохранённой сессией.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
-        Result<ValidatedSession, OperationError> result = await validator.ValidateAsync(login.SessionToken, TestToken);
+        Result<ValidatedSession, OperationError> result = await validator.ValidateAsync(
+            login.SessionToken,
+            TestToken);
         ValidatedSession validated = Assert.IsType<ValidatedSession>(result.Value);
+
         Assert.Equal(owner.Id, validated.UserId);
         Assert.Equal(login.User.Id, validated.UserId);
         Assert.Equal(stored.Id, validated.SessionId);
@@ -131,18 +155,32 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
             string.Empty,
             "   ",
             "short",
-            new string('A', SessionTokenFormat.Length - 1),
-            new string('A', SessionTokenFormat.Length - 1) + "+",
-            new string('A', SessionTokenFormat.Length + 1),
-            new string('A', SessionTokenFormat.Length - 1) + "=",
-            new string('A', SessionTokenFormat.Length)
+            new string(
+                'A',
+                SessionTokenFormat.Length - 1),
+            new string(
+                'A',
+                SessionTokenFormat.Length - 1) + "+",
+            new string(
+                'A',
+                SessionTokenFormat.Length + 1),
+            new string(
+                'A',
+                SessionTokenFormat.Length - 1) + "=",
+            new string(
+                'A',
+                SessionTokenFormat.Length)
         ];
 
         // Каждое значение должно дать один и тот же тип отказа с кодом InvalidSession и безопасным текстом.
         foreach (string? invalidToken in invalidTokens)
         {
-            Result<ValidatedSession, OperationError> result = await validator.ValidateAsync(invalidToken, TestToken);
-            AssertInvalidSession(result, invalidToken);
+            Result<ValidatedSession, OperationError> result = await validator.ValidateAsync(
+                invalidToken,
+                TestToken);
+            AssertInvalidSession(
+                result,
+                invalidToken);
         }
     }
 
@@ -163,11 +201,17 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
 
         // Отмена проверяется до формата токена и обращения к базе для всех видов входа.
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => validator.ValidateAsync(login.SessionToken, cancellation.Token));
+            () => validator.ValidateAsync(
+                login.SessionToken,
+                cancellation.Token));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => validator.ValidateAsync(null, cancellation.Token));
+            () => validator.ValidateAsync(
+                null,
+                cancellation.Token));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => validator.ValidateAsync("malformed", cancellation.Token));
+            () => validator.ValidateAsync(
+                "malformed",
+                cancellation.Token));
     }
 
     /// <summary>
@@ -180,7 +224,8 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         // Готовим действующую сессию, затем другим контекстом переносим оба момента в прошлое.
         await SetupAsync();
         LoginResult.Authenticated login = await LoginAsync();
-        DateTimeOffset currentMoment = _clock.GetUtcNow();
+        DateTimeOffset currentMoment = _timeProvider.GetUtcNow();
+
         await using (AsyncServiceScope updateScope = Services.CreateAsyncScope())
         {
             IdentityDbContext dbContext = updateScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
@@ -194,8 +239,12 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         // Валидатор обязан прочитать срок из БД и вернуть единый безопасный отказ.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
-        Result<ValidatedSession, OperationError> result = await validator.ValidateAsync(login.SessionToken, TestToken);
-        AssertInvalidSession(result, login.SessionToken);
+        Result<ValidatedSession, OperationError> result = await validator.ValidateAsync(
+            login.SessionToken,
+            TestToken);
+        AssertInvalidSession(
+            result,
+            login.SessionToken);
     }
 
     /// <summary>
@@ -214,22 +263,33 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
 
         // За один тик до ExpiresAtUtc действует строгое правило now < ExpiresAtUtc.
-        _clock.SetUtcNow(expiresAtUtc.AddTicks(-1));
-        Result<ValidatedSession, OperationError> beforeExpiry = await validator.ValidateAsync(login.SessionToken, TestToken);
+        _timeProvider.SetUtcNow(expiresAtUtc.AddTicks(-1));
+        Result<ValidatedSession, OperationError> beforeExpiry = await validator.ValidateAsync(
+            login.SessionToken,
+            TestToken);
         ValidatedSession validated = Assert.IsType<ValidatedSession>(beforeExpiry.Value);
+
         Assert.Equal(stored.UserId, validated.UserId);
         Assert.Equal(stored.Id, validated.SessionId);
         Assert.Equal(UserRole.Admin, validated.Role);
 
         // В момент равенства now == ExpiresAtUtc сессия уже недействительна.
-        _clock.SetUtcNow(expiresAtUtc);
-        Result<ValidatedSession, OperationError> atExpiry = await validator.ValidateAsync(login.SessionToken, TestToken);
-        AssertInvalidSession(atExpiry, login.SessionToken);
+        _timeProvider.SetUtcNow(expiresAtUtc);
+        Result<ValidatedSession, OperationError> atExpiry = await validator.ValidateAsync(
+            login.SessionToken,
+            TestToken);
+        AssertInvalidSession(
+            atExpiry,
+            login.SessionToken);
 
         // После срока сессия также остаётся недействительной.
-        _clock.SetUtcNow(expiresAtUtc.AddTicks(1));
-        Result<ValidatedSession, OperationError> afterExpiry = await validator.ValidateAsync(login.SessionToken, TestToken);
-        AssertInvalidSession(afterExpiry, login.SessionToken);
+        _timeProvider.SetUtcNow(expiresAtUtc.AddTicks(1));
+        Result<ValidatedSession, OperationError> afterExpiry = await validator.ValidateAsync(
+            login.SessionToken,
+            TestToken);
+        AssertInvalidSession(
+            afterExpiry,
+            login.SessionToken);
     }
 
     /// <summary>
@@ -243,36 +303,54 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         await SetupAsync();
         LoginResult.Authenticated login = await LoginAsync();
         Session initial = await ReadSingleSessionAsync();
-        DateTimeOffset revocationMoment = _clock.GetUtcNow().AddMinutes(5);
+        DateTimeOffset revocationMoment = _timeProvider.GetUtcNow().AddMinutes(5);
         await using AsyncServiceScope mutationScope = Services.CreateAsyncScope();
         IServiceProvider mutationServices = mutationScope.ServiceProvider;
         ISessionRepository sessions = mutationServices.GetRequiredService<ISessionRepository>();
         IIdentityUnitOfWork unitOfWork = mutationServices.GetRequiredService<IIdentityUnitOfWork>();
-        Session tracked = Assert.IsType<Session>(await sessions.FindByIdAsync(initial.Id, TestToken));
+        Session tracked = Assert.IsType<Session>(await sessions.FindByIdAsync(
+            initial.Id,
+            TestToken));
 
         // Вызываем доменный отзыв, но умышленно не сохраняем изменение до проверки другим контекстом.
-        _clock.SetUtcNow(revocationMoment);
+        _timeProvider.SetUtcNow(revocationMoment);
         Result<Session, OperationError> revokeResult = tracked.Revoke(revocationMoment);
+
         Assert.Same(tracked, Assert.IsType<Session>(revokeResult.Value));
         Assert.Equal(revocationMoment, tracked.RevokedAtUtc);
+
         await using AsyncServiceScope observerScope = Services.CreateAsyncScope();
         ISessionValidator observerValidator = observerScope.ServiceProvider.GetRequiredService<ISessionValidator>();
-        Result<ValidatedSession, OperationError> beforeSave = await observerValidator.ValidateAsync(login.SessionToken, TestToken);
+        Result<ValidatedSession, OperationError> beforeSave = await observerValidator.ValidateAsync(
+            login.SessionToken,
+            TestToken);
+
         Assert.IsType<ValidatedSession>(beforeSave.Value);
+
         Session storedBeforeSave = await ReadSingleSessionAsync();
+
         Assert.Null(storedBeforeSave.RevokedAtUtc);
 
         // После SaveChangesAsync тот же валидатор в прежней области видит отзыв без создания нового scope.
         await unitOfWork.SaveChangesAsync(TestToken);
-        Result<ValidatedSession, OperationError> afterSave = await observerValidator.ValidateAsync(login.SessionToken, TestToken);
-        AssertInvalidSession(afterSave, login.SessionToken);
+        Result<ValidatedSession, OperationError> afterSave = await observerValidator.ValidateAsync(
+            login.SessionToken,
+            TestToken);
+        AssertInvalidSession(
+            afterSave,
+            login.SessionToken);
         await using AsyncServiceScope freshScope = Services.CreateAsyncScope();
         ISessionValidator freshValidator = freshScope.ServiceProvider.GetRequiredService<ISessionValidator>();
-        Result<ValidatedSession, OperationError> freshAfterSave = await freshValidator.ValidateAsync(login.SessionToken, TestToken);
-        AssertInvalidSession(freshAfterSave, login.SessionToken);
+        Result<ValidatedSession, OperationError> freshAfterSave = await freshValidator.ValidateAsync(
+            login.SessionToken,
+            TestToken);
+        AssertInvalidSession(
+            freshAfterSave,
+            login.SessionToken);
         Session storedAfterSave = await ReadSingleSessionAsync();
+
         Assert.Equal(revocationMoment, storedAfterSave.RevokedAtUtc);
-        Assert.False(storedAfterSave.IsActiveAt(_clock.GetUtcNow()));
+        Assert.False(storedAfterSave.IsActiveAt(_timeProvider.GetUtcNow()));
     }
 
     /// <summary>
@@ -285,10 +363,13 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         // Готовим действующую сессию и деактивируем владельца в другом контексте.
         await SetupAsync();
         LoginResult.Authenticated login = await LoginAsync();
+
         await using (AsyncServiceScope deactivationScope = Services.CreateAsyncScope())
         {
             IdentityDbContext dbContext = deactivationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            User owner = await dbContext.Users.SingleAsync(user => user.Id == login.User.Id, TestToken);
+            User owner = await dbContext.Users.SingleAsync(
+                user => user.Id == login.User.Id,
+                TestToken);
             owner.Deactivate();
             await dbContext.SaveChangesAsync(TestToken);
         }
@@ -296,11 +377,16 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         // Сессия не отозвана и не истекла, но неактивный владелец не даёт доступа.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
-        Result<ValidatedSession, OperationError> result = await validator.ValidateAsync(login.SessionToken, TestToken);
-        AssertInvalidSession(result, login.SessionToken);
+        Result<ValidatedSession, OperationError> result = await validator.ValidateAsync(
+            login.SessionToken,
+            TestToken);
+        AssertInvalidSession(
+            result,
+            login.SessionToken);
         Session stored = await ReadSingleSessionAsync();
+
         Assert.Null(stored.RevokedAtUtc);
-        Assert.True(stored.IsActiveAt(_clock.GetUtcNow()));
+        Assert.True(stored.IsActiveAt(_timeProvider.GetUtcNow()));
     }
 
     /// <summary>
@@ -312,6 +398,7 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
     {
         // После первичной настройки создаём обычного пользователя самостоятельной регистрацией.
         await SetupAsync();
+
         await using (AsyncServiceScope registrationScope = Services.CreateAsyncScope())
         {
             var command = new RegisterCommand(
@@ -323,17 +410,23 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
             RegisterResult registration = await SendAsync<RegisterCommand, RegisterResult>(
                 registrationScope.ServiceProvider,
                 command);
-            Assert.IsType<UserDto>(registration.Value);
+            UserDto member = Assert.IsType<UserDto>(registration.Value);
+            await ConfirmMemberEmailAsync(member.Id);
         }
 
         // Входим под новым пользователем и проверяем, что валидатор вернул именно роль User.
-        LoginResult.Authenticated login = await LoginAsync("member@example.test", "member-test-password");
+        LoginResult.Authenticated login = await LoginAsync(
+            "member@example.test",
+            "member-test-password");
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
         Result<ValidatedSession, OperationError> result =
-            await validator.ValidateAsync(login.SessionToken, TestToken);
+            await validator.ValidateAsync(
+                login.SessionToken,
+                TestToken);
 
         ValidatedSession validated = Assert.IsType<ValidatedSession>(result.Value);
+
         Assert.Equal(login.User.Id, validated.UserId);
         Assert.Equal(UserRole.User, validated.Role);
     }
@@ -348,6 +441,7 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         // Создаём действующую сессию, затем удаляем все назначения ролей владельца.
         UserDto owner = await SetupAsync();
         LoginResult.Authenticated login = await LoginAsync();
+
         await using (AsyncServiceScope mutationScope = Services.CreateAsyncScope())
         {
             IdentityDbContext dbContext = mutationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
@@ -360,8 +454,12 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
         Result<ValidatedSession, OperationError> result =
-            await validator.ValidateAsync(login.SessionToken, TestToken);
-        AssertInvalidSession(result, login.SessionToken);
+            await validator.ValidateAsync(
+                login.SessionToken,
+                TestToken);
+        AssertInvalidSession(
+            result,
+            login.SessionToken);
     }
 
     /// <summary>
@@ -374,6 +472,7 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         // Добавляем активному администратору вторую роль User при сохранённой роли Admin.
         UserDto owner = await SetupAsync();
         LoginResult.Authenticated login = await LoginAsync();
+
         await using (AsyncServiceScope mutationScope = Services.CreateAsyncScope())
         {
             IdentityDbContext dbContext = mutationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
@@ -389,8 +488,12 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
         Result<ValidatedSession, OperationError> result =
-            await validator.ValidateAsync(login.SessionToken, TestToken);
-        AssertInvalidSession(result, login.SessionToken);
+            await validator.ValidateAsync(
+                login.SessionToken,
+                TestToken);
+        AssertInvalidSession(
+            result,
+            login.SessionToken);
     }
 
     /// <summary>
@@ -403,6 +506,7 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         // Переименовываем роль Admin в неизвестное домену имя, не меняя назначение пользователя.
         await SetupAsync();
         LoginResult.Authenticated login = await LoginAsync();
+
         await using (AsyncServiceScope mutationScope = Services.CreateAsyncScope())
         {
             IdentityDbContext dbContext = mutationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
@@ -415,8 +519,12 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
         Result<ValidatedSession, OperationError> result =
-            await validator.ValidateAsync(login.SessionToken, TestToken);
-        AssertInvalidSession(result, login.SessionToken);
+            await validator.ValidateAsync(
+                login.SessionToken,
+                TestToken);
+        AssertInvalidSession(
+            result,
+            login.SessionToken);
     }
 
     /// <summary>
@@ -429,6 +537,7 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         // Меняем только исходное имя роли на нижний регистр; NormalizedName остаётся ADMIN.
         await SetupAsync();
         LoginResult.Authenticated login = await LoginAsync();
+
         await using (AsyncServiceScope mutationScope = Services.CreateAsyncScope())
         {
             IdentityDbContext dbContext = mutationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
@@ -441,16 +550,22 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
         Result<ValidatedSession, OperationError> result =
-            await validator.ValidateAsync(login.SessionToken, TestToken);
-        AssertInvalidSession(result, login.SessionToken);
+            await validator.ValidateAsync(
+                login.SessionToken,
+                TestToken);
+        AssertInvalidSession(
+            result,
+            login.SessionToken);
     }
 
     /// <summary>
     /// Проверяет, что повторная проверка тем же валидатором видит смену системной роли в БД.
     /// </summary>
     /// <returns>Задача проверки актуальной роли при действующей сессии.</returns>
-    [Fact]
-    public async Task ValidateAsync_RoleChangedInDatabase_SameValidatorReturnsUpdatedRole()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ValidateAsync_RoleChangedInDatabase_RequiresConfirmedEmail(bool emailConfirmed)
     {
         // Готовим администратора, его сессию и один экземпляр валидатора для повторных проверок.
         UserDto owner = await SetupAsync();
@@ -460,8 +575,17 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
 
         Result<ValidatedSession, OperationError> before =
-            await validator.ValidateAsync(login.SessionToken, TestToken);
+            await validator.ValidateAsync(
+                login.SessionToken,
+                TestToken);
+
         Assert.Equal(UserRole.Admin, Assert.IsType<ValidatedSession>(before.Value).Role);
+
+        // Подтверждённый адрес позволяет сохранить действующую сессию после смены роли.
+        if (emailConfirmed)
+        {
+            await ConfirmMemberEmailAsync(owner.Id);
+        }
 
         // В другом контексте заменяем назначение Admin на User, оставляя сессию действующей.
         await using (AsyncServiceScope mutationScope = Services.CreateAsyncScope())
@@ -479,8 +603,21 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
 
         // Тот же scoped-валидатор не хранит сущности и при следующей проверке возвращает новую роль.
         Result<ValidatedSession, OperationError> after =
-            await validator.ValidateAsync(login.SessionToken, TestToken);
+            await validator.ValidateAsync(
+                login.SessionToken,
+                TestToken);
+
+        if (!emailConfirmed)
+        {
+            AssertInvalidSession(
+                after,
+                login.SessionToken);
+
+            return;
+        }
+
         ValidatedSession validated = Assert.IsType<ValidatedSession>(after.Value);
+
         Assert.Equal(owner.Id, validated.UserId);
         Assert.Equal(login.User.Id, validated.UserId);
         Assert.Equal(UserRole.User, validated.Role);
@@ -504,7 +641,10 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         Session initial = await ReadSingleSessionAsync();
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
-        Result<ValidatedSession, OperationError> before = await validator.ValidateAsync(login.SessionToken, TestToken);
+        Result<ValidatedSession, OperationError> before = await validator.ValidateAsync(
+            login.SessionToken,
+            TestToken);
+
         Assert.IsType<ValidatedSession>(before.Value);
 
         // Другой контекст применяет внешнее изменение состояния и фиксирует его.
@@ -512,26 +652,33 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         {
             IServiceProvider writerServices = writerScope.ServiceProvider;
             IdentityDbContext dbContext = writerServices.GetRequiredService<IdentityDbContext>();
+
             if (change == "revoked")
             {
                 // Отзываем сессию через репозиторий и единицу работы, как это сделал бы сценарий выхода.
                 ISessionRepository writerSessions = writerServices.GetRequiredService<ISessionRepository>();
                 IIdentityUnitOfWork writerWork = writerServices.GetRequiredService<IIdentityUnitOfWork>();
-                Session writerSession = Assert.IsType<Session>(await writerSessions.FindByIdAsync(initial.Id, TestToken));
-                Assert.IsType<Session>(writerSession.Revoke(_clock.GetUtcNow().AddMinutes(1)).Value);
+                Session writerSession = Assert.IsType<Session>(await writerSessions.FindByIdAsync(
+                    initial.Id,
+                    TestToken));
+
+                Assert.IsType<Session>(writerSession.Revoke(_timeProvider.GetUtcNow().AddMinutes(1)).Value);
+
                 await writerWork.SaveChangesAsync(TestToken);
             }
             else if (change == "inactive")
             {
                 // Деактивируем владельца обычным сохранением отслеживаемой сущности.
-                User writerOwner = await dbContext.Users.SingleAsync(user => user.Id == initial.UserId, TestToken);
+                User writerOwner = await dbContext.Users.SingleAsync(
+                    user => user.Id == initial.UserId,
+                    TestToken);
                 writerOwner.Deactivate();
                 await dbContext.SaveChangesAsync(TestToken);
             }
             else
             {
                 // Переносим срок сессии в прошлое SQL-обновлением, сохраняя ограничение expires > created.
-                DateTimeOffset currentMoment = _clock.GetUtcNow();
+                DateTimeOffset currentMoment = _timeProvider.GetUtcNow();
                 DateTimeOffset expiredCreatedAt = currentMoment.AddHours(-13);
                 DateTimeOffset expiredAt = currentMoment.AddHours(-1);
                 await dbContext.Database.ExecuteSqlAsync(
@@ -541,8 +688,12 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         }
 
         // Повторная проверка в исходной области обязана увидеть новое состояние, а не устаревшую копию.
-        Result<ValidatedSession, OperationError> after = await validator.ValidateAsync(login.SessionToken, TestToken);
-        AssertInvalidSession(after, login.SessionToken);
+        Result<ValidatedSession, OperationError> after = await validator.ValidateAsync(
+            login.SessionToken,
+            TestToken);
+        AssertInvalidSession(
+            after,
+            login.SessionToken);
     }
 
     /// <summary>
@@ -560,13 +711,17 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         ICurrentUser currentUser = services.GetRequiredService<ICurrentUser>();
         IHttpContextAccessor httpContextAccessor = services.GetRequiredService<IHttpContextAccessor>();
         ISessionValidator validator = services.GetRequiredService<ISessionValidator>();
+
         Assert.Null(currentUser.UserId);
         Assert.Null(currentUser.SessionId);
         Assert.Null(httpContextAccessor.HttpContext);
 
         // Валидатор возвращает идентификаторы, но не сохраняет личность и не создаёт HTTP-контекст.
-        Result<ValidatedSession, OperationError> result = await validator.ValidateAsync(login.SessionToken, TestToken);
+        Result<ValidatedSession, OperationError> result = await validator.ValidateAsync(
+            login.SessionToken,
+            TestToken);
         ValidatedSession validated = Assert.IsType<ValidatedSession>(result.Value);
+
         Assert.Equal(login.User.Id, validated.UserId);
         Assert.Null(currentUser.UserId);
         Assert.Null(currentUser.SessionId);
@@ -588,18 +743,28 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         observer.Commands.Clear();
         ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
 
-        Result<ValidatedSession, OperationError> result = await validator.ValidateAsync(login.SessionToken, TestToken);
+        Result<ValidatedSession, OperationError> result = await validator.ValidateAsync(
+            login.SessionToken,
+            TestToken);
+
         Assert.IsType<ValidatedSession>(result.Value);
 
         // Двух строк достаточно для выявления неоднозначного назначения ролей.
         string sql = Assert.Single(observer.Commands);
+
         Assert.Matches(@"(?i)\bLIMIT\s+2\b", sql);
+
         string[] excludedColumns =
         [
             "ip_address", "user_agent", "revoked_by_user_id", "revocation_reason",
             "password_hash", "security_stamp", "email", "user_name", "first_name", "last_name", "patronymic", "phone_number"
         ];
-        Assert.All(excludedColumns, column => Assert.DoesNotContain(column, sql, StringComparison.OrdinalIgnoreCase));
+
+        Assert.All(excludedColumns, column => Assert.DoesNotMatch($@"(?i)\b{column}\b", sql));
+        Assert.Contains(
+            "email_confirmed",
+            sql,
+            StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -611,20 +776,29 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         public List<string> Commands { get; } = [];
 
         /// <inheritdoc />
-        public override DbCommand CommandInitialized(CommandEndEventData eventData, DbCommand result)
+        public override DbCommand CommandInitialized(
+            CommandEndEventData eventData,
+            DbCommand result)
         {
             // Провайдер может передать предел выборки параметром. Другие значения не читаем.
             string sql = result.CommandText;
+
             foreach (DbParameter parameter in result.Parameters)
             {
                 if (parameter.Value is int limit)
                 {
-                    string name = parameter.ParameterName.TrimStart('@', ':');
-                    sql = sql.Replace("@" + name, limit.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+                    string name = parameter.ParameterName.TrimStart(
+                        '@',
+                        ':');
+                    sql = sql.Replace(
+                        "@" + name,
+                        limit.ToString(CultureInfo.InvariantCulture),
+                        StringComparison.Ordinal);
                 }
             }
 
             Commands.Add(sql);
+
             return result;
         }
     }
@@ -643,8 +817,11 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         IServiceProvider services = scope.ServiceProvider;
         IdentityDbContext dbContext = services.GetRequiredService<IdentityDbContext>();
         ISessionValidator validator = services.GetRequiredService<ISessionValidator>();
-        Result<ValidatedSession, OperationError> result = await validator.ValidateAsync(login.SessionToken, TestToken);
+        Result<ValidatedSession, OperationError> result = await validator.ValidateAsync(
+            login.SessionToken,
+            TestToken);
         ValidatedSession validated = Assert.IsType<ValidatedSession>(result.Value);
+
         Assert.Equal(owner.Id, validated.UserId);
         Assert.NotEqual(Guid.Empty, validated.SessionId);
 
@@ -656,8 +833,11 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         // Результат содержит идентификаторы и роль без полей пароля или профиля.
         string[] propertyNames = typeof(ValidatedSession).GetProperties()
             .Select(property => property.Name)
-            .OrderBy(name => name, StringComparer.Ordinal)
+            .OrderBy(
+                name => name,
+                StringComparer.Ordinal)
             .ToArray();
+
         Assert.Equal(
             new[]
             {
@@ -679,8 +859,10 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
     {
         // Ожидаем именно OperationError с кодом InvalidSession и фиксированным безопасным сообщением.
         OperationError error = Assert.IsType<OperationError>(result.Value);
+
         Assert.Equal(IdentityErrorCodes.InvalidSession, error.Code);
         Assert.Equal("Сессия недействительна.", error.Message);
+
         if (!string.IsNullOrWhiteSpace(token))
         {
             // Безопасное сообщение не повторяет предъявленный токен и не раскрывает причину отказа.
@@ -697,6 +879,7 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         // Новый контекст видит только зафиксированное состояние базы.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+
         return await dbContext.Sessions.AsNoTracking().SingleAsync(TestToken);
     }
 

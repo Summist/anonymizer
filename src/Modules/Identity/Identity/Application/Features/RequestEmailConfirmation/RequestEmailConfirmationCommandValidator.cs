@@ -19,6 +19,7 @@ internal sealed class RequestEmailConfirmationCommandValidator : AbstractValidat
             .Must(email =>
             {
                 string address = EmailRules.Normalize(email);
+
                 return address.Length <= EmailRules.MaxLength && EmailRules.IsValidFormat(address);
             })
             .WithMessage("Укажите допустимый адрес электронной почты.");

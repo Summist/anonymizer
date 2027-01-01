@@ -104,6 +104,7 @@ internal sealed class ScenarioContext
         if (!condition)
         {
             Console.Error.WriteLine(message);
+
             throw new InvalidOperationException(message);
         }
     }
@@ -145,6 +146,7 @@ internal sealed class ScenarioContext
         using HttpResponseMessage response = await _api.GetAsync(
             path,
             Token);
+
         Require(
             response.StatusCode == expected,
             $"Для {path} ожидался код {(int)expected}, получен {(int)response.StatusCode}.");
@@ -167,12 +169,14 @@ internal sealed class ScenarioContext
         JsonElement csrf = await _api.GetFromJsonAsync<JsonElement>(
             "/api/auth/csrf",
             Token);
+
         using var request = new HttpRequestMessage(
             HttpMethod.Post,
             path)
         {
             Content = body is null ? null : JsonContent.Create(body)
         };
+
         request.Headers.Add(
             "X-CSRF-TOKEN",
             csrf.GetProperty("token").GetString());
@@ -180,6 +184,7 @@ internal sealed class ScenarioContext
         using HttpResponseMessage response = await _api.SendAsync(
             request,
             Token);
+
         Require(
             response.StatusCode == expected,
             $"Для {path} ожидался код {(int)expected}, получен {(int)response.StatusCode}.");
@@ -220,6 +225,7 @@ internal sealed class ScenarioContext
         JsonElement list = await _mailpit.GetFromJsonAsync<JsonElement>(
             "api/v1/messages",
             Token);
+
         Require(
             list.GetProperty("total").GetInt32() == count,
             "Неверное количество доставленных писем.");
@@ -271,6 +277,7 @@ internal sealed class ScenarioContext
         using HttpResponseMessage page = await _api.GetAsync(
             path,
             Token);
+
         Require(
             page.StatusCode == HttpStatusCode.OK,
             "Страница действия недоступна.");
@@ -288,6 +295,7 @@ internal sealed class ScenarioContext
         JsonElement list = await _mailpit.GetFromJsonAsync<JsonElement>(
             "api/v1/messages",
             Token);
+
         Require(
             list.GetProperty("total").GetInt32() == 3,
             "Обнаружена потеря или повторная доставка письма.");

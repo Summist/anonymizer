@@ -11,7 +11,7 @@ public static class QueuePolling
     /// Опрашивает очередь до остановки, делая паузу после пачки или сбоя.
     /// </summary>
     /// <param name="scopeFactory">Фабрика областей обработки.</param>
-    /// <param name="clock">Часы для пауз между пачками.</param>
+    /// <param name="timeProvider">Часы для пауз между пачками.</param>
     /// <param name="batchSize">Лимит попыток за цикл.</param>
     /// <param name="interval">Пауза между циклами.</param>
     /// <param name="processNext">Обработка одной записи с признаком наличия работы.</param>
@@ -23,7 +23,7 @@ public static class QueuePolling
     /// <exception cref="ArgumentOutOfRangeException">Недопустимый размер пачки или интервал.</exception>
     public static async Task RunAsync(
         IServiceScopeFactory scopeFactory,
-        TimeProvider clock,
+        TimeProvider timeProvider,
         int batchSize,
         TimeSpan interval,
         Func<IServiceProvider, CancellationToken, Task<bool>> processNext,
@@ -33,13 +33,17 @@ public static class QueuePolling
     {
         // Некорректные настройки не должны приводить к непрерывному опросу.
         ArgumentNullException.ThrowIfNull(scopeFactory);
-        ArgumentNullException.ThrowIfNull(clock);
+        ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(processNext);
         ArgumentNullException.ThrowIfNull(reportFailure);
 
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
-        ArgumentOutOfRangeException.ThrowIfLessThan(interval, TimeSpan.FromMilliseconds(1));
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(interval, TimeSpan.FromMilliseconds(uint.MaxValue - 1));
+        ArgumentOutOfRangeException.ThrowIfLessThan(
+            interval,
+            TimeSpan.FromMilliseconds(1));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            interval,
+            TimeSpan.FromMilliseconds(uint.MaxValue - 1));
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -57,7 +61,9 @@ public static class QueuePolling
 
                     await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
 
-                    if (!await processNext(scope.ServiceProvider, stoppingToken).ConfigureAwait(false))
+                    if (!await processNext(
+                        scope.ServiceProvider,
+                        stoppingToken).ConfigureAwait(false))
                     {
                         break;
                     }
@@ -75,7 +81,10 @@ public static class QueuePolling
 
             try
             {
-                await Task.Delay(interval, clock, stoppingToken).ConfigureAwait(false);
+                await Task.Delay(
+                    interval,
+                    timeProvider,
+                    stoppingToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {

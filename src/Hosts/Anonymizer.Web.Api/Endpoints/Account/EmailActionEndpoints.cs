@@ -52,6 +52,7 @@ internal static class EmailActionEndpoints
             (HttpContext context) => EmailActionPage.Show(
                 context,
                 reset: false));
+
         app.MapGet(
             EmailActionRoutes.ResetPassword,
             (HttpContext context) => EmailActionPage.Show(

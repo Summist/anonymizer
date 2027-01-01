@@ -20,7 +20,9 @@ public interface IIntegrationEventSerializer
     /// <param name="eventType">Стабильное логическое имя типа события.</param>
     /// <param name="payload">Сериализованное содержимое.</param>
     /// <returns>Восстановленное событие.</returns>
-    IIntegrationEvent Deserialize(string eventType, string payload);
+    IIntegrationEvent Deserialize(
+        string eventType,
+        string payload);
 }
 
 /// <summary>
@@ -43,7 +45,9 @@ public sealed class SerializedIntegrationEvent
     /// </summary>
     /// <param name="eventType">Стабильное имя типа события.</param>
     /// <param name="payload">Сериализованное содержимое.</param>
-    public SerializedIntegrationEvent(string eventType, string payload)
+    public SerializedIntegrationEvent(
+        string eventType,
+        string payload)
     {
         // Проверяем обязательные части результата перед его передачей хранилищу.
         ArgumentException.ThrowIfNullOrWhiteSpace(eventType);

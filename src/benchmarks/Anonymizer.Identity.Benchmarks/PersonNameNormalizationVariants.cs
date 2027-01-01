@@ -66,7 +66,10 @@ internal static class PersonNameNormalizationVariants
 
         // Trim уже удаляет краевые пробельные символы; если повторяющихся обычных пробелов нет, он же является результатом.
         string trimmed = value.Trim();
-        if (trimmed.IndexOf("  ", StringComparison.Ordinal) < 0)
+
+        if (trimmed.IndexOf(
+            "  ",
+            StringComparison.Ordinal) < 0)
         {
             return trimmed;
         }
@@ -74,6 +77,7 @@ internal static class PersonNameNormalizationVariants
         // Схлопывание требуется только при наличии двух и более обычных пробелов подряд; используем StringBuilder для читаемости.
         var builder = new StringBuilder(trimmed.Length);
         bool previousWasSpace = false;
+
         foreach (char character in trimmed)
         {
             if (character == ' ')
@@ -109,6 +113,7 @@ internal static class PersonNameNormalizationVariants
 
         // Срез не копирует строку и удаляет те же краевые пробельные символы, что и string.Trim().
         ReadOnlySpan<char> trimmed = value.AsSpan().Trim();
+
         if (trimmed.IsEmpty)
         {
             return string.Empty;
@@ -118,6 +123,7 @@ internal static class PersonNameNormalizationVariants
         int resultLength = trimmed.Length;
         bool previousWasSpace = false;
         bool hasRepeatedSpaces = false;
+
         foreach (char character in trimmed)
         {
             if (character == ' ')
@@ -142,12 +148,16 @@ internal static class PersonNameNormalizationVariants
         }
 
         // Заполняем строку сразу нужной длины; статическая лямбда не создаёт замыкание и не выделяет дополнительную строку.
-        return string.Create(resultLength, value, static (destination, source) =>
+        return string.Create(
+            resultLength,
+            value,
+            static (destination, source) =>
         {
             // Повторно получаем тот же обрезанный срез исходной строки; промежуточный string не создаётся.
             ReadOnlySpan<char> sourceSpan = source.AsSpan().Trim();
             int index = 0;
             bool previousSpace = false;
+
             foreach (char character in sourceSpan)
             {
                 if (character == ' ')

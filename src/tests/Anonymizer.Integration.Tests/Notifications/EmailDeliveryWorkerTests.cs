@@ -66,6 +66,7 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
     {
         // База теста не содержит схемы уведомлений.
         await using var host = new WebApiTestFactory(ConnectionString);
+
         Assert.Null(host.Services.GetService<IEmailSender>());
         Assert.Null(host.Services.GetService<IDbContextFactory<NotificationsDbContext>>());
 
@@ -296,6 +297,7 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
             ConnectionString,
             "Development");
         await using WebApplicationFactory<Program> host = CreateHost(factory);
+
         Assert.NotNull(host.Services.GetService<IEmailSender>());
         Assert.Empty(host.Services.GetServices<IHostedService>().OfType<EmailCleanupWorker>());
 
@@ -944,6 +946,7 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
             StringComparison.Ordinal);
 
         string token = line[prefix.Length..];
+
         Assert.NotEmpty(token);
         Assert.False(await dbContext.EmailMessages.AnyAsync(
             item =>

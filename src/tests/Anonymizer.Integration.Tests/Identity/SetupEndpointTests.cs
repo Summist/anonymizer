@@ -138,11 +138,7 @@ public sealed class SetupEndpointTests : IdentityDatabaseTestBase
         using HttpClient client = CreateBrowser(app);
         await AddCsrfAsync(client);
         string incorrect = System.Security.Cryptography.RandomNumberGenerator.GetHexString(64);
-        Assert.Equal(
-            expected,
-            await ReadSecretRejectionAsync(
-                client,
-                null));
+
         Assert.Equal(
             expected,
             await ReadSecretRejectionAsync(
@@ -162,6 +158,82 @@ public sealed class SetupEndpointTests : IdentityDatabaseTestBase
             await ReadSecretRejectionAsync(
                 client,
                 incorrect));
+    }
+
+    /// <summary>
+    /// Отсутствующий или пробельный секрет отклоняется валидатором до проверки состояния настройки.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Setup_MissingSecret_ReturnsValidationErrorRegardlessOfState(string? secret)
+    {
+        await using var host = new WebApiTestFactory(ConnectionString);
+        await using WebApplicationFactory<Program> app = WithSecret(
+            host,
+            SetupSecret);
+        using HttpClient client = CreateBrowser(app);
+        await AddCsrfAsync(client);
+
+        string before = await ReadSecretValidationErrorAsync(
+            client,
+            secret);
+
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.False(await dbContext.Users.AnyAsync(TestToken));
+
+        using HttpResponseMessage created = await client.PostAsJsonAsync(
+            Path,
+            Account(SetupSecret),
+            TestToken);
+        Assert.Equal(
+            HttpStatusCode.Created,
+            created.StatusCode);
+
+        string after = await ReadSecretValidationErrorAsync(
+            client,
+            secret);
+        Assert.Equal(
+            before,
+            after);
+        Assert.Equal(
+            1,
+            await dbContext.Users.CountAsync(TestToken));
+        Assert.False(await dbContext.Sessions.AnyAsync(TestToken));
+    }
+
+    /// <summary>
+    /// Отсутствующее JSON-поле секрета отклоняется общей валидацией.
+    /// </summary>
+    [Fact]
+    public async Task Setup_OmittedSecret_ReturnsValidationError()
+    {
+        await using var host = new WebApiTestFactory(ConnectionString);
+        await using WebApplicationFactory<Program> app = WithSecret(
+            host,
+            SetupSecret);
+        using HttpClient client = CreateBrowser(app);
+        await AddCsrfAsync(client);
+
+        var account = new
+        {
+            email = OwnerEmail,
+            username = "owner",
+            password = OwnerPassword,
+            firstName = "Иван",
+            lastName = "Тестов"
+        };
+        using HttpResponseMessage response = await client.PostAsJsonAsync(
+            Path,
+            account,
+            TestToken);
+        await AssertSecretValidationAsync(response);
+
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.False(await dbContext.Users.AnyAsync(TestToken));
     }
 
     /// <summary>
@@ -299,7 +371,7 @@ public sealed class SetupEndpointTests : IdentityDatabaseTestBase
         {
             await ReadSecretRejectionAsync(
                 client,
-                null);
+                "wrong-secret");
         }
 
         using HttpResponseMessage limited = await client.PostAsJsonAsync(
@@ -317,6 +389,41 @@ public sealed class SetupEndpointTests : IdentityDatabaseTestBase
         Assert.Equal(
             HttpStatusCode.OK,
             login.StatusCode);
+    }
+
+    /// <summary>
+    /// Проверяет ошибку обязательного поля секрета без обращения к сервису настройки.
+    /// </summary>
+    private async Task<string> ReadSecretValidationErrorAsync(
+        HttpClient client,
+        string? secret)
+    {
+        using HttpResponseMessage response = await client.PostAsJsonAsync(
+            Path,
+            Account(secret),
+            TestToken);
+
+        return await AssertSecretValidationAsync(response);
+    }
+
+    /// <summary>
+    /// Проверяет безопасное описание ошибки отсутствующего секрета.
+    /// </summary>
+    private async Task<string> AssertSecretValidationAsync(HttpResponseMessage response)
+    {
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            response.StatusCode);
+        Assert.False(response.Headers.Contains("Set-Cookie"));
+        JsonElement problem = await response.Content.ReadFromJsonAsync<JsonElement>(TestToken);
+        Assert.Equal(
+            "pipeline.validation_failed",
+            problem.GetProperty("code").GetString());
+        Assert.True(problem.GetProperty("errors").TryGetProperty(
+            "setupSecret",
+            out _));
+
+        return problem.GetRawText();
     }
 
     /// <summary>

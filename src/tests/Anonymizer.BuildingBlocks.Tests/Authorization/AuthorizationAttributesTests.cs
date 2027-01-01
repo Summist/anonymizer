@@ -58,7 +58,9 @@ public sealed class AuthorizationAttributesTests
     [Fact]
     public void RequirePermissionAttribute_Constructor_Null_ThrowsArgumentNullException()
     {
-        Assert.Throws<ArgumentNullException>("permission", () => new RequirePermissionAttribute(null!));
+        Assert.Throws<ArgumentNullException>(
+            "permission",
+            () => new RequirePermissionAttribute(null!));
     }
 
     /// <summary>
@@ -71,7 +73,9 @@ public sealed class AuthorizationAttributesTests
     [InlineData("\t\r\n")]
     public void RequirePermissionAttribute_Constructor_EmptyOrWhitespace_ThrowsArgumentException(string permission)
     {
-        Assert.Throws<ArgumentException>(nameof(permission), () => new RequirePermissionAttribute(permission));
+        Assert.Throws<ArgumentException>(
+            nameof(permission),
+            () => new RequirePermissionAttribute(permission));
     }
 
     /// <summary>
@@ -84,7 +88,9 @@ public sealed class AuthorizationAttributesTests
     {
         // Получаем метаданные AttributeUsage, объявленные непосредственно на типе атрибута.
         AttributeUsageAttribute usage = Assert.IsType<AttributeUsageAttribute>(
-            Attribute.GetCustomAttribute(typeof(TAttribute), typeof(AttributeUsageAttribute)));
+            Attribute.GetCustomAttribute(
+                typeof(TAttribute),
+                typeof(AttributeUsageAttribute)));
 
         // Атрибуты политики допустимы только на классах команд и запросов и не наследуются.
         Assert.Equal(AttributeTargets.Class, usage.ValidOn);

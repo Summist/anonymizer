@@ -155,6 +155,7 @@ public sealed class LoginEndpointTests : IdentityDatabaseTestBase
             scope.ServiceProvider,
             command);
         UserDto member = Assert.IsType<UserDto>(result.Value);
+        await ConfirmMemberEmailAsync(member.Id);
 
         // Лишние поля и заголовки не влияют на роль. Пробелы в пароле значимы.
         await using var host = new WebApiTestFactory(ConnectionString);
@@ -209,6 +210,54 @@ public sealed class LoginEndpointTests : IdentityDatabaseTestBase
             await dbContext.Sessions.CountAsync(
                 session => session.UserId == member.Id,
                 TestToken));
+    }
+
+    /// <summary>
+    /// Обычный пользователь без подтверждённой почты не получает cookie или серверную сессию.
+    /// </summary>
+    [Fact]
+    public async Task Login_UnconfirmedMember_RejectsWithoutSessionOrCookie()
+    {
+        await SetupAsync();
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        const string password = "member-test-password";
+        var command = new RegisterCommand(
+            "member@example.test",
+            "member",
+            password,
+            "Анна",
+            "Тестова");
+        RegisterResult result = await SendAsync<RegisterCommand, RegisterResult>(
+            scope.ServiceProvider,
+            command);
+        UserDto member = Assert.IsType<UserDto>(result.Value);
+
+        await using var host = new WebApiTestFactory(ConnectionString);
+        using HttpClient client = CreateBrowser(host);
+        client.DefaultRequestHeaders.Add(
+            CsrfHeader,
+            await GetCsrfTokenAsync(client));
+
+        string unknown = await ReadRejectionAsync(
+            client,
+            "unknown@example.test",
+            password);
+        string unconfirmed = await ReadRejectionAsync(
+            client,
+            member.Email,
+            password);
+        Assert.Equal(
+            unknown,
+            unconfirmed);
+
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.False(await dbContext.Users
+            .Where(user => user.Id == member.Id)
+            .Select(user => user.EmailConfirmed)
+            .SingleAsync(TestToken));
+        Assert.False(await dbContext.Sessions.AnyAsync(
+            session => session.UserId == member.Id,
+            TestToken));
     }
 
     /// <summary>

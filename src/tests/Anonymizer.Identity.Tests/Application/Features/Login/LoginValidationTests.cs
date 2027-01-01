@@ -16,7 +16,14 @@ namespace Anonymizer.Identity.Tests.Application.Features.Login;
 /// </summary>
 public sealed class LoginValidationTests
 {
-    private static readonly DateTimeOffset _now = new(2026, 12, 26, 12, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset _now = new(
+        2026,
+        12,
+        26,
+        12,
+        0,
+        0,
+        TimeSpan.Zero);
     private const string Email = "admin@example.test";
     private const string Password = "correct-horse-battery";
     private const string RawToken = "raw-session-token";
@@ -32,17 +39,25 @@ public sealed class LoginValidationTests
         var users = new FakeUserRepository();
         var passwords = new FakePasswordVerifier();
         var sessions = new FakeSessionIssuer();
-        var handler = new LoginCommandHandler(users, passwords, sessions);
+        var handler = new LoginCommandHandler(
+            users,
+            passwords,
+            sessions);
         ValidationDecorator<LoginCommand, LoginResult> pipeline = CreatePipeline(handler);
 
         // Некорректный email должен быть остановлен декоратором до вызова бизнес-обработчика.
         Result<LoginResult, PipelineError> outer =
-            await pipeline.ExecuteAsync(new LoginCommand("not-an-email", Password), CancellationToken.None);
+            await pipeline.ExecuteAsync(
+                new LoginCommand(
+                    "not-an-email",
+                    Password),
+                CancellationToken.None);
 
         // Ошибка валидации приходит вариантом PipelineError, а не напрямую внешним ValidationFailed.
         PipelineError error = Assert.IsType<PipelineError>(outer.Value);
         ValidationFailed failed = Assert.IsType<ValidationFailed>(error.Value);
         FieldError fieldError = Assert.Single(failed.Errors);
+
         Assert.Equal("email", fieldError.Field);
         Assert.Equal("Укажите корректный email.", fieldError.Message);
         Assert.Equal(0, users.FindByEmailCallCount);
@@ -70,18 +85,28 @@ public sealed class LoginValidationTests
         var passwords = new FakePasswordVerifier { VerifyResult = true };
         var sessions = new FakeSessionIssuer
         {
-            Result = new SessionIssueResult.Issued(RawToken, _now.AddHours(12))
+            Result = new SessionIssueResult.Issued(
+                RawToken,
+                _now.AddHours(12))
         };
-        var handler = new LoginCommandHandler(users, passwords, sessions);
+        var handler = new LoginCommandHandler(
+            users,
+            passwords,
+            sessions);
         ValidationDecorator<LoginCommand, LoginResult> pipeline = CreatePipeline(handler);
 
         // Выполняем валидный вход через полный конвейер.
         Result<LoginResult, PipelineError> outer =
-            await pipeline.ExecuteAsync(new LoginCommand(Email, Password), CancellationToken.None);
+            await pipeline.ExecuteAsync(
+                new LoginCommand(
+                    Email,
+                    Password),
+                CancellationToken.None);
 
         // Внешний успех содержит LoginResult, внутри которого находится Authenticated с безопасным DTO и токеном.
         LoginResult business = Assert.IsType<LoginResult>(outer.Value);
         LoginResult.Authenticated authenticated = Assert.IsType<LoginResult.Authenticated>(business.Value);
+
         Assert.Equal(Email, authenticated.User.Email);
         Assert.Equal(RawToken, authenticated.SessionToken);
         Assert.Equal(_now.AddHours(12), authenticated.ExpiresAtUtc);
@@ -98,6 +123,7 @@ public sealed class LoginValidationTests
     {
         // Адаптер помещает бизнес-результат в успешный внешний Result, а декоратор проверяет вход.
         var adapter = new CommandHandlerAdapter<LoginCommand, LoginResult>(handler);
+
         return new ValidationDecorator<LoginCommand, LoginResult>(
             adapter,
             [new LoginCommandValidator()]);

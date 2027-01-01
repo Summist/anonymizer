@@ -39,6 +39,7 @@ public sealed class PostgresInboxStoreTests : IClassFixture<PostgresDatabaseFixt
     public PostgresInboxStoreTests(PostgresDatabaseFixture fixture)
     {
         ArgumentNullException.ThrowIfNull(fixture);
+
         _fixture = fixture;
         _store = new PostgresInboxStore(_schema);
     }
@@ -66,6 +67,7 @@ public sealed class PostgresInboxStoreTests : IClassFixture<PostgresDatabaseFixt
     {
         _limit.Dispose();
         GC.SuppressFinalize(this);
+
         return ValueTask.CompletedTask;
     }
 
@@ -90,7 +92,10 @@ public sealed class PostgresInboxStoreTests : IClassFixture<PostgresDatabaseFixt
         await rewrite.ExecuteNonQueryAsync(_limit.Token);
 
         // Даже одна вставленная строка не подтверждает обработку исходного события.
-        await Assert.ThrowsAsync<InvalidOperationException>(() => DeliverAsync(_store, CreateMessage()));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DeliverAsync(
+            _store,
+            CreateMessage()));
+
         Assert.Equal((0L, 0L), await ReadCountsAsync());
     }
 
@@ -104,16 +109,25 @@ public sealed class PostgresInboxStoreTests : IClassFixture<PostgresDatabaseFixt
         await using NpgsqlConnection connection = await OpenAsync();
         await using NpgsqlTransaction transaction = await connection.BeginTransactionAsync(_limit.Token);
 
-        Assert.True(await _store.TryAddAsync(transaction, message, _limit.Token));
-        await WriteEffectAsync(transaction, message);
+        Assert.True(await _store.TryAddAsync(
+            transaction,
+            message,
+            _limit.Token));
+
+        await WriteEffectAsync(
+            transaction,
+            message);
+
         Assert.Equal((0L, 0L), await ReadCountsAsync());
 
         await transaction.CommitAsync(_limit.Token);
 
         Assert.Equal((1L, 1L), await ReadCountsAsync());
+
         await using NpgsqlCommand read = _fixture.DataSource.CreateCommand(
             $"SELECT event_id, consumer_id, processed_at_utc FROM \"{_schema}\".inbox_messages");
         await using NpgsqlDataReader reader = await read.ExecuteReaderAsync(_limit.Token);
+
         Assert.True(await reader.ReadAsync(_limit.Token));
         Assert.Equal(message.EventId, reader.GetGuid(0));
         Assert.Equal(message.ConsumerId, reader.GetString(1));
@@ -129,8 +143,12 @@ public sealed class PostgresInboxStoreTests : IClassFixture<PostgresDatabaseFixt
     {
         InboxMessage message = CreateMessage();
 
-        Assert.True(await DeliverAsync(_store, message));
-        Assert.False(await DeliverAsync(_store, message));
+        Assert.True(await DeliverAsync(
+            _store,
+            message));
+        Assert.False(await DeliverAsync(
+            _store,
+            message));
 
         Assert.Equal((1L, 1L), await ReadCountsAsync());
     }
@@ -147,14 +165,26 @@ public sealed class PostgresInboxStoreTests : IClassFixture<PostgresDatabaseFixt
         await using NpgsqlTransaction first = await firstConnection.BeginTransactionAsync(_limit.Token);
         await using NpgsqlTransaction second = await secondConnection.BeginTransactionAsync(_limit.Token);
 
-        Assert.True(await _store.TryAddAsync(first, message, _limit.Token));
-        await WriteEffectAsync(first, message);
-        Task<bool> contender = _store.TryAddAsync(second, message, _limit.Token);
+        Assert.True(await _store.TryAddAsync(
+            first,
+            message,
+            _limit.Token));
+
+        await WriteEffectAsync(
+            first,
+            message);
+        Task<bool> contender = _store.TryAddAsync(
+            second,
+            message,
+            _limit.Token);
 
         try
         {
             // Наблюдаем реальное ожидание блокировки PostgreSQL, а не случайную задержку потока.
-            await WaitForLockAsync(secondConnection.ProcessID, contender);
+            await WaitForLockAsync(
+                secondConnection.ProcessID,
+                contender);
+
             Assert.Equal((0L, 0L), await ReadCountsAsync());
         }
         finally
@@ -163,7 +193,9 @@ public sealed class PostgresInboxStoreTests : IClassFixture<PostgresDatabaseFixt
         }
 
         Assert.False(await contender);
+
         await second.CommitAsync(_limit.Token);
+
         Assert.Equal((1L, 1L), await ReadCountsAsync());
     }
 
@@ -179,13 +211,24 @@ public sealed class PostgresInboxStoreTests : IClassFixture<PostgresDatabaseFixt
         await using NpgsqlTransaction first = await firstConnection.BeginTransactionAsync(_limit.Token);
         await using NpgsqlTransaction second = await secondConnection.BeginTransactionAsync(_limit.Token);
 
-        Assert.True(await _store.TryAddAsync(first, message, _limit.Token));
-        await WriteEffectAsync(first, message);
-        Task<bool> contender = _store.TryAddAsync(second, message, _limit.Token);
+        Assert.True(await _store.TryAddAsync(
+            first,
+            message,
+            _limit.Token));
+
+        await WriteEffectAsync(
+            first,
+            message);
+        Task<bool> contender = _store.TryAddAsync(
+            second,
+            message,
+            _limit.Token);
 
         try
         {
-            await WaitForLockAsync(secondConnection.ProcessID, contender);
+            await WaitForLockAsync(
+                secondConnection.ProcessID,
+                contender);
         }
         finally
         {
@@ -193,8 +236,12 @@ public sealed class PostgresInboxStoreTests : IClassFixture<PostgresDatabaseFixt
         }
 
         Assert.True(await contender);
-        await WriteEffectAsync(second, message);
+
+        await WriteEffectAsync(
+            second,
+            message);
         await second.CommitAsync(_limit.Token);
+
         Assert.Equal((1L, 1L), await ReadCountsAsync());
     }
 
@@ -205,19 +252,34 @@ public sealed class PostgresInboxStoreTests : IClassFixture<PostgresDatabaseFixt
     public async Task TryAddAsync_DifferentKeys_CanCommitIndependently()
     {
         InboxMessage message = CreateMessage();
-        var otherConsumer = InboxMessage.Create(message.EventId, "test.second-consumer", message.ProcessedAtUtc);
+        var otherConsumer = InboxMessage.Create(
+            message.EventId,
+            "test.second-consumer",
+            message.ProcessedAtUtc);
         InboxMessage otherEvent = CreateMessage();
 
         await using NpgsqlConnection connection = await OpenAsync();
         await using NpgsqlTransaction transaction = await connection.BeginTransactionAsync(_limit.Token);
-        Assert.True(await _store.TryAddAsync(transaction, message, _limit.Token));
-        await WriteEffectAsync(transaction, message);
 
-        Assert.True(await DeliverAsync(_store, otherConsumer));
-        Assert.True(await DeliverAsync(_store, otherEvent));
+        Assert.True(await _store.TryAddAsync(
+            transaction,
+            message,
+            _limit.Token));
+
+        await WriteEffectAsync(
+            transaction,
+            message);
+
+        Assert.True(await DeliverAsync(
+            _store,
+            otherConsumer));
+        Assert.True(await DeliverAsync(
+            _store,
+            otherEvent));
         Assert.Equal((2L, 2L), await ReadCountsAsync());
 
         await transaction.CommitAsync(_limit.Token);
+
         Assert.Equal((3L, 3L), await ReadCountsAsync());
     }
 
@@ -234,13 +296,22 @@ public sealed class PostgresInboxStoreTests : IClassFixture<PostgresDatabaseFixt
             await using NpgsqlConnection connection = await OpenAsync();
             await using NpgsqlTransaction transaction = await connection.BeginTransactionAsync(_limit.Token);
 
-            Assert.True(await _store.TryAddAsync(transaction, message, _limit.Token));
-            await WriteEffectAsync(transaction, message);
+            Assert.True(await _store.TryAddAsync(
+                transaction,
+                message,
+                _limit.Token));
+
+            await WriteEffectAsync(
+                transaction,
+                message);
+
             throw new InvalidOperationException("Синтетический сбой получателя.");
         });
 
         Assert.Equal((0L, 0L), await ReadCountsAsync());
-        Assert.True(await DeliverAsync(_store, message));
+        Assert.True(await DeliverAsync(
+            _store,
+            message));
         Assert.Equal((1L, 1L), await ReadCountsAsync());
     }
 
@@ -256,14 +327,25 @@ public sealed class PostgresInboxStoreTests : IClassFixture<PostgresDatabaseFixt
         await using NpgsqlTransaction first = await firstConnection.BeginTransactionAsync(_limit.Token);
         await using NpgsqlTransaction second = await secondConnection.BeginTransactionAsync(_limit.Token);
 
-        Assert.True(await _store.TryAddAsync(first, message, _limit.Token));
-        await WriteEffectAsync(first, message);
+        Assert.True(await _store.TryAddAsync(
+            first,
+            message,
+            _limit.Token));
+
+        await WriteEffectAsync(
+            first,
+            message);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_limit.Token);
-        Task<bool> contender = _store.TryAddAsync(second, message, cancellation.Token);
+        Task<bool> contender = _store.TryAddAsync(
+            second,
+            message,
+            cancellation.Token);
 
         try
         {
-            await WaitForLockAsync(secondConnection.ProcessID, contender);
+            await WaitForLockAsync(
+                secondConnection.ProcessID,
+                contender);
             await cancellation.CancelAsync();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => contender);
             await second.RollbackAsync(_limit.Token);
@@ -274,7 +356,9 @@ public sealed class PostgresInboxStoreTests : IClassFixture<PostgresDatabaseFixt
         }
 
         Assert.Equal((0L, 0L), await ReadCountsAsync());
-        Assert.True(await DeliverAsync(_store, message));
+        Assert.True(await DeliverAsync(
+            _store,
+            message));
         Assert.Equal((1L, 1L), await ReadCountsAsync());
     }
 
@@ -289,16 +373,28 @@ public sealed class PostgresInboxStoreTests : IClassFixture<PostgresDatabaseFixt
         await using (NpgsqlConnection connection = await OpenAsync())
         await using (NpgsqlTransaction transaction = await connection.BeginTransactionAsync(_limit.Token))
         {
-            Assert.True(await _store.TryAddAsync(transaction, message, _limit.Token));
-            await WriteEffectAsync(transaction, message);
-            await using var broken = new NpgsqlCommand("SELECT 1 / 0", connection, transaction);
+            Assert.True(await _store.TryAddAsync(
+                transaction,
+                message,
+                _limit.Token));
+
+            await WriteEffectAsync(
+                transaction,
+                message);
+            await using var broken = new NpgsqlCommand(
+                "SELECT 1 / 0",
+                connection,
+                transaction);
             PostgresException exception = await Assert.ThrowsAsync<PostgresException>(() =>
                 broken.ExecuteNonQueryAsync(_limit.Token));
+
             Assert.Equal(PostgresErrorCodes.DivisionByZero, exception.SqlState);
         }
 
         Assert.Equal((0L, 0L), await ReadCountsAsync());
-        Assert.True(await DeliverAsync(_store, message));
+        Assert.True(await DeliverAsync(
+            _store,
+            message));
         Assert.Equal((1L, 1L), await ReadCountsAsync());
     }
 
@@ -316,15 +412,25 @@ public sealed class PostgresInboxStoreTests : IClassFixture<PostgresDatabaseFixt
             await using NpgsqlConnection connection = await OpenAsync();
             await using NpgsqlTransaction transaction = await connection.BeginTransactionAsync(_limit.Token);
 
-            Assert.True(await _store.TryAddAsync(transaction, message, cancellation.Token));
-            await WriteEffectAsync(transaction, message);
+            Assert.True(await _store.TryAddAsync(
+                transaction,
+                message,
+                cancellation.Token));
+
+            await WriteEffectAsync(
+                transaction,
+                message);
             await cancellation.CancelAsync();
+
             cancellation.Token.ThrowIfCancellationRequested();
+
             await transaction.CommitAsync(cancellation.Token);
         });
 
         Assert.Equal((0L, 0L), await ReadCountsAsync());
-        Assert.True(await DeliverAsync(_store, message));
+        Assert.True(await DeliverAsync(
+            _store,
+            message));
         Assert.Equal((1L, 1L), await ReadCountsAsync());
     }
 
@@ -339,11 +445,18 @@ public sealed class PostgresInboxStoreTests : IClassFixture<PostgresDatabaseFixt
         var otherStore = new PostgresInboxStore(otherSchema);
         InboxMessage message = CreateMessage();
 
-        Assert.True(await DeliverAsync(_store, message));
+        Assert.True(await DeliverAsync(
+            _store,
+            message));
 
         await using NpgsqlConnection connection = await OpenAsync();
         await using NpgsqlTransaction transaction = await connection.BeginTransactionAsync(_limit.Token);
-        Assert.True(await otherStore.TryAddAsync(transaction, message, _limit.Token));
+
+        Assert.True(await otherStore.TryAddAsync(
+            transaction,
+            message,
+            _limit.Token));
+
         await transaction.CommitAsync(_limit.Token);
 
         Assert.Equal((1L, 1L), await ReadCountsAsync());
@@ -362,10 +475,14 @@ public sealed class PostgresInboxStoreTests : IClassFixture<PostgresDatabaseFixt
             await command.ExecuteNonQueryAsync(_limit.Token);
         }
 
-        Assert.True(await DeliverAsync(_store, CreateMessage()));
+        Assert.True(await DeliverAsync(
+            _store,
+            CreateMessage()));
 
         PostgresException exception = await Assert.ThrowsAsync<PostgresException>(() =>
-            DeliverAsync(_store, CreateMessage()));
+            DeliverAsync(
+                _store,
+                CreateMessage()));
 
         Assert.Equal(PostgresErrorCodes.UniqueViolation, exception.SqlState);
         Assert.Equal((1L, 1L), await ReadCountsAsync());
@@ -394,7 +511,9 @@ public sealed class PostgresInboxStoreTests : IClassFixture<PostgresDatabaseFixt
     [Fact]
     public void Constructor_WithLongSchema_RejectsTruncation()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new PostgresInboxStore(new string('a', 64)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new PostgresInboxStore(new string(
+            'a',
+            64)));
     }
 
     /// <summary>
@@ -409,7 +528,11 @@ public sealed class PostgresInboxStoreTests : IClassFixture<PostgresDatabaseFixt
         await transaction.CommitAsync(_limit.Token);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            _store.TryAddAsync(transaction, CreateMessage(), _limit.Token));
+            _store.TryAddAsync(
+                transaction,
+                CreateMessage(),
+                _limit.Token));
+
         Assert.Equal((0L, 0L), await ReadCountsAsync());
     }
 
@@ -425,9 +548,13 @@ public sealed class PostgresInboxStoreTests : IClassFixture<PostgresDatabaseFixt
         await cancellation.CancelAsync();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            _store.TryAddAsync(transaction, CreateMessage(), cancellation.Token));
+            _store.TryAddAsync(
+                transaction,
+                CreateMessage(),
+                cancellation.Token));
 
         await transaction.CommitAsync(_limit.Token);
+
         Assert.Equal((0L, 0L), await ReadCountsAsync());
     }
 
@@ -457,7 +584,10 @@ public sealed class PostgresInboxStoreTests : IClassFixture<PostgresDatabaseFixt
     /// Создаёт тестовую квитанцию с точностью времени PostgreSQL.
     /// </summary>
     private static InboxMessage CreateMessage() =>
-        InboxMessage.Create(Guid.CreateVersion7(), "test.consumer", DateTimeOffset.UnixEpoch);
+        InboxMessage.Create(
+            Guid.CreateVersion7(),
+            "test.consumer",
+            DateTimeOffset.UnixEpoch);
 
     /// <summary>
     /// Открывает независимое соединение тестового модуля.
@@ -467,31 +597,47 @@ public sealed class PostgresInboxStoreTests : IClassFixture<PostgresDatabaseFixt
     /// <summary>
     /// Выполняет условное бизнес-изменение внутри той же транзакции, что и квитанция.
     /// </summary>
-    private async Task<bool> DeliverAsync(PostgresInboxStore store, InboxMessage message)
+    private async Task<bool> DeliverAsync(
+        PostgresInboxStore store,
+        InboxMessage message)
     {
         await using NpgsqlConnection connection = await OpenAsync();
         await using NpgsqlTransaction transaction = await connection.BeginTransactionAsync(_limit.Token);
 
-        bool inserted = await store.TryAddAsync(transaction, message, _limit.Token);
+        bool inserted = await store.TryAddAsync(
+            transaction,
+            message,
+            _limit.Token);
+
         if (inserted)
         {
-            await WriteEffectAsync(transaction, message);
+            await WriteEffectAsync(
+                transaction,
+                message);
         }
 
         await transaction.CommitAsync(_limit.Token);
+
         return inserted;
     }
 
     /// <summary>
     /// Записывает наблюдаемое изменение без уникального ограничения, которое маскировало бы дубли.
     /// </summary>
-    private async Task WriteEffectAsync(NpgsqlTransaction transaction, InboxMessage message)
+    private async Task WriteEffectAsync(
+        NpgsqlTransaction transaction,
+        InboxMessage message)
     {
         await using var command = new NpgsqlCommand(
             $"INSERT INTO \"{_schema}\".business_effects (event_id, consumer_id) VALUES (@event_id, @consumer_id)",
-            transaction.Connection, transaction);
-        command.Parameters.AddWithValue("event_id", message.EventId);
-        command.Parameters.AddWithValue("consumer_id", message.ConsumerId);
+            transaction.Connection,
+            transaction);
+        command.Parameters.AddWithValue(
+            "event_id",
+            message.EventId);
+        command.Parameters.AddWithValue(
+            "consumer_id",
+            message.ConsumerId);
         await command.ExecuteNonQueryAsync(_limit.Token);
     }
 
@@ -504,26 +650,35 @@ public sealed class PostgresInboxStoreTests : IClassFixture<PostgresDatabaseFixt
         await using NpgsqlCommand command = _fixture.DataSource.CreateCommand(
             $"SELECT (SELECT count(*) FROM \"{schema}\".inbox_messages), (SELECT count(*) FROM \"{schema}\".business_effects)");
         await using NpgsqlDataReader reader = await command.ExecuteReaderAsync(_limit.Token);
+
         Assert.True(await reader.ReadAsync(_limit.Token));
+
         return (reader.GetInt64(0), reader.GetInt64(1));
     }
 
     /// <summary>
     /// Дожидается подтверждённой сервером блокировки конкурирующей транзакции.
     /// </summary>
-    private async Task WaitForLockAsync(int processId, Task contender)
+    private async Task WaitForLockAsync(
+        int processId,
+        Task contender)
     {
         while (!contender.IsCompleted)
         {
             await using NpgsqlCommand command = _fixture.DataSource.CreateCommand(
                 "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = @pid AND wait_event_type = 'Lock')");
-            command.Parameters.AddWithValue("pid", processId);
+            command.Parameters.AddWithValue(
+                "pid",
+                processId);
+
             if (await command.ExecuteScalarAsync(_limit.Token) is true)
             {
                 return;
             }
 
-            await Task.Delay(TimeSpan.FromMilliseconds(20), _limit.Token);
+            await Task.Delay(
+                TimeSpan.FromMilliseconds(20),
+                _limit.Token);
         }
 
         Assert.Fail("Конкурирующая вставка завершилась до снятия блокировки первого владельца ключа.");

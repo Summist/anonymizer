@@ -66,6 +66,7 @@ public sealed class ScanTextQueryValidatorTests
 
         // Ожидаем одну ошибку обязательного поля Text.
         ValidationFailure error = Assert.Single(result.Errors);
+
         Assert.Equal("Text", error.PropertyName);
         Assert.Equal(RequiredMessage, error.ErrorMessage);
     }
@@ -77,7 +78,9 @@ public sealed class ScanTextQueryValidatorTests
     public void Validate_TextAtLimit_IsValid()
     {
         // Эмодзи занимает две UTF-16-единицы: длина строки ровно 1 000 000 единиц.
-        string text = new string('x', MaxTextLength - 2) + "😀";
+        string text = new string(
+            'x',
+            MaxTextLength - 2) + "😀";
 
         // Верхняя граница включительно должна проходить проверку.
         ValidationResult result = Validate(new ScanTextQuery(text));
@@ -93,12 +96,15 @@ public sealed class ScanTextQueryValidatorTests
     public void Validate_TextLongerThanLimit_ReturnsMaxLengthError()
     {
         // Эмодзи добавляет две единицы сверх предела; MaximumLength проверяет string.Length в UTF-16.
-        string text = new string('x', MaxTextLength) + "😀";
+        string text = new string(
+            'x',
+            MaxTextLength) + "😀";
 
         // Ожидаем одну ошибку максимальной длины с безопасным сообщением без текста.
         ValidationResult result = Validate(new ScanTextQuery(text));
 
         ValidationFailure error = Assert.Single(result.Errors);
+
         Assert.Equal("Text", error.PropertyName);
         Assert.Equal(TooLongMessage, error.ErrorMessage);
         Assert.DoesNotContain(text, error.ErrorMessage);

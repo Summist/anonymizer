@@ -34,7 +34,9 @@ internal static class SessionAccessGuard
         CancellationToken cancellationToken)
     {
         // Отсутствие доверенной личности или пустой владелец не допускают операцию.
-        if (!actor.UserId.TryGetNonEmpty(out Guid actorId) || !actor.SessionId.TryGetNonEmpty(out Guid currentId) || ownerId == Guid.Empty)
+        if (!actor.UserId.TryGetNonEmpty(out Guid actorId)
+            || !actor.SessionId.TryGetNonEmpty(out Guid currentId)
+            || ownerId == Guid.Empty)
         {
             return false;
         }
@@ -69,7 +71,9 @@ internal static class SessionAccessGuard
             .ConfigureAwait(false);
 
         if (!roles.TryGetSingleRole(out UserRole role)
-            || (isOtherUser && !RolePermissions.HasPermission(role, permission)))
+            || (isOtherUser && !RolePermissions.HasPermission(
+                role,
+                permission)))
         {
             return false;
         }
@@ -79,8 +83,10 @@ internal static class SessionAccessGuard
 
         return await dbContext.Sessions
             .AsNoTracking()
-            .AnyAsync(s => s.UserId == actorId && s.Id == currentId
-                && s.RevokedAtUtc == null && s.ExpiresAtUtc > now, cancellationToken)
+            .AnyAsync(
+                s => s.UserId == actorId && s.Id == currentId
+                    && s.RevokedAtUtc == null && s.ExpiresAtUtc > now,
+                cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -91,6 +97,8 @@ internal static class SessionAccessGuard
     public static OperationError Unavailable()
     {
         // Не раскрываем по идентификатору наличие чужой записи.
-        return new OperationError(IdentityErrorCodes.SessionUnavailable, "Операция с сессиями недоступна.");
+        return new OperationError(
+            IdentityErrorCodes.SessionUnavailable,
+            "Операция с сессиями недоступна.");
     }
 }

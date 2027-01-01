@@ -58,10 +58,12 @@ public interface ICurrentUser
     /// <summary>
     /// Возвращает данные одной личности для одного решения о доступе. Адаптер запроса читает их за один проход.
     /// </summary>
-    internal CurrentUserSnapshot Snapshot => IsAuthenticated ? new(
-        UserId,
-        SessionId,
-        Role) : default;
+    internal CurrentUserSnapshot Snapshot => IsAuthenticated
+        ? new(
+            UserId,
+            SessionId,
+            Role)
+        : default;
 }
 
 /// <summary>

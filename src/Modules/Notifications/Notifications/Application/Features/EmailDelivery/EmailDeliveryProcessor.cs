@@ -26,7 +26,7 @@ internal sealed class EmailDeliveryProcessor
     /// <summary>
     /// Источник времени контроля аренды.
     /// </summary>
-    private readonly TimeProvider _clock;
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>
     /// Подготовка одноразовых ссылок при наличии настроенных страниц.
@@ -38,21 +38,21 @@ internal sealed class EmailDeliveryProcessor
     /// </summary>
     /// <param name="store">Очередь с краткосрочной арендой писем.</param>
     /// <param name="sender">Отправитель одной попытки.</param>
-    /// <param name="clock">Источник времени для контроля аренды.</param>
+    /// <param name="timeProvider">Источник времени для контроля аренды.</param>
     /// <param name="actions">Подготовка ссылок при наличии настроенных страниц.</param>
     public EmailDeliveryProcessor(
         IEmailDeliveryStore store,
         IEmailSender sender,
-        TimeProvider clock,
+        TimeProvider timeProvider,
         EmailActionRenderer? actions = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(sender);
-        ArgumentNullException.ThrowIfNull(clock);
+        ArgumentNullException.ThrowIfNull(timeProvider);
 
         _store = store;
         _sender = sender;
-        _clock = clock;
+        _timeProvider = timeProvider;
         _actions = actions;
     }
 
@@ -69,31 +69,53 @@ internal sealed class EmailDeliveryProcessor
         Action<Guid, EmailMessageStatus, TimeSpan>? recordAttempt = null)
     {
         // Завершаем пачку при отсутствии доступных записей.
-        long started = _clock.GetTimestamp();
-        EmailDeliveryLease? lease = await _store.TryAcquireAsync(cancellationToken).ConfigureAwait(false);
+        long started = _timeProvider.GetTimestamp();
+
+        EmailDeliveryLease? lease = await _store
+            .TryAcquireAsync(cancellationToken)
+            .ConfigureAwait(false);
+
         if (lease is null)
         {
             return false;
         }
 
         // Резервируем последние пять секунд аренды для записи результата.
-        TimeSpan remaining = lease.ExpiresAtUtc - _clock.GetUtcNow() - TimeSpan.FromSeconds(5);
+        TimeSpan remaining = lease.ExpiresAtUtc - _timeProvider.GetUtcNow() - TimeSpan.FromSeconds(5);
+
         if (remaining <= TimeSpan.Zero)
         {
             throw new InvalidOperationException("Недостаточно времени для отправки до окончания аренды.");
         }
 
-        using var deadline = new CancellationTokenSource(remaining, _clock);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, cancellationToken);
+        using var deadline = new CancellationTokenSource(
+            remaining,
+            _timeProvider);
+
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+            deadline.Token,
+            cancellationToken);
+
         EmailSendResult result;
+
         try
         {
-            result = await SendAsync(lease, linked.Token).ConfigureAwait(false);
+            result = await SendAsync(
+                lease,
+                linked.Token)
+                .ConfigureAwait(false);
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
             // Ограничиваем число технических сбоев и сообщаем о проблеме владельцу цикла.
-            await CompleteAsync(lease, RetryOrFail, started, recordAttempt, cancellationToken).ConfigureAwait(false);
+            await CompleteAsync(
+                lease,
+                RetryOrFail,
+                started,
+                recordAttempt,
+                cancellationToken)
+                .ConfigureAwait(false);
+
             throw;
         }
 
@@ -102,9 +124,18 @@ internal sealed class EmailDeliveryProcessor
         {
             EmailSendResult.Sent => static (mail, now) => mail.MarkAsSent(now),
             EmailSendResult.TransientFailure => RetryOrFail,
-            EmailSendResult.PermanentFailure => static (mail, now) => mail.RegisterFailure(now, null)
+            EmailSendResult.PermanentFailure => static (mail, now) => mail.RegisterFailure(
+                now,
+                null)
         };
-        await CompleteAsync(lease, transition, started, recordAttempt, cancellationToken).ConfigureAwait(false);
+        await CompleteAsync(
+            lease,
+            transition,
+            started,
+            recordAttempt,
+            cancellationToken)
+            .ConfigureAwait(false);
+
         return true;
     }
 
@@ -115,16 +146,24 @@ internal sealed class EmailDeliveryProcessor
     /// <param name="cancellationToken">Отмена попытки.</param>
     /// <returns>Результат подготовки или передачи письма.</returns>
     /// <exception cref="InvalidOperationException">Шаблоны ссылок не подключены.</exception>
-    private async Task<EmailSendResult> SendAsync(EmailDeliveryLease lease, CancellationToken cancellationToken)
+    private async Task<EmailSendResult> SendAsync(
+        EmailDeliveryLease lease,
+        CancellationToken cancellationToken)
     {
         // Письма без секрета уже сформированы при получении события.
         EmailDeliveryRequest request = lease.Request;
+
         if (lease.ActionUserId is Guid userId)
         {
             EmailActionRenderer renderer = _actions
                 ?? throw new InvalidOperationException("Не настроены страницы одноразовых ссылок.");
 
-            switch (await renderer.RenderAsync(userId, request.MessageId, cancellationToken).ConfigureAwait(false))
+            switch (await renderer
+                .RenderAsync(
+                    userId,
+                    request.MessageId,
+                    cancellationToken)
+                .ConfigureAwait(false))
             {
                 case OperationError error:
                     return new EmailSendResult.PermanentFailure(error);
@@ -134,7 +173,11 @@ internal sealed class EmailDeliveryProcessor
             }
         }
 
-        return await _sender.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        return await _sender
+            .SendAsync(
+                request,
+                cancellationToken)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -155,7 +198,11 @@ internal sealed class EmailDeliveryProcessor
         CancellationToken cancellationToken)
     {
         // Потеря аренды после передачи требует внимания, поскольку возможна повторная отправка.
-        EmailMessageStatus? status = await _store.TryCompleteAsync(lease, transition, cancellationToken)
+        EmailMessageStatus? status = await _store
+            .TryCompleteAsync(
+                lease,
+                transition,
+                cancellationToken)
             .ConfigureAwait(false);
 
         if (status is null)
@@ -164,7 +211,10 @@ internal sealed class EmailDeliveryProcessor
         }
 
         // Последний временный отказ уже может быть окончательным.
-        recordAttempt?.Invoke(lease.Request.MessageId, status.Value, _clock.GetElapsedTime(started));
+        recordAttempt?.Invoke(
+            lease.Request.MessageId,
+            status.Value,
+            _timeProvider.GetElapsedTime(started));
     }
 
     /// <summary>
@@ -173,13 +223,26 @@ internal sealed class EmailDeliveryProcessor
     /// <param name="mail">Письмо под блокировкой.</param>
     /// <param name="now">Момент учёта отказа.</param>
     /// <returns>Изменённое письмо или причина отказа домена.</returns>
-    private static Result<EmailMessage, OperationError> RetryOrFail(EmailMessage mail, DateTimeOffset now)
+    private static Result<EmailMessage, OperationError> RetryOrFail(
+        EmailMessage mail,
+        DateTimeOffset now)
     {
         // Счётчик включает только ранее сохранённые результаты.
         int attempt = mail.AttemptCount + 1;
-        DateTimeOffset? next = attempt >= MaxAttempts
-            ? null
-            : now + RetryDelay.GetDelay(attempt, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(8));
-        return mail.RegisterFailure(now, next);
+        if (attempt >= MaxAttempts)
+        {
+            return mail.RegisterFailure(
+                now,
+                null);
+        }
+
+        TimeSpan delay = RetryDelay.GetDelay(
+            attempt,
+            TimeSpan.FromMinutes(1),
+            TimeSpan.FromMinutes(8));
+
+        return mail.RegisterFailure(
+            now,
+            now + delay);
     }
 }

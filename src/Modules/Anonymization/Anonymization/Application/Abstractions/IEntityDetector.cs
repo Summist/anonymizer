@@ -30,5 +30,7 @@ public interface IEntityDetector
     /// Application проверяет диапазон относительно окна повторно; нарушение контракта прерывает сценарий<br/>
     /// техническим исключением, а не возвращает частичный результат.
     /// </remarks>
-    Task<IReadOnlyList<Finding>> DetectAsync(SourceText text, CancellationToken cancellationToken);
+    Task<IReadOnlyList<Finding>> DetectAsync(
+        SourceText text,
+        CancellationToken cancellationToken);
 }

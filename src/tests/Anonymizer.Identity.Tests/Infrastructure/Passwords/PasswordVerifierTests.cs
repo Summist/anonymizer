@@ -18,7 +18,14 @@ public sealed class PasswordVerifierTests
 {
     private const string UnusedConnectionString =
         "Host=127.0.0.1;Port=1;Database=unused;Username=unused;Timeout=1";
-    private static readonly DateTimeOffset _createdAt = new(2026, 12, 26, 12, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset _createdAt = new(
+        2026,
+        12,
+        26,
+        12,
+        0,
+        0,
+        TimeSpan.Zero);
     private const string Email = "member@example.test";
     private const string Username = "member";
     private const string Password = "correct-horse-battery";
@@ -35,10 +42,15 @@ public sealed class PasswordVerifierTests
         IPasswordHasher<User> hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>();
         IPasswordVerifier verifier = scope.ServiceProvider.GetRequiredService<IPasswordVerifier>();
         User user = CreateUser();
-        user.PasswordHash = hasher.HashPassword(user, Password);
+        user.PasswordHash = hasher.HashPassword(
+            user,
+            Password);
 
         // Верный пароль должен подтвердиться без обращения к базе данных.
-        bool result = await verifier.VerifyAsync(user, Password, CancellationToken.None);
+        bool result = await verifier.VerifyAsync(
+            user,
+            Password,
+            CancellationToken.None);
 
         Assert.True(result);
     }
@@ -55,10 +67,15 @@ public sealed class PasswordVerifierTests
         IPasswordHasher<User> hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>();
         IPasswordVerifier verifier = scope.ServiceProvider.GetRequiredService<IPasswordVerifier>();
         User user = CreateUser();
-        user.PasswordHash = hasher.HashPassword(user, Password);
+        user.PasswordHash = hasher.HashPassword(
+            user,
+            Password);
 
         // Неверный пароль не должен проходить проверку.
-        bool result = await verifier.VerifyAsync(user, "different-password", CancellationToken.None);
+        bool result = await verifier.VerifyAsync(
+            user,
+            "different-password",
+            CancellationToken.None);
 
         Assert.False(result);
     }
@@ -76,7 +93,10 @@ public sealed class PasswordVerifierTests
         IPasswordVerifier verifier = scope.ServiceProvider.GetRequiredService<IPasswordVerifier>();
 
         // Даже если хешер вернул Success для заглушки, отсутствие пользователя всегда даёт false.
-        bool result = await verifier.VerifyAsync(null, Password, CancellationToken.None);
+        bool result = await verifier.VerifyAsync(
+            null,
+            Password,
+            CancellationToken.None);
 
         Assert.False(result);
         Assert.Equal(1, hasher.VerifyCallCount);
@@ -102,7 +122,10 @@ public sealed class PasswordVerifierTests
         user.PasswordHash = null;
 
         // Несмотря на Success от хешера, запись без хеша не может войти.
-        bool result = await verifier.VerifyAsync(user, Password, CancellationToken.None);
+        bool result = await verifier.VerifyAsync(
+            user,
+            Password,
+            CancellationToken.None);
 
         Assert.False(result);
         Assert.Equal(1, hasher.VerifyCallCount);
@@ -130,9 +153,18 @@ public sealed class PasswordVerifierTests
         IPasswordVerifier secondVerifier = secondScope.ServiceProvider.GetRequiredService<IPasswordVerifier>();
 
         // Повторные отказы не должны заново хешировать фиктивный пароль.
-        Assert.False(await firstVerifier.VerifyAsync(null, Password, CancellationToken.None));
-        Assert.False(await firstVerifier.VerifyAsync(null, Password, CancellationToken.None));
-        Assert.False(await secondVerifier.VerifyAsync(null, Password, CancellationToken.None));
+        Assert.False(await firstVerifier.VerifyAsync(
+            null,
+            Password,
+            CancellationToken.None));
+        Assert.False(await firstVerifier.VerifyAsync(
+            null,
+            Password,
+            CancellationToken.None));
+        Assert.False(await secondVerifier.VerifyAsync(
+            null,
+            Password,
+            CancellationToken.None));
 
         Assert.Equal(1, hasher.HashCallCount);
         Assert.Equal(3, hasher.VerifyCallCount);
@@ -165,17 +197,27 @@ public sealed class PasswordVerifierTests
 
         // Запускаем обе проверки после разрешения зависимостей без предварительного заполнения кеша.
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task<bool> firstCheck = VerifyAfterSignalAsync(firstVerifier, start.Task);
-        Task<bool> secondCheck = VerifyAfterSignalAsync(secondVerifier, start.Task);
+        Task<bool> firstCheck = VerifyAfterSignalAsync(
+            firstVerifier,
+            start.Task);
+        Task<bool> secondCheck = VerifyAfterSignalAsync(
+            secondVerifier,
+            start.Task);
         start.SetResult();
-        bool[] results = await Task.WhenAll(firstCheck, secondCheck);
+        bool[] results = await Task.WhenAll(
+            firstCheck,
+            secondCheck);
 
         // Создаёт пару только один хешер, а проверку выполняют оба со своим экземпляром хешера.
-        Assert.All(results, result => Assert.False(result));
+        Assert.All(
+            results,
+            result => Assert.False(result));
         Assert.Equal(1, firstHasher.HashCallCount + secondHasher.HashCallCount);
         Assert.Equal(1, firstHasher.VerifyCallCount);
         Assert.Equal(1, secondHasher.VerifyCallCount);
+
         User? subject = firstHasher.LastHashedSubject ?? secondHasher.LastHashedSubject;
+
         Assert.NotNull(subject);
         Assert.Same(subject, firstHasher.LastVerifiedSubject);
         Assert.Same(subject, secondHasher.LastVerifiedSubject);
@@ -189,11 +231,17 @@ public sealed class PasswordVerifierTests
     /// <param name="verifier">Проверка пароля из собственной области зависимостей.</param>
     /// <param name="start">Сигнал готовности всех участников.</param>
     /// <returns>Результат проверки отсутствующего пользователя.</returns>
-    private static async Task<bool> VerifyAfterSignalAsync(IPasswordVerifier verifier, Task start)
+    private static async Task<bool> VerifyAfterSignalAsync(
+        IPasswordVerifier verifier,
+        Task start)
     {
         // Асинхронно ожидаем общий старт, поскольку сама проверка может завершиться синхронно.
         await start;
-        return await verifier.VerifyAsync(null, Password, CancellationToken.None);
+
+        return await verifier.VerifyAsync(
+            null,
+            Password,
+            CancellationToken.None);
     }
 
     /// <summary>
@@ -211,7 +259,10 @@ public sealed class PasswordVerifierTests
         user.PasswordHash = "stored-hash";
 
         // Проверка возвращает истину и не меняет запись: неявного обновления хеша при чтении нет.
-        bool result = await verifier.VerifyAsync(user, Password, CancellationToken.None);
+        bool result = await verifier.VerifyAsync(
+            user,
+            Password,
+            CancellationToken.None);
 
         Assert.True(result);
         Assert.Equal("stored-hash", user.PasswordHash);
@@ -237,7 +288,10 @@ public sealed class PasswordVerifierTests
 
         // Отмена имеет приоритет над криптографической проверкой.
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => verifier.VerifyAsync(user, Password, cancellation.Token));
+            () => verifier.VerifyAsync(
+                user,
+                Password,
+                cancellation.Token));
 
         Assert.Equal(0, hasher.VerifyCallCount);
         Assert.Equal(0, hasher.HashCallCount);
@@ -261,7 +315,10 @@ public sealed class PasswordVerifierTests
 
         // Несмотря на Success от хешера, отменённая операция не возвращает true.
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => verifier.VerifyAsync(user, Password, cancellation.Token));
+            () => verifier.VerifyAsync(
+                user,
+                Password,
+                cancellation.Token));
 
         Assert.Equal(1, hasher.VerifyCallCount);
     }
@@ -281,7 +338,10 @@ public sealed class PasswordVerifierTests
         user.PasswordHash = "stored-hash";
 
         // Успешная проверка не требует записи и возвращает результат сразу.
-        bool result = await verifier.VerifyAsync(user, Password, CancellationToken.None);
+        bool result = await verifier.VerifyAsync(
+            user,
+            Password,
+            CancellationToken.None);
 
         Assert.True(result);
         Assert.Equal("stored-hash", user.PasswordHash);
@@ -297,6 +357,7 @@ public sealed class PasswordVerifierTests
         // Регистрируем модуль с заведомо недоступной БД: проверка пароля не должна открывать соединение.
         var services = new ServiceCollection();
         services.AddIdentityModule(UnusedConnectionString);
+
         if (hasher is not null)
         {
             services.AddSingleton<IPasswordHasher<User>>(hasher);
@@ -330,6 +391,7 @@ public sealed class PasswordVerifierTests
             "Тестова",
             patronymic: null,
             _createdAt);
+
         return Assert.IsType<User>(result.Value);
     }
 
@@ -389,12 +451,15 @@ public sealed class PasswordVerifierTests
         /// <param name="user">Субъект-заглушка, переданный компонентом фиктивного хеша.</param>
         /// <param name="password">Случайный фиктивный пароль.</param>
         /// <returns>Маркерный хеш <c>placeholder-hash</c>.</returns>
-        public string HashPassword(User user, string password)
+        public string HashPassword(
+            User user,
+            string password)
         {
             // Фиксируем вызов и переданный пароль, чтобы проверить однократную подготовку заглушки.
             HashCallCount++;
             LastHashedSubject = user;
             LastHashedPassword = password;
+
             return "placeholder-hash";
         }
 
@@ -405,7 +470,10 @@ public sealed class PasswordVerifierTests
         /// <param name="hashedPassword">Сохранённый или фиктивный хеш.</param>
         /// <param name="providedPassword">Проверяемый пароль.</param>
         /// <returns>Настроенный тестом результат проверки.</returns>
-        public PasswordVerificationResult VerifyHashedPassword(User user, string hashedPassword, string providedPassword)
+        public PasswordVerificationResult VerifyHashedPassword(
+            User user,
+            string hashedPassword,
+            string providedPassword)
         {
             // Запоминаем аргументы и при необходимости отменяем операцию во время проверки.
             VerifyCallCount++;
@@ -413,6 +481,7 @@ public sealed class PasswordVerifierTests
             LastVerifiedHash = hashedPassword;
             LastProvidedPassword = providedPassword;
             OnVerify?.Invoke();
+
             return Result;
         }
     }

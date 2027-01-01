@@ -12,7 +12,9 @@ namespace Anonymizer.BuildingBlocks.Tests.Pipeline;
 /// <summary>
 /// Бизнес-результат тестовой команды с двумя взаимоисключающими вариантами.
 /// </summary>
-public readonly union SampleResult(SampleResult.Accepted, SampleResult.Rejected)
+public readonly union SampleResult(
+    SampleResult.Accepted,
+    SampleResult.Rejected)
 {
     /// <summary>
     /// Успешный бизнес-вариант тестовой команды.
@@ -155,7 +157,9 @@ public sealed class DelegateCommandHandler<TCommand, TResult>
     /// <param name="command">Команда, переданная адаптером или декоратором.</param>
     /// <param name="cancellationToken">Токен отмены операции.</param>
     /// <returns>Задача с бизнес-результатом обработчика.</returns>
-    public Task<TResult> HandleAsync(TCommand command, CancellationToken cancellationToken)
+    public Task<TResult> HandleAsync(
+        TCommand command,
+        CancellationToken cancellationToken)
     {
         // Фиксируем вызов после фактического входа в бизнес-обработчик.
         CallCount++;
@@ -163,7 +167,9 @@ public sealed class DelegateCommandHandler<TCommand, TResult>
         LastToken = cancellationToken;
 
         // Делегируем поведение конкретному тестовому сценарию.
-        return _handle(command, cancellationToken);
+        return _handle(
+            command,
+            cancellationToken);
     }
 }
 
@@ -209,7 +215,9 @@ public sealed class DelegateQueryHandler<TQuery, TResult>
     /// <param name="query">Запрос, переданный адаптером или декоратором.</param>
     /// <param name="cancellationToken">Токен отмены операции.</param>
     /// <returns>Задача с бизнес-результатом обработчика.</returns>
-    public Task<TResult> HandleAsync(TQuery query, CancellationToken cancellationToken)
+    public Task<TResult> HandleAsync(
+        TQuery query,
+        CancellationToken cancellationToken)
     {
         // Фиксируем вызов после фактического входа в бизнес-обработчик.
         CallCount++;
@@ -217,7 +225,9 @@ public sealed class DelegateQueryHandler<TQuery, TResult>
         LastToken = cancellationToken;
 
         // Делегируем поведение конкретному тестовому сценарию.
-        return _handle(query, cancellationToken);
+        return _handle(
+            query,
+            cancellationToken);
     }
 }
 
@@ -261,7 +271,9 @@ public sealed class RecordingPipeline<TRequest, TResponse> : IPipeline<TRequest,
     /// <param name="request">Запрос, переданный декоратором.</param>
     /// <param name="cancellationToken">Токен отмены операции.</param>
     /// <returns>Задача с ответом следующего элемента.</returns>
-    public Task<TResponse> ExecuteAsync(TRequest request, CancellationToken cancellationToken)
+    public Task<TResponse> ExecuteAsync(
+        TRequest request,
+        CancellationToken cancellationToken)
     {
         // Считаем только реальные вызовы после успешных проверок предыдущих этапов.
         CallCount++;
@@ -269,7 +281,9 @@ public sealed class RecordingPipeline<TRequest, TResponse> : IPipeline<TRequest,
         LastToken = cancellationToken;
 
         // Делегируем поведение конкретному тестовому сценарию.
-        return _execute(request, cancellationToken);
+        return _execute(
+            request,
+            cancellationToken);
     }
 }
 
@@ -291,7 +305,10 @@ public sealed class DelegateValidator<TRequest> : AbstractValidator<TRequest>
             CallCount++;
             LastRequest = request;
             LastToken = cancellationToken;
-            IEnumerable<ValidationFailure> failures = await validate(request, cancellationToken);
+            IEnumerable<ValidationFailure> failures = await validate(
+                request,
+                cancellationToken);
+
             foreach (ValidationFailure failure in failures)
             {
                 context.AddFailure(failure);
@@ -365,10 +382,13 @@ public sealed class ReadDocumentsCommandValidator : AbstractValidator<ReadDocume
         {
             // Фиксируем вход в валидатор после успешной авторизации и до бизнес-обработчика.
             trace.Events.Add("validator");
+
             if (string.IsNullOrWhiteSpace(value))
             {
                 // Пустое значение возвращает ошибку поля в общем формате FluentValidation.
-                context.AddFailure("value", "Укажите значение.");
+                context.AddFailure(
+                    "value",
+                    "Укажите значение.");
             }
         });
     }
@@ -391,10 +411,14 @@ public static class TestFailures
     /// <param name="propertyName">Имя свойства в терминах FluentValidation.</param>
     /// <param name="message">Текст ошибки.</param>
     /// <returns>Ошибка для возврата из тестового валидатора.</returns>
-    public static ValidationFailure Create(string propertyName, string message)
+    public static ValidationFailure Create(
+        string propertyName,
+        string message)
     {
         // Возвращаем ошибку без привязки к конкретному экземпляру валидатора.
-        return new ValidationFailure(propertyName, message);
+        return new ValidationFailure(
+            propertyName,
+            message);
     }
 }
 
@@ -485,11 +509,14 @@ public sealed class TraceSampleCommandHandler<TCommand> : ICommandHandler<TComma
     /// <param name="command">Команда для выполнения.</param>
     /// <param name="cancellationToken">Токен отмены операции.</param>
     /// <returns>Бизнес-результат Accepted с исходным значением команды.</returns>
-    public Task<SampleResult> HandleAsync(TCommand command, CancellationToken cancellationToken)
+    public Task<SampleResult> HandleAsync(
+        TCommand command,
+        CancellationToken cancellationToken)
     {
         // Фиксируем фактическое выполнение бизнес-обработчика в журнале.
         _trace.Events.Add("handler");
         SampleResult result = new SampleResult.Accepted(command.Value ?? string.Empty);
+
         return Task.FromResult(result);
     }
 }
@@ -519,10 +546,13 @@ public sealed class TraceSampleQueryHandler<TQuery> : IQueryHandler<TQuery, stri
     /// <param name="query">Запрос для выполнения.</param>
     /// <param name="cancellationToken">Токен отмены операции.</param>
     /// <returns>Строковый бизнес-результат выполненного запроса.</returns>
-    public Task<string> HandleAsync(TQuery query, CancellationToken cancellationToken)
+    public Task<string> HandleAsync(
+        TQuery query,
+        CancellationToken cancellationToken)
     {
         // Фиксируем фактическое выполнение бизнес-обработчика запроса в журнале.
         _trace.Events.Add("query-handler");
+
         return Task.FromResult("обработано");
     }
 }
@@ -541,10 +571,13 @@ public sealed class FakePermissionChecker : IPermissionChecker
     /// </summary>
     /// <param name="isAuthenticated">Начальное значение, возвращаемое свойством <see cref="IsAuthenticated"/>.</param>
     /// <param name="grantedPermissions">Разрешения, которые двойник считает назначенными пользователю.</param>
-    public FakePermissionChecker(bool isAuthenticated, params string[] grantedPermissions)
+    public FakePermissionChecker(
+        bool isAuthenticated,
+        params string[] grantedPermissions)
     {
         // Фиксируем стартовое состояние; тест может изменить признак аутентификации свойством до вызова конвейера.
         _isAuthenticated = isAuthenticated;
+
         foreach (string permission in grantedPermissions)
         {
             _grantedPermissions.Add(permission);
@@ -561,6 +594,7 @@ public sealed class FakePermissionChecker : IPermissionChecker
             // Каждое чтение свойства — отдельный вызов checker-а со стороны декоратора.
             _calls.Add("IsAuthenticated");
             OnIsAuthenticated?.Invoke();
+
             if (IsAuthenticatedException is not null)
             {
                 // Тестовый сбой проверки личности должен выйти наружу и не подмениться вариантом Unauthenticated.
@@ -611,6 +645,7 @@ public sealed class FakePermissionChecker : IPermissionChecker
         // Фиксируем точное имя разрешения и порядок обхода, чтобы проверить AND без чтения приватных полей.
         _calls.Add($"HasPermission:{permission}");
         OnHasPermission?.Invoke(permission);
+
         if (HasPermissionException is not null)
         {
             // Тестовый сбой проверки разрешения должен выйти наружу и не подмениться вариантом Forbidden.
@@ -638,7 +673,10 @@ public sealed class TracePipelineDecorator<TRequest, TResponse> : IPipeline<TReq
     /// <param name="name">Имя события декоратора.</param>
     /// <param name="next">Следующий этап конвейера.</param>
     /// <param name="trace">Общий журнал теста.</param>
-    public TracePipelineDecorator(string name, IPipeline<TRequest, TResponse> next, PipelineTrace trace)
+    public TracePipelineDecorator(
+        string name,
+        IPipeline<TRequest, TResponse> next,
+        PipelineTrace trace)
     {
         // Сохраняем имя события, следующий этап и журнал для записи входа и выхода.
         _name = name;
@@ -652,14 +690,19 @@ public sealed class TracePipelineDecorator<TRequest, TResponse> : IPipeline<TReq
     /// <param name="request">Запрос конвейера.</param>
     /// <param name="cancellationToken">Токен отмены операции.</param>
     /// <returns>Результат следующего этапа без изменений.</returns>
-    public async Task<TResponse> ExecuteAsync(TRequest request, CancellationToken cancellationToken)
+    public async Task<TResponse> ExecuteAsync(
+        TRequest request,
+        CancellationToken cancellationToken)
     {
         // Фиксируем вход во внешний декоратор до вызова внутренних этапов.
         _trace.Events.Add($"{_name}:before");
-        TResponse response = await _next.ExecuteAsync(request, cancellationToken).ConfigureAwait(false);
+        TResponse response = await _next.ExecuteAsync(
+            request,
+            cancellationToken).ConfigureAwait(false);
 
         // Фиксируем нормальное завершение после возврата внутреннего результата.
         _trace.Events.Add($"{_name}:after");
+
         return response;
     }
 }
@@ -678,6 +721,7 @@ public static class PipelineTestRegistration
     {
         // Регистрируем общий журнал, который читают тестовые обработчики, валидаторы и декораторы.
         services.AddSingleton<PipelineTrace>();
+
         return services;
     }
 }

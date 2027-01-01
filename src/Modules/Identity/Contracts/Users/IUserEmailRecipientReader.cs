@@ -12,7 +12,9 @@ public interface IUserEmailRecipientReader
     /// <param name="cancellationToken">Отмена чтения.</param>
     /// <returns>Данные получателя либо отсутствие пользователя или подтверждённого адреса.</returns>
     /// <exception cref="OperationCanceledException">Чтение отменено.</exception>
-    Task<EmailRecipient?> GetAsync(Guid userId, CancellationToken cancellationToken);
+    Task<EmailRecipient?> GetAsync(
+        Guid userId,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -20,7 +22,9 @@ public interface IUserEmailRecipientReader
 /// </summary>
 /// <param name="Email">Адрес получателя.</param>
 /// <param name="FirstName">Имя получателя.</param>
-public sealed record EmailRecipient(string Email, string FirstName)
+public sealed record EmailRecipient(
+    string Email,
+    string FirstName)
 {
     /// <summary>
     /// Возвращает название типа без персональных данных.

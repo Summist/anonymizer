@@ -141,9 +141,11 @@ public static partial class HealthEndpoints
     {
         // Открываем соединение из пула и выполняем простой запрос, не раскрывая данные БД.
         await using NpgsqlConnection connection = await dataSource.OpenConnectionAsync(cancellationToken);
+
         await using var command = new NpgsqlCommand(
             "SELECT 1",
             connection);
+
         await command.ExecuteScalarAsync(cancellationToken);
     }
 
@@ -191,7 +193,9 @@ public static partial class HealthEndpoints
     /// </summary>
     /// <param name="logger">Логгер, в который пишется предупреждение.</param>
     /// <param name="failureType">Имя типа исключения без сообщения и стектрейса.</param>
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Проверка готовности PostgreSQL не пройдена: {FailureType}.")]
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Проверка готовности PostgreSQL не пройдена: {FailureType}.")]
     private static partial void LogReadinessFailed(
         ILogger logger,
         string failureType);
