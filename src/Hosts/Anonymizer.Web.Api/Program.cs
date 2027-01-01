@@ -94,12 +94,18 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 }
 
+// Маршрутизация сохраняет приоритет существующих эндпоинтов и их HTTP-методов.
+app.UseRouting();
+
 // Публичные файлы WebUI входят в Docker-образ; локальная сборка API может работать без них.
 if (Directory.Exists(app.Environment.WebRootPath))
 {
     app.UseDefaultFiles();
     app.UseStaticFiles();
 }
+
+// Страница 404 обслуживается без проверки сессии, только для неизвестной навигации браузера.
+app.UseWebUiNotFoundPage();
 
 // Ограничение частоты применяется только к маршрутам с назначенной политикой.
 app.UseRateLimiter();
