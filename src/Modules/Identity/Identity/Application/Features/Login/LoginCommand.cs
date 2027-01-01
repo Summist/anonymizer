@@ -21,7 +21,9 @@ public sealed record LoginCommand : ICommand<LoginResult>
     /// </summary>
     /// <param name="email">Email пользователя или <see langword="null"/>; пробелы по краям удаляются.</param>
     /// <param name="password">Пароль в открытом виде или <see langword="null"/>; значение не обрезается.</param>
-    public LoginCommand(string? email, string? password)
+    public LoginCommand(
+        string? email,
+        string? password)
     {
         // Email нормализуем до проверки формата и поиска пользователя.
         Email = EmailRules.Normalize(email);

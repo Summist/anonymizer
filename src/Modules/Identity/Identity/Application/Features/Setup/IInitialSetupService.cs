@@ -69,7 +69,10 @@ public interface IInitialSetupService
 /// с причиной из <see cref="InitialSetupFailureReason"/>.<br/>
 /// Тип объявлен <see langword="readonly"/>: синтезируемая компилятором структура не изменяется после создания.
 /// </remarks>
-public readonly union InitialSetupResult(User, SetupAlreadyInitialized, InitialSetupFailed);
+public readonly union InitialSetupResult(
+    User,
+    SetupAlreadyInitialized,
+    InitialSetupFailed);
 
 /// <summary>
 /// Указывает, что первичная настройка уже завершена или в системе есть пользователи.

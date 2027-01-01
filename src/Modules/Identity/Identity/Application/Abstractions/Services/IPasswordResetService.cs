@@ -13,7 +13,9 @@ internal interface IPasswordResetService
     /// <param name="email">Адрес учётной записи.</param>
     /// <param name="cancellationToken">Отмена операции.</param>
     /// <returns>Одинаковый ответ для всех адресов.</returns>
-    Task<Result<Unit, OperationError>> RequestPasswordResetAsync(string email, CancellationToken cancellationToken);
+    Task<Result<Unit, OperationError>> RequestPasswordResetAsync(
+        string email,
+        CancellationToken cancellationToken);
 
     /// <summary>
     /// Устанавливает новый пароль по действующей одноразовой ссылке.
@@ -22,5 +24,8 @@ internal interface IPasswordResetService
     /// <param name="newPassword">Новый пароль без нормализации.</param>
     /// <param name="cancellationToken">Отмена операции.</param>
     /// <returns>Успех либо безопасный отказ.</returns>
-    Task<Result<Unit, OperationError>> ResetPasswordAsync(string token, string newPassword, CancellationToken cancellationToken);
+    Task<Result<Unit, OperationError>> ResetPasswordAsync(
+        string token,
+        string newPassword,
+        CancellationToken cancellationToken);
 }

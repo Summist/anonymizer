@@ -24,16 +24,21 @@ public abstract class UserCreationValidator<TCommand> : AbstractValidator<TComma
         // Email обязателен, ограничен по длине и должен иметь корректный формат без пробелов и управляющих символов.
         RuleFor(command => command.Email)
             .Cascade(CascadeMode.Stop)
-            .NotEmpty().WithMessage("Укажите email.")
+            .NotEmpty()
+            .WithMessage("Укажите email.")
             .MaximumLength(EmailRules.MaxLength)
             .WithMessage($"Email не может быть длиннее {EmailRules.MaxLength} символов.")
-            .Must(email => EmailRules.IsValidFormat(email)).WithMessage("Укажите корректный email.");
+            .Must(email => EmailRules.IsValidFormat(email))
+            .WithMessage("Укажите корректный email.");
 
         // Username обязателен и ограничен латинским набором символов с точкой, дефисом и подчёркиванием.
         RuleFor(command => command.Username)
             .Cascade(CascadeMode.Stop)
-            .NotEmpty().WithMessage("Укажите username.")
-            .Length(UsernameRules.MinLength, UsernameRules.MaxLength)
+            .NotEmpty()
+            .WithMessage("Укажите username.")
+            .Length(
+                UsernameRules.MinLength,
+                UsernameRules.MaxLength)
             .WithMessage(
                 $"Username должен содержать от {UsernameRules.MinLength} до {UsernameRules.MaxLength} символов.")
             .Must(username => UsernameRules.ContainsOnlyAllowedCharacters(username))
@@ -42,14 +47,16 @@ public abstract class UserCreationValidator<TCommand> : AbstractValidator<TComma
         // Пароль обязателен и должен укладываться в политику создания; состав символов не ограничиваем.
         RuleFor(command => command.Password)
             .Cascade(CascadeMode.Stop)
-            .NotEmpty().WithMessage("Укажите пароль.")
+            .NotEmpty()
+            .WithMessage("Укажите пароль.")
             .Must(PasswordPolicy.IsValidCreation)
             .WithMessage($"Пароль должен содержать от {PasswordPolicy.MinLength} до {PasswordPolicy.MaxLength} символов.");
 
         // Имя обязательно; допускаем буквы Unicode, пробел, дефис и апостроф.
         RuleFor(command => command.FirstName)
             .Cascade(CascadeMode.Stop)
-            .NotEmpty().WithMessage("Укажите имя.")
+            .NotEmpty()
+            .WithMessage("Укажите имя.")
             .MaximumLength(PersonNameRules.MaxLength)
             .WithMessage($"Имя не может быть длиннее {PersonNameRules.MaxLength} символов.")
             .Must(name => PersonNameRules.IsValidRequired(name))
@@ -58,7 +65,8 @@ public abstract class UserCreationValidator<TCommand> : AbstractValidator<TComma
         // Фамилия обязательна и проверяется по тем же правилам, что имя.
         RuleFor(command => command.LastName)
             .Cascade(CascadeMode.Stop)
-            .NotEmpty().WithMessage("Укажите фамилию.")
+            .NotEmpty()
+            .WithMessage("Укажите фамилию.")
             .MaximumLength(PersonNameRules.MaxLength)
             .WithMessage($"Фамилия не может быть длиннее {PersonNameRules.MaxLength} символов.")
             .Must(name => PersonNameRules.IsValidRequired(name))

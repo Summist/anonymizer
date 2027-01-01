@@ -23,15 +23,18 @@ public sealed class LoginCommandValidator : AbstractValidator<LoginCommand>
         // Email обязателен, ограничен длиной и должен иметь корректный формат без пробелов и управляющих символов.
         RuleFor(command => command.Email)
             .Cascade(CascadeMode.Stop)
-            .NotEmpty().WithMessage("Укажите email.")
+            .NotEmpty()
+            .WithMessage("Укажите email.")
             .MaximumLength(EmailRules.MaxLength)
             .WithMessage($"Email не может быть длиннее {EmailRules.MaxLength} символов.")
-            .Must(email => EmailRules.IsValidFormat(email)).WithMessage("Укажите корректный email.");
+            .Must(email => EmailRules.IsValidFormat(email))
+            .WithMessage("Укажите корректный email.");
 
         // Пароль обязан быть непустым и не превышать входной предел; минимальную длину на входе не проверяем.
         RuleFor(command => command.Password)
             .Cascade(CascadeMode.Stop)
-            .NotEmpty().WithMessage("Укажите пароль.")
+            .NotEmpty()
+            .WithMessage("Укажите пароль.")
             .Must(PasswordPolicy.IsValidLogin)
             .WithMessage($"Пароль не может быть длиннее {PasswordPolicy.MaxLength} символов.");
     }

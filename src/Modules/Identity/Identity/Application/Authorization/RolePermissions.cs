@@ -30,7 +30,9 @@ public static class RolePermissions
     /// <param name="role">Системная роль пользователя.</param>
     /// <param name="permission">Точное имя разрешения.</param>
     /// <returns>Признак наличия разрешения.</returns>
-    public static bool HasPermission(UserRole role, string? permission)
+    public static bool HasPermission(
+        UserRole role,
+        string? permission)
     {
         if (role != UserRole.Admin || string.IsNullOrWhiteSpace(permission))
         {

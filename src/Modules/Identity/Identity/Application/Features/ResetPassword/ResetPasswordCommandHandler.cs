@@ -38,6 +38,9 @@ internal sealed class ResetPasswordCommandHandler
         CancellationToken cancellationToken)
     {
         // Проверка состояния владельца выполняется в транзакции.
-        return _service.ResetPasswordAsync(request.Token, request.NewPassword, cancellationToken);
+        return _service.ResetPasswordAsync(
+            request.Token,
+            request.NewPassword,
+            cancellationToken);
     }
 }

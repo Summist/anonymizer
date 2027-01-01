@@ -38,7 +38,13 @@ public sealed record CreateUserCommand : UserAccountInput, ICommand<CreateUserRe
         string? lastName,
         UserRole role,
         string? patronymic = null)
-        : base(email, username, password, firstName, lastName, patronymic)
+        : base(
+            email,
+            username,
+            password,
+            firstName,
+            lastName,
+            patronymic)
     {
         // Роль сохраняем без подмены: допустимость значения проверяет валидатор и доменное правило.
         Role = role;

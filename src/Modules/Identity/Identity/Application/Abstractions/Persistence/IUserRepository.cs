@@ -28,7 +28,9 @@ public interface IUserRepository
     /// <exception cref="OperationCanceledException">
     /// Операция отменена через <paramref name="cancellationToken"/>.
     /// </exception>
-    Task<User?> FindByEmailAsync(string email, CancellationToken cancellationToken);
+    Task<User?> FindByEmailAsync(
+        string email,
+        CancellationToken cancellationToken);
 
     /// <summary>
     /// Возвращает имена ролей, назначенных пользователю.
@@ -48,5 +50,7 @@ public interface IUserRepository
     /// <exception cref="OperationCanceledException">
     /// Операция отменена через <paramref name="cancellationToken"/>.
     /// </exception>
-    Task<IReadOnlyList<string>> GetRoleNamesAsync(Guid userId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<string>> GetRoleNamesAsync(
+        Guid userId,
+        CancellationToken cancellationToken);
 }

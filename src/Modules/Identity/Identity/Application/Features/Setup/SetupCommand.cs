@@ -37,7 +37,13 @@ public sealed record SetupCommand : UserAccountInput, ICommand<SetupResult>
         string lastName,
         string setupSecret,
         string? patronymic = null)
-        : base(email, username, password, firstName, lastName, patronymic)
+        : base(
+            email,
+            username,
+            password,
+            firstName,
+            lastName,
+            patronymic)
     {
         // Секрет принадлежит только первичной настройке и не участвует в нормализации профиля.
         SetupSecret = setupSecret ?? string.Empty;
@@ -59,4 +65,7 @@ public sealed record SetupCommand : UserAccountInput, ICommand<SetupResult>
 /// Ошибки входных данных возвращаются снаружи конвейера значением <c>ValidationFailed</c> и не входят в бизнес-union.<br/>
 /// Тип объявлен <see langword="readonly"/>: синтезируемая компилятором структура не изменяется после создания.
 /// </remarks>
-public readonly union SetupResult(UserDto, SetupAlreadyInitialized, InitialSetupFailed);
+public readonly union SetupResult(
+    UserDto,
+    SetupAlreadyInitialized,
+    InitialSetupFailed);

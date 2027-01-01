@@ -34,7 +34,9 @@ public static class PersonNameRules
         string trimmed = value.Trim();
 
         // Если повторяющихся обычных пробелов внутри нет, Trim уже дал каноническое значение: возвращаем его без StringBuilder и новой строки.
-        if (trimmed.IndexOf("  ", StringComparison.Ordinal) < 0)
+        if (trimmed.IndexOf(
+            "  ",
+            StringComparison.Ordinal) < 0)
         {
             return trimmed;
         }

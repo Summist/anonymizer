@@ -13,6 +13,8 @@ internal sealed class RevokeSessionCommandValidator : AbstractValidator<RevokeSe
     public RevokeSessionCommandValidator()
     {
         // Пустой идентификатор не обозначает массовую операцию.
-        RuleFor(request => request.SessionId).NotEmpty().WithMessage("Укажите идентификатор сессии.");
+        RuleFor(request => request.SessionId)
+            .NotEmpty()
+            .WithMessage("Укажите идентификатор сессии.");
     }
 }

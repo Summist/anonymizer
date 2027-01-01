@@ -15,5 +15,8 @@ public interface IChangePasswordService
     /// <param name="cancellationToken">Отмена операции.</param>
     /// <returns>Подтверждение фиксации или безопасный отказ без изменения данных.</returns>
     /// <exception cref="OperationCanceledException">Операция отменена.</exception>
-    Task<Result<Unit, OperationError>> ChangeAsync(string currentPassword, string newPassword, CancellationToken cancellationToken);
+    Task<Result<Unit, OperationError>> ChangeAsync(
+        string currentPassword,
+        string newPassword,
+        CancellationToken cancellationToken);
 }

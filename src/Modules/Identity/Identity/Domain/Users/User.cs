@@ -81,6 +81,7 @@ public sealed class User : IdentityUser<Guid>
     {
         // Нормализуем email по общему правилу и проверяем обязательность до создания Identity-сущности.
         string trimmedEmail = EmailRules.Normalize(email);
+
         if (trimmedEmail.Length == 0)
         {
             return new OperationError(
@@ -106,6 +107,7 @@ public sealed class User : IdentityUser<Guid>
 
         // Username нормализуем и проверяем длину вместе с разрешённым латинским набором символов.
         string trimmedUsername = UsernameRules.Normalize(username);
+
         if (!UsernameRules.IsValid(trimmedUsername))
         {
             return new OperationError(
@@ -116,26 +118,44 @@ public sealed class User : IdentityUser<Guid>
 
         // Имя обязательно: нормализуем пробелы и проверяем длину с допустимыми символами.
         string normalizedFirstName = PersonNameRules.Normalize(firstName);
-        string? firstNameError = ValidateName(normalizedFirstName, required: true, "Имя");
+        string? firstNameError = ValidateName(
+            normalizedFirstName,
+            required: true,
+            "Имя");
+
         if (firstNameError is not null)
         {
-            return new OperationError(IdentityErrorCodes.InvalidFirstName, firstNameError);
+            return new OperationError(
+                IdentityErrorCodes.InvalidFirstName,
+                firstNameError);
         }
 
         // Фамилия обязательна и проверяется по тем же правилам, что имя.
         string normalizedLastName = PersonNameRules.Normalize(lastName);
-        string? lastNameError = ValidateName(normalizedLastName, required: true, "Фамилия");
+        string? lastNameError = ValidateName(
+            normalizedLastName,
+            required: true,
+            "Фамилия");
+
         if (lastNameError is not null)
         {
-            return new OperationError(IdentityErrorCodes.InvalidLastName, lastNameError);
+            return new OperationError(
+                IdentityErrorCodes.InvalidLastName,
+                lastNameError);
         }
 
         // Отчество необязательно: пустое значение допустимо, заданное проверяется как имя и фамилия.
         string normalizedPatronymic = PersonNameRules.Normalize(patronymic);
-        string? patronymicError = ValidateName(normalizedPatronymic, required: false, "Отчество");
+        string? patronymicError = ValidateName(
+            normalizedPatronymic,
+            required: false,
+            "Отчество");
+
         if (patronymicError is not null)
         {
-            return new OperationError(IdentityErrorCodes.InvalidPatronymic, patronymicError);
+            return new OperationError(
+                IdentityErrorCodes.InvalidPatronymic,
+                patronymicError);
         }
 
         // Создаём учётную запись с заданными идентификатором, полями профиля и активностью.
@@ -171,6 +191,7 @@ public sealed class User : IdentityUser<Guid>
     {
         // Новая версия учётных данных исключает выпуск сессии по старому снимку.
         ArgumentException.ThrowIfNullOrWhiteSpace(passwordHash);
+
         PasswordHash = passwordHash;
         SecurityStamp = Guid.NewGuid().ToString();
 
@@ -208,7 +229,10 @@ public sealed class User : IdentityUser<Guid>
     /// <param name="required">Обязательно ли непустое значение.</param>
     /// <param name="fieldName">Название поля для понятного текста причины.</param>
     /// <returns>Текст причины отказа или <see langword="null"/>, если значение допустимо.</returns>
-    private static string? ValidateName(string normalized, bool required, string fieldName)
+    private static string? ValidateName(
+        string normalized,
+        bool required,
+        string fieldName)
     {
         // Пустая строка допустима только для необязательного отчества; для обязательного поля сообщаем причину.
         if (normalized.Length == 0)
@@ -226,6 +250,7 @@ public sealed class User : IdentityUser<Guid>
         bool charactersValid = required
             ? PersonNameRules.IsValidRequired(normalized)
             : PersonNameRules.IsValidOptional(normalized);
+
         if (!charactersValid)
         {
             return $"{fieldName} может содержать только буквы, пробелы, дефис и апостроф.";

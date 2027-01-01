@@ -30,5 +30,8 @@ public interface IPasswordVerifier
     /// <exception cref="OperationCanceledException">
     /// Операция отменена через <paramref name="cancellationToken"/>.
     /// </exception>
-    Task<bool> VerifyAsync(User? user, string password, CancellationToken cancellationToken);
+    Task<bool> VerifyAsync(
+        User? user,
+        string password,
+        CancellationToken cancellationToken);
 }

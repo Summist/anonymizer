@@ -44,4 +44,7 @@ public interface ISessionValidator
 /// и наличия ровно одной известной системной роли. Другие данные пользователя и токен намеренно не возвращаются.<br/>
 /// Роль отражает состояние БД на момент проверки и должна заново читаться при следующей валидации.
 /// </remarks>
-public sealed record ValidatedSession(Guid UserId, Guid SessionId, UserRole Role);
+public sealed record ValidatedSession(
+    Guid UserId,
+    Guid SessionId,
+    UserRole Role);

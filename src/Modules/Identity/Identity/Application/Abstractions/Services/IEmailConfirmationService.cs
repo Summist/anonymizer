@@ -13,7 +13,9 @@ internal interface IEmailConfirmationService
     /// <param name="email">Адрес учётной записи.</param>
     /// <param name="cancellationToken">Отмена операции.</param>
     /// <returns>Одинаковый ответ для всех адресов.</returns>
-    Task<Result<Unit, OperationError>> RequestConfirmationAsync(string email, CancellationToken cancellationToken);
+    Task<Result<Unit, OperationError>> RequestConfirmationAsync(
+        string email,
+        CancellationToken cancellationToken);
 
     /// <summary>
     /// Подтверждает адрес по действующей одноразовой ссылке.
@@ -21,5 +23,7 @@ internal interface IEmailConfirmationService
     /// <param name="token">Значение из письма.</param>
     /// <param name="cancellationToken">Отмена операции.</param>
     /// <returns>Успех либо безопасный отказ.</returns>
-    Task<Result<Unit, OperationError>> ConfirmEmailAsync(string token, CancellationToken cancellationToken);
+    Task<Result<Unit, OperationError>> ConfirmEmailAsync(
+        string token,
+        CancellationToken cancellationToken);
 }

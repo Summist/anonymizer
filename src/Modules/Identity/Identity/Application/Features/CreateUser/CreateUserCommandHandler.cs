@@ -133,7 +133,9 @@ public sealed class CreateUserCommandHandler : ICommandHandler<CreateUserCommand
         // Исчерпывающе читаем результат порта: каждый ожидаемый исход преобразуется в вариант команды.
         return registrationResult switch
         {
-            User user => UserProfileMapper.MapRegistered(user, command.Role),
+            User user => UserProfileMapper.MapRegistered(
+                user,
+                command.Role),
             AdministrativeUserCreationResult.Forbidden => new CreateUserResult.Forbidden(),
             RegistrationConflict conflict => conflict,
             RegistrationRoleUnavailable roleUnavailable => roleUnavailable

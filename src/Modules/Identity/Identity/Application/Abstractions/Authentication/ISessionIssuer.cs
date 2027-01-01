@@ -37,7 +37,9 @@ public interface ISessionIssuer
     /// фиксации, результат в базе может быть неизвестен. Без подтверждения фиксации токен не возвращается,<br/>
     /// а подготовленная сессия отсоединяется от контекста, чтобы исключить повторную вставку.
     /// </remarks>
-    Task<SessionIssueResult> IssueAsync(User user, CancellationToken cancellationToken);
+    Task<SessionIssueResult> IssueAsync(
+        User user,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>

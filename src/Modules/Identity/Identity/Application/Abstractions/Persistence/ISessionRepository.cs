@@ -31,7 +31,9 @@ public interface ISessionRepository
     /// <exception cref="OperationCanceledException">
     /// Операция отменена через <paramref name="cancellationToken"/>.
     /// </exception>
-    Task AddAsync(Session session, CancellationToken cancellationToken);
+    Task AddAsync(
+        Session session,
+        CancellationToken cancellationToken);
 
     /// <summary>
     /// Находит отслеживаемую сессию по идентификатору для последующего изменения доменным методом.
@@ -47,5 +49,7 @@ public interface ISessionRepository
     /// <exception cref="OperationCanceledException">
     /// Операция отменена через <paramref name="cancellationToken"/>.
     /// </exception>
-    Task<Session?> FindByIdAsync(Guid sessionId, CancellationToken cancellationToken);
+    Task<Session?> FindByIdAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken);
 }
