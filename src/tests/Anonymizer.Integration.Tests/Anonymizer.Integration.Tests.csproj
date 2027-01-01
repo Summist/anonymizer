@@ -19,6 +19,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\Infrastructure\Anonymizer.Infrastructure\Anonymizer.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Hosts\Anonymizer.Web.Api\Anonymizer.Web.Api.csproj" />
+    <ProjectReference Include="..\..\Modules\Anonymization\Anonymization\Anonymizer.Anonymization.csproj" />
     <ProjectReference Include="..\..\Modules\Identity\Contracts\Anonymizer.Identity.Contracts.csproj" />
     <ProjectReference Include="..\..\Modules\Identity\Identity\Anonymizer.Identity.csproj" />
     <ProjectReference Include="..\..\Modules\Notifications\Notifications\Anonymizer.Notifications.csproj" />

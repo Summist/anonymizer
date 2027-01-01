@@ -1,7 +1,7 @@
 #requires -Version 7.4
 <#
 .SYNOPSIS
-    Явно применяет миграции Identity и Notifications в выбранном dev-стенде.
+    Явно применяет миграции Identity, Notifications и Anonymization в выбранном dev-стенде.
 
 .DESCRIPTION
     Создаёт идемпотентные SQL-скрипты EF Core через штатные design-time фабрики.
@@ -54,6 +54,11 @@ $modules = @(
         Name = 'Notifications'
         Context = 'NotificationsDbContext'
         Project = 'src/Modules/Notifications/Notifications/Anonymizer.Notifications.csproj'
+    },
+    @{
+        Name = 'Anonymization'
+        Context = 'AnonymizationDbContext'
+        Project = 'src/Modules/Anonymization/Anonymization/Anonymizer.Anonymization.csproj'
     }
 )
 
@@ -64,7 +69,7 @@ try {
         throw 'Не удалось восстановить dotnet-ef.'
     }
 
-    # Сначала генерируем оба скрипта, не обращаясь к серверу БД.
+    # Сначала генерируем все скрипты, не обращаясь к серверу БД.
     foreach ($module in $modules) {
         $project = Join-Path $root $module.Project
         $sql = Join-Path $temporary.FullName ($module.Name + '.sql')
@@ -87,7 +92,7 @@ try {
         }
     }
 
-    Write-Host 'Миграции Identity и Notifications применены.' -ForegroundColor Green
+    Write-Host 'Миграции Identity, Notifications и Anonymization применены.' -ForegroundColor Green
 }
 finally {
     Pop-Location
