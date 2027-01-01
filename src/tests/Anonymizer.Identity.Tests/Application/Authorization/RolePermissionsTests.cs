@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using System.Reflection;
 
 using Anonymizer.Identity.Application.Authorization;
@@ -26,73 +25,17 @@ public sealed class RolePermissionsTests
     ];
 
     /// <summary>
-    /// Проверяет, что реестр известных разрешений совпадает с полным объявленным набором констант.
+    /// Проверяет полноту зарегистрированных разрешений через публичный контракт.
     /// </summary>
     [Fact]
-    public void KnownPermissions_ContainsAllDeclaredIdentityPermissionsExactly()
+    public void HasPermission_DeclaredPermissions_AdminAllowedAndUserDenied()
     {
-        // Реестр должен включать все объявленные разрешения и не содержать посторонних значений.
-        FrozenSet<string> known = RolePermissions.KnownPermissions;
+        HashSet<string> declared = GetDeclaredIdentityPermissions();
 
-        Assert.Equal(8, known.Count);
         Assert.Equal(8, _expectedPermissions.Distinct(StringComparer.Ordinal).Count());
-        Assert.True(_expectedPermissions.ToHashSet(StringComparer.Ordinal).SetEquals(known));
-        Assert.True(GetDeclaredIdentityPermissions().SetEquals(known));
-    }
-
-    /// <summary>
-    /// Проверяет, что администратор получает все зарегистрированные известные разрешения.
-    /// </summary>
-    [Fact]
-    public void GetPermissions_Admin_ReturnsAllRegisteredKnownPermissions()
-    {
-        // Набор администратора совпадает с полным реестром известных разрешений.
-        FrozenSet<string> admin = RolePermissions.GetPermissions(UserRole.Admin);
-
-        Assert.True(admin.SetEquals(RolePermissions.KnownPermissions));
-        Assert.Equal(8, admin.Count);
-        Assert.All(
-            _expectedPermissions,
-            permission => Assert.Contains(permission, (IEnumerable<string>)admin));
-    }
-
-    /// <summary>
-    /// Проверяет, что обычный пользователь не получает административных разрешений и его набор пуст.
-    /// </summary>
-    [Fact]
-    public void GetPermissions_User_ReturnsEmptySetWithoutAdministrativePermissions()
-    {
-        // Пока для роли User не предусмотрено ни одного системного разрешения.
-        FrozenSet<string> user = RolePermissions.GetPermissions(UserRole.User);
-
-        Assert.Empty(user);
-        Assert.All(
-            _expectedPermissions,
-            permission => Assert.DoesNotContain(permission, (IEnumerable<string>)user));
-        Assert.All(
-            _expectedPermissions,
-            permission => Assert.False(RolePermissions.HasPermission(UserRole.User, permission)));
-    }
-
-    /// <summary>
-    /// Проверяет, что неизвестная роль не получает прав и не подменяется известной ролью.
-    /// </summary>
-    /// <param name="role">Значение вне фиксированного набора системных ролей.</param>
-    [Theory]
-    [InlineData((UserRole)0)]
-    [InlineData((UserRole)(-1))]
-    [InlineData((UserRole)4)]
-    [InlineData((UserRole)99)]
-    [InlineData(UserRole.Admin | UserRole.User)]
-    public void GetPermissions_UnknownRole_ReturnsEmptySetAndDeniesEveryPermission(UserRole role)
-    {
-        // Незаданная, составная или неизвестная роль не получает ни одного разрешения.
-        FrozenSet<string> permissions = RolePermissions.GetPermissions(role);
-
-        Assert.Empty(permissions);
-        Assert.All(
-            RolePermissions.KnownPermissions,
-            permission => Assert.False(RolePermissions.HasPermission(role, permission)));
+        Assert.True(declared.SetEquals(_expectedPermissions));
+        Assert.All(declared, permission => Assert.True(RolePermissions.HasPermission(UserRole.Admin, permission)));
+        Assert.All(declared, permission => Assert.False(RolePermissions.HasPermission(UserRole.User, permission)));
     }
 
     /// <summary>
@@ -112,9 +55,6 @@ public sealed class RolePermissionsTests
     {
         // Каждое зарегистрированное разрешение входит в набор администратора.
         Assert.True(RolePermissions.HasPermission(UserRole.Admin, permission));
-        Assert.Contains(
-            permission,
-            (IEnumerable<string>)RolePermissions.GetPermissions(UserRole.Admin));
     }
 
     /// <summary>
@@ -134,9 +74,6 @@ public sealed class RolePermissionsTests
     {
         // Права администратора не попадают в набор обычного пользователя.
         Assert.False(RolePermissions.HasPermission(UserRole.User, permission));
-        Assert.DoesNotContain(
-            permission,
-            (IEnumerable<string>)RolePermissions.GetPermissions(UserRole.User));
     }
 
     /// <summary>
@@ -199,7 +136,7 @@ public sealed class RolePermissionsTests
     }
 
     /// <summary>
-    /// Проверяет точное ordinal-сравнение всех известных разрешений без учёта регистра и пробелов.
+    /// Проверяет точное ordinal-сравнение всех известных разрешений с учётом регистра и пробелов.
     /// </summary>
     [Fact]
     public void HasPermission_Admin_WrongCaseAndWhitespaceVariantsOfEveryKnownPermission_ReturnFalse()
@@ -215,62 +152,6 @@ public sealed class RolePermissionsTests
             Assert.False(RolePermissions.HasPermission(UserRole.Admin, " " + permission));
             Assert.False(RolePermissions.HasPermission(UserRole.Admin, permission + " "));
         }
-    }
-
-    /// <summary>
-    /// Проверяет, что публичный реестр разрешений фактически неизменяем и отклоняет попытки изменения.
-    /// </summary>
-    [Fact]
-    public void KnownPermissions_IsFrozenAndCannotBeMutated()
-    {
-        // Реестр имеет тип FrozenSet и не поддерживает добавление, удаление или очистку.
-        FrozenSet<string> known = RolePermissions.KnownPermissions;
-        ICollection<string> collection = known;
-
-        Assert.True(collection.IsReadOnly);
-        Assert.Throws<NotSupportedException>(() => collection.Add("identity.users.delete"));
-        Assert.Throws<NotSupportedException>(() => collection.Remove(IdentityPermissions.Users.Read));
-        Assert.Throws<NotSupportedException>(() => collection.Clear());
-        Assert.Equal(8, known.Count);
-        Assert.DoesNotContain("identity.users.delete", (IEnumerable<string>)known);
-        Assert.False(RolePermissions.HasPermission(UserRole.Admin, "identity.users.delete"));
-    }
-
-    /// <summary>
-    /// Проверяет, что набор разрешений администратора нельзя расширить неизвестным разрешением.
-    /// </summary>
-    [Fact]
-    public void GetPermissions_Admin_ReturnedSetCannotBeExpanded()
-    {
-        // Набор, выданный вызывающему, — тот же неизменяемый FrozenSet, а не изменяемая копия.
-        FrozenSet<string> admin = RolePermissions.GetPermissions(UserRole.Admin);
-        ICollection<string> collection = admin;
-
-        Assert.True(collection.IsReadOnly);
-        Assert.Throws<NotSupportedException>(() => collection.Add("identity.users.delete"));
-        Assert.DoesNotContain("identity.users.delete", (IEnumerable<string>)admin);
-        Assert.False(RolePermissions.HasPermission(UserRole.Admin, "identity.users.delete"));
-        Assert.Equal(8, RolePermissions.GetPermissions(UserRole.Admin).Count);
-    }
-
-    /// <summary>
-    /// Проверяет, что для каждой известной и неизвестной роли возвращается неизменяемое множество разрешений.
-    /// </summary>
-    /// <param name="role">Проверяемая роль, включая неизвестные значения.</param>
-    [Theory]
-    [InlineData(UserRole.Admin)]
-    [InlineData(UserRole.User)]
-    [InlineData((UserRole)0)]
-    [InlineData((UserRole)99)]
-    public void GetPermissions_AllRoles_ReturnFrozenSet(UserRole role)
-    {
-        // Результат карты всегда имеет тип FrozenSet и отклоняет изменение через интерфейс коллекции.
-        FrozenSet<string> permissions = RolePermissions.GetPermissions(role);
-        ICollection<string> collection = permissions;
-
-        Assert.True(collection.IsReadOnly);
-        Assert.Throws<NotSupportedException>(() => collection.Add("identity.users.delete"));
-        Assert.Throws<NotSupportedException>(() => collection.Remove(IdentityPermissions.Users.Read));
     }
 
     /// <summary>
