@@ -24,6 +24,7 @@ using Anonymizer.Identity.Application.Features.RevokeUserSession;
 using Anonymizer.Identity.Application.Features.RevokeUserSessions;
 using Anonymizer.Identity.Application.Features.Setup;
 using Anonymizer.Identity.Application.Sessions;
+using Anonymizer.Identity.Contracts.Authentication;
 using Anonymizer.Identity.Contracts.Users;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
@@ -169,6 +170,7 @@ public static class IdentityServiceCollectionExtensions
 
         // CurrentUser читает только доверенные claims HttpContext и не обращается к базе.
         services.AddScoped<ICurrentUser, CurrentUser>();
+        services.AddScoped<ICurrentIdentitySession, CurrentIdentitySession>();
 
         // Проверка разрешений scoped: читает только ICurrentUser и неизменяемую карту ролей, без БД и кеша.
         services.AddScoped<IPermissionChecker, PermissionChecker>();
