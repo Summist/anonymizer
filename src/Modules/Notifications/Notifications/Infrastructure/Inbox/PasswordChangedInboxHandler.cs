@@ -70,19 +70,39 @@ internal sealed class PasswordChangedInboxHandler
     /// <returns>Задача подготовки письма или подтверждённого пропуска.</returns>
     /// <exception cref="InvalidOperationException">Транзакция завершена или домен отклонил письмо.</exception>
     /// <exception cref="OperationCanceledException">Обработка отменена.</exception>
-    public async Task ProcessAsync(PasswordChanged change, NpgsqlTransaction transaction, CancellationToken cancellationToken)
+    public async Task ProcessAsync(
+        PasswordChanged change,
+        NpgsqlTransaction transaction,
+        CancellationToken cancellationToken)
     {
         // Соединение принадлежит процессору. Новый контекст изолирует попытки при повторе.
         NpgsqlConnection connection = transaction.Connection
             ?? throw new InvalidOperationException("Транзакция входящей очереди уже завершена.");
-        await using NotificationsDbContext db = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        db.Database.SetDbConnection(connection);
-        await db.Database.UseTransactionAsync(transaction, cancellationToken).ConfigureAwait(false);
+
+        await using NotificationsDbContext dbContext = await _factory
+            .CreateDbContextAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        dbContext.Database.SetDbConnection(connection);
+        await dbContext.Database
+            .UseTransactionAsync(
+                transaction,
+                cancellationToken)
+            .ConfigureAwait(false);
 
         // Репозиторий и единица работы используют один контекст.
-        var handler = new PasswordChangedEventHandler(_recipients, _renderer,
-            new EmailMessageRepository(db), new NotificationsUnitOfWork(db), _timeProvider);
-        Result<Unit, OperationError> result = await handler.HandleAsync(change, cancellationToken).ConfigureAwait(false);
+        var handler = new PasswordChangedEventHandler(
+            _recipients,
+            _renderer,
+            new EmailMessageRepository(dbContext),
+            new NotificationsUnitOfWork(dbContext),
+            _timeProvider);
+
+        Result<Unit, OperationError> result = await handler
+            .HandleAsync(
+                change,
+                cancellationToken)
+            .ConfigureAwait(false);
 
         // Обычный возврат подтверждает событие. При отказе прерываем транзакцию без данных письма в ошибке.
         switch (result)

@@ -29,7 +29,7 @@ internal sealed partial class EmailCleanupWorker : BackgroundService
     /// <summary>
     /// Часы для определения границ хранения и запуска таймера.
     /// </summary>
-    private readonly TimeProvider _clock;
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>
     /// Журнал итогов очистки без содержимого писем.
@@ -41,23 +41,23 @@ internal sealed partial class EmailCleanupWorker : BackgroundService
     /// </summary>
     /// <param name="cleanup">Удаление писем из хранилища.</param>
     /// <param name="options">Проверенные настройки очистки.</param>
-    /// <param name="clock">Источник времени.</param>
+    /// <param name="timeProvider">Источник времени.</param>
     /// <param name="logger">Журнал службы.</param>
     public EmailCleanupWorker(
         EmailMessageCleanup cleanup,
         EmailCleanupOptions options,
-        TimeProvider clock,
+        TimeProvider timeProvider,
         ILogger<EmailCleanupWorker> logger)
     {
         // Все зависимости действуют в течение всего времени работы службы.
         ArgumentNullException.ThrowIfNull(cleanup);
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(clock);
+        ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(logger);
 
         _cleanup = cleanup;
         _options = options;
-        _clock = clock;
+        _timeProvider = timeProvider;
         _logger = logger;
     }
 
@@ -70,13 +70,16 @@ internal sealed partial class EmailCleanupWorker : BackgroundService
     {
         // Каждый проход завершается до начала следующего.
         var interval = TimeSpan.FromHours(_options.IntervalHours);
-        using var timer = new PeriodicTimer(interval, _clock);
+        using var timer = new PeriodicTimer(
+            interval,
+            _timeProvider);
 
         do
         {
             try
             {
-                await CleanupAsync(stoppingToken).ConfigureAwait(false);
+                await CleanupAsync(stoppingToken)
+                    .ConfigureAwait(false);
             }
             catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
             {
@@ -84,7 +87,9 @@ internal sealed partial class EmailCleanupWorker : BackgroundService
                 LogCleanupFailed(exception.GetType().Name);
             }
         }
-        while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
+        while (await timer
+            .WaitForNextTickAsync(stoppingToken)
+            .ConfigureAwait(false));
     }
 
     /// <summary>
@@ -98,18 +103,26 @@ internal sealed partial class EmailCleanupWorker : BackgroundService
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(30));
 
-        DateTimeOffset now = _clock.GetUtcNow();
+        DateTimeOffset now = _timeProvider.GetUtcNow();
         DateTimeOffset sentBefore = now.AddDays(-_options.SentRetentionDays);
         DateTimeOffset failedBefore = now.AddDays(-_options.FailedRetentionDays);
 
-        int sent = await DeleteExpiredAsync(EmailMessageStatus.Sent, sentBefore, deadline.Token)
+        int sent = await DeleteExpiredAsync(
+            EmailMessageStatus.Sent,
+            sentBefore,
+            deadline.Token)
             .ConfigureAwait(false);
-        int failed = await DeleteExpiredAsync(EmailMessageStatus.Failed, failedBefore, deadline.Token)
+        int failed = await DeleteExpiredAsync(
+            EmailMessageStatus.Failed,
+            failedBefore,
+            deadline.Token)
             .ConfigureAwait(false);
 
         if (sent + failed > 0)
         {
-            LogCleanupCompleted(sent, failed);
+            LogCleanupCompleted(
+                sent,
+                failed);
         }
     }
 
@@ -127,13 +140,19 @@ internal sealed partial class EmailCleanupWorker : BackgroundService
     {
         // Неполная пачка завершает обработку этого статуса без лишнего запроса.
         int total = 0;
+
         for (int batch = 0; batch < MaxBatchesPerStatus; batch++)
         {
             int deleted = await _cleanup
-                .DeleteBatchAsync(status, cutoff, _options.BatchSize, cancellationToken)
+                .DeleteBatchAsync(
+                    status,
+                    cutoff,
+                    _options.BatchSize,
+                    cancellationToken)
                 .ConfigureAwait(false);
 
             total += deleted;
+
             if (deleted < _options.BatchSize)
             {
                 break;
@@ -153,7 +172,9 @@ internal sealed partial class EmailCleanupWorker : BackgroundService
         EventName = "EmailCleanupCompleted",
         Level = LogLevel.Information,
         Message = "Очистка почтовой очереди завершена. Удалено отправленных писем: {Sent}, отказов: {Failed}.")]
-    private partial void LogCleanupCompleted(int sent, int failed);
+    private partial void LogCleanupCompleted(
+        int sent,
+        int failed);
 
     /// <summary>
     /// Сообщает о сбое без сохранения текста исключения.

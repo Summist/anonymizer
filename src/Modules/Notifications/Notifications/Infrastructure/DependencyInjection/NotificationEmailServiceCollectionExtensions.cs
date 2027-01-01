@@ -28,13 +28,18 @@ public static class NotificationEmailServiceCollectionExtensions
     /// <returns>Исходная коллекция служб.</returns>
     /// <exception cref="ArgumentNullException">Не переданы службы или настройки.</exception>
     /// <exception cref="ArgumentException">Настройки не прошли проверку.</exception>
-    public static IServiceCollection AddSmtpEmailSender(this IServiceCollection services, SmtpOptions options, bool isDevelopment)
+    public static IServiceCollection AddSmtpEmailSender(
+        this IServiceCollection services,
+        SmtpOptions options,
+        bool isDevelopment)
     {
         // Сетевой клиент создаётся независимо для каждой попытки.
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(options);
+
         options.Validate(isDevelopment);
         services.AddSingleton<IEmailSender>(new SmtpEmailSender(options));
+
         return services;
     }
 
@@ -48,10 +53,13 @@ public static class NotificationEmailServiceCollectionExtensions
     /// <exception cref="ArgumentNullException">Не передана коллекция служб или адрес действия.</exception>
     /// <exception cref="ArgumentException">Адрес действия нарушает ограничения.</exception>
     public static IServiceCollection AddNotificationEmailTemplates(
-        this IServiceCollection services, Uri confirmationEndpoint, Uri passwordResetEndpoint)
+        this IServiceCollection services,
+        Uri confirmationEndpoint,
+        Uri passwordResetEndpoint)
     {
         // Проверяем обе настройки до первой регистрации.
         ArgumentNullException.ThrowIfNull(services);
+
         ValidateEndpoint(confirmationEndpoint);
         ValidateEndpoint(passwordResetEndpoint);
 
@@ -63,6 +71,7 @@ public static class NotificationEmailServiceCollectionExtensions
         services.AddSingleton<IEmailTemplateRenderer<PasswordResetEmailModel>>(
             new RazorEmailTemplateRenderer<PasswordResetEmailModel>(
                 () => new PasswordResetPage { ActionEndpoint = passwordResetEndpoint }));
+
         return services;
     }
 
@@ -87,10 +96,13 @@ public static class NotificationEmailServiceCollectionExtensions
     {
         // Запрещаем учётные данные, готовые параметры и фрагменты адреса.
         ArgumentNullException.ThrowIfNull(endpoint);
+
         if (!endpoint.IsAbsoluteUri || endpoint.Scheme != Uri.UriSchemeHttps || endpoint.Host.Length == 0
             || endpoint.UserInfo.Length != 0 || endpoint.Query.Length != 0 || endpoint.Fragment.Length != 0)
         {
-            throw new ArgumentException("Нужен абсолютный адрес HTTPS без учётных данных, параметров и фрагмента.", nameof(endpoint));
+            throw new ArgumentException(
+                "Нужен абсолютный адрес HTTPS без учётных данных, параметров и фрагмента.",
+                nameof(endpoint));
         }
     }
 }

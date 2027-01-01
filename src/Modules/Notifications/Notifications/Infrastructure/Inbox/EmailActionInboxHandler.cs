@@ -20,22 +20,22 @@ internal sealed class EmailActionInboxHandler
     /// <summary>
     /// Источник времени постановки задания в очередь.
     /// </summary>
-    private readonly TimeProvider _clock;
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>
     /// Создаёт экземпляр с переданными зависимостями.
     /// </summary>
     /// <param name="factory">Фабрика контекста одной попытки.</param>
-    /// <param name="clock">Время постановки в очередь.</param>
+    /// <param name="timeProvider">Время постановки в очередь.</param>
     public EmailActionInboxHandler(
         IDbContextFactory<NotificationsDbContext> factory,
-        TimeProvider clock)
+        TimeProvider timeProvider)
     {
         ArgumentNullException.ThrowIfNull(factory);
-        ArgumentNullException.ThrowIfNull(clock);
+        ArgumentNullException.ThrowIfNull(timeProvider);
 
         _factory = factory;
-        _clock = clock;
+        _timeProvider = timeProvider;
     }
 
     /// <summary>
@@ -57,12 +57,26 @@ internal sealed class EmailActionInboxHandler
         NpgsqlConnection connection = transaction.Connection
             ?? throw new InvalidOperationException("Транзакция входящей очереди уже завершена.");
 
-        await using NotificationsDbContext db = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        db.Database.SetDbConnection(connection);
-        await db.Database.UseTransactionAsync(transaction, cancellationToken).ConfigureAwait(false);
+        await using NotificationsDbContext dbContext = await _factory
+            .CreateDbContextAsync(cancellationToken)
+            .ConfigureAwait(false);
 
-        var message = EmailMessage.ScheduleAction(requestId, userId, _clock.GetUtcNow());
-        db.EmailMessages.Add(message);
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        dbContext.Database.SetDbConnection(connection);
+        await dbContext.Database
+            .UseTransactionAsync(
+                transaction,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        var message = EmailMessage.ScheduleAction(
+            requestId,
+            userId,
+            _timeProvider.GetUtcNow());
+
+        dbContext.EmailMessages.Add(message);
+
+        await dbContext
+            .SaveChangesAsync(cancellationToken)
+            .ConfigureAwait(false);
     }
 }

@@ -31,7 +31,7 @@ internal sealed class EmailActionRenderer
     /// <summary>
     /// Источник времени создания письма.
     /// </summary>
-    private readonly TimeProvider _clock;
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>
     /// Создаёт экземпляр с переданными зависимостями.
@@ -39,22 +39,22 @@ internal sealed class EmailActionRenderer
     /// <param name="actions">Источник действующих ссылок.</param>
     /// <param name="confirmation">Шаблон подтверждения адреса.</param>
     /// <param name="reset">Шаблон сброса пароля.</param>
-    /// <param name="clock">Время создания письма.</param>
+    /// <param name="timeProvider">Время создания письма.</param>
     public EmailActionRenderer(
         IEmailActionService actions,
         IEmailTemplateRenderer<EmailConfirmationEmailModel> confirmation,
         IEmailTemplateRenderer<PasswordResetEmailModel> reset,
-        TimeProvider clock)
+        TimeProvider timeProvider)
     {
         ArgumentNullException.ThrowIfNull(actions);
         ArgumentNullException.ThrowIfNull(confirmation);
         ArgumentNullException.ThrowIfNull(reset);
-        ArgumentNullException.ThrowIfNull(clock);
+        ArgumentNullException.ThrowIfNull(timeProvider);
 
         _actions = actions;
         _confirmation = confirmation;
         _reset = reset;
-        _clock = clock;
+        _timeProvider = timeProvider;
     }
 
     /// <summary>
@@ -70,32 +70,66 @@ internal sealed class EmailActionRenderer
         CancellationToken cancellationToken)
     {
         // Просроченное, заменённое или использованное действие не отправляем повторно.
-        EmailAction? action = await _actions.GetAsync(userId, requestId, cancellationToken).ConfigureAwait(false);
+        EmailAction? action = await _actions
+            .GetAsync(
+                userId,
+                requestId,
+                cancellationToken)
+            .ConfigureAwait(false);
+
         if (action is null)
         {
-            return new OperationError(NotificationErrorCodes.ActionUnavailable, "Ссылка больше недоступна.");
+            return new OperationError(
+                NotificationErrorCodes.ActionUnavailable,
+                "Ссылка больше недоступна.");
         }
 
         RenderedEmail email;
+
         if (action.IsPasswordReset)
         {
-            var model = new PasswordResetEmailModel(action.FirstName, action.Token, action.ExpiresAtUtc);
-            email = await _reset.RenderAsync(model, cancellationToken).ConfigureAwait(false);
+            var model = new PasswordResetEmailModel(
+                action.FirstName,
+                action.Token,
+                action.ExpiresAtUtc);
+
+            email = await _reset
+                .RenderAsync(
+                    model,
+                    cancellationToken)
+                .ConfigureAwait(false);
         }
         else
         {
-            var model = new EmailConfirmationEmailModel(action.FirstName, action.Token, action.ExpiresAtUtc);
-            email = await _confirmation.RenderAsync(model, cancellationToken).ConfigureAwait(false);
+            var model = new EmailConfirmationEmailModel(
+                action.FirstName,
+                action.Token,
+                action.ExpiresAtUtc);
+
+            email = await _confirmation
+                .RenderAsync(
+                    model,
+                    cancellationToken)
+                .ConfigureAwait(false);
         }
 
         // Применяем те же ограничения, что для писем с сохранённым содержимым.
         Result<EmailMessage, OperationError> result = EmailMessage.Create(
-            action.Email, email.Subject, email.TextBody, _clock.GetUtcNow(), email.HtmlBody);
+            action.Email,
+            email.Subject,
+            email.TextBody,
+            _timeProvider.GetUtcNow(),
+            email.HtmlBody);
 
         return result switch
         {
             OperationError error => error,
-            EmailMessage mail => new EmailDeliveryRequest(requestId, mail.Recipient, mail.Subject, mail.TextBody, mail.HtmlBody)
+            EmailMessage mail => new EmailDeliveryRequest(
+                requestId,
+                mail.Recipient,
+                mail.Subject,
+                mail.TextBody,
+                mail.HtmlBody)
         };
     }
 }

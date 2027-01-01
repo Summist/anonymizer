@@ -25,7 +25,10 @@ internal sealed class RazorEmailTemplateRenderer<TModel> : IEmailTemplateRendere
     /// Кодировщик оставляет кириллицу читаемой и экранирует специальные символы разметки.
     /// </summary>
     private static readonly HtmlEncoder _encoder = HtmlEncoder.Create(
-        UnicodeRanges.BasicLatin, UnicodeRanges.Cyrillic, UnicodeRanges.Latin1Supplement, UnicodeRanges.GeneralPunctuation);
+        UnicodeRanges.BasicLatin,
+        UnicodeRanges.Cyrillic,
+        UnicodeRanges.Latin1Supplement,
+        UnicodeRanges.GeneralPunctuation);
 
     /// <summary>
     /// Источник метаданных для страницы без привязки к веб-приложению.
@@ -46,6 +49,7 @@ internal sealed class RazorEmailTemplateRenderer<TModel> : IEmailTemplateRendere
     {
         // Модель определяется типом регистрации, без выбора файла по внешним данным.
         ArgumentNullException.ThrowIfNull(createPage);
+
         _createPage = createPage;
     }
 
@@ -58,15 +62,22 @@ internal sealed class RazorEmailTemplateRenderer<TModel> : IEmailTemplateRendere
     /// <exception cref="ArgumentNullException">Модель отсутствует.</exception>
     /// <exception cref="ArgumentException">Данные модели не подходят для шаблона.</exception>
     /// <exception cref="OperationCanceledException">Формирование отменено.</exception>
-    public async Task<RenderedEmail> RenderAsync(TModel model, CancellationToken cancellationToken)
+    public async Task<RenderedEmail> RenderAsync(
+        TModel model,
+        CancellationToken cancellationToken)
     {
         // Проверяем входные данные до создания страницы.
         cancellationToken.ThrowIfCancellationRequested();
+
         ArgumentNullException.ThrowIfNull(model);
 
         // Сначала формируем содержимое конкретного письма без общего оформления.
         EmailPage<TModel> page = _createPage();
-        string bodyHtml = await ExecuteAsync(page, model).ConfigureAwait(false);
+        string bodyHtml = await ExecuteAsync(
+            page,
+            model)
+            .ConfigureAwait(false);
+
         cancellationToken.ThrowIfCancellationRequested();
 
         // Вставляем в макет только готовую разметку страницы, чтобы не экранировать её повторно.
@@ -76,12 +87,20 @@ internal sealed class RazorEmailTemplateRenderer<TModel> : IEmailTemplateRendere
             Preview = page.Message
         };
 
-        string htmlBody = await ExecuteAsync(layout, page.Subject).ConfigureAwait(false);
+        string htmlBody = await ExecuteAsync(
+            layout,
+            page.Subject)
+            .ConfigureAwait(false);
+
         cancellationToken.ThrowIfCancellationRequested();
 
         // В текстовой версии добавляем ту же подпись, которую выводит макет.
         string textBody = $"{page.TextBody}\n\n{EmailLayout.Footer}";
-        return new RenderedEmail(page.Subject, textBody, htmlBody);
+
+        return new RenderedEmail(
+            page.Subject,
+            textBody,
+            htmlBody);
     }
 
     /// <summary>
@@ -91,11 +110,15 @@ internal sealed class RazorEmailTemplateRenderer<TModel> : IEmailTemplateRendere
     /// <param name="page">Страница письма или общий макет.</param>
     /// <param name="model">Данные страницы.</param>
     /// <returns>Разметка страницы с экранированными значениями.</returns>
-    private static async Task<string> ExecuteAsync<T>(RazorPage<T> page, T model)
+    private static async Task<string> ExecuteAsync<T>(
+        RazorPage<T> page,
+        T model)
     {
         // У каждой страницы собственные буфер и данные модели.
         using var writer = new StringWriter(CultureInfo.InvariantCulture);
-        var viewData = new ViewDataDictionary<T>(_metadata, new ModelStateDictionary())
+        var viewData = new ViewDataDictionary<T>(
+            _metadata,
+            new ModelStateDictionary())
         {
             Model = model
         };
@@ -110,7 +133,9 @@ internal sealed class RazorEmailTemplateRenderer<TModel> : IEmailTemplateRendere
         page.ViewData = viewData;
         page.HtmlEncoder = _encoder;
 
-        await page.ExecuteAsync().ConfigureAwait(false);
+        await page
+            .ExecuteAsync()
+            .ConfigureAwait(false);
 
         return writer.ToString();
     }
