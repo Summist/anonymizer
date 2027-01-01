@@ -38,13 +38,13 @@ HTTP-обработчик аутентификации, cookie, middleware и э
 3. Только для `Setup` сервис сначала проверяет [секрет настройки](../README.md#одноразовый-секрет-первичной-настройки)
    и в транзакции резервирует единственную отметку `identity.setup_completion`.
    Затем инфраструктурный сервис создаёт доменного `User` через `User.Create`
-   (профиль, но не пароль) и вызывает `UserAccountWriter.CreateAsync(user, password, role, ct)`.
-4. `UserAccountWriter` вызывает `UserManager<User>.CreateAsync(user, password)`.
+   (профиль, но не пароль) и вызывает `UserAccountCreator.CreateAsync(user, password, role, ct)`.
+4. `UserAccountCreator` вызывает `UserManager<User>.CreateAsync(user, password)`.
    `UserManager` проверяет username и пароль по настроенным опциям Identity,
    нормализует `NormalizedUserName`/`NormalizedEmail`, хеширует пароль через
    `IPasswordHasher<User>`, заполняет `PasswordHash`, `SecurityStamp` и
    служебные поля. Открытый пароль не сохраняется.
-5. `UserAccountWriter` находит целевую роль по `normalized_name` с
+5. `UserAccountCreator` находит целевую роль по `normalized_name` с
    `FOR SHARE`, проверяет точное исходное имя роли, вызывает
    `UserManager.AddToRoleAsync(user, canonicalRoleName)` и
    `IdentityDbContext.SaveChangesAsync` в уже открытой транзакции
@@ -68,7 +68,7 @@ HTTP-обработчик аутентификации, cookie, middleware и э
 sequenceDiagram
     participant Handler as Обработчик Setup, Register или CreateUser
     participant Service as InitialSetupService или UserRegistrationService
-    participant Writer as UserAccountWriter
+    participant Writer as UserAccountCreator
     participant Manager as UserManager
     participant Hasher as IPasswordHasher
     participant RoleManager as Роль и identity.user_roles

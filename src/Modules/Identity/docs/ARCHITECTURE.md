@@ -138,7 +138,7 @@ flowchart TB
     end
     subgraph Infrastructure["Infrastructure — реализовано"]
         DI["AddIdentityModule"]
-        REG["InitialSetupService,<br/>UserRegistrationService,<br/>UserAccountWriter"]
+        REG["InitialSetupService,<br/>UserRegistrationService,<br/>UserAccountCreator"]
         SESS["SessionIssuer, SessionValidator,<br/>SessionTokenService, SessionReader,<br/>SessionRevocationService, SessionAccessGuard"]
         CHANGE["ChangePasswordService"]
         PWD["PasswordVerifier,<br/>DummyPasswordHash,<br/>DummyPasswordHashCache"]
@@ -515,7 +515,7 @@ sequenceDiagram
 | Сценарий | Кто владеет транзакцией | Блокировки и проверки | Когда commit | Откат и очистка |
 |---|---|---|---|---|
 | `Setup` | `InitialSetupService` | проверка `Identity:SetupSecret` до `BEGIN`, `LOCK TABLE identity.users IN EXCLUSIVE MODE`; условная вставка `identity.setup_completion` при отсутствии пользователей, `UserManager.CreateAsync`; поиск роли `Admin` по `NormalizedName` с `FOR SHARE`; точная проверка её `Name`; `AddToRoleAsync`; `SaveChangesAsync` | только после успешного создания пользователя и назначения роли | откат включает отметку настройки, если запись уже началась, `finally` вызывает `ChangeTracker.Clear()`; `SetupAlreadyInitialized` возвращается до записи |
-| `Register` | `UserRegistrationService.RegisterAsync` | `BEGIN`; `AnyAsync` по `identity.users` (если пользователей нет — `SetupRequired` до записи); доменная фабрика; `UserAccountWriter`; `FOR SHARE` на целевой роли; уникальные индексы PostgreSQL разрешают гонки | только после `UserAccountWriter` с успешным результатом | транзакция освобождается с откатом; при `!committed` `ChangeTracker.Clear()`; `SetupRequired` не начинает запись |
+| `Register` | `UserRegistrationService.RegisterAsync` | `BEGIN`; `AnyAsync` по `identity.users` (если пользователей нет — `SetupRequired` до записи); доменная фабрика; `UserAccountCreator`; `FOR SHARE` на целевой роли; уникальные индексы PostgreSQL разрешают гонки | только после `UserAccountCreator` с успешным результатом | транзакция освобождается с откатом; при `!committed` `ChangeTracker.Clear()`; `SetupRequired` не начинает запись |
 | `CreateUser` | `UserRegistrationService.CreateAsAdministratorAsync` | **До транзакции:** `AuthorizationDecorator` требует личность и `Users.Create`; handler проверяет `UserId` и при `Role == Admin` — `Users.CreateAdmin`. **В транзакции:** `BEGIN`; `SELECT is_active ... FOR UPDATE` строки вызывающего; затем `SELECT r.name ... JOIN ... FOR SHARE OF ur, r`; проверка «активен и ровно одна роль Admin»; далее та же запись, что в `Register`, с `FOR SHARE` на целевой роли | только после успешной записи пользователя и роли | как в `Register`; бизнес-`Forbidden` транзакционной проверки возвращается до записи и не требует очистки контекста; отказы конвейера и условный `Forbidden` handler-а происходят до вызова порта |
 | `ChangePassword` | `ChangePasswordService.ChangeAsync` | Проверка и хеширование до транзакции. Блокировки владельца и роли, повторная проверка версии и сессии, обновление пользователя и отзыв сессий | После сохранения обеих таблиц | При выходе до фиксации транзакция откатывается, отдельный контекст освобождается |
 | `Login` | `SessionIssuer.IssueAsync` | проверка пароля **до** открытия транзакции; токен, хеш и `Session.Create` — тоже до транзакции; затем `BEGIN`; `SELECT security_stamp ... WHERE id = @id AND is_active FOR SHARE`; сравнение со снимком `user.SecurityStamp`; `AddAsync`; `SaveChangesAsync` | только после `SaveChangesAsync` и успешного `CommitAsync`; `SessionIssueResult.Issued` наружу возвращается после commit | при отказе/отмене/сбое до commit транзакция откатывается; `finally` при `!committed` вызывает `DetachPreparedSession(session)` и отсоединяет только эту сессию (`EntityState.Detached`), не вызывая `ChangeTracker.Clear()`; `CredentialsChanged` возвращается до `AddAsync` |
@@ -529,7 +529,7 @@ sequenceDiagram
 
 Ключевые инварианты:
 
-- `UserAccountWriter` не владеет транзакцией: не открывает, не фиксирует и не
+- `UserAccountCreator` не владеет транзакцией: не открывает, не фиксирует и не
   откатывает её, не очищает `ChangeTracker` и не перехватывает технические
   исключения. Это общий компонент записи для `InitialSetupService` и
   `UserRegistrationService`.
@@ -589,7 +589,7 @@ sequenceDiagram
 |---|---|---|---|
 | `IInitialSetupService` / `InitialSetupService` | Application / Infrastructure | атомарное создание первого администратора | да |
 | `IUserRegistrationService` / `UserRegistrationService` | Application / Infrastructure | атомарная самостоятельная и административная регистрация | да |
-| `UserAccountWriter` (`internal`) | Infrastructure | общая запись пользователя, хеширование через `UserManager`, проверка и назначение роли | нет, работает в транзакции вызывающего |
+| `UserAccountCreator` (`internal`) | Infrastructure | общая запись пользователя, хеширование через `UserManager`, проверка и назначение роли | нет, работает в транзакции вызывающего |
 | `ISessionIssuer` / `SessionIssuer` (`internal`) | Application / Infrastructure | выпуск и атомарное сохранение серверной сессии с проверкой `SecurityStamp` | да |
 | `ISessionValidator` / `SessionValidator` (`internal`) | Application / Infrastructure | проверка токена сессии по актуальному состоянию БД | чтение и условное обновление активности |
 | `ISessionReader`, `ISessionRevocationService` / `SessionReader`, `SessionRevocationService` | Application / Infrastructure | просмотр и отзыв сессий | да |

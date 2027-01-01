@@ -180,8 +180,9 @@ src/Modules/Identity/
         ├── Sessions/                 SessionIssuer, SessionValidator,
         │                             SessionTokenService, SessionReader,
         │                             SessionRevocationService, SessionAccessGuard
-        ├── Registration/             UserRegistrationService, UserAccountWriter,
-        │                             UserAccountWriteResult
+        ├── Registration/             UserRegistrationService
+        ├── Users/                    UserAccountCreator, UserAccountCreationResult,
+        │                             UserEmailRecipientReader
         ├── Setup/                    InitialSetupService
         ├── Persistence/              IdentityDbContext, IdentityDbContextFactory,
         │   │                         IdentityUnitOfWork

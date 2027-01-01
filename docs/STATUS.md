@@ -484,7 +484,7 @@ T-0010 сохранил оконный путь: строки длиннее 250
   [README бенчмарков](../src/benchmarks/Anonymizer.Identity.Benchmarks/README.md).
 - `UserRoleExtensions.TryGetRoleName`/`TryParseRoleName` используются также
   в `CurrentUser`, `SessionValidator`, `RolePermissions`/`PermissionChecker`
-  и `UserAccountWriter`; сравнение имён ролей и разрешений — точное.
+  и `UserAccountCreator`; сравнение имён ролей и разрешений — точное.
 
 ### Identity: Application и системные разрешения
 
@@ -499,7 +499,7 @@ T-0010 сохранил оконный путь: строки длиннее 250
     условно `Users.CreateAdmin`, а также оба права сессий. Остальные четыре зарезервированы и не
     проверяются.
   - `RolePermissions` — неизменяемая карта
-    `FrozenDictionary<UserRole, FrozenSet<string>>` с ordinal-сравнением:
+    на приватном `FrozenSet<string>` с ordinal-сравнением и публичным `HasPermission`:
     `Admin` получает все известные разрешения, `User` — пустое множество;
     неизвестная роль, неизвестное/пустое/пробельное/неверного регистра
     разрешение дают `false` никому, включая `Admin`.
@@ -606,7 +606,7 @@ T-0010 сохранил оконный путь: строки длиннее 250
   r`; требуются активность и ровно одна роль с точным именем `Admin`, иначе
   бизнес-`Forbidden` без записи.
 - `Infrastructure/Setup/InitialSetupService` проверяет секрет до транзакции.
-  Под блокировкой `identity.users` он ставит отметку и вызывает `UserAccountWriter`.
+  Под блокировкой `identity.users` он ставит отметку и вызывает `UserAccountCreator`.
 - `Infrastructure/DependencyInjection/AddIdentityModule`:
   - прежние регистрации `IdentityDbContext`, `AddIdentityCore<User>` с
     `PasswordPolicy`/`UsernameRules`, роли и EF stores, порты, hosted-сервисы

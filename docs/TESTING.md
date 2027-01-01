@@ -239,10 +239,9 @@ PostgreSQL. После T-0006 в нём проверяются:
   кеширования, изоляция двух scope;
 - `Application/Authorization/IdentityPermissionsTests`: точные значения семи
   констант, отсутствие лишних констант;
-- `Application/Authorization/RolePermissionsTests`: `KnownPermissions` — все
-  объявленные константы; `Admin` — все известные, `User` — пустой набор;
+- `Application/Authorization/RolePermissionsTests`: `HasPermission` проверяет все объявленные константы; `Admin` — все известные, `User` — пустой набор;
   неизвестная роль/разрешение, пустые, пробельные и неверный регистр — `false`
-  для всех ролей, включая `Admin`; замороженность множеств и карты;
+  для всех ролей, включая `Admin`;
 - `Infrastructure/Authorization/PermissionCheckerTests`: полный контекст с
   `Admin`/`User`; `IsAuthenticated` ложен при анонимном контексте или
   отсутствии/пустоте `UserId`/`SessionId`/`Role`, неизвестной роли;
