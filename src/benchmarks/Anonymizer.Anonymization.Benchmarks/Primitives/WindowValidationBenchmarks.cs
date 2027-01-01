@@ -42,7 +42,9 @@ public class WindowValidationBenchmarks
     [Params(64, 4_096, 65_536)]
     public int WindowSize { get; set; }
 
-    /// <summary>Координаты контрольной выборки для проверки равенства нагрузки.</summary>
+    /// <summary>
+    /// Координаты контрольной выборки для проверки равенства нагрузки.
+    /// </summary>
     internal ReadOnlySpan<TextRange> FragmentRanges => _fragmentRanges;
 
     /// <summary>

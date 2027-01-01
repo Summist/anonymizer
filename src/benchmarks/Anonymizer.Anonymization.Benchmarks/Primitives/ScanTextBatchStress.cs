@@ -8,12 +8,16 @@ using Anonymizer.Anonymization.Domain.Findings;
 
 namespace Anonymizer.Anonymization.Benchmarks.Primitives;
 
-/// <summary>Проверяет чтение одного синтетического файла независимыми клиентами через ограниченную очередь.</summary>
+/// <summary>
+/// Проверяет чтение одного синтетического файла независимыми клиентами через ограниченную очередь.
+/// </summary>
 internal static class ScanTextBatchStress
 {
     private const int Megabyte = 1_000_000;
 
-    /// <summary>Итог одной волны, включая задержки полных файлов в миллисекундах.</summary>
+    /// <summary>
+    /// Итог одной волны, включая задержки полных файлов в миллисекундах.
+    /// </summary>
     internal readonly record struct BatchResult(
         int Files,
         long Chunks,
@@ -27,7 +31,9 @@ internal static class ScanTextBatchStress
         long Allocated,
         int Gen2);
 
-    /// <summary>Запускает один профиль и печатает статистику завершившихся файлов.</summary>
+    /// <summary>
+    /// Запускает один профиль и печатает статистику завершившихся файлов.
+    /// </summary>
     internal static async Task PrintAsync(string[] args)
     {
         // Параметры передаются явно, чтобы случайный запуск не создал большую нагрузку.
@@ -67,7 +73,9 @@ internal static class ScanTextBatchStress
             $"{result.P50:F1},{result.P95:F1},{result.P99:F1},{result.Peak},{result.Allocated},{result.Gen2},{profile}"));
     }
 
-    /// <summary>Обрабатывает по одной части на клиента с общей очередью и ограничением памяти.</summary>
+    /// <summary>
+    /// Обрабатывает по одной части на клиента с общей очередью и ограничением памяти.
+    /// </summary>
     internal static async Task<BatchResult> RunAsync(
         int clients,
         int size,
@@ -308,7 +316,9 @@ internal static class ScanTextBatchStress
             GC.CollectionCount(2) - gen2);
     }
 
-    /// <summary>Читает часть полностью, декодирует и сверяет каждую находку с эталоном.</summary>
+    /// <summary>
+    /// Читает часть полностью, декодирует и сверяет каждую находку с эталоном.
+    /// </summary>
     private static int ReadAndScan(
         FileStream input,
         int offset,

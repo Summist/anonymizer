@@ -16,34 +16,54 @@ namespace Anonymizer.Anonymization.Benchmarks.Primitives;
 /// </remarks>
 internal static class PrimitiveCandidates
 {
-    /// <summary>Код успешного создания диапазона.</summary>
+    /// <summary>
+    /// Код успешного создания диапазона.
+    /// </summary>
     internal const byte RangeFailureNone = 0;
 
-    /// <summary>Код отказа из-за отрицательного начала диапазона.</summary>
+    /// <summary>
+    /// Код отказа из-за отрицательного начала диапазона.
+    /// </summary>
     internal const byte RangeFailureNegativeStart = 1;
 
-    /// <summary>Код отказа из-за неположительной длины диапазона.</summary>
+    /// <summary>
+    /// Код отказа из-за неположительной длины диапазона.
+    /// </summary>
     internal const byte RangeFailureNonPositiveLength = 2;
 
-    /// <summary>Код отказа из-за переполнения конца диапазона.</summary>
+    /// <summary>
+    /// Код отказа из-за переполнения конца диапазона.
+    /// </summary>
     internal const byte RangeFailureOverflow = 3;
 
-    /// <summary>Код отказа создания находки из-за невалидного диапазона.</summary>
+    /// <summary>
+    /// Код отказа создания находки из-за невалидного диапазона.
+    /// </summary>
     internal const byte FindingFailureInvalidRange = 1;
 
-    /// <summary>Код отказа создания находки из-за неизвестной категории.</summary>
+    /// <summary>
+    /// Код отказа создания находки из-за неизвестной категории.
+    /// </summary>
     internal const byte FindingFailureInvalidCategory = 2;
 
-    /// <summary>Код успешной проверки диапазона в окне.</summary>
+    /// <summary>
+    /// Код успешной проверки диапазона в окне.
+    /// </summary>
     internal const byte ValidationSuccess = 0;
 
-    /// <summary>Код отказа проверки из-за неинициализированного или недопустимого диапазона.</summary>
+    /// <summary>
+    /// Код отказа проверки из-за неинициализированного или недопустимого диапазона.
+    /// </summary>
     internal const byte ValidationFailureInvalidRange = 1;
 
-    /// <summary>Код отказа проверки из-за выхода диапазона за окно.</summary>
+    /// <summary>
+    /// Код отказа проверки из-за выхода диапазона за окно.
+    /// </summary>
     internal const byte ValidationFailureRangeOutOfBounds = 2;
 
-    /// <summary>Код отказа проверки из-за разреза суррогатной пары.</summary>
+    /// <summary>
+    /// Код отказа проверки из-за разреза суррогатной пары.
+    /// </summary>
     internal const byte ValidationFailureSplitSurrogatePair = 3;
 
     /// <summary>

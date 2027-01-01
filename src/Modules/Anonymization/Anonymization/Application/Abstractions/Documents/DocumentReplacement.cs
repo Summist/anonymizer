@@ -13,7 +13,9 @@ public sealed record DocumentReplacement(
     int Length,
     string Value)
 {
-    /// <inheritdoc />
+    /// <summary>
+    /// Возвращает безопасное описание координат без содержимого документа.
+    /// </summary>
     public override string ToString()
     {
         return $"DocumentReplacement {{ SegmentIndex = {SegmentIndex}, Start = {Start}, Length = {Length} }}";

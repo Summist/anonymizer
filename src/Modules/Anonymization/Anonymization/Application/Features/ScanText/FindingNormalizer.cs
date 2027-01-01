@@ -7,7 +7,9 @@ using Anonymizer.BuildingBlocks.Results;
 
 namespace Anonymizer.Anonymization.Application.Features.ScanText;
 
-/// <summary>Проверяет и упорядочивает выдачу детекторов в пределах одного окна с локальными координатами.</summary>
+/// <summary>
+/// Проверяет и упорядочивает выдачу детекторов в пределах одного окна с локальными координатами.
+/// </summary>
 internal sealed class FindingNormalizer
 {
     // Координаты относятся к строке с нулевым смещением и не превышают максимальный индекс.
@@ -20,7 +22,9 @@ internal sealed class FindingNormalizer
     private bool _ascending = true;
     private bool _descending = true;
 
-    /// <summary>Проверяет очередную выдачу сразу, не удерживая окно или коллекцию детектора.</summary>
+    /// <summary>
+    /// Проверяет очередную выдачу сразу, не удерживая окно или коллекцию детектора.
+    /// </summary>
     internal void Append(
         ReadOnlySpan<char> text,
         IReadOnlyList<Finding> findings,
@@ -112,7 +116,9 @@ internal sealed class FindingNormalizer
         }
     }
 
-    /// <summary>Завершает нормализацию целого документа без смещения.</summary>
+    /// <summary>
+    /// Завершает нормализацию целого документа без смещения.
+    /// </summary>
     internal ScannedTextDto Finish(CancellationToken cancellationToken)
     {
         // Полная строка начинается с нуля.
@@ -121,7 +127,9 @@ internal sealed class FindingNormalizer
             cancellationToken);
     }
 
-    /// <summary>Завершает обработку и материализует независимую выдачу один раз в конце запроса.</summary>
+    /// <summary>
+    /// Завершает обработку и материализует независимую выдачу один раз в конце запроса.
+    /// </summary>
     internal ScannedTextDto Finish(
         long offset,
         CancellationToken cancellationToken)
@@ -151,7 +159,9 @@ internal sealed class FindingNormalizer
             cancellationToken);
     }
 
-    /// <summary>Формирует упорядоченный ключ уже проверенной находки в пределах одной строки.</summary>
+    /// <summary>
+    /// Формирует упорядоченный ключ уже проверенной находки в пределах одной строки.
+    /// </summary>
     private static UInt128 GetKey(Finding finding)
     {
         // Координаты занимают по 31 биту, категория — 32 бита. Ключ UInt128 сохраняет все значения.
@@ -165,7 +175,9 @@ internal sealed class FindingNormalizer
         return ((UInt128)finding.Range.Start << StartShift) | ((UInt128)finding.Range.Length << CategoryBits) | category;
     }
 
-    /// <summary>Сортирует точные ключи смешанной выдачи и восстанавливает все три поля результата.</summary>
+    /// <summary>
+    /// Сортирует точные ключи смешанной выдачи и восстанавливает все три поля результата.
+    /// </summary>
     private static ScannedTextDto CreateMixedResult(
         HashSet<UInt128> uniqueKeys,
         long offset,
@@ -187,7 +199,9 @@ internal sealed class FindingNormalizer
             cancellationToken);
     }
 
-    /// <summary>Восстанавливает итоговые глобальные координаты из упорядоченных локальных ключей.</summary>
+    /// <summary>
+    /// Восстанавливает итоговые глобальные координаты из упорядоченных локальных ключей.
+    /// </summary>
     private static ScannedTextDto CreateResult(
         ReadOnlySpan<UInt128> keys,
         long offset,

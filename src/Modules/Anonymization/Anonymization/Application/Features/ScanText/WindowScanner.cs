@@ -2,7 +2,9 @@ using System.Buffers;
 
 namespace Anonymizer.Anonymization.Application.Features.ScanText;
 
-/// <summary>Обрабатывает независимые части документа с контекстом, ограниченным правилами детекторов.</summary>
+/// <summary>
+/// Обрабатывает независимые части документа с контекстом, ограниченным правилами детекторов.
+/// </summary>
 internal sealed class WindowScanner
 {
     internal const int Step = 250_000;
@@ -11,13 +13,17 @@ internal sealed class WindowScanner
     private readonly int _left;
     private readonly int _right;
 
-    /// <summary>Заполняет весь запрошенный участок по глобальному смещению UTF-16 и возвращает число записанных единиц.</summary>
+    /// <summary>
+    /// Заполняет весь запрошенный участок по глобальному смещению UTF-16 и возвращает число записанных единиц.
+    /// </summary>
     internal delegate int ReadWindow(
         long offset,
         Span<char> destination,
         CancellationToken token);
 
-    /// <summary>Вычисляет достаточный контекст для всех детекторов до начала чтения.</summary>
+    /// <summary>
+    /// Вычисляет достаточный контекст для всех детекторов до начала чтения.
+    /// </summary>
     internal WindowScanner(IWindowDetector[] detectors)
     {
         // Один дополнительный символ с каждой стороны позволяет выровнять край по суррогатной паре.
@@ -42,7 +48,9 @@ internal sealed class WindowScanner
         }
     }
 
-    /// <summary>Сканирует уже проверенную строку запроса без копирования перекрывающихся подстрок.</summary>
+    /// <summary>
+    /// Сканирует уже проверенную строку запроса без копирования перекрывающихся подстрок.
+    /// </summary>
     internal ScannedTextDto Scan(
         string text,
         CancellationToken token)
@@ -86,7 +94,9 @@ internal sealed class WindowScanner
         return new ScannedTextDto(result.ToArray());
     }
 
-    /// <summary>Читает одну часть большого документа с контекстом и возвращает глобальные координаты.</summary>
+    /// <summary>
+    /// Читает одну часть большого документа с контекстом и возвращает глобальные координаты.
+    /// </summary>
     /// <remarks>Источник предоставляет неизменяемый снимок. Смещения задаются в символах UTF-16, не в байтах.</remarks>
     internal ScannedTextDto ScanPart(
         long totalLength,
@@ -162,7 +172,9 @@ internal sealed class WindowScanner
         }
     }
 
-    /// <summary>Выравнивает внешние границы, запускает детекторы и проверяет результат до возврата памяти.</summary>
+    /// <summary>
+    /// Выравнивает внешние границы, запускает детекторы и проверяет результат до возврата памяти.
+    /// </summary>
     private ScannedTextDto Process(
         ReadOnlySpan<char> window,
         long offset,

@@ -9,7 +9,9 @@ public sealed record DocumentTextSegment(
     int Index,
     string Text)
 {
-    /// <inheritdoc />
+    /// <summary>
+    /// Возвращает безопасное описание координат без содержимого документа.
+    /// </summary>
     public override string ToString()
     {
         return $"DocumentTextSegment {{ Index = {Index} }}";

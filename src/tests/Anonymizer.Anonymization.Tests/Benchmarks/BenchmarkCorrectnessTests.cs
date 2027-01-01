@@ -469,7 +469,9 @@ public sealed class BenchmarkCorrectnessTests
         Assert.Equal(expected, result.Findings);
     }
 
-    /// <summary>Проверяет смешанную выдачу с повторами на разных размерах и порядках.</summary>
+    /// <summary>
+    /// Проверяет смешанную выдачу с повторами на разных размерах и порядках.
+    /// </summary>
     [Theory]
     [InlineData(1_000, 99)]
     [InlineData(10_000, 90)]
@@ -498,7 +500,9 @@ public sealed class BenchmarkCorrectnessTests
         }
     }
 
-    /// <summary>Проверяет смешанную выдачу с максимальной длиной и крайними координатами.</summary>
+    /// <summary>
+    /// Проверяет смешанную выдачу с максимальной длиной и крайними координатами.
+    /// </summary>
     [Fact]
     public async Task ScanText_MixedBoundaryCoordinates_RoundTripAllFields()
     {
@@ -555,7 +559,9 @@ public sealed class BenchmarkCorrectnessTests
         Assert.Equal(46, result.Findings.Count);
     }
 
-    /// <summary>Сверяет выдачу и число обработанных частей при ограниченном числе исполнителей.</summary>
+    /// <summary>
+    /// Сверяет выдачу и число обработанных частей при ограниченном числе исполнителей.
+    /// </summary>
     [Theory]
     [InlineData(100_000, "worker")]
     [InlineData(250_000, "worker")]
@@ -585,7 +591,9 @@ public sealed class BenchmarkCorrectnessTests
         Assert.InRange(result.MaxActive, 1, 2);
     }
 
-    /// <summary>Отменённая нагрузка не создаёт очередь и не начинает чтение.</summary>
+    /// <summary>
+    /// Отменённая нагрузка не создаёт очередь и не начинает чтение.
+    /// </summary>
     [Fact]
     public async Task BatchStress_AlreadyCanceled_StopsBeforeInput()
     {
@@ -602,7 +610,9 @@ public sealed class BenchmarkCorrectnessTests
                 source.Token));
     }
 
-    /// <summary>Проверяет равенство значений и полных ошибок на границах координат и категорий.</summary>
+    /// <summary>
+    /// Проверяет равенство значений и полных ошибок на границах координат и категорий.
+    /// </summary>
     [Fact]
     public void InternalFactories_PublicContractMatchesIncludingErrors()
     {
@@ -654,7 +664,9 @@ public sealed class BenchmarkCorrectnessTests
         }
     }
 
-    /// <summary>Проверяет все способы владения буфером, повторное использование и сохранность прошлой выдачи.</summary>
+    /// <summary>
+    /// Проверяет все способы владения буфером, повторное использование и сохранность прошлой выдачи.
+    /// </summary>
     [Theory]
     [InlineData("public")]
     [InlineData("new")]
@@ -946,7 +958,9 @@ public sealed class BenchmarkCorrectnessTests
             CancellationToken.None).Findings);
     }
 
-    /// <summary>Проверяет границы символов и отсутствие удержания исходного окна.</summary>
+    /// <summary>
+    /// Проверяет границы символов и отсутствие удержания исходного окна.
+    /// </summary>
     [Fact]
     public void Normalizer_RejectsSplitPairAndAcceptsWholeCharacter()
     {
@@ -974,7 +988,9 @@ public sealed class BenchmarkCorrectnessTests
         Assert.Equal(2, Assert.Single(normalizer.Finish(CancellationToken.None).Findings).Length);
     }
 
-    /// <summary>Проверяет число уникальных маркеров, пересекающих границы файловых частей.</summary>
+    /// <summary>
+    /// Проверяет число уникальных маркеров, пересекающих границы файловых частей.
+    /// </summary>
     [Theory]
     [InlineData("product", 3000)]
     [InlineData("edges", 3009)]

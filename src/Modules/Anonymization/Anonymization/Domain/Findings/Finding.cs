@@ -83,7 +83,9 @@ public readonly record struct Finding
         return error;
     }
 
-    /// <summary>Проверяет вход и возвращает значение без упаковки для массового создания.</summary>
+    /// <summary>
+    /// Проверяет вход и возвращает значение без упаковки для массового создания.
+    /// </summary>
     /// <returns>При успехе заполнено значение, иначе возвращается причина отказа.</returns>
     internal static bool TryCreate(
         TextRange range,
