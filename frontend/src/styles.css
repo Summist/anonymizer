@@ -364,3 +364,87 @@ footer {min-height:clamp(100px,14.4svh,156px);border-top:1px solid var(--line);g
   * {transition:none!important}
   button:active,a:active {scale:1}
 }
+
+/* Identity: первичная настройка и действия с электронной почтой. */
+.auth-links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-top: 16px;
+    font-size: 14px;
+}
+
+.auth-links a,
+.auth-setup-link a {
+    text-decoration: underline;
+    text-decoration-color: #adb2b8;
+    text-underline-offset: 4px;
+}
+
+.auth-links a:hover,
+.auth-setup-link a:hover {
+    color: #b53400;
+}
+
+.auth-setup-link {
+    color: var(--muted);
+    font-size: 13px;
+    margin-top: 12px;
+}
+
+#hint:empty {
+    min-height: 0;
+    margin-top: 0;
+}
+
+#hint.auth-error {
+    color: #ac2212;
+}
+
+#hint.auth-success {
+    color: #205e43;
+}
+
+.frame.setup .panel {
+    padding-block: 26px;
+}
+
+.frame.setup .auth h1 {
+    font-size: clamp(32px, 3.2vw, 58px);
+}
+
+.frame.setup .register .field {
+    margin-top: 12px;
+}
+
+.frame.setup .register .field input {
+    height: 45px;
+}
+
+.frame.setup .register .field label {
+    margin-bottom: 5px;
+}
+
+@media (max-width: 950px) {
+    .frame.setup {
+        --form-width: 500px;
+        --form-gap: 28px;
+    }
+}
+
+@media (max-width: 600px) {
+    .frame.setup .auth h1 {
+        max-width: 78%;
+    }
+
+    .frame.setup .panel {
+        padding-block: 26px;
+    }
+
+    .auth-links {
+        gap: 8px;
+        font-size: 13px;
+    }
+}
