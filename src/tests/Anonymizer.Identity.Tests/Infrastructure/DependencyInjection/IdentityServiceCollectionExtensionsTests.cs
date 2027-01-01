@@ -47,19 +47,28 @@ public sealed class IdentityServiceCollectionExtensionsTests
     public async Task SetupPipeline_UnverifiedSecret_RejectsBeforeDatabaseAccess()
     {
         // Используем только синтетические значения. Даже совпадающий некорректный секрет не даёт доступ.
-        string secret = new string('A', 64);
+        string secret = new string(
+            'A',
+            64);
         (string? Configured, string? Provided)[] cases =
         [
             (null, secret), ("", ""), ("   ", "   "), ("short", "short"),
-            (new string('Z', 64), new string('Z', 64)),
+            (new string(
+                'Z',
+                64), new string(
+                'Z',
+                64)),
             (secret, null), (secret, ""), (secret, "   "), (secret, secret + " "),
-            (secret, new string('a', 64)), (secret, secret[..63] + "B")
+            (secret, new string(
+                'a',
+                64)), (secret, secret[..63] + "B")
         ];
 
         foreach ((string? configured, string? provided) in cases)
         {
             // При отсутствии конфигурации модуль должен разрешаться, но первичная настройка закрыта.
             var services = new ServiceCollection();
+
             if (configured is not null)
             {
                 services.AddSingleton<IConfiguration>(_ => new ConfigurationManager { ["Identity:SetupSecret"] = configured });
@@ -71,29 +80,49 @@ public sealed class IdentityServiceCollectionExtensionsTests
             IPipeline<SetupCommand, Result<SetupResult, PipelineError>> pipeline =
                 scope.ServiceProvider.GetRequiredService<IPipeline<SetupCommand, Result<SetupResult, PipelineError>>>();
             var command = new SetupCommand(
-                "owner@example.test", "owner", "owner-test-password", "Иван", "Тестов", setupSecret: provided!);
+                "owner@example.test",
+                "owner",
+                "owner-test-password",
+                "Иван",
+                "Тестов",
+                setupSecret: provided!);
 
             // Попытка открыть транзакцию приведёт к ошибке подключения вместо ожидаемого отказа.
-            Result<SetupResult, PipelineError> outer = await pipeline.ExecuteAsync(command, CancellationToken.None);
+            Result<SetupResult, PipelineError> outer = await pipeline.ExecuteAsync(
+                command,
+                CancellationToken.None);
+
             if (string.IsNullOrWhiteSpace(provided))
             {
                 PipelineError error = Assert.IsType<PipelineError>(outer.Value);
                 ValidationFailed failed = Assert.IsType<ValidationFailed>(error.Value);
+
                 Assert.Equal("setupSecret", Assert.Single(failed.Errors).Field);
             }
             else
             {
                 SetupResult result = Assert.IsType<SetupResult>(outer.Value);
                 InitialSetupFailed failure = Assert.IsType<InitialSetupFailed>(result.Value);
+
                 Assert.Equal(InitialSetupFailureReason.InvalidSetupSecret, failure.Reason);
             }
 
             // Прямой вызов порта тоже обязан отклонить любой неверный секрет до доступа к БД.
             IInitialSetupService setup = scope.ServiceProvider.GetRequiredService<IInitialSetupService>();
             InitialSetupResult direct = await setup.TryCreateAdministratorAsync(
-                "owner@example.test", "owner", "owner-test-password", "Иван", "Тестов", null, provided,
-                DateTimeOffset.UtcNow, CancellationToken.None);
-            Assert.Equal(InitialSetupFailureReason.InvalidSetupSecret, Assert.IsType<InitialSetupFailed>(direct.Value).Reason);
+                "owner@example.test",
+                "owner",
+                "owner-test-password",
+                "Иван",
+                "Тестов",
+                null,
+                provided,
+                DateTimeOffset.UtcNow,
+                CancellationToken.None);
+
+            Assert.Equal(
+                InitialSetupFailureReason.InvalidSetupSecret,
+                Assert.IsType<InitialSetupFailed>(direct.Value).Reason);
         }
     }
 
@@ -116,14 +145,24 @@ public sealed class IdentityServiceCollectionExtensionsTests
                 IPipeline<SetupCommand, Result<SetupResult, PipelineError>>>();
         IValidator<SetupCommand> validator = Assert.Single(
             scope.ServiceProvider.GetServices<IValidator<SetupCommand>>());
+
         Assert.IsType<SetupCommandValidator>(validator);
 
         // Невалидный ввод останавливается декоратором с PipelineError.ValidationFailed и не доходит до БД.
         Result<SetupResult, PipelineError> outer = await pipeline.ExecuteAsync(
-            new SetupCommand("not-an-email", "admin", "short", "Иван", "Иванов", setupSecret: new string('A', 64)),
+            new SetupCommand(
+                "not-an-email",
+                "admin",
+                "short",
+                "Иван",
+                "Иванов",
+                setupSecret: new string(
+                    'A',
+                    64)),
             CancellationToken.None);
         PipelineError error = Assert.IsType<PipelineError>(outer.Value);
         ValidationFailed failed = Assert.IsType<ValidationFailed>(error.Value);
+
         Assert.Collection(
             failed.Errors,
             fieldError =>
@@ -167,14 +206,18 @@ public sealed class IdentityServiceCollectionExtensionsTests
                 IPipeline<LoginCommand, Result<LoginResult, PipelineError>>>();
         IValidator<LoginCommand> validator = Assert.Single(
             scope.ServiceProvider.GetServices<IValidator<LoginCommand>>());
+
         Assert.IsType<LoginCommandValidator>(validator);
 
         // Некорректный email и пустой пароль дают PipelineError.ValidationFailed без обращений к БД.
         Result<LoginResult, PipelineError> outer = await pipeline.ExecuteAsync(
-            new LoginCommand("not-an-email", ""),
+            new LoginCommand(
+                "not-an-email",
+                ""),
             CancellationToken.None);
         PipelineError error = Assert.IsType<PipelineError>(outer.Value);
         ValidationFailed failed = Assert.IsType<ValidationFailed>(error.Value);
+
         Assert.Collection(
             failed.Errors,
             fieldError =>
@@ -217,6 +260,7 @@ public sealed class IdentityServiceCollectionExtensionsTests
 
         // Без подтверждённой личности AuthorizationDecorator возвращает Unauthenticated до обработчика и БД.
         PipelineError error = Assert.IsType<PipelineError>(outer.Value);
+
         Assert.IsType<Unauthenticated>(error.Value);
         Assert.Null(scope.ServiceProvider.GetService<IPipeline<GetCurrentUserQuery, GetCurrentUserResult>>());
         Assert.Null(scope.ServiceProvider.GetService<
@@ -256,31 +300,67 @@ public sealed class IdentityServiceCollectionExtensionsTests
             first.GetServices<IValidator<SetupCommand>>());
         IValidator<SetupCommand> secondValidator = Assert.Single(
             second.GetServices<IValidator<SetupCommand>>());
+
         Assert.Same(firstPipeline, repeatedFirstPipeline);
         Assert.NotSame(firstPipeline, secondPipeline);
         Assert.Same(firstValidator, repeatedFirstValidator);
         Assert.NotSame(firstValidator, secondValidator);
 
         // Все scoped-порты и адаптеры различаются между запросами и совпадают при повторном разрешении.
-        AssertScoped<IInitialSetupService>(first, second);
-        AssertScoped<IUserRegistrationService>(first, second);
-        AssertScoped<IUserRepository>(first, second);
-        AssertScoped<IUserProfileReader>(first, second);
-        AssertScoped<ISessionRepository>(first, second);
-        AssertScoped<IIdentityUnitOfWork>(first, second);
-        AssertScoped<ISessionIssuer>(first, second);
-        AssertScoped<ISessionValidator>(first, second);
-        AssertScoped<IPasswordVerifier>(first, second);
-        AssertScoped<ICurrentUser>(first, second);
-        AssertScoped<IPermissionChecker>(first, second);
-        AssertScoped<IPasswordHasher<User>>(first, second);
-        AssertScoped<IdentityDbContext>(first, second);
-        AssertScoped<UserManager<User>>(first, second);
+        AssertScoped<IInitialSetupService>(
+            first,
+            second);
+        AssertScoped<IUserRegistrationService>(
+            first,
+            second);
+        AssertScoped<IUserRepository>(
+            first,
+            second);
+        AssertScoped<IUserProfileReader>(
+            first,
+            second);
+        AssertScoped<ISessionRepository>(
+            first,
+            second);
+        AssertScoped<IIdentityUnitOfWork>(
+            first,
+            second);
+        AssertScoped<ISessionIssuer>(
+            first,
+            second);
+        AssertScoped<ISessionValidator>(
+            first,
+            second);
+        AssertScoped<IPasswordVerifier>(
+            first,
+            second);
+        AssertScoped<ICurrentUser>(
+            first,
+            second);
+        AssertScoped<IPermissionChecker>(
+            first,
+            second);
+        AssertScoped<IPasswordHasher<User>>(
+            first,
+            second);
+        AssertScoped<IdentityDbContext>(
+            first,
+            second);
+        AssertScoped<UserManager<User>>(
+            first,
+            second);
 
         // Singleton-сервисы общие для обоих scope; IHttpContextAccessor стандартно singleton.
-        AssertSameSingleton<ISessionTokenService>(first, second);
-        AssertSameSingleton<TimeProvider>(first, second);
-        AssertSameSingleton<Microsoft.AspNetCore.Http.IHttpContextAccessor>(first, second);
+        AssertSameSingleton<ISessionTokenService>(
+            first,
+            second);
+        AssertSameSingleton<TimeProvider>(
+            first,
+            second);
+        AssertSameSingleton<Microsoft.AspNetCore.Http.IHttpContextAccessor>(
+            first,
+            second);
+
         Assert.Same(TimeProvider.System, first.GetRequiredService<TimeProvider>());
     }
 
@@ -301,10 +381,13 @@ public sealed class IdentityServiceCollectionExtensionsTests
         IDbContextFactory<IdentityDbContext> factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<IdentityDbContext>>();
         await using IdentityDbContext firstDbContext = await factory.CreateDbContextAsync();
         await using IdentityDbContext secondDbContext = await factory.CreateDbContextAsync();
+
         Assert.Same(dbContext, scope.ServiceProvider.GetRequiredService<IdentityDbContext>());
         Assert.NotSame(dbContext, firstDbContext);
         Assert.NotSame(firstDbContext, secondDbContext);
-        Assert.Equal(dbContext.Database.GetConnectionString(), firstDbContext.Database.GetConnectionString());
+        Assert.Equal(
+            dbContext.Database.GetConnectionString(),
+            firstDbContext.Database.GetConnectionString());
     }
 
     /// <summary>
@@ -356,20 +439,36 @@ public sealed class IdentityServiceCollectionExtensionsTests
         services.AddIntegrationEvents();
         services.AddIdentityModule(UnusedConnectionString);
         var currentUser = new FakeCurrentUser();
-        var fixedExpiresAtUtc = new DateTimeOffset(2026, 12, 27, 0, 0, 0, TimeSpan.Zero);
+        var fixedExpiresAtUtc = new DateTimeOffset(
+            2026,
+            12,
+            27,
+            0,
+            0,
+            0,
+            TimeSpan.Zero);
         User user = Assert.IsType<User>(User.Create(
             "member@example.test",
             "member",
             "Анна",
             "Тестова",
             patronymic: null,
-            new DateTimeOffset(2026, 12, 26, 12, 0, 0, TimeSpan.Zero)).Value);
+            new DateTimeOffset(
+                2026,
+                12,
+                26,
+                12,
+                0,
+                0,
+                TimeSpan.Zero)).Value);
         user.EmailConfirmed = true;
         var users = new FakeUserRepository { FoundUser = user, RoleNames = [nameof(UserRole.User)] };
         var passwords = new FakePasswordVerifier { VerifyResult = true };
         var sessions = new FakeSessionIssuer
         {
-            Result = new SessionIssueResult.Issued("substituted-token", fixedExpiresAtUtc)
+            Result = new SessionIssueResult.Issued(
+                "substituted-token",
+                fixedExpiresAtUtc)
         };
         services.AddSingleton<ICurrentUser>(currentUser);
         services.AddSingleton<IUserRepository>(users);
@@ -388,10 +487,13 @@ public sealed class IdentityServiceCollectionExtensionsTests
             scope.ServiceProvider.GetRequiredService<
                 IPipeline<LoginCommand, Result<LoginResult, PipelineError>>>();
         Result<LoginResult, PipelineError> outer = await pipeline.ExecuteAsync(
-            new LoginCommand("member@example.test", "correct-horse-battery"),
+            new LoginCommand(
+                "member@example.test",
+                "correct-horse-battery"),
             CancellationToken.None);
         LoginResult business = Assert.IsType<LoginResult>(outer.Value);
         LoginResult.Authenticated authenticated = Assert.IsType<LoginResult.Authenticated>(business.Value);
+
         Assert.Equal("substituted-token", authenticated.SessionToken);
         Assert.Equal(fixedExpiresAtUtc, authenticated.ExpiresAtUtc);
         Assert.Equal(1, users.FindByEmailCallCount);
@@ -406,11 +508,14 @@ public sealed class IdentityServiceCollectionExtensionsTests
     /// <typeparam name="TService">Проверяемый сервис контейнера.</typeparam>
     /// <param name="first">Первый scope.</param>
     /// <param name="second">Второй scope.</param>
-    private static void AssertScoped<TService>(IServiceProvider first, IServiceProvider second)
+    private static void AssertScoped<TService>(
+        IServiceProvider first,
+        IServiceProvider second)
         where TService : class
     {
         // Повторное разрешение в одном scope возвращает тот же экземпляр, в другом — новый.
         TService firstInstance = first.GetRequiredService<TService>();
+
         Assert.Same(firstInstance, first.GetRequiredService<TService>());
         Assert.NotSame(firstInstance, second.GetRequiredService<TService>());
     }
@@ -421,11 +526,14 @@ public sealed class IdentityServiceCollectionExtensionsTests
     /// <typeparam name="TService">Проверяемый сервис контейнера.</typeparam>
     /// <param name="first">Первый scope.</param>
     /// <param name="second">Второй scope.</param>
-    private static void AssertSameSingleton<TService>(IServiceProvider first, IServiceProvider second)
+    private static void AssertSameSingleton<TService>(
+        IServiceProvider first,
+        IServiceProvider second)
         where TService : class
     {
         // Singleton не должен зависеть от области запроса и создаётся один раз на провайдер.
         TService firstInstance = first.GetRequiredService<TService>();
+
         Assert.Same(firstInstance, first.GetRequiredService<TService>());
         Assert.Same(firstInstance, second.GetRequiredService<TService>());
     }

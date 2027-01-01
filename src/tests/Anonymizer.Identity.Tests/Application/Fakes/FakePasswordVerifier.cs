@@ -45,7 +45,10 @@ public sealed class FakePasswordVerifier : IPasswordVerifier
     /// <param name="password">Проверяемый пароль в открытом виде.</param>
     /// <param name="cancellationToken">Токен отмены операции.</param>
     /// <returns>Задача с заранее заданным результатом проверки пароля.</returns>
-    public Task<bool> VerifyAsync(User? user, string password, CancellationToken cancellationToken)
+    public Task<bool> VerifyAsync(
+        User? user,
+        string password,
+        CancellationToken cancellationToken)
     {
         // Фиксируем аргументы, включая null вместо неизвестного пользователя.
         CallCount++;

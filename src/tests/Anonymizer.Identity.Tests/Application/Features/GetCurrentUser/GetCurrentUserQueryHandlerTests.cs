@@ -44,13 +44,18 @@ public sealed class GetCurrentUserQueryHandlerTests
         {
             Profile = CreateProfile(roleNames: [roleName])
         };
-        var handler = new GetCurrentUserQueryHandler(currentUser, reader);
+        var handler = new GetCurrentUserQueryHandler(
+            currentUser,
+            reader);
 
         // Выполняем запрос так, как его вызовет HTTP-эндпоинт.
-        GetCurrentUserResult result = await handler.HandleAsync(new GetCurrentUserQuery(), CancellationToken.None);
+        GetCurrentUserResult result = await handler.HandleAsync(
+            new GetCurrentUserQuery(),
+            CancellationToken.None);
 
         // Проверяем успешный исход, все поля DTO и единственное обращение к read-порту.
         UserDto dto = Assert.IsType<UserDto>(result.Value);
+
         Assert.Equal(_userId, dto.Id);
         Assert.Equal(Email, dto.Email);
         Assert.Equal(Username, dto.Username);
@@ -72,9 +77,12 @@ public sealed class GetCurrentUserQueryHandlerTests
         GetCurrentUserQueryHandler handler = CreateHandler(CreateProfile(patronymic: null));
 
         // Выполняем запрос и проверяем, что DTO не подставляет пустую строку вместо отсутствующего отчества.
-        GetCurrentUserResult result = await handler.HandleAsync(new GetCurrentUserQuery(), CancellationToken.None);
+        GetCurrentUserResult result = await handler.HandleAsync(
+            new GetCurrentUserQuery(),
+            CancellationToken.None);
 
         UserDto dto = Assert.IsType<UserDto>(result.Value);
+
         Assert.Null(dto.Patronymic);
     }
 
@@ -89,10 +97,14 @@ public sealed class GetCurrentUserQueryHandlerTests
         // Оставляем идентификатор пользователя пустым, но задаём профиль, чтобы проверить отсутствие вызова.
         var currentUser = new FakeCurrentUser { UserId = emptyId ? Guid.Empty : null };
         var reader = new FakeUserProfileReader { Profile = CreateProfile() };
-        var handler = new GetCurrentUserQueryHandler(currentUser, reader);
+        var handler = new GetCurrentUserQueryHandler(
+            currentUser,
+            reader);
 
         // Выполняем запрос без аутентификации.
-        GetCurrentUserResult result = await handler.HandleAsync(new GetCurrentUserQuery(), CancellationToken.None);
+        GetCurrentUserResult result = await handler.HandleAsync(
+            new GetCurrentUserQuery(),
+            CancellationToken.None);
 
         // Ожидаем Unauthenticated и полное отсутствие обращений к read-порту.
         Assert.IsType<GetCurrentUserResult.Unauthenticated>(result.Value);
@@ -107,7 +119,9 @@ public sealed class GetCurrentUserQueryHandlerTests
     public async Task HandleAsync_ProfileNotFound_ReturnsProfileUnavailableWithReason()
     {
         // Read-порт не находит пользователя с идентификатором из текущего контекста.
-        await AssertProfileUnavailableAsync(null, "Профиль текущего пользователя не найден.");
+        await AssertProfileUnavailableAsync(
+            null,
+            "Профиль текущего пользователя не найден.");
     }
 
     /// <summary>
@@ -126,7 +140,9 @@ public sealed class GetCurrentUserQueryHandlerTests
             isActive: false,
             roleNames: []);
 
-        await AssertProfileUnavailableAsync(profile, "Учётная запись текущего пользователя деактивирована.");
+        await AssertProfileUnavailableAsync(
+            profile,
+            "Учётная запись текущего пользователя деактивирована.");
     }
 
     /// <summary>
@@ -237,7 +253,9 @@ public sealed class GetCurrentUserQueryHandlerTests
     {
         // Передаём null вместо порта текущего пользователя при корректном read-порте.
         Assert.Throws<ArgumentNullException>(
-            () => new GetCurrentUserQueryHandler(null!, new FakeUserProfileReader()));
+            () => new GetCurrentUserQueryHandler(
+                null!,
+                new FakeUserProfileReader()));
     }
 
     /// <summary>
@@ -248,7 +266,9 @@ public sealed class GetCurrentUserQueryHandlerTests
     {
         // Передаём null вместо read-порта профиля при корректном порте текущего пользователя.
         Assert.Throws<ArgumentNullException>(
-            () => new GetCurrentUserQueryHandler(new FakeCurrentUser(), null!));
+            () => new GetCurrentUserQueryHandler(
+                new FakeCurrentUser(),
+                null!));
     }
 
     /// <summary>
@@ -262,7 +282,9 @@ public sealed class GetCurrentUserQueryHandlerTests
 
         // Ожидаем ошибку контракта до любых обращений к портам.
         await Assert.ThrowsAsync<ArgumentNullException>(
-            () => handler.HandleAsync(null!, CancellationToken.None));
+            () => handler.HandleAsync(
+                null!,
+                CancellationToken.None));
     }
 
     /// <summary>
@@ -271,19 +293,27 @@ public sealed class GetCurrentUserQueryHandlerTests
     /// <param name="profile">Профиль, возвращаемый фейковым read-портом, или <see langword="null"/>.</param>
     /// <param name="expectedMessage">Ожидаемый текст внутренней причины.</param>
     /// <returns>Задача асинхронной проверки.</returns>
-    private static async Task AssertProfileUnavailableAsync(UserProfile? profile, string expectedMessage)
+    private static async Task AssertProfileUnavailableAsync(
+        UserProfile? profile,
+        string expectedMessage)
     {
         // Создаём фейковый read-порт с заданным профилем и аутентифицированного текущего пользователя.
         var reader = new FakeUserProfileReader { Profile = profile };
-        var handler = new GetCurrentUserQueryHandler(CreateCurrentUser(), reader);
+        var handler = new GetCurrentUserQueryHandler(
+            CreateCurrentUser(),
+            reader);
 
         // Выполняем запрос: обработчик не бросает исключение для недоступного профиля, а возвращает union-вариант.
-        GetCurrentUserResult result = await handler.HandleAsync(new GetCurrentUserQuery(), CancellationToken.None);
+        GetCurrentUserResult result = await handler.HandleAsync(
+            new GetCurrentUserQuery(),
+            CancellationToken.None);
 
         // Текст причины должен быть понятным для команды и не содержать персональных данных.
         GetCurrentUserResult.ProfileUnavailable failure =
             Assert.IsType<GetCurrentUserResult.ProfileUnavailable>(result.Value);
+
         Assert.Equal(expectedMessage, failure.Message);
+
         AssertNoPersonalData(failure.Message);
 
         // Профиль читается ровно один раз по идентификатору пользователя из текущего контекста.

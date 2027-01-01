@@ -53,10 +53,19 @@ public sealed class PermissionCheckerTests
         IPermissionChecker checker = scope.ServiceProvider.GetRequiredService<IPermissionChecker>();
         IHttpContextAccessor accessor = provider.GetRequiredService<IHttpContextAccessor>();
         var identity = new CountingIdentity();
-        identity.AddClaim(new Claim(IdentityClaimTypes.UserId, _userId.ToString()));
-        identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, _sessionId.ToString()));
-        var admin = new Claim(IdentityClaimTypes.Role, nameof(UserRole.Admin), ClaimValueTypes.String,
-            ClaimsIdentity.DefaultIssuer, ClaimsIdentity.DefaultIssuer, identity);
+        identity.AddClaim(new Claim(
+            IdentityClaimTypes.UserId,
+            _userId.ToString()));
+        identity.AddClaim(new Claim(
+            IdentityClaimTypes.SessionId,
+            _sessionId.ToString()));
+        var admin = new Claim(
+            IdentityClaimTypes.Role,
+            nameof(UserRole.Admin),
+            ClaimValueTypes.String,
+            ClaimsIdentity.DefaultIssuer,
+            ClaimsIdentity.DefaultIssuer,
+            identity);
         identity.AddClaim(admin);
         accessor.HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(identity) };
 
@@ -64,11 +73,16 @@ public sealed class PermissionCheckerTests
         {
             // Следующая проверка в том же контексте должна увидеть изменившуюся роль.
             int before = identity.Reads;
+
             Assert.True(checker.HasPermission(IdentityPermissions.Users.Create));
             Assert.Equal(before + 1, identity.Reads);
+
             identity.RemoveClaim(admin);
-            identity.AddClaim(new Claim(IdentityClaimTypes.Role, nameof(UserRole.User)));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.Role,
+                nameof(UserRole.User)));
             before = identity.Reads;
+
             Assert.False(checker.HasPermission(IdentityPermissions.Users.Create));
             Assert.Equal(before + 1, identity.Reads);
         }
@@ -104,6 +118,7 @@ public sealed class PermissionCheckerTests
             {
                 // Возвращаем настоящие данные личности, не меняя порядок и содержимое.
                 Reads++;
+
                 return base.Claims;
             }
         }
@@ -382,11 +397,13 @@ public sealed class PermissionCheckerTests
         // Один экземпляр проверки получает управляемого текущего пользователя.
         FakeCurrentUser currentUser = CreateAuthenticated(UserRole.Admin);
         using PermissionCheckerScope fixture = CreateScope(currentUser);
+
         Assert.True(fixture.Checker.IsAuthenticated);
         Assert.True(fixture.Checker.HasPermission(IdentityPermissions.Users.CreateAdmin));
 
         // Смена роли на User сразу отзывает административные разрешения у того же экземпляра.
         currentUser.Role = UserRole.User;
+
         Assert.True(fixture.Checker.IsAuthenticated);
         Assert.False(fixture.Checker.HasPermission(IdentityPermissions.Users.Create));
         Assert.False(fixture.Checker.HasPermission(IdentityPermissions.Users.CreateAdmin));
@@ -394,6 +411,7 @@ public sealed class PermissionCheckerTests
 
         // Снятие признака аутентификации делает контекст анонимным без сохранения прежнего решения.
         currentUser.IsAuthenticated = false;
+
         Assert.False(fixture.Checker.IsAuthenticated);
         Assert.False(fixture.Checker.HasPermission(IdentityPermissions.Users.Create));
     }
@@ -414,18 +432,27 @@ public sealed class PermissionCheckerTests
         using IServiceScope userScope = provider.CreateScope();
         IPermissionChecker adminChecker = adminScope.ServiceProvider.GetRequiredService<IPermissionChecker>();
         IPermissionChecker userChecker = userScope.ServiceProvider.GetRequiredService<IPermissionChecker>();
+
         Assert.NotSame(adminChecker, userChecker);
 
         try
         {
             // Первый запрос: администратор может создавать пользователей и администраторов.
-            accessor.HttpContext = CreateRealContext(_userId, _sessionId, nameof(UserRole.Admin));
+            accessor.HttpContext = CreateRealContext(
+                _userId,
+                _sessionId,
+                nameof(UserRole.Admin));
+
             Assert.True(adminChecker.IsAuthenticated);
             Assert.True(adminChecker.HasPermission(IdentityPermissions.Users.Create));
             Assert.True(adminChecker.HasPermission(IdentityPermissions.Users.CreateAdmin));
 
             // Второй запрос в другом scope: обычный пользователь аутентифицирован, но административных прав не имеет.
-            accessor.HttpContext = CreateRealContext(Guid.NewGuid(), Guid.NewGuid(), nameof(UserRole.User));
+            accessor.HttpContext = CreateRealContext(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                nameof(UserRole.User));
+
             Assert.True(userChecker.IsAuthenticated);
             Assert.False(userChecker.HasPermission(IdentityPermissions.Users.Create));
             Assert.False(userChecker.HasPermission(IdentityPermissions.Users.Read));
@@ -437,6 +464,7 @@ public sealed class PermissionCheckerTests
 
             // Анонимный запрос отклоняется целиком.
             accessor.HttpContext = new DefaultHttpContext();
+
             Assert.False(userChecker.IsAuthenticated);
             Assert.False(userChecker.HasPermission(IdentityPermissions.Users.Create));
         }
@@ -464,16 +492,28 @@ public sealed class PermissionCheckerTests
         using IServiceScope userScope = provider.CreateScope();
         IPermissionChecker adminChecker = adminScope.ServiceProvider.GetRequiredService<IPermissionChecker>();
         IPermissionChecker userChecker = userScope.ServiceProvider.GetRequiredService<IPermissionChecker>();
+
         Assert.NotSame(adminChecker, userChecker);
 
         // Каждый запрос устанавливает контекст до первой приостановки и сохраняет его в своём async-flow.
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Task adminRequest = CheckRequestAsync(
-            accessor, adminChecker, UserRole.Admin, expectKnownPermissions: true, start.Task);
+            accessor,
+            adminChecker,
+            UserRole.Admin,
+            expectKnownPermissions: true,
+            start.Task);
         Task userRequest = CheckRequestAsync(
-            accessor, userChecker, UserRole.User, expectKnownPermissions: false, start.Task);
+            accessor,
+            userChecker,
+            UserRole.User,
+            expectKnownPermissions: false,
+            start.Task);
         start.SetResult();
-        await Task.WhenAll(adminRequest, userRequest);
+        await Task.WhenAll(
+            adminRequest,
+            userRequest);
+
         Assert.Null(accessor.HttpContext);
     }
 
@@ -493,6 +533,7 @@ public sealed class PermissionCheckerTests
 
         // Без HttpContext проверка анонимна и не обращается к недоступной БД.
         IPermissionChecker checker = scope.ServiceProvider.GetRequiredService<IPermissionChecker>();
+
         Assert.False(checker.IsAuthenticated);
         Assert.False(checker.HasPermission(IdentityPermissions.Users.Create));
     }
@@ -514,14 +555,21 @@ public sealed class PermissionCheckerTests
         Task start)
     {
         // Получаем каноническое имя роли доменным преобразованием, а не Enum.ToString.
-        Assert.True(UserRoleExtensions.TryGetRoleName(role, out string roleName));
+        Assert.True(UserRoleExtensions.TryGetRoleName(
+            role,
+            out string roleName));
 
         // Заполняем личность только данными этого запроса.
-        accessor.HttpContext = CreateRealContext(Guid.NewGuid(), Guid.NewGuid(), roleName);
+        accessor.HttpContext = CreateRealContext(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            roleName);
+
         try
         {
             // После переключения между запросами каждый scope видит только роль своей личности.
             await start;
+
             Assert.True(checker.IsAuthenticated);
             Assert.All(
                 _expectedPermissions,
@@ -566,7 +614,11 @@ public sealed class PermissionCheckerTests
             new ServiceProviderOptions { ValidateScopes = true });
         IServiceScope scope = provider.CreateScope();
         IPermissionChecker checker = scope.ServiceProvider.GetRequiredService<IPermissionChecker>();
-        return new PermissionCheckerScope(provider, scope, checker);
+
+        return new PermissionCheckerScope(
+            provider,
+            scope,
+            checker);
     }
 
     /// <summary>
@@ -576,13 +628,23 @@ public sealed class PermissionCheckerTests
     /// <param name="sessionId">Идентификатор сессии.</param>
     /// <param name="roleName">Каноническое имя системной роли.</param>
     /// <returns>HTTP-контекст с аутентифицированной основной личностью.</returns>
-    private static DefaultHttpContext CreateRealContext(Guid userId, Guid sessionId, string roleName)
+    private static DefaultHttpContext CreateRealContext(
+        Guid userId,
+        Guid sessionId,
+        string roleName)
     {
         // AuthenticationType делает личность аутентифицированной без реального обработчика аутентификации.
         var identity = new ClaimsIdentity(authenticationType: "TestSession");
-        identity.AddClaim(new Claim(IdentityClaimTypes.UserId, userId.ToString()));
-        identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, sessionId.ToString()));
-        identity.AddClaim(new Claim(IdentityClaimTypes.Role, roleName));
+        identity.AddClaim(new Claim(
+            IdentityClaimTypes.UserId,
+            userId.ToString()));
+        identity.AddClaim(new Claim(
+            IdentityClaimTypes.SessionId,
+            sessionId.ToString()));
+        identity.AddClaim(new Claim(
+            IdentityClaimTypes.Role,
+            roleName));
+
         return new DefaultHttpContext { User = new ClaimsPrincipal(identity) };
     }
 
@@ -596,7 +658,9 @@ public sealed class PermissionCheckerTests
         Assert.False(checker.IsAuthenticated);
 
         // Ни одно известное зарегистрированное разрешение не выдаётся при неполном контексте.
-        Assert.All(_expectedPermissions, permission => Assert.False(checker.HasPermission(permission)));
+        Assert.All(
+            _expectedPermissions,
+            permission => Assert.False(checker.HasPermission(permission)));
 
         // Пустое имя разрешения также отклоняется без исключения.
         Assert.False(checker.HasPermission(string.Empty));

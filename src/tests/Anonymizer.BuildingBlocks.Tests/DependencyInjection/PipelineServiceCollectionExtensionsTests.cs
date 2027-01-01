@@ -43,21 +43,29 @@ public sealed class PipelineServiceCollectionExtensionsTests
 
         // Сначала передаём невалидную команду и проверяем PipelineError с вложенным ValidationFailed.
         Result<SampleResult, PipelineError> invalid =
-            await pipeline.ExecuteAsync(new SampleCommand(null), CancellationToken.None);
+            await pipeline.ExecuteAsync(
+                new SampleCommand(null),
+                CancellationToken.None);
         PipelineError error = Assert.IsType<PipelineError>(invalid.Value);
         ValidationFailed failed = Assert.IsType<ValidationFailed>(error.Value);
         FieldError fieldError = Assert.Single(failed.Errors);
+
         Assert.Equal("value", fieldError.Field);
         Assert.Equal("Укажите значение.", fieldError.Message);
         Assert.Empty(trace.Events);
 
         // Затем передаём валидную команду и проверяем двухслойный успешный результат.
         Result<SampleResult, PipelineError> valid =
-            await pipeline.ExecuteAsync(new SampleCommand("значение"), CancellationToken.None);
+            await pipeline.ExecuteAsync(
+                new SampleCommand("значение"),
+                CancellationToken.None);
         SampleResult business = Assert.IsType<SampleResult>(valid.Value);
         SampleResult.Accepted accepted = Assert.IsType<SampleResult.Accepted>(business.Value);
+
         Assert.Equal("значение", accepted.Value);
-        Assert.Equal(["handler"], trace.Events);
+        Assert.Equal(
+            ["handler"],
+            trace.Events);
     }
 
     /// <summary>
@@ -112,8 +120,11 @@ public sealed class PipelineServiceCollectionExtensionsTests
             CancellationToken.None);
         SampleResult business = Assert.IsType<SampleResult>(result.Value);
         SampleResult.Accepted accepted = Assert.IsType<SampleResult.Accepted>(business.Value);
+
         Assert.Equal("значение", accepted.Value);
-        Assert.Equal(["handler"], scope.ServiceProvider.GetRequiredService<PipelineTrace>().Events);
+        Assert.Equal(
+            ["handler"],
+            scope.ServiceProvider.GetRequiredService<PipelineTrace>().Events);
         Assert.Null(scope.ServiceProvider.GetService<ICommandHandler<SampleCommand, SampleResult>>());
         Assert.Null(scope.ServiceProvider.GetService<TraceSampleCommandHandler<SampleCommand>>());
         Assert.Null(scope.ServiceProvider.GetService<ValidationDecorator<SampleCommand, SampleResult>>());
@@ -143,8 +154,11 @@ public sealed class PipelineServiceCollectionExtensionsTests
         Result<string, PipelineError> result = await pipeline.ExecuteAsync(
             new SampleQuery(null),
             CancellationToken.None);
+
         Assert.Equal("обработано", Assert.IsType<string>(result.Value));
-        Assert.Equal(["query-handler"], scope.ServiceProvider.GetRequiredService<PipelineTrace>().Events);
+        Assert.Equal(
+            ["query-handler"],
+            scope.ServiceProvider.GetRequiredService<PipelineTrace>().Events);
         Assert.Null(scope.ServiceProvider.GetService<IQueryHandler<SampleQuery, string>>());
         Assert.Null(scope.ServiceProvider.GetService<TraceSampleQueryHandler<SampleQuery>>());
         Assert.Null(scope.ServiceProvider.GetService<AuthorizationDecorator<SampleQuery, string>>());
@@ -178,8 +192,11 @@ public sealed class PipelineServiceCollectionExtensionsTests
             CancellationToken.None);
         PipelineError error = Assert.IsType<PipelineError>(result.Value);
         Forbidden forbidden = Assert.IsType<Forbidden>(error.Value);
+
         Assert.NotNull(forbidden);
-        Assert.Equal(["IsAuthenticated", "HasPermission:Documents.Read"], checker.Calls);
+        Assert.Equal(
+            ["IsAuthenticated", "HasPermission:Documents.Read"],
+            checker.Calls);
         Assert.Empty(trace.Events);
 
         // Старые и прежние публичные контракты не опубликованы, внутренние компоненты скрыты.
@@ -200,7 +217,9 @@ public sealed class PipelineServiceCollectionExtensionsTests
         // Пользователь аутентифицирован и обладает требуемым разрешением Documents.Read.
         var services = new ServiceCollection();
         services.AddPipelineTrace();
-        var checker = new FakePermissionChecker(true, "Documents.Read");
+        var checker = new FakePermissionChecker(
+            true,
+            "Documents.Read");
         services.AddScoped<IPermissionChecker>(_ => checker);
         services.AddQueryPipeline<ProtectedQuery, string, TraceSampleQueryHandler<ProtectedQuery>>();
         await using ServiceProvider provider = services.BuildServiceProvider(CreateProviderOptions());
@@ -213,9 +232,14 @@ public sealed class PipelineServiceCollectionExtensionsTests
         Result<string, PipelineError> result = await pipeline.ExecuteAsync(
             new ProtectedQuery("значение"),
             CancellationToken.None);
+
         Assert.Equal("обработано", Assert.IsType<string>(result.Value));
-        Assert.Equal(["IsAuthenticated", "HasPermission:Documents.Read"], checker.Calls);
-        Assert.Equal(["query-handler"], scope.ServiceProvider.GetRequiredService<PipelineTrace>().Events);
+        Assert.Equal(
+            ["IsAuthenticated", "HasPermission:Documents.Read"],
+            checker.Calls);
+        Assert.Equal(
+            ["query-handler"],
+            scope.ServiceProvider.GetRequiredService<PipelineTrace>().Events);
     }
 
     /// <summary>
@@ -241,17 +265,25 @@ public sealed class PipelineServiceCollectionExtensionsTests
 
         // Невалидный запрос возвращает PipelineError с ValidationFailed и не доходит до бизнес-обработчика.
         Result<string, PipelineError> invalid =
-            await pipeline.ExecuteAsync(new SampleQuery(null), CancellationToken.None);
+            await pipeline.ExecuteAsync(
+                new SampleQuery(null),
+                CancellationToken.None);
         PipelineError error = Assert.IsType<PipelineError>(invalid.Value);
         ValidationFailed failed = Assert.IsType<ValidationFailed>(error.Value);
+
         Assert.Equal("value", Assert.Single(failed.Errors).Field);
         Assert.Empty(trace.Events);
 
         // Валидный запрос возвращает успешный внешний результат со строкой бизнес-результата.
         Result<string, PipelineError> valid =
-            await pipeline.ExecuteAsync(new SampleQuery("значение"), CancellationToken.None);
+            await pipeline.ExecuteAsync(
+                new SampleQuery("значение"),
+                CancellationToken.None);
+
         Assert.Equal("обработано", Assert.IsType<string>(valid.Value));
-        Assert.Equal(["query-handler"], trace.Events);
+        Assert.Equal(
+            ["query-handler"],
+            trace.Events);
     }
 
     /// <summary>
@@ -278,11 +310,14 @@ public sealed class PipelineServiceCollectionExtensionsTests
 
         // Значение валидно для обязательности, но слишком длинное и всегда отклоняется третьим валидатором.
         Result<SampleResult, PipelineError> outer =
-            await pipeline.ExecuteAsync(new SampleCommand("01234567890"), CancellationToken.None);
+            await pipeline.ExecuteAsync(
+                new SampleCommand("01234567890"),
+                CancellationToken.None);
 
         // Все участники отработали: ошибки сохранены в PipelineError с ValidationFailed в порядке основной, второй, третий.
         PipelineError error = Assert.IsType<PipelineError>(outer.Value);
         ValidationFailed failed = Assert.IsType<ValidationFailed>(error.Value);
+
         Assert.Collection(
             failed.Errors,
             failure =>
@@ -307,7 +342,9 @@ public sealed class PipelineServiceCollectionExtensionsTests
         // Защищённая команда с валидатором и двумя внешними декораторами логирования и метрик.
         var services = new ServiceCollection();
         services.AddPipelineTrace();
-        var checker = new FakePermissionChecker(isAuthenticated: false, "Documents.Read");
+        var checker = new FakePermissionChecker(
+            isAuthenticated: false,
+            "Documents.Read");
         services.AddScoped<IPermissionChecker>(_ => checker);
         services.AddValidatedCommandPipeline<
             ReadDocumentsCommand,
@@ -319,10 +356,17 @@ public sealed class PipelineServiceCollectionExtensionsTests
                 PipelineTrace trace = provider.GetRequiredService<PipelineTrace>();
                 var metrics = new TracePipelineDecorator<
                     ReadDocumentsCommand,
-                    Result<SampleResult, PipelineError>>("metrics", authorization, trace);
+                    Result<SampleResult, PipelineError>>(
+                        "metrics",
+                        authorization,
+                        trace);
+
                 return new TracePipelineDecorator<
                     ReadDocumentsCommand,
-                    Result<SampleResult, PipelineError>>("logging", metrics, trace);
+                    Result<SampleResult, PipelineError>>(
+                        "logging",
+                        metrics,
+                        trace);
             });
         await using ServiceProvider provider = services.BuildServiceProvider(CreateProviderOptions());
         using IServiceScope scope = provider.CreateScope();
@@ -337,6 +381,7 @@ public sealed class PipelineServiceCollectionExtensionsTests
             CancellationToken.None);
         PipelineError authError = Assert.IsType<PipelineError>(unauthenticated.Value);
         Unauthenticated storedUnauthenticated = Assert.IsType<Unauthenticated>(authError.Value);
+
         Assert.NotNull(storedUnauthenticated);
         Assert.Equal(
             ["logging:before", "metrics:before", "metrics:after", "logging:after"],
@@ -351,6 +396,7 @@ public sealed class PipelineServiceCollectionExtensionsTests
         PipelineError validationError = Assert.IsType<PipelineError>(invalid.Value);
         ValidationFailed failed = Assert.IsType<ValidationFailed>(validationError.Value);
         FieldError fieldError = Assert.Single(failed.Errors);
+
         Assert.Equal("value", fieldError.Field);
         Assert.Equal("Укажите значение.", fieldError.Message);
         Assert.Equal(
@@ -364,6 +410,7 @@ public sealed class PipelineServiceCollectionExtensionsTests
             CancellationToken.None);
         SampleResult business = Assert.IsType<SampleResult>(valid.Value);
         SampleResult.Accepted accepted = Assert.IsType<SampleResult.Accepted>(business.Value);
+
         Assert.Equal("документ", accepted.Value);
         Assert.Equal(
             [
@@ -399,6 +446,7 @@ public sealed class PipelineServiceCollectionExtensionsTests
             SampleResult,
             TraceSampleCommandHandler<SampleCommand>,
             RequiredSampleCommandValidator>();
+
         Assert.Throws<InvalidOperationException>(
             () => duplicateValidated.AddValidatedCommandPipeline<
                 SampleCommand,
@@ -409,6 +457,7 @@ public sealed class PipelineServiceCollectionExtensionsTests
         // Смешивание обычной и валидируемой регистрации одной команды также запрещено.
         var mixedRegistrations = new ServiceCollection();
         mixedRegistrations.AddCommandPipeline<SampleCommand, SampleResult, TraceSampleCommandHandler<SampleCommand>>();
+
         Assert.Throws<InvalidOperationException>(
             () => mixedRegistrations.AddValidatedCommandPipeline<
                 SampleCommand,
@@ -423,6 +472,7 @@ public sealed class PipelineServiceCollectionExtensionsTests
             SampleResult,
             TraceSampleCommandHandler<SampleCommand>,
             RequiredSampleCommandValidator>();
+
         Assert.Throws<InvalidOperationException>(
             () => mixedReverse.AddCommandPipeline<SampleCommand, SampleResult, TraceSampleCommandHandler<SampleCommand>>());
 
@@ -433,14 +483,17 @@ public sealed class PipelineServiceCollectionExtensionsTests
             string,
             TraceSampleQueryHandler<SampleQuery>,
             RequiredSampleQueryValidator>();
+
         Assert.Throws<InvalidOperationException>(
             () => duplicateQuery.AddValidatedQueryPipeline<
                 SampleQuery,
                 string,
                 TraceSampleQueryHandler<SampleQuery>,
                 RequiredSampleQueryValidator>());
+
         var mixedQuery = new ServiceCollection();
         mixedQuery.AddQueryPipeline<SampleQuery, string, TraceSampleQueryHandler<SampleQuery>>();
+
         Assert.Throws<InvalidOperationException>(
             () => mixedQuery.AddValidatedQueryPipeline<
                 SampleQuery,
@@ -484,6 +537,7 @@ public sealed class PipelineServiceCollectionExtensionsTests
                 UnmarkedCommand,
                 SampleResult,
                 TraceSampleCommandHandler<UnmarkedCommand>>());
+
         Assert.Contains(nameof(UnmarkedCommand), plainCommandError.Message, StringComparison.Ordinal);
         Assert.Equal(plainCommandCount, plainCommand.Count);
 
@@ -496,7 +550,11 @@ public sealed class PipelineServiceCollectionExtensionsTests
                 SampleResult,
                 TraceSampleCommandHandler<UnmarkedCommand>,
                 NoOpValidator<UnmarkedCommand>>());
-        Assert.Contains(nameof(UnmarkedCommand), validatedCommandError.Message, StringComparison.Ordinal);
+
+        Assert.Contains(
+            nameof(UnmarkedCommand),
+            validatedCommandError.Message,
+            StringComparison.Ordinal);
         Assert.Equal(validatedCommandCount, validatedCommand.Count);
 
         // Симметричная проверка для обычного и валидируемого запросов.
@@ -507,6 +565,7 @@ public sealed class PipelineServiceCollectionExtensionsTests
                 UnmarkedQuery,
                 string,
                 TraceSampleQueryHandler<UnmarkedQuery>>());
+
         Assert.Contains(nameof(UnmarkedQuery), plainQueryError.Message, StringComparison.Ordinal);
         Assert.Equal(plainQueryCount, plainQuery.Count);
 
@@ -518,6 +577,7 @@ public sealed class PipelineServiceCollectionExtensionsTests
                 string,
                 TraceSampleQueryHandler<UnmarkedQuery>,
                 NoOpValidator<UnmarkedQuery>>());
+
         Assert.Contains(nameof(UnmarkedQuery), validatedQueryError.Message, StringComparison.Ordinal);
         Assert.Equal(validatedQueryCount, validatedQuery.Count);
     }
@@ -543,6 +603,7 @@ public sealed class PipelineServiceCollectionExtensionsTests
         InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
             () => scope.ServiceProvider.GetRequiredService<
                 IPipeline<ReadDocumentsCommand, Result<SampleResult, PipelineError>>>());
+
         Assert.Contains(nameof(ReadDocumentsCommand), exception.Message, StringComparison.Ordinal);
         Assert.Contains(nameof(IPermissionChecker), exception.Message, StringComparison.Ordinal);
         Assert.Empty(scope.ServiceProvider.GetRequiredService<PipelineTrace>().Events);
@@ -575,8 +636,11 @@ public sealed class PipelineServiceCollectionExtensionsTests
             CancellationToken.None);
         SampleResult business = Assert.IsType<SampleResult>(result.Value);
         SampleResult.Accepted accepted = Assert.IsType<SampleResult.Accepted>(business.Value);
+
         Assert.Equal("значение", accepted.Value);
-        Assert.Equal(["handler"], scope.ServiceProvider.GetRequiredService<PipelineTrace>().Events);
+        Assert.Equal(
+            ["handler"],
+            scope.ServiceProvider.GetRequiredService<PipelineTrace>().Events);
     }
 
     /// <summary>
@@ -588,7 +652,9 @@ public sealed class PipelineServiceCollectionExtensionsTests
         // Базовая команда анонимна, а наследник требует разрешение; оба сценария регистрируются отдельно.
         var services = new ServiceCollection();
         services.AddPipelineTrace();
-        var checker = new FakePermissionChecker(isAuthenticated: false, "Documents.Read");
+        var checker = new FakePermissionChecker(
+            isAuthenticated: false,
+            "Documents.Read");
         services.AddScoped<IPermissionChecker>(_ => checker);
         services.AddCommandPipeline<BaseSampleCommand, SampleResult, TraceSampleCommandHandler<BaseSampleCommand>>();
         services.AddCommandPipeline<
@@ -607,11 +673,14 @@ public sealed class PipelineServiceCollectionExtensionsTests
 
         // Контравариантность IPipeline<in TRequest, TResponse>: базовый контракт присваивается контракту наследника.
         IPipeline<DerivedProtectedCommand, Result<SampleResult, PipelineError>> contravariantBase = basePipeline;
+
         Assert.NotSame(basePipeline, derivedPipeline);
 
         // Несовпадение с зарегистрированным типом отклоняется до выбора политики и вызова обработчика.
         await Assert.ThrowsAsync<InvalidOperationException>(() => contravariantBase.ExecuteAsync(
-            new DerivedProtectedCommand("производная команда"), CancellationToken.None));
+            new DerivedProtectedCommand("производная команда"),
+            CancellationToken.None));
+
         Assert.Empty(trace.Events);
         Assert.Empty(checker.Calls);
 
@@ -621,8 +690,11 @@ public sealed class PipelineServiceCollectionExtensionsTests
             CancellationToken.None);
         SampleResult baseBusiness = Assert.IsType<SampleResult>(baseResult.Value);
         SampleResult.Accepted baseAccepted = Assert.IsType<SampleResult.Accepted>(baseBusiness.Value);
+
         Assert.Equal("базовое значение", baseAccepted.Value);
-        Assert.Equal(["handler"], trace.Events);
+        Assert.Equal(
+            ["handler"],
+            trace.Events);
         Assert.Empty(checker.Calls);
 
         // Диспетчер DI для наследника возвращает именно его защищённый контракт: без входа handler не вызывается.
@@ -632,9 +704,12 @@ public sealed class PipelineServiceCollectionExtensionsTests
             CancellationToken.None);
         PipelineError error = Assert.IsType<PipelineError>(denied.Value);
         Unauthenticated unauthenticated = Assert.IsType<Unauthenticated>(error.Value);
+
         Assert.NotNull(unauthenticated);
         Assert.Empty(trace.Events);
-        Assert.Equal(["IsAuthenticated"], checker.Calls);
+        Assert.Equal(
+            ["IsAuthenticated"],
+            checker.Calls);
 
         // После подтверждения личности и наличия разрешения наследник выполняет собственный handler.
         checker.IsAuthenticated = true;
@@ -643,8 +718,11 @@ public sealed class PipelineServiceCollectionExtensionsTests
             CancellationToken.None);
         SampleResult allowedBusiness = Assert.IsType<SampleResult>(allowed.Value);
         SampleResult.Accepted allowedAccepted = Assert.IsType<SampleResult.Accepted>(allowedBusiness.Value);
+
         Assert.Equal("значение", allowedAccepted.Value);
-        Assert.Equal(["handler"], trace.Events);
+        Assert.Equal(
+            ["handler"],
+            trace.Events);
         Assert.Equal(
             ["IsAuthenticated", "IsAuthenticated", "HasPermission:Documents.Read"],
             checker.Calls);
@@ -666,6 +744,7 @@ public sealed class PipelineServiceCollectionExtensionsTests
                 DerivedUnmarkedCommand,
                 SampleResult,
                 TraceSampleCommandHandler<DerivedUnmarkedCommand>>());
+
         Assert.Contains(nameof(DerivedUnmarkedCommand), exception.Message, StringComparison.Ordinal);
         Assert.Equal(countBefore, services.Count);
     }
@@ -680,6 +759,7 @@ public sealed class PipelineServiceCollectionExtensionsTests
         var commandServices = new ServiceCollection();
         commandServices.AddScoped<ICommandHandler<SampleCommand, SampleResult>, TraceSampleCommandHandler<SampleCommand>>();
         int commandCount = commandServices.Count;
+
         Assert.Throws<InvalidOperationException>(
             () => commandServices.AddCommandPipeline<SampleCommand, SampleResult, TraceSampleCommandHandler<SampleCommand>>());
         Assert.Equal(commandCount, commandServices.Count);
@@ -695,6 +775,7 @@ public sealed class PipelineServiceCollectionExtensionsTests
         var queryServices = new ServiceCollection();
         queryServices.AddScoped<IQueryHandler<SampleQuery, string>, TraceSampleQueryHandler<SampleQuery>>();
         int queryCount = queryServices.Count;
+
         Assert.Throws<InvalidOperationException>(
             () => queryServices.AddQueryPipeline<SampleQuery, string, TraceSampleQueryHandler<SampleQuery>>());
         Assert.Equal(queryCount, queryServices.Count);
@@ -757,6 +838,7 @@ public sealed class PipelineServiceCollectionExtensionsTests
             firstScope.ServiceProvider.GetServices<IValidator<SampleCommand>>());
         IValidator<SampleCommand> firstValidatorAgain = Assert.Single(
             firstScope.ServiceProvider.GetServices<IValidator<SampleCommand>>());
+
         Assert.Same(first, firstAgain);
         Assert.Same(firstValidator, firstValidatorAgain);
 
@@ -766,12 +848,18 @@ public sealed class PipelineServiceCollectionExtensionsTests
                 IPipeline<SampleCommand, Result<SampleResult, PipelineError>>>();
         IValidator<SampleCommand> secondValidator = Assert.Single(
             secondScope.ServiceProvider.GetServices<IValidator<SampleCommand>>());
+
         Assert.NotSame(first, second);
         Assert.NotSame(firstValidator, secondValidator);
 
         // Оба scope функционируют с общим singleton-журналом наблюдаемых вызовов.
-        await first.ExecuteAsync(new SampleCommand("первый"), CancellationToken.None);
-        await second.ExecuteAsync(new SampleCommand("второй"), CancellationToken.None);
+        await first.ExecuteAsync(
+            new SampleCommand("первый"),
+            CancellationToken.None);
+        await second.ExecuteAsync(
+            new SampleCommand("второй"),
+            CancellationToken.None);
+
         Assert.Equal(
             ["handler", "handler"],
             provider.GetRequiredService<PipelineTrace>().Events);
@@ -796,10 +884,17 @@ public sealed class PipelineServiceCollectionExtensionsTests
                 PipelineTrace trace = provider.GetRequiredService<PipelineTrace>();
                 var metrics = new TracePipelineDecorator<
                     SampleCommand,
-                    Result<SampleResult, PipelineError>>("metrics", authorization, trace);
+                    Result<SampleResult, PipelineError>>(
+                        "metrics",
+                        authorization,
+                        trace);
+
                 return new TracePipelineDecorator<
                     SampleCommand,
-                    Result<SampleResult, PipelineError>>("logging", metrics, trace);
+                    Result<SampleResult, PipelineError>>(
+                        "logging",
+                        metrics,
+                        trace);
             });
         await using ServiceProvider provider = services.BuildServiceProvider(CreateProviderOptions());
         using IServiceScope scope = provider.CreateScope();
@@ -809,14 +904,20 @@ public sealed class PipelineServiceCollectionExtensionsTests
         PipelineTrace trace = scope.ServiceProvider.GetRequiredService<PipelineTrace>();
 
         // Невалидный ввод проходит внешние декораторы, но не доходит до handler-а.
-        await pipeline.ExecuteAsync(new SampleCommand(null), CancellationToken.None);
+        await pipeline.ExecuteAsync(
+            new SampleCommand(null),
+            CancellationToken.None);
+
         Assert.Equal(
             ["logging:before", "metrics:before", "metrics:after", "logging:after"],
             trace.Events);
 
         // Валидный ввод проходит всю цепочку до handler-а и возвращается через оба декоратора.
         trace.Events.Clear();
-        await pipeline.ExecuteAsync(new SampleCommand("значение"), CancellationToken.None);
+        await pipeline.ExecuteAsync(
+            new SampleCommand("значение"),
+            CancellationToken.None);
+
         Assert.Equal(
             [
                 "logging:before",
@@ -853,6 +954,7 @@ public sealed class PipelineServiceCollectionExtensionsTests
         Result<string, PipelineError> result = await pipeline.ExecuteAsync(
             new SampleQuery("значение"),
             CancellationToken.None);
+
         Assert.Equal("обработано", Assert.IsType<string>(result.Value));
         Assert.Equal(
             ["logging:before", "query-handler", "logging:after"],
@@ -875,6 +977,7 @@ public sealed class PipelineServiceCollectionExtensionsTests
         // TryAddEnumerable сохраняет один экземпляр для каждого типа реализации.
         IValidator<SampleCommand> validator = Assert.Single(
             scope.ServiceProvider.GetServices<IValidator<SampleCommand>>());
+
         Assert.IsType<RequiredSampleCommandValidator>(validator);
     }
 
@@ -886,6 +989,7 @@ public sealed class PipelineServiceCollectionExtensionsTests
     {
         // Передаём null в каждый публичный метод регистрации и проверяем имя параметра.
         IServiceCollection services = null!;
+
         Assert.Equal(
             "services",
             Assert.Throws<ArgumentNullException>(

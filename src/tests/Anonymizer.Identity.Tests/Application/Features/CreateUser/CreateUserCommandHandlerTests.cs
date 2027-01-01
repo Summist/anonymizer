@@ -29,7 +29,14 @@ public sealed class CreateUserCommandHandlerTests
     /// <summary>
     /// Фиксированный момент создания учётной записи в UTC.
     /// </summary>
-    private static readonly DateTimeOffset _createdAtUtc = new(2026, 12, 26, 12, 30, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset _createdAtUtc = new(
+        2026,
+        12,
+        26,
+        12,
+        30,
+        0,
+        TimeSpan.Zero);
 
     /// <summary>
     /// Нормализованный email, который должен получить порт регистрации.
@@ -79,15 +86,21 @@ public sealed class CreateUserCommandHandlerTests
         AdministrativeUserCreationResult outcome = created;
         registration.AdministrativeCreationOutcome = outcome;
         FakePermissionChecker permissionChecker = CreateAdministratorPermissionChecker();
-        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(administratorId), permissionChecker);
+        CreateUserCommandHandler handler = CreateHandler(
+            registration,
+            CreateCaller(administratorId),
+            permissionChecker);
         CreateUserCommand command = CreateValidCommand(role);
         using var cancellation = new CancellationTokenSource();
 
         // Выполняем команду с отдельным токеном, чтобы проверить его передачу в порт.
-        CreateUserResult result = await handler.HandleAsync(command, cancellation.Token);
+        CreateUserResult result = await handler.HandleAsync(
+            command,
+            cancellation.Token);
 
         // Проверяем успешный исход и поля снимка с запрошенной ролью.
         UserDto dto = Assert.IsType<UserDto>(result.Value);
+
         Assert.Equal(created.Id, dto.Id);
         Assert.Equal(Email, dto.Email);
         Assert.Equal(Username, dto.Username);
@@ -103,7 +116,9 @@ public sealed class CreateUserCommandHandlerTests
         // Проверяем идентификатор вызывающего, роль, нормализацию аккаунта, исходный пароль, момент создания и токен.
         Assert.Equal(administratorId, registration.RequestedAdministratorId);
         Assert.Equal(role, registration.RequestedCreateRole);
+
         UserAccountInput account = Assert.IsAssignableFrom<UserAccountInput>(registration.RequestedCreateAccount);
+
         Assert.Equal(Email, account.Email);
         Assert.Equal(Username, account.Username);
         Assert.Equal(Password, account.Password);
@@ -138,10 +153,15 @@ public sealed class CreateUserCommandHandlerTests
         AdministrativeUserCreationResult outcome = CreateUser();
         registration.AdministrativeCreationOutcome = outcome;
         FakePermissionChecker permissionChecker = CreateAdministratorPermissionChecker();
-        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(null), permissionChecker);
+        CreateUserCommandHandler handler = CreateHandler(
+            registration,
+            CreateCaller(null),
+            permissionChecker);
 
         // Выполняем команду от имени неаутентифицированного вызывающего.
-        CreateUserResult result = await handler.HandleAsync(CreateValidCommand(UserRole.User), CancellationToken.None);
+        CreateUserResult result = await handler.HandleAsync(
+            CreateValidCommand(UserRole.User),
+            CancellationToken.None);
 
         // Ожидаем Unauthenticated и полное отсутствие вызовов порта и проверки разрешений.
         Assert.IsType<CreateUserResult.Unauthenticated>(result.Value);
@@ -162,10 +182,15 @@ public sealed class CreateUserCommandHandlerTests
         AdministrativeUserCreationResult outcome = CreateUser();
         registration.AdministrativeCreationOutcome = outcome;
         FakePermissionChecker permissionChecker = CreateAdministratorPermissionChecker();
-        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(Guid.Empty), permissionChecker);
+        CreateUserCommandHandler handler = CreateHandler(
+            registration,
+            CreateCaller(Guid.Empty),
+            permissionChecker);
 
         // Выполняем команду от имени вызывающего с пустым идентификатором.
-        CreateUserResult result = await handler.HandleAsync(CreateValidCommand(UserRole.Admin), CancellationToken.None);
+        CreateUserResult result = await handler.HandleAsync(
+            CreateValidCommand(UserRole.Admin),
+            CancellationToken.None);
 
         // Ожидаем Unauthenticated и отсутствие обращений к порту и проверке разрешений.
         Assert.IsType<CreateUserResult.Unauthenticated>(result.Value);
@@ -191,7 +216,9 @@ public sealed class CreateUserCommandHandlerTests
             CreateAdministratorPermissionChecker());
 
         // Выполняем команду и проверяем ожидаемый бизнес-отказ.
-        CreateUserResult result = await handler.HandleAsync(CreateValidCommand(UserRole.User), CancellationToken.None);
+        CreateUserResult result = await handler.HandleAsync(
+            CreateValidCommand(UserRole.User),
+            CancellationToken.None);
 
         // Запрет возвращается без исключения и без подмены другим исходом.
         Assert.IsType<CreateUserResult.Forbidden>(result.Value);
@@ -217,7 +244,9 @@ public sealed class CreateUserCommandHandlerTests
             CreateAdministratorPermissionChecker());
 
         // Выполняем команду и проверяем ожидаемый бизнес-отказ.
-        CreateUserResult result = await handler.HandleAsync(CreateValidCommand(UserRole.User), CancellationToken.None);
+        CreateUserResult result = await handler.HandleAsync(
+            CreateValidCommand(UserRole.User),
+            CancellationToken.None);
 
         // Конфликт возвращается общим типом RegistrationConflict и фиксируется один вызов порта.
         Assert.IsType<RegistrationConflict>(result.Value);
@@ -242,7 +271,9 @@ public sealed class CreateUserCommandHandlerTests
             CreateAdministratorPermissionChecker());
 
         // Выполняем команду с ролью Admin: дополнительное разрешение у фейка есть, поэтому вызов доходит до порта.
-        CreateUserResult result = await handler.HandleAsync(CreateValidCommand(UserRole.Admin), CancellationToken.None);
+        CreateUserResult result = await handler.HandleAsync(
+            CreateValidCommand(UserRole.Admin),
+            CancellationToken.None);
 
         // Недоступность роли возвращается без подмены запретом или успехом.
         Assert.IsType<RegistrationRoleUnavailable>(result.Value);
@@ -262,13 +293,18 @@ public sealed class CreateUserCommandHandlerTests
         AdministrativeUserCreationResult outcome = CreateUser();
         registration.AdministrativeCreationOutcome = outcome;
         FakePermissionChecker permissionChecker = CreateAdministratorPermissionChecker();
-        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(Guid.NewGuid()), permissionChecker);
+        CreateUserCommandHandler handler = CreateHandler(
+            registration,
+            CreateCaller(Guid.NewGuid()),
+            permissionChecker);
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
 
         // Ожидаем отмену до обращения к сервису регистрации и проверке прав.
         await Assert.ThrowsAsync<OperationCanceledException>(
-            () => handler.HandleAsync(CreateValidCommand(UserRole.Admin), cancellation.Token));
+            () => handler.HandleAsync(
+                CreateValidCommand(UserRole.Admin),
+                cancellation.Token));
 
         // Побочных вызовов порта и проверки разрешений быть не должно.
         Assert.Equal(0, registration.CreateAsAdministratorCallCount);
@@ -293,7 +329,9 @@ public sealed class CreateUserCommandHandlerTests
 
         // Исключение должно дойти до вызывающего кода без преобразования в бизнес-отказ.
         InvalidOperationException actual = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => handler.HandleAsync(CreateValidCommand(UserRole.User), CancellationToken.None));
+            () => handler.HandleAsync(
+                CreateValidCommand(UserRole.User),
+                CancellationToken.None));
 
         // Сверяем исходное исключение и факт одного вызова порта.
         Assert.Same(expected, actual);
@@ -315,13 +353,19 @@ public sealed class CreateUserCommandHandlerTests
         registration.AdministrativeCreationOutcome = outcome;
         FakePermissionChecker permissionChecker = new FakePermissionChecker { IsAuthenticated = true }
             .Grant(IdentityPermissions.Users.Create);
-        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(Guid.NewGuid()), permissionChecker);
+        CreateUserCommandHandler handler = CreateHandler(
+            registration,
+            CreateCaller(Guid.NewGuid()),
+            permissionChecker);
 
         // Для роли User дополнительное разрешение CreateAdmin не требуется.
-        CreateUserResult result = await handler.HandleAsync(CreateValidCommand(UserRole.User), CancellationToken.None);
+        CreateUserResult result = await handler.HandleAsync(
+            CreateValidCommand(UserRole.User),
+            CancellationToken.None);
 
         // Порт вызывается ровно один раз, обработчик возвращает снимок, а checker не запрашивается.
         UserDto dto = Assert.IsType<UserDto>(result.Value);
+
         Assert.Equal(UserRole.User, dto.Role);
         Assert.Equal(created.Id, dto.Id);
         Assert.Equal(1, registration.CreateAsAdministratorCallCount);
@@ -342,10 +386,15 @@ public sealed class CreateUserCommandHandlerTests
         registration.AdministrativeCreationOutcome = outcome;
         FakePermissionChecker permissionChecker = new FakePermissionChecker { IsAuthenticated = true }
             .Grant(IdentityPermissions.Users.Create);
-        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(Guid.NewGuid()), permissionChecker);
+        CreateUserCommandHandler handler = CreateHandler(
+            registration,
+            CreateCaller(Guid.NewGuid()),
+            permissionChecker);
 
         // Роль Admin требует дополнительного разрешения, которого у checker нет.
-        CreateUserResult result = await handler.HandleAsync(CreateValidCommand(UserRole.Admin), CancellationToken.None);
+        CreateUserResult result = await handler.HandleAsync(
+            CreateValidCommand(UserRole.Admin),
+            CancellationToken.None);
 
         // Возвращается бизнес-отказ Forbidden без обращения к порту; запрошен только CreateAdmin, не Users.Create.
         Assert.IsType<CreateUserResult.Forbidden>(result.Value);
@@ -369,13 +418,19 @@ public sealed class CreateUserCommandHandlerTests
         registration.AdministrativeCreationOutcome = outcome;
         FakePermissionChecker permissionChecker = new FakePermissionChecker { IsAuthenticated = true }
             .Grant(IdentityPermissions.Users.CreateAdmin);
-        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(Guid.NewGuid()), permissionChecker);
+        CreateUserCommandHandler handler = CreateHandler(
+            registration,
+            CreateCaller(Guid.NewGuid()),
+            permissionChecker);
 
         // Дополнительное разрешение выдано, поэтому порт вызывается один раз.
-        CreateUserResult result = await handler.HandleAsync(CreateValidCommand(UserRole.Admin), CancellationToken.None);
+        CreateUserResult result = await handler.HandleAsync(
+            CreateValidCommand(UserRole.Admin),
+            CancellationToken.None);
 
         // Возвращается снимок созданного администратора, а checker запросил ровно CreateAdmin.
         UserDto dto = Assert.IsType<UserDto>(result.Value);
+
         Assert.Equal(UserRole.Admin, dto.Role);
         Assert.Equal(created.Id, dto.Id);
         Assert.Equal(1, registration.CreateAsAdministratorCallCount);
@@ -397,14 +452,22 @@ public sealed class CreateUserCommandHandlerTests
         AdministrativeUserCreationResult outcome = created;
         registration.AdministrativeCreationOutcome = outcome;
         FakePermissionChecker permissionChecker = new FakePermissionChecker { IsAuthenticated = true }
-            .Grant(IdentityPermissions.Users.Create, IdentityPermissions.Users.CreateAdmin);
-        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(Guid.NewGuid()), permissionChecker);
+            .Grant(
+                IdentityPermissions.Users.Create,
+                IdentityPermissions.Users.CreateAdmin);
+        CreateUserCommandHandler handler = CreateHandler(
+            registration,
+            CreateCaller(Guid.NewGuid()),
+            permissionChecker);
 
         // Запрос роли Admin проходит проверку дополнительного разрешения и доходит до порта.
-        CreateUserResult result = await handler.HandleAsync(CreateValidCommand(UserRole.Admin), CancellationToken.None);
+        CreateUserResult result = await handler.HandleAsync(
+            CreateValidCommand(UserRole.Admin),
+            CancellationToken.None);
 
         // Порт вызывается один раз с ролью Admin, DTO содержит запрошенную роль.
         UserDto dto = Assert.IsType<UserDto>(result.Value);
+
         Assert.Equal(UserRole.Admin, dto.Role);
         Assert.Equal(created.Id, dto.Id);
         Assert.Equal(1, registration.CreateAsAdministratorCallCount);
@@ -427,10 +490,15 @@ public sealed class CreateUserCommandHandlerTests
         registration.AdministrativeCreationOutcome = outcome;
         FakePermissionChecker permissionChecker = new FakePermissionChecker { IsAuthenticated = false }
             .Grant(IdentityPermissions.Users.CreateAdmin);
-        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(Guid.NewGuid()), permissionChecker);
+        CreateUserCommandHandler handler = CreateHandler(
+            registration,
+            CreateCaller(Guid.NewGuid()),
+            permissionChecker);
 
         // Анонимный checker возвращает false, поэтому обработчик отказывает без вызова порта.
-        CreateUserResult result = await handler.HandleAsync(CreateValidCommand(UserRole.Admin), CancellationToken.None);
+        CreateUserResult result = await handler.HandleAsync(
+            CreateValidCommand(UserRole.Admin),
+            CancellationToken.None);
 
         // Forbidden, ноль вызовов порта; checker был спрошен ровно про CreateAdmin.
         Assert.IsType<CreateUserResult.Forbidden>(result.Value);
@@ -452,10 +520,15 @@ public sealed class CreateUserCommandHandlerTests
         AdministrativeUserCreationResult outcome = CreateUser();
         registration.AdministrativeCreationOutcome = outcome;
         var permissionChecker = new FakePermissionChecker { IsAuthenticated = true };
-        CreateUserCommandHandler handler = CreateHandler(registration, CreateCaller(Guid.NewGuid()), permissionChecker);
+        CreateUserCommandHandler handler = CreateHandler(
+            registration,
+            CreateCaller(Guid.NewGuid()),
+            permissionChecker);
 
         // Пустой набор разрешений даёт Forbidden до вызова порта.
-        CreateUserResult result = await handler.HandleAsync(CreateValidCommand(UserRole.Admin), CancellationToken.None);
+        CreateUserResult result = await handler.HandleAsync(
+            CreateValidCommand(UserRole.Admin),
+            CancellationToken.None);
 
         // Проверяем бизнес-отказ, отсутствие вызовов порта и единственный запрос CreateAdmin.
         Assert.IsType<CreateUserResult.Forbidden>(result.Value);
@@ -481,7 +554,9 @@ public sealed class CreateUserCommandHandlerTests
 
         // Ожидаем ошибку контракта вызова до любого обращения к сервису.
         ArgumentNullException exception = await Assert.ThrowsAsync<ArgumentNullException>(
-            () => handler.HandleAsync(null!, CancellationToken.None));
+            () => handler.HandleAsync(
+                null!,
+                CancellationToken.None));
 
         // Проверяем имя параметра и отсутствие вызовов порта.
         Assert.Equal("command", exception.ParamName);
@@ -608,6 +683,7 @@ public sealed class CreateUserCommandHandlerTests
     {
         // Заполняем сведения о текущем запросе явно, без назначения роли Admin по умолчанию.
         bool authenticated = userId is Guid id && id != Guid.Empty;
+
         return new FakeCurrentUser
         {
             UserId = userId,
@@ -625,7 +701,9 @@ public sealed class CreateUserCommandHandlerTests
     {
         // Явно выдаём оба разрешения: роль Admin сама по себе не даёт прав в ручном двойнике.
         return new FakePermissionChecker { IsAuthenticated = true }
-            .Grant(IdentityPermissions.Users.Create, IdentityPermissions.Users.CreateAdmin);
+            .Grant(
+                IdentityPermissions.Users.Create,
+                IdentityPermissions.Users.CreateAdmin);
     }
 
     /// <summary>
@@ -643,6 +721,10 @@ public sealed class CreateUserCommandHandlerTests
         // Время фиксируем, чтобы проверять передачу createdAtUtc без зависимости от системных часов.
         var timeProvider = new FakeTimeProvider(_createdAtUtc);
 
-        return new CreateUserCommandHandler(registration, currentUser, permissionChecker, timeProvider);
+        return new CreateUserCommandHandler(
+            registration,
+            currentUser,
+            permissionChecker,
+            timeProvider);
     }
 }

@@ -58,6 +58,7 @@ public sealed class FakePermissionChecker : IPermissionChecker
     {
         // Сохраняем только осмысленные имена; пустые и пробельные значения всё равно не разрешаются.
         ArgumentNullException.ThrowIfNull(permissions);
+
         foreach (string permission in permissions)
         {
             if (!string.IsNullOrWhiteSpace(permission))

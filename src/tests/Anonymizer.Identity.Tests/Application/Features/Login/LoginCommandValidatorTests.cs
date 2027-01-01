@@ -41,7 +41,9 @@ public sealed class LoginCommandValidatorTests
     public void Validate_PasswordWithinInputLimit_IsValid(int length)
     {
         // Политика минимальной длины относится к созданию пароля, а не к попытке входа.
-        LoginCommand command = CreateCommand(password: new string('a', length));
+        LoginCommand command = CreateCommand(password: new string(
+            'a',
+            length));
 
         // Пароль не должен отклоняться из-за минимальной длины.
         ValidationResult result = Validate(command);
@@ -81,6 +83,7 @@ public sealed class LoginCommandValidatorTests
 
         // Ожидаем ошибку обязательного поля Email.
         ValidationFailure error = Assert.Single(result.Errors);
+
         Assert.Equal("Email", error.PropertyName);
         Assert.Equal("Укажите email.", error.ErrorMessage);
     }
@@ -101,6 +104,7 @@ public sealed class LoginCommandValidatorTests
 
         // Ожидаем одно сообщение о некорректном формате.
         ValidationFailure error = Assert.Single(result.Errors);
+
         Assert.Equal("Email", error.PropertyName);
         Assert.Equal("Укажите корректный email.", error.ErrorMessage);
     }
@@ -112,12 +116,17 @@ public sealed class LoginCommandValidatorTests
     public void Validate_EmailLongerThanMaxLength_ReturnsMaxLengthError()
     {
         // Формируем email длиной 321 символ.
-        string email = string.Concat(new string('a', 308), "@example.test");
+        string email = string.Concat(
+            new string(
+                'a',
+                308),
+            "@example.test");
 
         // Ограничение длины срабатывает раньше проверки формата.
         ValidationResult result = Validate(CreateCommand(email: email));
 
         ValidationFailure error = Assert.Single(result.Errors);
+
         Assert.Equal("Email", error.PropertyName);
         Assert.Equal("Email не может быть длиннее 320 символов.", error.ErrorMessage);
     }
@@ -137,6 +146,7 @@ public sealed class LoginCommandValidatorTests
 
         // Ожидаем ошибку обязательного поля Password.
         ValidationFailure error = Assert.Single(result.Errors);
+
         Assert.Equal("Password", error.PropertyName);
         Assert.Equal("Укажите пароль.", error.ErrorMessage);
     }
@@ -148,9 +158,12 @@ public sealed class LoginCommandValidatorTests
     public void Validate_PasswordLongerThanMaxLength_ReturnsMaxLengthError()
     {
         // Пароль на один символ длиннее допустимого входного предела.
-        ValidationResult result = Validate(CreateCommand(password: new string('a', 129)));
+        ValidationResult result = Validate(CreateCommand(password: new string(
+            'a',
+            129)));
 
         ValidationFailure error = Assert.Single(result.Errors);
+
         Assert.Equal("Password", error.PropertyName);
         Assert.Equal("Пароль не может быть длиннее 128 символов.", error.ErrorMessage);
     }
@@ -161,10 +174,14 @@ public sealed class LoginCommandValidatorTests
     /// <param name="email">Email команды или <see langword="null"/>.</param>
     /// <param name="password">Пароль команды или <see langword="null"/>.</param>
     /// <returns>Команда входа для проверки.</returns>
-    private static LoginCommand CreateCommand(string? email = ValidEmail, string? password = ValidPassword)
+    private static LoginCommand CreateCommand(
+        string? email = ValidEmail,
+        string? password = ValidPassword)
     {
         // Значения по умолчанию делают тесты конкретного поля короткими и явными.
-        return new LoginCommand(email, password);
+        return new LoginCommand(
+            email,
+            password);
     }
 
     /// <summary>

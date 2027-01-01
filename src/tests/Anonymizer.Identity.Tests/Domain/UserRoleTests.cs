@@ -17,10 +17,14 @@ public sealed class UserRoleTests
     [Theory]
     [InlineData(nameof(UserRole.Admin), UserRole.Admin)]
     [InlineData(nameof(UserRole.User), UserRole.User)]
-    public void TryParseRoleName_KnownName_ReturnsTrueAndRole(string roleName, UserRole expectedRole)
+    public void TryParseRoleName_KnownName_ReturnsTrueAndRole(
+        string roleName,
+        UserRole expectedRole)
     {
         // Разбираем имя роли и проверяем одновременно результат и полученное значение.
-        bool parsed = UserRoleExtensions.TryParseRoleName(roleName, out UserRole role);
+        bool parsed = UserRoleExtensions.TryParseRoleName(
+            roleName,
+            out UserRole role);
 
         Assert.True(parsed);
         Assert.Equal(expectedRole, role);
@@ -39,7 +43,9 @@ public sealed class UserRoleTests
     public void TryParseRoleName_UnknownName_ReturnsFalse(string? roleName)
     {
         // Неизвестное имя должно давать false и оставлять значение по умолчанию, не бросая исключение.
-        bool parsed = UserRoleExtensions.TryParseRoleName(roleName, out UserRole role);
+        bool parsed = UserRoleExtensions.TryParseRoleName(
+            roleName,
+            out UserRole role);
 
         Assert.False(parsed);
         Assert.Equal(default, role);

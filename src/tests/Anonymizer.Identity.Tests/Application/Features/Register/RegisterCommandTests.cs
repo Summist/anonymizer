@@ -19,8 +19,12 @@ public sealed class RegisterCommandTests
     {
         // Пробелы в пароле значимы, в полях профиля действуют общие правила.
         var command = new RegisterCommand(
-            "  Reader@Example.Test  ", "  reader.one  ", "  test password  ",
-            "  Анна   Мария  ", "  Тестова  ", "  ");
+            "  Reader@Example.Test  ",
+            "  reader.one  ",
+            "  test password  ",
+            "  Анна   Мария  ",
+            "  Тестова  ",
+            "  ");
 
         Assert.Equal("Reader@Example.Test", command.Email);
         Assert.Equal("reader.one", command.Username);
@@ -38,7 +42,12 @@ public sealed class RegisterCommandTests
     {
         // Заполняем все поля, включая необязательное отчество.
         var command = new RegisterCommand(
-            "reader@example.test", "reader", "test-password", "Анна", "Тестова", "Ивановна");
+            "reader@example.test",
+            "reader",
+            "test-password",
+            "Анна",
+            "Тестова",
+            "Ивановна");
 
         Assert.Equal(nameof(RegisterCommand), command.ToString());
     }
@@ -54,15 +63,24 @@ public sealed class RegisterCommandTests
     [InlineData(12, true)]
     [InlineData(128, true)]
     [InlineData(129, false)]
-    public async Task ValidateAsync_PasswordLength_UsesCreationPolicy(int length, bool accepted)
+    public async Task ValidateAsync_PasswordLength_UsesCreationPolicy(
+        int length,
+        bool accepted)
     {
         // Меняем только длину. Состав пароля и отсутствие отчества допустимы.
         var command = new RegisterCommand(
-            "reader@example.test", "reader", new string('a', length), "Анна", "Тестова");
+            "reader@example.test",
+            "reader",
+            new string(
+                'a',
+                length),
+            "Анна",
+            "Тестова");
         var validator = new RegisterCommandValidator();
         ValidationResult result = await validator.ValidateAsync(command);
 
         Assert.Equal(accepted, result.IsValid);
+
         if (!accepted)
         {
             Assert.Equal(nameof(RegisterCommand.Password), Assert.Single(result.Errors).PropertyName);
@@ -82,7 +100,12 @@ public sealed class RegisterCommandTests
     public async Task ValidateAsync_InvalidUsername_ReportsUsername(string username)
     {
         // Все остальные поля корректны, чтобы ошибка относилась только к имени пользователя.
-        var command = new RegisterCommand("reader@example.test", username, "test-password", "Анна", "Тестова");
+        var command = new RegisterCommand(
+            "reader@example.test",
+            username,
+            "test-password",
+            "Анна",
+            "Тестова");
         var validator = new RegisterCommandValidator();
         ValidationResult result = await validator.ValidateAsync(command);
 

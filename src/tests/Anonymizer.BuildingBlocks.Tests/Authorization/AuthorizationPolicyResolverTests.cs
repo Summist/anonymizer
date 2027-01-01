@@ -136,7 +136,10 @@ public sealed class AuthorizationPolicyResolverTests
             () => AuthorizationPolicyResolver.Resolve<AnonymousAndAuthenticatedRequest>());
 
         // Сообщение называет тип и оба конфликтующих атрибута.
-        Assert.Contains(nameof(AnonymousAndAuthenticatedRequest), exception.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            nameof(AnonymousAndAuthenticatedRequest),
+            exception.Message,
+            StringComparison.Ordinal);
         Assert.Contains("[AllowAnonymous]", exception.Message, StringComparison.Ordinal);
         Assert.Contains("[RequireAuthentication]", exception.Message, StringComparison.Ordinal);
     }
@@ -153,7 +156,10 @@ public sealed class AuthorizationPolicyResolverTests
             () => AuthorizationPolicyResolver.Resolve<AnonymousAndPermissionRequest>());
 
         // Сообщение называет тип и оба конфликтующих атрибута.
-        Assert.Contains(nameof(AnonymousAndPermissionRequest), exception.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            nameof(AnonymousAndPermissionRequest),
+            exception.Message,
+            StringComparison.Ordinal);
         Assert.Contains("[AllowAnonymous]", exception.Message, StringComparison.Ordinal);
         Assert.Contains("[RequirePermission]", exception.Message, StringComparison.Ordinal);
     }
@@ -170,7 +176,10 @@ public sealed class AuthorizationPolicyResolverTests
             () => AuthorizationPolicyResolver.Resolve<AnonymousAndAllRestrictionsRequest>());
 
         // Сообщение перечисляет оба ограничивающих атрибута и не открывает анонимный доступ.
-        Assert.Contains(nameof(AnonymousAndAllRestrictionsRequest), exception.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            nameof(AnonymousAndAllRestrictionsRequest),
+            exception.Message,
+            StringComparison.Ordinal);
         Assert.Contains("[AllowAnonymous]", exception.Message, StringComparison.Ordinal);
         Assert.Contains("[RequireAuthentication]", exception.Message, StringComparison.Ordinal);
         Assert.Contains("[RequirePermission]", exception.Message, StringComparison.Ordinal);
@@ -226,7 +235,10 @@ public sealed class AuthorizationPolicyResolverTests
             () => AuthorizationPolicyResolver.Resolve<UnmarkedPermissionDerivedRequest>());
 
         // Сообщение относится к конкретному наследнику, а не к базовому типу.
-        Assert.Contains(nameof(UnmarkedPermissionDerivedRequest), exception.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            nameof(UnmarkedPermissionDerivedRequest),
+            exception.Message,
+            StringComparison.Ordinal);
         Assert.Contains("не задана политика авторизации", exception.Message, StringComparison.Ordinal);
     }
 
@@ -332,6 +344,7 @@ public sealed class AuthorizationPolicyResolverTests
 
         // Все потоки получают один закешированный экземпляр.
         AuthorizationPolicy first = policies[0];
+
         foreach (AuthorizationPolicy policy in policies)
         {
             Assert.Same(first, policy);

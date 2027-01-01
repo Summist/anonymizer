@@ -46,7 +46,9 @@ public sealed class PersonNameRulesTests
     [InlineData("\u00A0Иван\u00A0", "Иван")]
     [InlineData("\u2003Иван\u3000", "Иван")]
     [InlineData(" \t\r\n\u00A0Иван\u3000\u2003\r\n\t ", "Иван")]
-    public void Normalize_EdgeWhitespace_TrimsAllUnicodeWhitespace(string value, string expected)
+    public void Normalize_EdgeWhitespace_TrimsAllUnicodeWhitespace(
+        string value,
+        string expected)
     {
         // Краевые пробелы удаляются целиком, даже если это не обычный пробел, а табуляция или пробел Unicode.
         string normalized = PersonNameRules.Normalize(value);
@@ -63,7 +65,9 @@ public sealed class PersonNameRulesTests
     [InlineData("Иван  Петрович", "Иван Петрович")]
     [InlineData("Иван     Петрович", "Иван Петрович")]
     [InlineData("Анна  Мария", "Анна Мария")]
-    public void Normalize_RepeatedOrdinarySpacesInMiddle_CollapsesToSingleSpace(string value, string expected)
+    public void Normalize_RepeatedOrdinarySpacesInMiddle_CollapsesToSingleSpace(
+        string value,
+        string expected)
     {
         // Внутри строки схлопываются только последовательности обычного пробела U+0020.
         string normalized = PersonNameRules.Normalize(value);
@@ -79,7 +83,9 @@ public sealed class PersonNameRulesTests
     [Theory]
     [InlineData("   Иван    Петрович     Сидорович   ", "Иван Петрович Сидорович")]
     [InlineData("Анна  Мария   Луиза", "Анна Мария Луиза")]
-    public void Normalize_MultipleSpaceRuns_CollapsesEveryRun(string value, string expected)
+    public void Normalize_MultipleSpaceRuns_CollapsesEveryRun(
+        string value,
+        string expected)
     {
         // Каждый участок повторяющихся пробелов заменяется одним пробелом независимо от соседних слов.
         string normalized = PersonNameRules.Normalize(value);
@@ -116,7 +122,9 @@ public sealed class PersonNameRulesTests
     [InlineData("О'Нил", "О'Нил")]
     [InlineData("  Анна-Мария   О'Нил  ", "Анна-Мария О'Нил")]
     [InlineData("Жан-Поль   О'Брайен", "Жан-Поль О'Брайен")]
-    public void Normalize_HyphenAndApostrophe_PreservesPunctuation(string value, string expected)
+    public void Normalize_HyphenAndApostrophe_PreservesPunctuation(
+        string value,
+        string expected)
     {
         // Дефис и апостроф не являются пробельными символами и переносятся в результат как есть.
         string normalized = PersonNameRules.Normalize(value);
@@ -134,7 +142,9 @@ public sealed class PersonNameRulesTests
     [InlineData("  Ægir   Þór  ", "Ægir Þór")]
     [InlineData("  Мария   Тереза  ", "Мария Тереза")]
     [InlineData("李   小龍", "李 小龍")]
-    public void Normalize_UnicodeLettersAndCase_PreservesLettersAndCase(string value, string expected)
+    public void Normalize_UnicodeLettersAndCase_PreservesLettersAndCase(
+        string value,
+        string expected)
     {
         // Нормализация не меняет регистр и не ограничивает алфавит: это задача отдельной проверки допустимых символов.
         string normalized = PersonNameRules.Normalize(value);
@@ -154,7 +164,9 @@ public sealed class PersonNameRulesTests
     [InlineData("Иван\r\nПетрович", "Иван\r\nПетрович")]
     [InlineData("Иван\u0007Петрович", "Иван\u0007Петрович")]
     [InlineData("Иван  \u0007  Петрович", "Иван \u0007 Петрович")]
-    public void Normalize_InternalTabAndControlCharacters_PreservesNonSpaceCharacters(string value, string expected)
+    public void Normalize_InternalTabAndControlCharacters_PreservesNonSpaceCharacters(
+        string value,
+        string expected)
     {
         // Заменяется только последовательность обычных пробелов; табуляция, переводы строк и управляющие символы остаются.
         string normalized = PersonNameRules.Normalize(value);
@@ -172,7 +184,9 @@ public sealed class PersonNameRulesTests
     [InlineData("Иван\u00A0\u00A0Петрович", "Иван\u00A0\u00A0Петрович")]
     [InlineData("Иван  \u00A0  Петрович", "Иван \u00A0 Петрович")]
     [InlineData("Иван\u2003\u2003Петрович", "Иван\u2003\u2003Петрович")]
-    public void Normalize_InternalNonOrdinaryWhitespace_PreservesItAndCollapsesOnlySpaces(string value, string expected)
+    public void Normalize_InternalNonOrdinaryWhitespace_PreservesItAndCollapsesOnlySpaces(
+        string value,
+        string expected)
     {
         // Неразрывный и другие необычные пробелы внутри строки сохраняются; схлопываются только окружающие обычные пробелы.
         string normalized = PersonNameRules.Normalize(value);
@@ -203,19 +217,31 @@ public sealed class PersonNameRulesTests
     public void Normalize_ValuesAroundAndAboveMaxLength_NormalizesWithoutTruncation()
     {
         // Строка ровно в предел остаётся прежней, а более длинная строка не обрезается и не отклоняется.
-        string atLimit = new string('а', PersonNameRules.MaxLength);
-        string aboveLimit = new string('б', PersonNameRules.MaxLength + 25);
+        string atLimit = new string(
+            'а',
+            PersonNameRules.MaxLength);
+        string aboveLimit = new string(
+            'б',
+            PersonNameRules.MaxLength + 25);
 
         Assert.Equal(atLimit, PersonNameRules.Normalize(atLimit));
         Assert.Equal(aboveLimit, PersonNameRules.Normalize(aboveLimit));
 
         // Повторяющиеся пробелы в длинной строке схлопываются, а длина результата по-прежнему превышает предел.
-        string spacedAboveLimit = new string('в', PersonNameRules.MaxLength - 10)
+        string spacedAboveLimit = new string(
+            'в',
+            PersonNameRules.MaxLength - 10)
             + "     "
-            + new string('г', 30);
-        string expected = new string('в', PersonNameRules.MaxLength - 10)
+            + new string(
+                'г',
+                30);
+        string expected = new string(
+            'в',
+            PersonNameRules.MaxLength - 10)
             + " "
-            + new string('г', 30);
+            + new string(
+                'г',
+                30);
 
         Assert.True(expected.Length > PersonNameRules.MaxLength);
         Assert.Equal(expected, PersonNameRules.Normalize(spacedAboveLimit));
@@ -251,7 +277,9 @@ public sealed class PersonNameRulesTests
     [InlineData("Сергеевич", "Сергеевич")]
     [InlineData("иВаН   иВаНоВиЧ", "иВаН иВаНоВиЧ")]
     [InlineData("  Иван  \t  Иванович ", "Иван \t Иванович")]
-    public void NormalizeOptional_PresentValue_ReturnsNormalizedValue(string value, string expected)
+    public void NormalizeOptional_PresentValue_ReturnsNormalizedValue(
+        string value,
+        string expected)
     {
         // После проверки на отсутствие значимых символов применяются те же правила схлопывания пробелов и сохранения регистра.
         string? normalized = PersonNameRules.NormalizeOptional(value);

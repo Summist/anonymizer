@@ -30,8 +30,14 @@ public sealed class BenchmarkCorrectnessTests
     {
         // Берём длину серии и обе доли отказов из сравнения способов проверки диапазонов.
         const int count = 16_384;
-        TextRange[] grouped = PrimitiveInputs.CreateFailureRanges(count, failurePercent, grouped: true);
-        TextRange[] mixed = PrimitiveInputs.CreateFailureRanges(count, failurePercent, grouped: false);
+        TextRange[] grouped = PrimitiveInputs.CreateFailureRanges(
+            count,
+            failurePercent,
+            grouped: true);
+        TextRange[] mixed = PrimitiveInputs.CreateFailureRanges(
+            count,
+            failurePercent,
+            grouped: false);
 
         // Сравниваем частоты по координатам, чтобы порядок не влиял на результат, а повторы не терялись.
         IEnumerable<KeyValuePair<TextRange, int>> expected = grouped
@@ -42,6 +48,7 @@ public sealed class BenchmarkCorrectnessTests
             .CountBy(range => range)
             .OrderBy(pair => pair.Key.Start)
             .ThenBy(pair => pair.Key.Length);
+
         Assert.Equal(expected, actual);
     }
 
@@ -52,9 +59,23 @@ public sealed class BenchmarkCorrectnessTests
     public void CreateFailureRanges_Mixed_RepeatsSamePermutation()
     {
         // Каждый запуск должен воспроизводить одну и ту же нагрузку.
-        TextRange[] first = PrimitiveInputs.CreateFailureRanges(16_384, 50, grouped: false);
-        Assert.Equal(first, PrimitiveInputs.CreateFailureRanges(16_384, 50, grouped: false));
-        Assert.NotEqual(first, PrimitiveInputs.CreateFailureRanges(16_384, 50, grouped: true));
+        TextRange[] first = PrimitiveInputs.CreateFailureRanges(
+            16_384,
+            50,
+            grouped: false);
+
+        Assert.Equal(
+            first,
+            PrimitiveInputs.CreateFailureRanges(
+            16_384,
+            50,
+            grouped: false));
+        Assert.NotEqual(
+            first,
+            PrimitiveInputs.CreateFailureRanges(
+            16_384,
+            50,
+            grouped: true));
     }
 
     /// <summary>
@@ -71,15 +92,20 @@ public sealed class BenchmarkCorrectnessTests
         string text = PrimitiveInputs.CreateMixedText(131_072);
         var benchmark = new WindowValidationBenchmarks { WindowSize = size };
         benchmark.Setup();
+
         Assert.Equal(2048, benchmark.FragmentRanges.Length);
+
         long expected = 0;
+
         for (int position = 0; position < text.Length; position += 64)
         {
             int start = char.IsLowSurrogate(text[position]) ? position + 1 : position;
             int end = char.IsLowSurrogate(text[start + 8]) ? start + 7 : start + 8;
             TextRange range = benchmark.FragmentRanges[position / 64];
+
             Assert.Equal(start, range.Start);
             Assert.Equal(end, range.End);
+
             expected += 1 + end - start + text[start] + text[end - 1];
         }
 
@@ -126,26 +152,37 @@ public sealed class BenchmarkCorrectnessTests
         int[] lengths = [23, 23, 1_000_000, 1_000_000, 1_000_000, 1_000_000];
         int[] findingCounts = [0, 1, 0, 1, 100_000, 3_000];
         int[] detectorCounts = [1, 1, 1, 1, 1, 3];
-        Assert.Equal(names, reference.Select(scenario => scenario.Name));
-        Assert.Equal(names, secondReference.Select(scenario => scenario.Name));
+
+        Assert.Equal(
+            names,
+            reference.Select(scenario => scenario.Name));
+        Assert.Equal(
+            names,
+            secondReference.Select(scenario => scenario.Name));
 
         for (int scenarioIndex = 0; scenarioIndex < reference.Length; scenarioIndex++)
         {
             ScanTextBenchmarkInputs.Scenario scenario = reference[scenarioIndex];
             ScanTextBenchmarkInputs.Scenario second = secondReference[scenarioIndex];
+
             Assert.Equal(names[scenarioIndex], scenario.Name);
             Assert.Equal(lengths[scenarioIndex], scenario.Text.Length);
             Assert.Equal(detectorCounts[scenarioIndex], scenario.DetectorFindings.Count);
-            Assert.Equal(findingCounts[scenarioIndex], scenario.DetectorFindings.Sum(findings => findings.Count));
+            Assert.Equal(
+                findingCounts[scenarioIndex],
+                scenario.DetectorFindings.Sum(findings => findings.Count));
 
             // Два вызова каталога не делят сценарии и непустые массивы находок.
             Assert.NotSame(scenario, second);
             Assert.NotSame(scenario.DetectorFindings, second.DetectorFindings);
+
             for (int detectorIndex = 0; detectorIndex < scenario.DetectorFindings.Count; detectorIndex++)
             {
                 IReadOnlyList<Finding> findings = scenario.DetectorFindings[detectorIndex];
                 IReadOnlyList<Finding> otherFindings = second.DetectorFindings[detectorIndex];
+
                 Assert.Equal(findings, otherFindings);
+
                 if (findings.Count > 0)
                 {
                     Assert.NotSame(findings, otherFindings);
@@ -155,12 +192,15 @@ public sealed class BenchmarkCorrectnessTests
             // Оба стенда получили тот же текст, число детекторов и независимо построенный эталон.
             ScanTextBenchmarks.PreparedScan handlerPair = handlerBenchmark.GetPairedScan(scenario.Name);
             ScanTextPipelineBenchmarks.PreparedPipeline pipelinePair = pipelineBenchmark.GetPairedPipeline(scenario.Name);
+
             Assert.Equal(scenario.Text, handlerPair.Query.Text);
             Assert.Equal(scenario.Text, pipelinePair.Query.Text);
             Assert.Equal(detectorCounts[scenarioIndex], handlerPair.DetectorCount);
             Assert.Equal(detectorCounts[scenarioIndex], pipelinePair.DetectorCount);
+
             FindingDto[] expected = ScanTextReference.Normalize(
                 scenario.DetectorFindings.SelectMany(static findings => findings));
+
             Assert.Equal(expected, handlerPair.Expected);
             Assert.Equal(expected, pipelinePair.Expected);
             // Пустой эталон может быть общим неизменяемым Array.Empty; непустые массивы обязаны быть отдельными.
@@ -193,12 +233,19 @@ public sealed class BenchmarkCorrectnessTests
             ScanTextPipelineBenchmarks.PreparedPipeline pipelinePair = pipelineBenchmark.GetPairedPipeline(scenario.Name);
 
             // Готовый режим: сравниваем длину, позиции и все три поля каждой записи, а не только количество.
-            ScannedTextDto handlerReady = await handlerPair.ReadyHandler.HandleAsync(handlerPair.Query, CancellationToken.None);
-            ScannedTextDto pipelineReady = ScanTextPipelineBenchmarks.Execute(pipelinePair.ReadyPipeline, pipelinePair.Query);
+            ScannedTextDto handlerReady = await handlerPair.ReadyHandler.HandleAsync(
+                handlerPair.Query,
+                CancellationToken.None);
+            ScannedTextDto pipelineReady = ScanTextPipelineBenchmarks.Execute(
+                pipelinePair.ReadyPipeline,
+                pipelinePair.Query);
+
             Assert.Equal(handlerReady.Findings.Count, pipelineReady.Findings.Count);
+
             for (int index = 0; index < handlerReady.Findings.Count; index++)
             {
                 FindingDto expected = handlerReady.Findings[index];
+
                 Assert.Equal(expected, pipelineReady.Findings[index]);
             }
 
@@ -209,10 +256,13 @@ public sealed class BenchmarkCorrectnessTests
             ScannedTextDto pipelineCreating = ScanTextPipelineBenchmarks.Execute(
                 pipelinePair.CreatingPipeline,
                 pipelinePair.Query);
+
             Assert.Equal(handlerCreating.Findings.Count, pipelineCreating.Findings.Count);
+
             for (int index = 0; index < handlerCreating.Findings.Count; index++)
             {
                 FindingDto expected = handlerCreating.Findings[index];
+
                 Assert.Equal(expected, pipelineCreating.Findings[index]);
             }
         }
@@ -240,17 +290,28 @@ public sealed class BenchmarkCorrectnessTests
                 scenario.DetectorFindings.SelectMany(static findings => findings));
 
             // Каждая ветвь обязана вернуть полный упорядоченный эталон: проверяются значения и порядок всех троек.
-            ScannedTextDto handlerReady = await handlerPair.ReadyHandler.HandleAsync(handlerPair.Query, CancellationToken.None);
+            ScannedTextDto handlerReady = await handlerPair.ReadyHandler.HandleAsync(
+                handlerPair.Query,
+                CancellationToken.None);
+
             Assert.Equal(expected, handlerReady.Findings);
+
             ScannedTextDto handlerCreating = await handlerPair.CreatingHandler.HandleAsync(
                 handlerPair.Query,
                 CancellationToken.None);
+
             Assert.Equal(expected, handlerCreating.Findings);
-            ScannedTextDto pipelineReady = ScanTextPipelineBenchmarks.Execute(pipelinePair.ReadyPipeline, pipelinePair.Query);
+
+            ScannedTextDto pipelineReady = ScanTextPipelineBenchmarks.Execute(
+                pipelinePair.ReadyPipeline,
+                pipelinePair.Query);
+
             Assert.Equal(expected, pipelineReady.Findings);
+
             ScannedTextDto pipelineCreating = ScanTextPipelineBenchmarks.Execute(
                 pipelinePair.CreatingPipeline,
                 pipelinePair.Query);
+
             Assert.Equal(expected, pipelineCreating.Findings);
         }
     }
@@ -262,25 +323,56 @@ public sealed class BenchmarkCorrectnessTests
     public async Task ScanText_ConcurrentMixedDuplicates_PreservesDistinctOrderedFindings()
     {
         // Перемешиваем уникальные находки и точные копии, включая одинаковое начало.
-        Finding first = PrimitiveInputs.CreateFinding(16, 4, EntityCategory.Phone);
-        Finding second = PrimitiveInputs.CreateFinding(16, 4, EntityCategory.Email);
-        Finding third = PrimitiveInputs.CreateFinding(16, 6, EntityCategory.Phone);
-        Finding last = PrimitiveInputs.CreateFinding(20, 2, EntityCategory.Inn);
+        Finding first = PrimitiveInputs.CreateFinding(
+            16,
+            4,
+            EntityCategory.Phone);
+        Finding second = PrimitiveInputs.CreateFinding(
+            16,
+            4,
+            EntityCategory.Email);
+        Finding third = PrimitiveInputs.CreateFinding(
+            16,
+            6,
+            EntityCategory.Phone);
+        Finding last = PrimitiveInputs.CreateFinding(
+            20,
+            2,
+            EntityCategory.Inn);
         Finding[] input = [last, third, second, first, third, last, first, second];
         FindingDto[] expected =
         [
-            new(16, 4, EntityCategory.Phone), new(16, 4, EntityCategory.Email),
-            new(16, 6, EntityCategory.Phone), new(20, 2, EntityCategory.Inn)
+            new(
+                16,
+                4,
+                EntityCategory.Phone), new(
+                16,
+                4,
+                EntityCategory.Email),
+            new(
+                16,
+                6,
+                EntityCategory.Phone), new(
+                20,
+                2,
+                EntityCategory.Inn)
         ];
 
         // Один и тот же источник можно читать параллельно, менять его порядок нельзя.
         var handler = new ScanTextQueryHandler([SyntheticEntityDetector.FromReadyFindings(input)]);
         var query = new ScanTextQuery(PrimitiveInputs.ScanText);
-        await Parallel.ForAsync(0, 32, async (_, token) =>
+        await Parallel.ForAsync(
+            0,
+            32,
+            async (_, token) =>
         {
-            ScannedTextDto result = await handler.HandleAsync(query, token);
+            ScannedTextDto result = await handler.HandleAsync(
+                query,
+                token);
+
             Assert.Equal(expected, result.Findings);
         });
+
         Assert.Equal(last, input[0]);
     }
 
@@ -295,11 +387,23 @@ public sealed class BenchmarkCorrectnessTests
         {
             foreach (int duplicates in new[] { 0, 10, 50, 90 })
             {
-                Finding[] input = ScanTextReference.CreateInput(1000, duplicates, order);
+                Finding[] input = ScanTextReference.CreateInput(
+                    1000,
+                    duplicates,
+                    order);
                 FindingDto[] expected = ScanTextReference.Normalize(input);
+
                 Assert.Equal(1000 - 10 * duplicates, expected.Length);
-                Assert.Equal(expected, ScanTextCandidateBenchmarks.Hash(input, false));
-                Assert.Equal(expected, ScanTextCandidateBenchmarks.Hash(input, true));
+                Assert.Equal(
+                    expected,
+                    ScanTextCandidateBenchmarks.Hash(
+                    input,
+                    false));
+                Assert.Equal(
+                    expected,
+                    ScanTextCandidateBenchmarks.Hash(
+                    input,
+                    true));
                 Assert.Equal(expected, ScanTextCandidateBenchmarks.Compact(input));
             }
         }
@@ -313,16 +417,27 @@ public sealed class BenchmarkCorrectnessTests
     {
         // Независимый счётчик регистрирует каждый вызов во всех потоках.
         long calls = 0;
-        long completed = ScanTextThroughputProbe.Measure(2, 50, () => Interlocked.Increment(ref calls),
-            report: false, CancellationToken.None);
+        long completed = ScanTextThroughputProbe.Measure(
+            2,
+            50,
+            () => Interlocked.Increment(ref calls),
+            report: false,
+            CancellationToken.None);
+
         Assert.True(completed > 0);
         Assert.Equal(calls, completed);
 
         // Уже отменённый запуск не должен выполнить ни одного дополнительного вызова.
         using var source = new CancellationTokenSource();
         source.Cancel();
+
         Assert.Throws<OperationCanceledException>(() =>
-            ScanTextThroughputProbe.Measure(2, 50, () => Interlocked.Increment(ref calls), report: false, source.Token));
+            ScanTextThroughputProbe.Measure(
+                2,
+                50,
+                () => Interlocked.Increment(ref calls),
+                report: false,
+                source.Token));
         Assert.Equal(completed, calls);
     }
 
@@ -333,16 +448,24 @@ public sealed class BenchmarkCorrectnessTests
     [InlineData("sorted", 0)]
     [InlineData("reverse", 50)]
     [InlineData("random", 90)]
-    public async Task ScanText_MultipleDetectors_MatchesIndependentOrder(string order, int duplicates)
+    public async Task ScanText_MultipleDetectors_MatchesIndependentOrder(
+        string order,
+        int duplicates)
     {
         // Второй детектор повторяет всю первую выдачу в противоположном порядке.
-        Finding[] input = ScanTextReference.CreateInput(10_000, duplicates, order);
+        Finding[] input = ScanTextReference.CreateInput(
+            10_000,
+            duplicates,
+            order);
         FindingDto[] expected = ScanTextReference.Normalize(input);
         var handler = new ScanTextQueryHandler(
             [SyntheticEntityDetector.FromReadyFindings(input), SyntheticEntityDetector.FromReadyFindings(input.Reverse().ToArray())]);
 
         // После объединения должны остаться только уникальные тройки в каноническом порядке.
-        ScannedTextDto result = await handler.HandleAsync(new ScanTextQuery(PrimitiveInputs.ScanText), CancellationToken.None);
+        ScannedTextDto result = await handler.HandleAsync(
+            new ScanTextQuery(PrimitiveInputs.ScanText),
+            CancellationToken.None);
+
         Assert.Equal(expected, result.Findings);
     }
 
@@ -352,16 +475,25 @@ public sealed class BenchmarkCorrectnessTests
     [InlineData(10_000, 90)]
     [InlineData(100_000, 90)]
     [InlineData(100_000, 0)]
-    public async Task ScanText_ShuffledArrayAndList_MatchReference(int count, int duplicates)
+    public async Task ScanText_ShuffledArrayAndList_MatchReference(
+        int count,
+        int duplicates)
     {
         // Один и тот же набор подаётся как массив и как список в другой перестановке.
-        Finding[] input = ScanTextReference.CreateInput(count, duplicates, "random");
+        Finding[] input = ScanTextReference.CreateInput(
+            count,
+            duplicates,
+            "random");
         FindingDto[] expected = ScanTextReference.Normalize(input);
         new Random(42).Shuffle(input);
+
         foreach (IReadOnlyList<Finding> values in new IReadOnlyList<Finding>[] { input, input.ToList() })
         {
             var handler = new ScanTextQueryHandler([SyntheticEntityDetector.FromReadyFindings(values)]);
-            ScannedTextDto result = await handler.HandleAsync(new ScanTextQuery(PrimitiveInputs.ScanText), CancellationToken.None);
+            ScannedTextDto result = await handler.HandleAsync(
+                new ScanTextQuery(PrimitiveInputs.ScanText),
+                CancellationToken.None);
+
             Assert.Equal(expected, result.Findings);
         }
     }
@@ -371,12 +503,26 @@ public sealed class BenchmarkCorrectnessTests
     public async Task ScanText_MixedBoundaryCoordinates_RoundTripAllFields()
     {
         // Меняем направление и повторяем находки по обе стороны перехода.
-        Finding whole = PrimitiveInputs.CreateFinding(0, 1_000_000, EntityCategory.Inn);
-        Finding last = PrimitiveInputs.CreateFinding(999_999, 1, EntityCategory.Email);
-        Finding start = PrimitiveInputs.CreateFinding(0, 1_000_000, EntityCategory.Phone);
+        Finding whole = PrimitiveInputs.CreateFinding(
+            0,
+            1_000_000,
+            EntityCategory.Inn);
+        Finding last = PrimitiveInputs.CreateFinding(
+            999_999,
+            1,
+            EntityCategory.Email);
+        Finding start = PrimitiveInputs.CreateFinding(
+            0,
+            1_000_000,
+            EntityCategory.Phone);
         Finding[] input = [whole, last, start, whole, last, start];
         var handler = new ScanTextQueryHandler([SyntheticEntityDetector.FromReadyFindings(input)]);
-        ScannedTextDto result = await handler.HandleAsync(new ScanTextQuery(new string('a', 1_000_000)), CancellationToken.None);
+        ScannedTextDto result = await handler.HandleAsync(
+            new ScanTextQuery(new string(
+                'a',
+                1_000_000)),
+            CancellationToken.None);
+
         Assert.Equal(ScanTextReference.Normalize(input), result.Findings);
     }
 
@@ -385,7 +531,9 @@ public sealed class BenchmarkCorrectnessTests
     public void ScanText_AllDeclaredCategories_FitMixedKey()
     {
         // Расширение набора категорий требует пересмотра раскладки до выпуска новой версии.
-        Assert.All(Enum.GetValues<EntityCategory>(), category => Assert.InRange((int)category, 0, 3));
+        Assert.All(
+            Enum.GetValues<EntityCategory>(),
+            category => Assert.InRange((int)category, 0, 3));
     }
 
     /// <summary>Сверяет выдачу и число обработанных частей при ограниченном числе исполнителей.</summary>
@@ -399,10 +547,19 @@ public sealed class BenchmarkCorrectnessTests
     [InlineData(250_000, "window-worker")]
     [InlineData(250_000, "window-pool")]
     [InlineData(250_000, "window-arena")]
-    public async Task BatchStress_BoundedWorkers_FinishEveryFile(int chunkSize, string profile)
+    public async Task BatchStress_BoundedWorkers_FinishEveryFile(
+        int chunkSize,
+        string profile)
     {
         // Одно и то же содержимое при разных размерах чтения даёт одинаковый итог.
-        ScanTextBatchStress.BatchResult result = await ScanTextBatchStress.RunAsync(7, 1, chunkSize, 2, profile, CancellationToken.None);
+        ScanTextBatchStress.BatchResult result = await ScanTextBatchStress.RunAsync(
+            7,
+            1,
+            chunkSize,
+            2,
+            profile,
+            CancellationToken.None);
+
         Assert.Equal(7, result.Files);
         Assert.Equal(7_000_000 / chunkSize, result.Chunks);
         Assert.Equal(7_000, result.Findings);
@@ -417,7 +574,13 @@ public sealed class BenchmarkCorrectnessTests
         using var source = new CancellationTokenSource();
         source.Cancel();
         await Assert.ThrowsAsync<OperationCanceledException>(() =>
-            ScanTextBatchStress.RunAsync(1000, 100, 1_000_000, 4, "worker", source.Token));
+            ScanTextBatchStress.RunAsync(
+                1000,
+                100,
+                1_000_000,
+                4,
+                "worker",
+                source.Token));
     }
 
     /// <summary>Проверяет равенство значений и полных ошибок на границах координат и категорий.</summary>
@@ -427,8 +590,15 @@ public sealed class BenchmarkCorrectnessTests
         // Сравниваем успешные значения, порядок проверок и текст отказа.
         foreach ((long start, long length) in new (long, long)[] { (0, 1), (long.MaxValue - 1, 1), (-1, 0), (1, 0), (long.MaxValue, 1) })
         {
-            bool valid = TextRange.TryCreate(start, length, out TextRange range, out OperationError? error);
-            Result<TextRange, OperationError> result = TextRange.Create(start, length);
+            bool valid = TextRange.TryCreate(
+                start,
+                length,
+                out TextRange range,
+                out OperationError? error);
+            Result<TextRange, OperationError> result = TextRange.Create(
+                start,
+                length);
+
             if (valid)
             {
                 Assert.Null(error);
@@ -442,8 +612,15 @@ public sealed class BenchmarkCorrectnessTests
 
             foreach (EntityCategory category in new[] { EntityCategory.Inn, (EntityCategory)99 })
             {
-                bool accepted = Finding.TryCreate(range, category, out Finding finding, out OperationError? failure);
-                Result<Finding, OperationError> expected = Finding.Create(range, category);
+                bool accepted = Finding.TryCreate(
+                    range,
+                    category,
+                    out Finding finding,
+                    out OperationError? failure);
+                Result<Finding, OperationError> expected = Finding.Create(
+                    range,
+                    category);
+
                 if (accepted)
                 {
                     Assert.Null(failure);
@@ -472,20 +649,45 @@ public sealed class BenchmarkCorrectnessTests
     public void BatchWorker_SharedRulesAndBufferLifetime(string profile)
     {
         // После отказа на слишком коротком тексте тот же исполнитель должен оставаться пригодным.
-        Finding[] input = ScanTextReference.CreateInput(1000, 90, "random");
+        Finding[] input = ScanTextReference.CreateInput(
+            1000,
+            90,
+            "random");
         FindingDto[] expected = ScanTextReference.Normalize(input);
-        using var worker = new ScanBatchWorker(input, 100_000, profile);
+        using var worker = new ScanBatchWorker(
+            input,
+            100_000,
+            profile);
         byte[] source = new byte[100_000];
-        Array.Fill(source, (byte)'A');
-        ScannedTextDto output = worker.Scan(source, CancellationToken.None);
-        Assert.Throws<InvalidOperationException>(() => worker.Scan("a"u8, CancellationToken.None));
-        Assert.Equal(expected, worker.Scan(source, CancellationToken.None).Findings);
+        Array.Fill(
+            source,
+            (byte)'A');
+        ScannedTextDto output = worker.Scan(
+            source,
+            CancellationToken.None);
+
+        Assert.Throws<InvalidOperationException>(() => worker.Scan(
+            "a"u8,
+            CancellationToken.None));
+        Assert.Equal(
+            expected,
+            worker.Scan(
+            source,
+            CancellationToken.None).Findings);
         Assert.Equal(expected, output.Findings);
+
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
-        Assert.Throws<OperationCanceledException>(() => worker.Scan(source, cancellation.Token));
+
+        Assert.Throws<OperationCanceledException>(() => worker.Scan(
+            source,
+            cancellation.Token));
+
         worker.Dispose();
-        Assert.Throws<ObjectDisposedException>(() => worker.Scan(source, CancellationToken.None));
+
+        Assert.Throws<ObjectDisposedException>(() => worker.Scan(
+            source,
+            CancellationToken.None));
     }
 
     /// <summary>
@@ -515,9 +717,15 @@ public sealed class BenchmarkCorrectnessTests
     public void BatchWorker_EmptyText_RejectsAllProfiles(string profile)
     {
         // Пустые находки исключают доменный отказ диапазона, поэтому причина отказа — только пустой текст.
-        using var worker = new ScanBatchWorker(Array.Empty<Finding>(), capacity: 1, profile);
+        using var worker = new ScanBatchWorker(
+            Array.Empty<Finding>(),
+            capacity: 1,
+            profile);
         InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
-            () => worker.Scan(ReadOnlySpan<byte>.Empty, CancellationToken.None));
+            () => worker.Scan(
+                ReadOnlySpan<byte>.Empty,
+                CancellationToken.None));
+
         Assert.Equal(InvalidBatchTextMessage, exception.Message);
     }
 
@@ -532,10 +740,19 @@ public sealed class BenchmarkCorrectnessTests
         // Валидная находка лежит внутри пробельной строки и не должна быть причиной отказа.
         const string whitespace = " \t\r\n";
         byte[] source = Encoding.ASCII.GetBytes(whitespace);
-        Finding[] input = [PrimitiveInputs.CreateFinding(0L, 1L, EntityCategory.Phone)];
-        using var worker = new ScanBatchWorker(input, capacity: source.Length, profile);
+        Finding[] input = [PrimitiveInputs.CreateFinding(
+            0L,
+            1L,
+            EntityCategory.Phone)];
+        using var worker = new ScanBatchWorker(
+            input,
+            capacity: source.Length,
+            profile);
         InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
-            () => worker.Scan(source, CancellationToken.None));
+            () => worker.Scan(
+                source,
+                CancellationToken.None));
+
         Assert.Equal(InvalidBatchTextMessage, exception.Message);
         Assert.DoesNotContain(whitespace, exception.Message);
     }
@@ -551,14 +768,25 @@ public sealed class BenchmarkCorrectnessTests
         // Маркер и валидная находка внутри допустимой части входа не должны попасть в безопасное сообщение.
         const string marker = "BATCH-TEXT-MARKER";
         const int tooLongLength = 1_000_001;
-        string oversizedText = marker + new string('x', tooLongLength - marker.Length);
+        string oversizedText = marker + new string(
+            'x',
+            tooLongLength - marker.Length);
         byte[] source = Encoding.ASCII.GetBytes(oversizedText);
-        Finding[] input = [PrimitiveInputs.CreateFinding(16L, 4L, EntityCategory.Phone)];
+        Finding[] input = [PrimitiveInputs.CreateFinding(
+            16L,
+            4L,
+            EntityCategory.Phone)];
 
         // Ёмкость достаточна для window-worker, поэтому отказ обязан быть именно проверкой текста.
-        using var worker = new ScanBatchWorker(input, capacity: source.Length, profile);
+        using var worker = new ScanBatchWorker(
+            input,
+            capacity: source.Length,
+            profile);
         InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
-            () => worker.Scan(source, CancellationToken.None));
+            () => worker.Scan(
+                source,
+                CancellationToken.None));
+
         Assert.Equal(InvalidBatchTextMessage, exception.Message);
         Assert.DoesNotContain(marker, exception.Message);
         Assert.DoesNotContain(oversizedText, exception.Message);
@@ -573,14 +801,25 @@ public sealed class BenchmarkCorrectnessTests
     public void BatchWorker_TextAtLimit_AcceptsAllProfiles(string profile)
     {
         // Один допустимый диапазон внутри предельного ASCII-текста даёт один ожидаемый DTO во всех профилях.
-        string atLimitText = new string('a', 1_000_000);
+        string atLimitText = new string(
+            'a',
+            1_000_000);
         byte[] source = Encoding.ASCII.GetBytes(atLimitText);
-        Finding[] input = [PrimitiveInputs.CreateFinding(16L, 4L, EntityCategory.Phone)];
+        Finding[] input = [PrimitiveInputs.CreateFinding(
+            16L,
+            4L,
+            EntityCategory.Phone)];
         FindingDto[] expected = ScanTextReference.Normalize(input);
 
         // Особенно важно дать достаточную ёмкость window-worker: исполнитель декодирует весь предельный текст.
-        using var worker = new ScanBatchWorker(input, capacity: source.Length, profile);
-        ScannedTextDto output = worker.Scan(source, CancellationToken.None);
+        using var worker = new ScanBatchWorker(
+            input,
+            capacity: source.Length,
+            profile);
+        ScannedTextDto output = worker.Scan(
+            source,
+            CancellationToken.None);
+
         Assert.Equal(expected, output.Findings);
     }
 
@@ -593,12 +832,23 @@ public sealed class BenchmarkCorrectnessTests
     public void BatchWorker_ValidText_ReturnsEquivalentResultsForAllProfiles(string profile)
     {
         // Случайная выдача с повторами проверяет сортировку, дедупликацию и оба способа декодирования.
-        string validText = new string('A', 100_000);
+        string validText = new string(
+            'A',
+            100_000);
         byte[] source = Encoding.ASCII.GetBytes(validText);
-        Finding[] input = ScanTextReference.CreateInput(1_000, 90, "random");
+        Finding[] input = ScanTextReference.CreateInput(
+            1_000,
+            90,
+            "random");
         FindingDto[] expected = ScanTextReference.Normalize(input);
-        using var worker = new ScanBatchWorker(input, capacity: source.Length, profile);
-        ScannedTextDto output = worker.Scan(source, CancellationToken.None);
+        using var worker = new ScanBatchWorker(
+            input,
+            capacity: source.Length,
+            profile);
+        ScannedTextDto output = worker.Scan(
+            source,
+            CancellationToken.None);
+
         Assert.Equal(expected, output.Findings);
     }
 
@@ -613,28 +863,49 @@ public sealed class BenchmarkCorrectnessTests
         // Короткий валидный ASCII-текст содержит находку [1,5); пробельный текст той же длины тоже заключает её внутри.
         const string validText = "abcdefghij";
         byte[] validSource = Encoding.ASCII.GetBytes(validText);
-        byte[] whitespaceSource = Encoding.ASCII.GetBytes(new string(' ', validText.Length));
-        Finding[] input = [PrimitiveInputs.CreateFinding(1L, 4L, EntityCategory.Phone)];
+        byte[] whitespaceSource = Encoding.ASCII.GetBytes(new string(
+            ' ',
+            validText.Length));
+        Finding[] input = [PrimitiveInputs.CreateFinding(
+            1L,
+            4L,
+            EntityCategory.Phone)];
         FindingDto[] expected = ScanTextReference.Normalize(input);
-        using var worker = new ScanBatchWorker(input, capacity: validSource.Length, profile);
+        using var worker = new ScanBatchWorker(
+            input,
+            capacity: validSource.Length,
+            profile);
 
         // Сохраняем независимую копию первой выдачи, чтобы заметить её изменение последующими вызовами.
-        ScannedTextDto before = worker.Scan(validSource, CancellationToken.None);
+        ScannedTextDto before = worker.Scan(
+            validSource,
+            CancellationToken.None);
         FindingDto[] beforeFindings = before.Findings.ToArray();
+
         Assert.Equal(expected, before.Findings);
 
         // Пустой и пробельный входы отклоняются единым безопасным сообщением до нормализации находки.
         InvalidOperationException emptyFailure = Assert.Throws<InvalidOperationException>(
-            () => worker.Scan(ReadOnlySpan<byte>.Empty, CancellationToken.None));
+            () => worker.Scan(
+                ReadOnlySpan<byte>.Empty,
+                CancellationToken.None));
+
         Assert.Equal(InvalidBatchTextMessage, emptyFailure.Message);
         Assert.DoesNotContain(validText, emptyFailure.Message);
+
         InvalidOperationException whitespaceFailure = Assert.Throws<InvalidOperationException>(
-            () => worker.Scan(whitespaceSource, CancellationToken.None));
+            () => worker.Scan(
+                whitespaceSource,
+                CancellationToken.None));
+
         Assert.Equal(InvalidBatchTextMessage, whitespaceFailure.Message);
         Assert.DoesNotContain(validText, whitespaceFailure.Message);
 
         // После отказов тот же исполнитель возвращает новую независимую выдачу, не затрагивая старый DTO.
-        ScannedTextDto after = worker.Scan(validSource, CancellationToken.None);
+        ScannedTextDto after = worker.Scan(
+            validSource,
+            CancellationToken.None);
+
         Assert.Equal(expected, after.Findings);
         Assert.NotSame(before, after);
         Assert.NotSame(before.Findings, after.Findings);
@@ -644,9 +915,16 @@ public sealed class BenchmarkCorrectnessTests
         // Предотменённый вызов не очищает ранее выданный DTO, а следующий валидный вызов снова успешен.
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
-        Assert.Throws<OperationCanceledException>(() => worker.Scan(validSource, cancellation.Token));
+
+        Assert.Throws<OperationCanceledException>(() => worker.Scan(
+            validSource,
+            cancellation.Token));
         Assert.Equal(beforeFindings, before.Findings);
-        Assert.Equal(expected, worker.Scan(validSource, CancellationToken.None).Findings);
+        Assert.Equal(
+            expected,
+            worker.Scan(
+            validSource,
+            CancellationToken.None).Findings);
     }
 
     /// <summary>Проверяет границы символов и отсутствие удержания исходного окна.</summary>
@@ -654,11 +932,26 @@ public sealed class BenchmarkCorrectnessTests
     public void Normalizer_RejectsSplitPairAndAcceptsWholeCharacter()
     {
         // Индексы проверяются в единицах кодировки строки, а не в байтах исходного файла.
-        Finding split = PrimitiveInputs.CreateFinding(0, 1, EntityCategory.Phone);
-        Finding whole = PrimitiveInputs.CreateFinding(0, 2, EntityCategory.Phone);
+        Finding split = PrimitiveInputs.CreateFinding(
+            0,
+            1,
+            EntityCategory.Phone);
+        Finding whole = PrimitiveInputs.CreateFinding(
+            0,
+            2,
+            EntityCategory.Phone);
         var normalizer = new FindingNormalizer();
-        Assert.Throws<InvalidOperationException>(() => normalizer.Append("😀", [split], CancellationToken.None));
-        normalizer.Append("😀", [whole], CancellationToken.None);
+
+        Assert.Throws<InvalidOperationException>(() => normalizer.Append(
+            "😀",
+            [split],
+            CancellationToken.None));
+
+        normalizer.Append(
+            "😀",
+            [whole],
+            CancellationToken.None);
+
         Assert.Equal(2, Assert.Single(normalizer.Finish(CancellationToken.None).Findings).Length);
     }
 
@@ -666,11 +959,19 @@ public sealed class BenchmarkCorrectnessTests
     [Theory]
     [InlineData("product", 3000)]
     [InlineData("edges", 3009)]
-    public async Task ProductWindows_OverlappingParts_EmitEachMarkerOnce(string profile, int expected)
+    public async Task ProductWindows_OverlappingParts_EmitEachMarkerOnce(
+        string profile,
+        int expected)
     {
         // Три документа, у каждого три внутренних стыка. На последнем крае дополнительного совпадения нет.
         ScanTextBatchStress.BatchResult result = await ScanTextBatchStress.RunAsync(
-            3, 1, 250_000, 2, profile, CancellationToken.None);
+            3,
+            1,
+            250_000,
+            2,
+            profile,
+            CancellationToken.None);
+
         Assert.Equal(expected, result.Findings);
         Assert.Equal(12, result.Chunks);
     }

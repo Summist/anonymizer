@@ -50,12 +50,14 @@ public sealed class AnonymizationAuthorizationArchitectureTests
     {
         // Собираем все конкретные классы запросов и команд, а не только известный ScanTextQuery.
         Type[] requests = FindCqrsRequestTypes();
+
         Assert.NotEmpty(requests);
 
         // Общий резолвер отклоняет отсутствие атрибута, конфликт и некорректное имя разрешения.
         foreach (Type requestType in requests)
         {
             AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve(requestType);
+
             Assert.NotNull(policy);
         }
 
@@ -81,16 +83,24 @@ public sealed class AnonymizationAuthorizationArchitectureTests
             .Select(attribute => attribute.AttributeType)
             .Where(sharedAttributes.Contains)
             .ToArray();
-        Assert.Equal([typeof(RequireAuthenticationAttribute)], applied);
+
+        Assert.Equal(
+            [typeof(RequireAuthenticationAttribute)],
+            applied);
 
         // Локальная копия атрибута авторизации недопустима даже вне текущего запроса.
         Type[] localAnalogues = typeof(ScanTextQuery).Assembly.GetTypes()
-            .Where(type => type.Namespace?.StartsWith("Anonymizer.Anonymization", StringComparison.Ordinal) == true)
+            .Where(type => type.Namespace?.StartsWith(
+                "Anonymizer.Anonymization",
+                StringComparison.Ordinal) == true)
             .Where(type => type.Name is nameof(AllowAnonymousAttribute)
                 or nameof(RequireAuthenticationAttribute)
                 or nameof(RequirePermissionAttribute)
-                || type.Name.EndsWith("AuthorizationAttribute", StringComparison.Ordinal))
+                || type.Name.EndsWith(
+                    "AuthorizationAttribute",
+                    StringComparison.Ordinal))
             .ToArray();
+
         Assert.Empty(localAnalogues);
     }
 
@@ -102,6 +112,7 @@ public sealed class AnonymizationAuthorizationArchitectureTests
     {
         // Единственный маркер запроса должен указывать непосредственно на безопасный DTO.
         Type businessResult = FindBusinessResultType(typeof(ScanTextQuery));
+
         Assert.Equal(typeof(ScannedTextDto), businessResult);
 
         // Рекурсивная проверка отвергает технический вариант как на верхнем уровне, так и внутри вложенного union.
@@ -120,8 +131,11 @@ public sealed class AnonymizationAuthorizationArchitectureTests
 
         // Обработчик реализует только общий бизнес-интерфейс с DTO и возвращает Task<ScannedTextDto>.
         Type handlerInterface = Assert.Single(typeof(ScanTextQueryHandler).GetInterfaces(), IsCqrsHandlerContract);
+
         Assert.Equal(typeof(ScannedTextDto), handlerInterface.GetGenericArguments()[1]);
+
         MethodInfo handle = typeof(ScanTextQueryHandler).GetMethod(nameof(ScanTextQueryHandler.HandleAsync))!;
+
         Assert.Equal(typeof(Task<ScannedTextDto>), handle.ReturnType);
     }
 
@@ -133,6 +147,7 @@ public sealed class AnonymizationAuthorizationArchitectureTests
     {
         // У запроса должен остаться ровно один CQRS-маркер с ожидаемым типом результата.
         Type marker = Assert.Single(typeof(ScanTextQuery).GetInterfaces(), IsCqrsMarker);
+
         Assert.Equal(typeof(IQuery<ScannedTextDto>), marker);
     }
 
@@ -147,7 +162,9 @@ public sealed class AnonymizationAuthorizationArchitectureTests
         Assert.Equal(typeof(FieldError).Assembly, typeof(PipelineError).Assembly);
         Assert.DoesNotContain(
             typeof(ScanTextQuery).Assembly.GetTypes(),
-            type => type.Namespace?.StartsWith("Anonymizer.Anonymization", StringComparison.Ordinal) == true
+            type => type.Namespace?.StartsWith(
+                "Anonymizer.Anonymization",
+                StringComparison.Ordinal) == true
                 && type.Name is nameof(ValidationFailed) or nameof(FieldError));
     }
 
@@ -161,9 +178,14 @@ public sealed class AnonymizationAuthorizationArchitectureTests
         string[] moduleReferences = typeof(ScanTextQuery).Assembly.GetReferencedAssemblies()
             .Select(reference => reference.Name)
             .OfType<string>()
-            .Where(name => name.StartsWith("Anonymizer.", StringComparison.Ordinal))
+            .Where(name => name.StartsWith(
+                "Anonymizer.",
+                StringComparison.Ordinal))
             .ToArray();
-        Assert.Equal(["Anonymizer.BuildingBlocks"], moduleReferences);
+
+        Assert.Equal(
+            ["Anonymizer.BuildingBlocks"],
+            moduleReferences);
     }
 
     /// <summary>
@@ -180,9 +202,14 @@ public sealed class AnonymizationAuthorizationArchitectureTests
         // Отбираем собственный домен по точному пространству имён и его дочерним пространствам.
         Assembly assembly = typeof(ScanTextQuery).Assembly;
         Type[] domainTypes = assembly.GetTypes()
-            .Where(type => IsNamespaceOrDescendant(type.Namespace, "Anonymizer.Anonymization.Domain"))
-            .Where(type => !type.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false))
+            .Where(type => IsNamespaceOrDescendant(
+                type.Namespace,
+                "Anonymizer.Anonymization.Domain"))
+            .Where(type => !type.IsDefined(
+                typeof(CompilerGeneratedAttribute),
+                inherit: false))
             .ToArray();
+
         Assert.NotEmpty(domainTypes);
 
         // Каждый тип из сигнатуры, включая generic-ограничения и аргументы, должен принадлежать разрешённой области.
@@ -268,9 +295,12 @@ public sealed class AnonymizationAuthorizationArchitectureTests
             typeof(OperationError),
             typeof(Result<TextRange, OperationError>),
         ];
+
         foreach (Type type in allowedTypes)
         {
-            Assert.True(IsAllowedDomainDependency(type), $"Тип {type.FullName} должен быть разрешён домену.");
+            Assert.True(
+                IsAllowedDomainDependency(type),
+                $"Тип {type.FullName} должен быть разрешён домену.");
         }
     }
 
@@ -281,7 +311,9 @@ public sealed class AnonymizationAuthorizationArchitectureTests
     public void FindSignatureTypes_ForbiddenInterface_IsDetected()
     {
         // Проверяем интерфейс, унаследованный от запрещённого контракта, без реализации и создания экземпляра.
-        Assert.Contains(typeof(IValidator<ScanTextQuery>), FindFluentValidationDependencies(typeof(IForbiddenValidatorContract)));
+        Assert.Contains(
+            typeof(IValidator<ScanTextQuery>),
+            FindFluentValidationDependencies(typeof(IForbiddenValidatorContract)));
     }
 
     /// <summary>
@@ -292,6 +324,7 @@ public sealed class AnonymizationAuthorizationArchitectureTests
     {
         // Наследование от HttpClient фиксируется в метаданных, но экземпляр не создаётся и сеть не используется.
         Type[] dependencies = FindSignatureTypes(typeof(ForbiddenHttpClientBaseHost)).SelectMany(FlattenType).ToArray();
+
         Assert.Contains(typeof(HttpClient), dependencies);
     }
 
@@ -392,7 +425,9 @@ public sealed class AnonymizationAuthorizationArchitectureTests
     /// <summary>
     /// Заведомо недопустимый бизнес-результат для отрицательного контроля рекурсивной проверки.
     /// </summary>
-    private readonly union InvalidBusinessResult(string, ValidationFailed);
+    private readonly union InvalidBusinessResult(
+        string,
+        ValidationFailed);
 
     /// <summary>
     /// Находит все конкретные классы production-сборки Anonymization с маркером команды или запроса.
@@ -404,7 +439,9 @@ public sealed class AnonymizationAuthorizationArchitectureTests
         return typeof(ScanTextQuery).Assembly.GetTypes()
             .Where(type => type.IsClass && !type.IsAbstract && !type.ContainsGenericParameters)
             .Where(type => type.GetInterfaces().Any(IsCqrsMarker))
-            .OrderBy(type => type.FullName, StringComparer.Ordinal)
+            .OrderBy(
+                type => type.FullName,
+                StringComparer.Ordinal)
             .ToArray();
     }
 
@@ -423,6 +460,7 @@ public sealed class AnonymizationAuthorizationArchitectureTests
 
         // Сравниваем определение с двумя допустимыми маркерами CQRS.
         Type definition = contract.GetGenericTypeDefinition();
+
         return definition == typeof(ICommand<>) || definition == typeof(IQuery<>);
     }
 
@@ -448,6 +486,7 @@ public sealed class AnonymizationAuthorizationArchitectureTests
     {
         // Маркер должен быть ровно один: один сценарий имеет один бизнес-результат.
         Type marker = Assert.Single(requestType.GetInterfaces(), IsCqrsMarker);
+
         return marker.GetGenericArguments()[0];
     }
 
@@ -462,6 +501,7 @@ public sealed class AnonymizationAuthorizationArchitectureTests
         var pending = new Stack<Type>();
         var visited = new HashSet<Type>();
         pending.Push(type);
+
         while (pending.TryPop(out Type? current))
         {
             // Любой технический тип конвейера запрещён в бизнес-результате.
@@ -472,7 +512,9 @@ public sealed class AnonymizationAuthorizationArchitectureTests
             }
 
             // Обычные классы и структуры не являются union и дальше не разворачиваются.
-            if (!visited.Add(current) || !current.IsDefined(typeof(UnionAttribute), inherit: false))
+            if (!visited.Add(current) || !current.IsDefined(
+                typeof(UnionAttribute),
+                inherit: false))
             {
                 continue;
             }
@@ -499,7 +541,9 @@ public sealed class AnonymizationAuthorizationArchitectureTests
     {
         // Множество посещённых типов локально для вызова и защищает от самоссылочных generic-ограничений.
         var visited = new HashSet<Type>();
-        return FlattenTypeCore(type, visited);
+        return FlattenTypeCore(
+            type,
+            visited);
     }
 
     /// <summary>
@@ -508,7 +552,9 @@ public sealed class AnonymizationAuthorizationArchitectureTests
     /// <param name="type">Очередной тип графа.</param>
     /// <param name="visited">Уже посещённые типы текущего обхода.</param>
     /// <returns>Типы графа в порядке обхода в глубину.</returns>
-    private static IEnumerable<Type> FlattenTypeCore(Type type, HashSet<Type> visited)
+    private static IEnumerable<Type> FlattenTypeCore(
+        Type type,
+        HashSet<Type> visited)
     {
         // Повторно встреченный тип уже раскрыт в этом обходе, включая возможные циклы ограничений.
         if (!visited.Add(type))
@@ -521,7 +567,9 @@ public sealed class AnonymizationAuthorizationArchitectureTests
         // Массив, указатель и byref ссылаются на тип элемента, который проверяется отдельно.
         if (type.HasElementType)
         {
-            foreach (Type nested in FlattenTypeCore(type.GetElementType()!, visited))
+            foreach (Type nested in FlattenTypeCore(
+                type.GetElementType()!,
+                visited))
             {
                 yield return nested;
             }
@@ -532,7 +580,9 @@ public sealed class AnonymizationAuthorizationArchitectureTests
         {
             foreach (Type constraint in type.GetGenericParameterConstraints())
             {
-                foreach (Type nested in FlattenTypeCore(constraint, visited))
+                foreach (Type nested in FlattenTypeCore(
+                    constraint,
+                    visited))
                 {
                     yield return nested;
                 }
@@ -546,7 +596,9 @@ public sealed class AnonymizationAuthorizationArchitectureTests
         {
             foreach (Type argument in type.GetGenericArguments())
             {
-                foreach (Type nested in FlattenTypeCore(argument, visited))
+                foreach (Type nested in FlattenTypeCore(
+                    argument,
+                    visited))
                 {
                     yield return nested;
                 }
@@ -583,6 +635,7 @@ public sealed class AnonymizationAuthorizationArchitectureTests
 
         // Поля, свойства и индексаторы покрывают состояние и публичные контракты.
         const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+
         foreach (FieldInfo field in type.GetFields(all))
         {
             yield return field.FieldType;
@@ -591,6 +644,7 @@ public sealed class AnonymizationAuthorizationArchitectureTests
         foreach (PropertyInfo property in type.GetProperties(all))
         {
             yield return property.PropertyType;
+
             foreach (ParameterInfo indexParameter in property.GetIndexParameters())
             {
                 yield return indexParameter.ParameterType;
@@ -635,7 +689,9 @@ public sealed class AnonymizationAuthorizationArchitectureTests
         // Пространство FluentValidation и его потомки запрещены независимо от глубины вложения generic-типов.
         return FindSignatureTypes(type)
             .SelectMany(FlattenType)
-            .Where(dependency => IsNamespaceOrDescendant(dependency.Namespace, "FluentValidation"))
+            .Where(dependency => IsNamespaceOrDescendant(
+                dependency.Namespace,
+                "FluentValidation"))
             .Distinct()
             .ToArray();
     }
@@ -646,12 +702,18 @@ public sealed class AnonymizationAuthorizationArchitectureTests
     /// <param name="ns">Проверяемое пространство имён.</param>
     /// <param name="root">Разрешённое или запрещённое корневое пространство имён.</param>
     /// <returns><see langword="true"/> только для точного совпадения или начала <c>root.</c>.</returns>
-    private static bool IsNamespaceOrDescendant(string? ns, string root)
+    private static bool IsNamespaceOrDescendant(
+        string? ns,
+        string root)
     {
         // Проверка с точкой не позволяет принять DomainSomethingElse за дочернее пространство Domain.
         return ns is not null
-            && (ns.Equals(root, StringComparison.Ordinal)
-                || ns.StartsWith(root + ".", StringComparison.Ordinal));
+            && (ns.Equals(
+                root,
+                StringComparison.Ordinal)
+                || ns.StartsWith(
+                    root + ".",
+                    StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -674,15 +736,22 @@ public sealed class AnonymizationAuthorizationArchitectureTests
         }
 
         string? ns = type.Namespace;
+
         if (IsForbiddenDomainNamespace(ns))
         {
             return false;
         }
 
         // Из System безусловно запрещены только инфраструктурные пространства; обычные типы и коллекции допустимы.
-        return IsNamespaceOrDescendant(ns, "System")
-            || IsNamespaceOrDescendant(ns, "Anonymizer.Anonymization.Domain")
-            || IsNamespaceOrDescendant(ns, "Anonymizer.BuildingBlocks.Results");
+        return IsNamespaceOrDescendant(
+            ns,
+            "System")
+            || IsNamespaceOrDescendant(
+                ns,
+                "Anonymizer.Anonymization.Domain")
+            || IsNamespaceOrDescendant(
+                ns,
+                "Anonymizer.BuildingBlocks.Results");
     }
 
     /// <summary>
@@ -709,7 +778,10 @@ public sealed class AnonymizationAuthorizationArchitectureTests
             "Anonymizer.Anonymization.Infrastructure",
             "Anonymizer.Anonymization.Presentation",
         ];
-        return forbiddenRoots.Any(root => IsNamespaceOrDescendant(ns, root));
+
+        return forbiddenRoots.Any(root => IsNamespaceOrDescendant(
+            ns,
+            root));
     }
 
     /// <summary>

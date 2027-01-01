@@ -44,7 +44,9 @@ public class RangeFactoryBenchmarks
     public long Create_Valid_Result()
     {
         // Публичный контракт возвращает Result, поэтому успешная структура проходит через общий union.
-        return TextRange.Create(_validStart, _validLength) switch
+        return TextRange.Create(
+            _validStart,
+            _validLength) switch
         {
             TextRange range => range.Start + range.Length + range.End,
             OperationError error => throw new InvalidOperationException(
@@ -60,7 +62,9 @@ public class RangeFactoryBenchmarks
     public long Create_Valid_ControlResult()
     {
         // Контрольная модель нужна для проверки сопоставимости структуры и правил с реальным доменом.
-        return RangeCandidate.Create(_validStart, _validLength) switch
+        return RangeCandidate.Create(
+            _validStart,
+            _validLength) switch
         {
             RangeCandidate range => range.Start + range.Length + range.End,
             OperationError error => throw new InvalidOperationException(
@@ -76,7 +80,11 @@ public class RangeFactoryBenchmarks
     public long Create_Valid_TryFullError()
     {
         // На успехе ошибка отсутствует, а модель возвращается без упаковки в union.
-        if (!PrimitiveCandidates.TryCreateRange(_validStart, _validLength, out RangeCandidate range, out OperationError? error))
+        if (!PrimitiveCandidates.TryCreateRange(
+            _validStart,
+            _validLength,
+            out RangeCandidate range,
+            out OperationError? error))
         {
             throw new InvalidOperationException(
                 $"Невозможный отказ TryCreateRange на синтетических данных: {error?.Code}.");
@@ -93,9 +101,14 @@ public class RangeFactoryBenchmarks
     public long Create_Valid_TryCode()
     {
         // Успешный путь получает только код нарушения и не создаёт объект ошибки.
-        if (!PrimitiveCandidates.TryCreateRangeCode(_validStart, _validLength, out RangeCandidate range, out byte failure))
+        if (!PrimitiveCandidates.TryCreateRangeCode(
+            _validStart,
+            _validLength,
+            out RangeCandidate range,
+            out byte failure))
         {
             OperationError error = PrimitiveCandidates.CreateRangeError(failure);
+
             throw new InvalidOperationException(
                 $"Невозможный отказ TryCreateRangeCode на синтетических данных: {error.Code}.");
         }
@@ -111,7 +124,11 @@ public class RangeFactoryBenchmarks
     public long Create_Valid_TryColdFailure()
     {
         // Материализация отказа вынесена из горячего пути, но правила классификации остались общими.
-        if (!PrimitiveCandidates.TryCreateRangeColdFailure(_validStart, _validLength, out RangeCandidate range, out OperationError? error))
+        if (!PrimitiveCandidates.TryCreateRangeColdFailure(
+            _validStart,
+            _validLength,
+            out RangeCandidate range,
+            out OperationError? error))
         {
             throw new InvalidOperationException(
                 $"Невозможный отказ TryCreateRangeColdFailure на синтетических данных: {error?.Code}.");
@@ -128,8 +145,13 @@ public class RangeFactoryBenchmarks
     public long Create_Valid_Outcome()
     {
         // Структура явно различает успех и отказ, не упаковывая значение в ссылочный объект.
-        RangeOutcome outcome = PrimitiveCandidates.CreateRangeOutcome(_validStart, _validLength);
-        if (!outcome.TryGetValue(out RangeCandidate range, out OperationError? error))
+        RangeOutcome outcome = PrimitiveCandidates.CreateRangeOutcome(
+            _validStart,
+            _validLength);
+
+        if (!outcome.TryGetValue(
+            out RangeCandidate range,
+            out OperationError? error))
         {
             throw new InvalidOperationException(
                 $"Невозможный отказ RangeOutcome на синтетических данных: {error?.Code}.");
@@ -146,7 +168,9 @@ public class RangeFactoryBenchmarks
     public long Create_InvalidStart_Result()
     {
         // Отрицательное начало — отдельная ветвь отказа с собственным безопасным сообщением.
-        return TextRange.Create(_negativeStart, _validLength) switch
+        return TextRange.Create(
+            _negativeStart,
+            _validLength) switch
         {
             TextRange => throw new InvalidOperationException("Невозможный успех TextRange.Create с отрицательным началом."),
             OperationError error => error.Code.Length + error.Message.Length
@@ -161,7 +185,9 @@ public class RangeFactoryBenchmarks
     public long Create_ZeroLength_Result()
     {
         // Нулевая длина отклоняется отдельным правилом после проверки начала.
-        return TextRange.Create(_validStart, _zeroLength) switch
+        return TextRange.Create(
+            _validStart,
+            _zeroLength) switch
         {
             TextRange => throw new InvalidOperationException("Невозможный успех TextRange.Create с нулевой длиной."),
             OperationError error => error.Code.Length + error.Message.Length
@@ -176,7 +202,9 @@ public class RangeFactoryBenchmarks
     public long Create_Overflow_Result()
     {
         // Переполнение на единицу проверяется до сложения и не приводит к исключению.
-        return TextRange.Create(_maxStart, _unitLength) switch
+        return TextRange.Create(
+            _maxStart,
+            _unitLength) switch
         {
             TextRange => throw new InvalidOperationException("Невозможный успех TextRange.Create с переполнением конца."),
             OperationError error => error.Code.Length + error.Message.Length
@@ -191,7 +219,9 @@ public class RangeFactoryBenchmarks
     public long Create_Overflow_ControlResult()
     {
         // На отказе общий union хранит ссылку на ошибку и не упаковывает структуру значения.
-        return RangeCandidate.Create(_maxStart, _unitLength) switch
+        return RangeCandidate.Create(
+            _maxStart,
+            _unitLength) switch
         {
             RangeCandidate => throw new InvalidOperationException("Невозможный успех RangeCandidate.Create с переполнением конца."),
             OperationError error => error.Code.Length + error.Message.Length
@@ -206,7 +236,11 @@ public class RangeFactoryBenchmarks
     public long Create_Overflow_TryFullError()
     {
         // Полная ошибка материализуется на отказе так же, как в публичной фабрике.
-        if (PrimitiveCandidates.TryCreateRange(_maxStart, _unitLength, out _, out OperationError? error) || error is null)
+        if (PrimitiveCandidates.TryCreateRange(
+            _maxStart,
+            _unitLength,
+            out _,
+            out OperationError? error) || error is null)
         {
             throw new InvalidOperationException("Невозможный успех TryCreateRange с переполнением конца.");
         }
@@ -222,7 +256,11 @@ public class RangeFactoryBenchmarks
     public long Create_Overflow_TryCode()
     {
         // Потребителю, которому достаточно признака отказа, объект OperationError не нужен.
-        if (PrimitiveCandidates.TryCreateRangeCode(_maxStart, _unitLength, out _, out byte failure))
+        if (PrimitiveCandidates.TryCreateRangeCode(
+            _maxStart,
+            _unitLength,
+            out _,
+            out byte failure))
         {
             throw new InvalidOperationException("Невозможный успех TryCreateRangeCode с переполнением конца.");
         }
@@ -238,7 +276,11 @@ public class RangeFactoryBenchmarks
     public long Create_Overflow_TryColdFailure()
     {
         // На отказе холодный метод создаёт ту же ошибку, что и горячий Try-вариант.
-        if (PrimitiveCandidates.TryCreateRangeColdFailure(_maxStart, _unitLength, out _, out OperationError? error) || error is null)
+        if (PrimitiveCandidates.TryCreateRangeColdFailure(
+            _maxStart,
+            _unitLength,
+            out _,
+            out OperationError? error) || error is null)
         {
             throw new InvalidOperationException("Невозможный успех TryCreateRangeColdFailure с переполнением конца.");
         }
@@ -254,8 +296,13 @@ public class RangeFactoryBenchmarks
     public long Create_Overflow_Outcome()
     {
         // Отказ сохраняет ссылку на ошибку, а явный флаг не даёт спутать его с успехом.
-        RangeOutcome outcome = PrimitiveCandidates.CreateRangeOutcome(_maxStart, _unitLength);
-        if (outcome.TryGetValue(out _, out OperationError? error) || error is null)
+        RangeOutcome outcome = PrimitiveCandidates.CreateRangeOutcome(
+            _maxStart,
+            _unitLength);
+
+        if (outcome.TryGetValue(
+            out _,
+            out OperationError? error) || error is null)
         {
             throw new InvalidOperationException("Невозможный успех RangeOutcome с переполнением конца.");
         }

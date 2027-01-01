@@ -42,12 +42,14 @@ public sealed class IdentityAuthorizationArchitectureTests
     {
         // Собираем все конкретные классы запросов из production-сборки, а не только известный список.
         Type[] requests = FindCqrsRequestTypes();
+
         Assert.NotEmpty(requests);
 
         // Resolver обязан построить политику для каждого типа; отсутствие атрибута или конфликт дают ошибку.
         foreach (Type requestType in requests)
         {
             AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve(requestType);
+
             Assert.NotNull(policy);
         }
 
@@ -58,15 +60,19 @@ public sealed class IdentityAuthorizationArchitectureTests
 
         AuthorizationPolicy currentUserPolicy =
             AuthorizationPolicyResolver.Resolve<GetCurrentUserQuery>();
+
         Assert.False(currentUserPolicy.IsAnonymous);
         Assert.True(currentUserPolicy.RequiresAuthentication);
         Assert.Empty(currentUserPolicy.RequiredPermissions);
 
         AuthorizationPolicy createUserPolicy =
             AuthorizationPolicyResolver.Resolve<CreateUserCommand>();
+
         Assert.False(createUserPolicy.IsAnonymous);
         Assert.True(createUserPolicy.RequiresAuthentication);
-        Assert.Equal([IdentityPermissions.Users.Create], createUserPolicy.RequiredPermissions);
+        Assert.Equal(
+            [IdentityPermissions.Users.Create],
+            createUserPolicy.RequiredPermissions);
 
         // Новые команды допустимы только с явным атрибутом; пять текущих типов обязаны присутствовать в скане.
         Assert.Contains(typeof(SetupCommand), requests);
@@ -85,8 +91,11 @@ public sealed class IdentityAuthorizationArchitectureTests
         // Осматриваем все типы Application-слоя, чтобы поймать посторонние атрибуты и вне известных пяти команд.
         Assembly identityAssembly = typeof(CreateUserCommand).Assembly;
         Type[] applicationTypes = identityAssembly.GetTypes()
-            .Where(type => type.Namespace?.StartsWith("Anonymizer.Identity.Application", StringComparison.Ordinal) == true)
+            .Where(type => type.Namespace?.StartsWith(
+                "Anonymizer.Identity.Application",
+                StringComparison.Ordinal) == true)
             .ToArray();
+
         Assert.NotEmpty(applicationTypes);
 
         foreach (Type applicationType in applicationTypes)
@@ -95,8 +104,11 @@ public sealed class IdentityAuthorizationArchitectureTests
             foreach (CustomAttributeData attribute in applicationType.GetCustomAttributesData())
             {
                 string? attributeNamespace = attribute.AttributeType.Namespace;
+
                 Assert.False(
-                    attributeNamespace?.StartsWith("Microsoft.AspNetCore.Authorization", StringComparison.Ordinal) == true,
+                    attributeNamespace?.StartsWith(
+                        "Microsoft.AspNetCore.Authorization",
+                        StringComparison.Ordinal) == true,
                     $"Тип {applicationType.FullName} использует ASP.NET Core атрибут {attribute.AttributeType.FullName}.");
             }
         }
@@ -110,22 +122,32 @@ public sealed class IdentityAuthorizationArchitectureTests
     {
         // Проверяем фактические ссылки сборки, в которой объявлены авторизация и контракт конвейера.
         Assembly buildingBlocks = typeof(IPermissionChecker).Assembly;
+
         Assert.Equal(buildingBlocks, typeof(AuthorizationDecorator<,>).Assembly);
         Assert.Equal(buildingBlocks, typeof(PipelineError).Assembly);
 
         AssemblyName[] references = buildingBlocks.GetReferencedAssemblies();
+
         Assert.DoesNotContain(
             references,
-            reference => reference.Name?.StartsWith("Anonymizer.", StringComparison.Ordinal) == true);
+            reference => reference.Name?.StartsWith(
+                "Anonymizer.",
+                StringComparison.Ordinal) == true);
         Assert.DoesNotContain(
             references,
-            reference => reference.Name?.StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal) == true);
+            reference => reference.Name?.StartsWith(
+                "Microsoft.AspNetCore",
+                StringComparison.Ordinal) == true);
         Assert.DoesNotContain(
             references,
-            reference => reference.Name?.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal) == true);
+            reference => reference.Name?.StartsWith(
+                "Microsoft.EntityFrameworkCore",
+                StringComparison.Ordinal) == true);
         Assert.DoesNotContain(
             references,
-            reference => reference.Name?.StartsWith("Npgsql", StringComparison.Ordinal) == true);
+            reference => reference.Name?.StartsWith(
+                "Npgsql",
+                StringComparison.Ordinal) == true);
     }
 
     /// <summary>
@@ -153,31 +175,47 @@ public sealed class IdentityAuthorizationArchitectureTests
             (Type request, Type result) = requests[index];
 
             // Публичный контракт ровно один, scoped и с общим внешним Result<TResult, PipelineError>.
-            Type pipelineType = typeof(IPipeline<,>).MakeGenericType(request, typeof(Result<,>).MakeGenericType(result, typeof(PipelineError)));
+            Type pipelineType = typeof(IPipeline<,>).MakeGenericType(
+                request,
+                typeof(Result<,>).MakeGenericType(
+                    result,
+                    typeof(PipelineError)));
             ServiceDescriptor[] pipelineDescriptors = services
                 .Where(descriptor => descriptor.ServiceType == pipelineType)
                 .ToArray();
             ServiceDescriptor pipelineDescriptor = Assert.Single(pipelineDescriptors);
+
             Assert.Equal(ServiceLifetime.Scoped, pipelineDescriptor.Lifetime);
 
             // Старые внешние контракты не должны оставаться зарегистрированными одновременно с новым.
             Type legacyValidationType = typeof(IPipeline<,>).MakeGenericType(
                 request,
-                typeof(Result<,>).MakeGenericType(result, typeof(ValidationFailed)));
-            Type legacyDirectType = typeof(IPipeline<,>).MakeGenericType(request, result);
-            Assert.DoesNotContain(services, descriptor => descriptor.ServiceType == legacyValidationType);
-            Assert.DoesNotContain(services, descriptor => descriptor.ServiceType == legacyDirectType);
+                typeof(Result<,>).MakeGenericType(
+                    result,
+                    typeof(ValidationFailed)));
+            Type legacyDirectType = typeof(IPipeline<,>).MakeGenericType(
+                request,
+                result);
+
+            Assert.DoesNotContain(
+                services,
+                descriptor => descriptor.ServiceType == legacyValidationType);
+            Assert.DoesNotContain(
+                services,
+                descriptor => descriptor.ServiceType == legacyDirectType);
         }
 
         // Бизнес-обработчики доступны только keyed-фабрикам; незаkeyed регистраций и публичных сервисов нет.
         ServiceDescriptor[] directHandlers = services
             .Where(descriptor => !descriptor.IsKeyedService && IsCqrsHandlerContract(descriptor.ServiceType))
             .ToArray();
+
         Assert.Empty(directHandlers);
 
         using ServiceProvider provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
         using IServiceScope scope = provider.CreateScope();
+
         Assert.Null(scope.ServiceProvider.GetService<ICommandHandler<CreateUserCommand, CreateUserResult>>());
         Assert.Null(scope.ServiceProvider.GetService<IQueryHandler<GetCurrentUserQuery, GetCurrentUserResult>>());
         Assert.Null(scope.ServiceProvider.GetService<CreateUserCommandHandler>());
@@ -193,6 +231,7 @@ public sealed class IdentityAuthorizationArchitectureTests
         // Точные технические типы принадлежат BuildingBlocks и не подменяют бизнес-результаты сценариев.
         Assembly buildingBlocks = typeof(PipelineError).Assembly;
         Assembly identity = typeof(SetupCommand).Assembly;
+
         Assert.Equal(buildingBlocks, typeof(ValidationFailed).Assembly);
         Assert.Equal(buildingBlocks, typeof(Unauthenticated).Assembly);
         Assert.Equal(buildingBlocks, typeof(Forbidden).Assembly);
@@ -206,7 +245,9 @@ public sealed class IdentityAuthorizationArchitectureTests
         // В production-сборке Identity нет собственной копии ValidationFailed или FieldError.
         Assert.DoesNotContain(
             identity.GetTypes(),
-            type => type.Namespace?.StartsWith("Anonymizer.Identity", StringComparison.Ordinal) == true
+            type => type.Namespace?.StartsWith(
+                "Anonymizer.Identity",
+                StringComparison.Ordinal) == true
                 && type.Name is nameof(ValidationFailed) or "FieldError");
     }
 
@@ -234,6 +275,7 @@ public sealed class IdentityAuthorizationArchitectureTests
         var pending = new Stack<Type>();
         var visited = new HashSet<Type>();
         pending.Push(type);
+
         while (pending.TryPop(out Type? current))
         {
             if (current == typeof(ValidationFailed) || current == typeof(PipelineError)
@@ -242,7 +284,9 @@ public sealed class IdentityAuthorizationArchitectureTests
                 return true;
             }
 
-            if (!visited.Add(current) || !current.IsDefined(typeof(UnionAttribute), inherit: false))
+            if (!visited.Add(current) || !current.IsDefined(
+                typeof(UnionAttribute),
+                inherit: false))
             {
                 continue;
             }
@@ -262,7 +306,9 @@ public sealed class IdentityAuthorizationArchitectureTests
     /// <summary>
     /// Заведомо недопустимый бизнес-результат для проверки архитектурного ограничения.
     /// </summary>
-    private readonly union InvalidBusinessResult(string, ValidationFailed);
+    private readonly union InvalidBusinessResult(
+        string,
+        ValidationFailed);
 
     /// <summary>
     /// Находит все конкретные классы production-сборки Identity, реализующие маркер команды или запроса.
@@ -274,7 +320,9 @@ public sealed class IdentityAuthorizationArchitectureTests
         return typeof(SetupCommand).Assembly.GetTypes()
             .Where(type => type.IsClass && !type.IsAbstract && !type.ContainsGenericParameters)
             .Where(type => type.GetInterfaces().Any(IsCqrsMarker))
-            .OrderBy(type => type.FullName, StringComparer.Ordinal)
+            .OrderBy(
+                type => type.FullName,
+                StringComparer.Ordinal)
             .ToArray();
     }
 
@@ -293,6 +341,7 @@ public sealed class IdentityAuthorizationArchitectureTests
 
         // Сравниваем определение с обоими маркерами, не принимая посторонние generic-интерфейсы.
         Type definition = contract.GetGenericTypeDefinition();
+
         return definition == typeof(ICommand<>) || definition == typeof(IQuery<>);
     }
 
@@ -311,6 +360,7 @@ public sealed class IdentityAuthorizationArchitectureTests
 
         // Сравниваем определение ровно с двумя публичными интерфейсами обработчиков.
         Type definition = serviceType.GetGenericTypeDefinition();
+
         return definition == typeof(ICommandHandler<,>) || definition == typeof(IQueryHandler<,>);
     }
 
@@ -323,6 +373,7 @@ public sealed class IdentityAuthorizationArchitectureTests
     {
         // Берём единственный маркер: внешний запрос не может одновременно быть командой и запросом разных результатов.
         Type marker = Assert.Single(requestType.GetInterfaces(), IsCqrsMarker);
+
         return marker.GetGenericArguments()[0];
     }
 }

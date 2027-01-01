@@ -63,7 +63,9 @@ public sealed class FakeEntityDetector : IEntityDetector
     /// <param name="cancellationToken">Токен отмены операции.</param>
     /// <returns>Задача с заранее заданным списком находок; он может быть <see langword="null"/> в тесте нарушения контракта.</returns>
     /// <exception cref="Exception">Исключение, заданное в <see cref="ExceptionToThrow"/>.</exception>
-    public Task<IReadOnlyList<Finding>> DetectAsync(SourceText text, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<Finding>> DetectAsync(
+        SourceText text,
+        CancellationToken cancellationToken)
     {
         // Фиксируем вызов и аргументы до возможного исключения, чтобы тест мог проверить факт вызова и переданный токен.
         CallCount++;

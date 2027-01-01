@@ -41,7 +41,14 @@ public sealed class IdentityAuthorizationPipelineTests
 
     private const string ValidPassword = "correct-horse-battery";
 
-    private static readonly DateTimeOffset _now = new(2026, 12, 27, 10, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset _now = new(
+        2026,
+        12,
+        27,
+        10,
+        0,
+        0,
+        TimeSpan.Zero);
     private static readonly string[] _expectedInvalidCreateUserFields =
         ["email", "firstName", "lastName", "password", "patronymic", "role", "username"];
 
@@ -65,14 +72,27 @@ public sealed class IdentityAuthorizationPipelineTests
 
         // Выполняем невалидную команду от имени анонимного пользователя.
         Result<SetupResult, PipelineError> outer = await pipeline.ExecuteAsync(
-            new SetupCommand("not-an-email", "admin", "short", "Иван", "Иванов", setupSecret: new string('A', 64)),
+            new SetupCommand(
+                "not-an-email",
+                "admin",
+                "short",
+                "Иван",
+                "Иванов",
+                setupSecret: new string(
+                    'A',
+                    64)),
             CancellationToken.None);
 
         // Отказ валидации находится в PipelineError, а порт setup не вызывается.
         PipelineError error = Assert.IsType<PipelineError>(outer.Value);
         ValidationFailed failed = Assert.IsType<ValidationFailed>(error.Value);
-        Assert.Contains(failed.Errors, fieldError => fieldError.Field == "email");
-        Assert.Contains(failed.Errors, fieldError => fieldError.Field == "password");
+
+        Assert.Contains(
+            failed.Errors,
+            fieldError => fieldError.Field == "email");
+        Assert.Contains(
+            failed.Errors,
+            fieldError => fieldError.Field == "password");
         Assert.Equal(0, setup.CallCount);
     }
 
@@ -84,7 +104,9 @@ public sealed class IdentityAuthorizationPipelineTests
     public async Task SetupPipeline_ValidCommandFromAnonymousCaller_CallsSetupPortAndReturnsUserDto()
     {
         // Порт возвращает доменного администратора; обработчик формирует UserDto.
-        var setup = new FakeInitialSetupService { Administrator = CreateDomainUser("owner@example.test", "owner") };
+        var setup = new FakeInitialSetupService { Administrator = CreateDomainUser(
+            "owner@example.test",
+            "owner") };
         await using ServiceProvider provider = CreateProvider(services =>
         {
             services.AddSingleton<ICurrentUser>(CreateAnonymousCaller());
@@ -96,12 +118,22 @@ public sealed class IdentityAuthorizationPipelineTests
 
         // Анонимная политика пропускает валидную команду к обработчику и порту.
         Result<SetupResult, PipelineError> outer = await pipeline.ExecuteAsync(
-            new SetupCommand("owner@example.test", "owner", ValidPassword, "Иван", "Иванов", setupSecret: new string('A', 64), patronymic: "Иванович"),
+            new SetupCommand(
+                "owner@example.test",
+                "owner",
+                ValidPassword,
+                "Иван",
+                "Иванов",
+                setupSecret: new string(
+                    'A',
+                    64),
+                patronymic: "Иванович"),
             CancellationToken.None);
 
         // Внешний успех содержит бизнес-результат SetupResult с UserDto администратора.
         SetupResult business = Assert.IsType<SetupResult>(outer.Value);
         UserDto dto = Assert.IsType<UserDto>(business.Value);
+
         Assert.Equal("owner@example.test", dto.Email);
         Assert.Equal("owner", dto.Username);
         Assert.Equal(UserRole.Admin, dto.Role);
@@ -129,15 +161,27 @@ public sealed class IdentityAuthorizationPipelineTests
 
         // Пустые поля дают ошибки валидации, а не бизнес-отказ регистрации.
         Result<RegisterResult, PipelineError> outer = await pipeline.ExecuteAsync(
-            new RegisterCommand(null, null, null, null, null),
+            new RegisterCommand(
+                null,
+                null,
+                null,
+                null,
+                null),
             CancellationToken.None);
 
         // Проверяем PipelineError.ValidationFailed и отсутствие вызовов обоих методов порта.
         PipelineError error = Assert.IsType<PipelineError>(outer.Value);
         ValidationFailed failed = Assert.IsType<ValidationFailed>(error.Value);
-        Assert.Contains(failed.Errors, fieldError => fieldError.Field == "email");
-        Assert.Contains(failed.Errors, fieldError => fieldError.Field == "username");
-        Assert.Contains(failed.Errors, fieldError => fieldError.Field == "password");
+
+        Assert.Contains(
+            failed.Errors,
+            fieldError => fieldError.Field == "email");
+        Assert.Contains(
+            failed.Errors,
+            fieldError => fieldError.Field == "username");
+        Assert.Contains(
+            failed.Errors,
+            fieldError => fieldError.Field == "password");
         Assert.Equal(0, registration.RegisterCallCount);
         Assert.Equal(0, registration.CreateAsAdministratorCallCount);
     }
@@ -152,7 +196,11 @@ public sealed class IdentityAuthorizationPipelineTests
         // Порт возвращает созданного пользователя; обработчик назначает бизнес-роль User.
         var registration = new FakeUserRegistrationService
         {
-            RegistrationOutcome = CreateDomainUser("member@example.test", "member", "Анна", "Тестова")
+            RegistrationOutcome = CreateDomainUser(
+                "member@example.test",
+                "member",
+                "Анна",
+                "Тестова")
         };
         await using ServiceProvider provider = CreateProvider(services =>
         {
@@ -165,12 +213,18 @@ public sealed class IdentityAuthorizationPipelineTests
 
         // Валидная команда проходит анонимную политику, валидатор и адаптер до порта.
         Result<RegisterResult, PipelineError> outer = await pipeline.ExecuteAsync(
-            new RegisterCommand("member@example.test", "member", ValidPassword, "Анна", "Тестова"),
+            new RegisterCommand(
+                "member@example.test",
+                "member",
+                ValidPassword,
+                "Анна",
+                "Тестова"),
             CancellationToken.None);
 
         // Внешний успех содержит RegisterResult с UserDto роли User.
         RegisterResult business = Assert.IsType<RegisterResult>(outer.Value);
         UserDto dto = Assert.IsType<UserDto>(business.Value);
+
         Assert.Equal("member@example.test", dto.Email);
         Assert.Equal("member", dto.Username);
         Assert.Equal(UserRole.User, dto.Role);
@@ -203,14 +257,21 @@ public sealed class IdentityAuthorizationPipelineTests
 
         // Некорректный email и пустой пароль останавливаются валидатором.
         Result<LoginResult, PipelineError> outer = await pipeline.ExecuteAsync(
-            new LoginCommand("not-an-email", ""),
+            new LoginCommand(
+                "not-an-email",
+                ""),
             CancellationToken.None);
 
         // Ошибки находятся в PipelineError.ValidationFailed, счётчики портов равны нулю.
         PipelineError error = Assert.IsType<PipelineError>(outer.Value);
         ValidationFailed failed = Assert.IsType<ValidationFailed>(error.Value);
-        Assert.Contains(failed.Errors, fieldError => fieldError.Field == "email");
-        Assert.Contains(failed.Errors, fieldError => fieldError.Field == "password");
+
+        Assert.Contains(
+            failed.Errors,
+            fieldError => fieldError.Field == "email");
+        Assert.Contains(
+            failed.Errors,
+            fieldError => fieldError.Field == "password");
         Assert.Equal(0, users.FindByEmailCallCount);
         Assert.Equal(0, passwords.CallCount);
         Assert.Equal(0, sessions.CallCount);
@@ -224,12 +285,16 @@ public sealed class IdentityAuthorizationPipelineTests
     public async Task LoginPipeline_ValidCommandFromAnonymousCaller_CallsLoginPortsAndReturnsAuthenticated()
     {
         // Готовим существующего администратора с известной ролью и успешные ответы всех трёх портов входа.
-        User admin = CreateDomainUser("admin@example.test", "admin");
+        User admin = CreateDomainUser(
+            "admin@example.test",
+            "admin");
         var users = new FakeUserRepository { FoundUser = admin, RoleNames = [nameof(UserRole.Admin)] };
         var passwords = new FakePasswordVerifier { VerifyResult = true };
         var sessions = new FakeSessionIssuer
         {
-            Result = new SessionIssueResult.Issued("pipeline-session-token", _now.AddHours(12))
+            Result = new SessionIssueResult.Issued(
+                "pipeline-session-token",
+                _now.AddHours(12))
         };
         await using ServiceProvider provider = CreateProvider(services =>
         {
@@ -244,12 +309,15 @@ public sealed class IdentityAuthorizationPipelineTests
 
         // Анонимная политика пропускает валидный вход; обработчик вызывает порты и возвращает токен.
         Result<LoginResult, PipelineError> outer = await pipeline.ExecuteAsync(
-            new LoginCommand("admin@example.test", ValidPassword),
+            new LoginCommand(
+                "admin@example.test",
+                ValidPassword),
             CancellationToken.None);
 
         // Внешний успех содержит LoginResult.Authenticated с безопасным DTO и выданным токеном.
         LoginResult business = Assert.IsType<LoginResult>(outer.Value);
         LoginResult.Authenticated authenticated = Assert.IsType<LoginResult.Authenticated>(business.Value);
+
         Assert.Equal("admin@example.test", authenticated.User.Email);
         Assert.Equal("pipeline-session-token", authenticated.SessionToken);
         Assert.Equal(_now.AddHours(12), authenticated.ExpiresAtUtc);
@@ -267,7 +335,9 @@ public sealed class IdentityAuthorizationPipelineTests
     public async Task GetCurrentUserPipeline_AnonymousCaller_ReturnsUnauthenticatedWithoutReadingProfile()
     {
         // Читатель профиля настроен на успешный ответ, но при отказе авторизации не должен вызываться.
-        var reader = new FakeUserProfileReader { Profile = CreateProfile(Guid.NewGuid(), nameof(UserRole.User)) };
+        var reader = new FakeUserProfileReader { Profile = CreateProfile(
+            Guid.NewGuid(),
+            nameof(UserRole.User)) };
         await using ServiceProvider provider = CreateProvider(services =>
         {
             services.AddSingleton<ICurrentUser>(CreateAnonymousCaller());
@@ -285,6 +355,7 @@ public sealed class IdentityAuthorizationPipelineTests
 
         // Проверяем отказ авторизации и отсутствие обращения к read-порту.
         PipelineError error = Assert.IsType<PipelineError>(outer.Value);
+
         Assert.IsType<Unauthenticated>(error.Value);
         Assert.Equal(0, reader.CallCount);
         Assert.Null(reader.RequestedUserId);
@@ -305,7 +376,9 @@ public sealed class IdentityAuthorizationPipelineTests
             Role = null,
             IsAuthenticated = true
         };
-        var reader = new FakeUserProfileReader { Profile = CreateProfile(incompleteCaller.UserId.Value, nameof(UserRole.User)) };
+        var reader = new FakeUserProfileReader { Profile = CreateProfile(
+            incompleteCaller.UserId.Value,
+            nameof(UserRole.User)) };
         await using ServiceProvider provider = CreateProvider(services =>
         {
             services.AddSingleton<ICurrentUser>(incompleteCaller);
@@ -323,6 +396,7 @@ public sealed class IdentityAuthorizationPipelineTests
 
         // Проверяем Unauthenticated и отсутствие чтения профиля.
         PipelineError error = Assert.IsType<PipelineError>(outer.Value);
+
         Assert.IsType<Unauthenticated>(error.Value);
         Assert.Equal(0, reader.CallCount);
     }
@@ -342,7 +416,9 @@ public sealed class IdentityAuthorizationPipelineTests
     {
         // Полный доверенный контекст с известной ролью и соответствующий профиль в фейковом read-порте.
         FakeCurrentUser caller = CreateAuthenticatedCaller(role);
-        var reader = new FakeUserProfileReader { Profile = CreateProfile(caller.UserId!.Value, roleName) };
+        var reader = new FakeUserProfileReader { Profile = CreateProfile(
+            caller.UserId!.Value,
+            roleName) };
         await using ServiceProvider provider = CreateProvider(services =>
         {
             services.AddSingleton<ICurrentUser>(caller);
@@ -361,6 +437,7 @@ public sealed class IdentityAuthorizationPipelineTests
         // Внешний успех содержит бизнес-результат с DTO владельца текущей личности.
         GetCurrentUserResult business = Assert.IsType<GetCurrentUserResult>(outer.Value);
         UserDto dto = Assert.IsType<UserDto>(business.Value);
+
         Assert.Equal(caller.UserId, dto.Id);
         Assert.Equal("member@example.test", dto.Email);
         Assert.Equal(role, dto.Role);
@@ -378,7 +455,11 @@ public sealed class IdentityAuthorizationPipelineTests
         // Настраиваем успешный порт и намеренно невалидную команду: авторизация должна сработать раньше валидации.
         var registration = new FakeUserRegistrationService
         {
-            AdministrativeCreationOutcome = CreateDomainUser("newmember@example.test", "newmember", "Анна", "Тестова")
+            AdministrativeCreationOutcome = CreateDomainUser(
+                "newmember@example.test",
+                "newmember",
+                "Анна",
+                "Тестова")
         };
         await using ServiceProvider provider = CreateProvider(services =>
         {
@@ -392,11 +473,19 @@ public sealed class IdentityAuthorizationPipelineTests
 
         // Анонимный вызывающий не допускается даже до ошибок полей команды.
         Result<CreateUserResult, PipelineError> outer = await pipeline.ExecuteAsync(
-            new CreateUserCommand("invalid", "a b", "short", "Анна2", " ", (UserRole)99, "2"),
+            new CreateUserCommand(
+                "invalid",
+                "a b",
+                "short",
+                "Анна2",
+                " ",
+                (UserRole)99,
+                "2"),
             CancellationToken.None);
 
         // Возвращается PipelineError.Unauthenticated; порт записи не вызывается.
         PipelineError error = Assert.IsType<PipelineError>(outer.Value);
+
         Assert.IsType<Unauthenticated>(error.Value);
         Assert.Equal(0, registration.CreateAsAdministratorCallCount);
         Assert.Equal(0, registration.RegisterCallCount);
@@ -412,7 +501,11 @@ public sealed class IdentityAuthorizationPipelineTests
         // Полный контекст роли User проходит аутентификацию, но не имеет системных разрешений.
         var registration = new FakeUserRegistrationService
         {
-            AdministrativeCreationOutcome = CreateDomainUser("newmember@example.test", "newmember", "Анна", "Тестова")
+            AdministrativeCreationOutcome = CreateDomainUser(
+                "newmember@example.test",
+                "newmember",
+                "Анна",
+                "Тестова")
         };
         await using ServiceProvider provider = CreateProvider(services =>
         {
@@ -426,11 +519,19 @@ public sealed class IdentityAuthorizationPipelineTests
 
         // Намеренно невалидная команда: Forbidden должен прийти раньше ValidationFailed и вызова обработчика.
         Result<CreateUserResult, PipelineError> outer = await pipeline.ExecuteAsync(
-            new CreateUserCommand("invalid", "a b", "short", "Анна2", " ", (UserRole)99, "2"),
+            new CreateUserCommand(
+                "invalid",
+                "a b",
+                "short",
+                "Анна2",
+                " ",
+                (UserRole)99,
+                "2"),
             CancellationToken.None);
 
         // Возвращается PipelineError.Forbidden; порт записи не вызывается.
         PipelineError error = Assert.IsType<PipelineError>(outer.Value);
+
         Assert.IsType<Forbidden>(error.Value);
         Assert.Equal(0, registration.CreateAsAdministratorCallCount);
         Assert.Equal(0, registration.RegisterCallCount);
@@ -446,7 +547,11 @@ public sealed class IdentityAuthorizationPipelineTests
         // Production-checker видит полного администратора и пропускает его к ValidationDecorator.
         var registration = new FakeUserRegistrationService
         {
-            AdministrativeCreationOutcome = CreateDomainUser("newmember@example.test", "newmember", "Анна", "Тестова")
+            AdministrativeCreationOutcome = CreateDomainUser(
+                "newmember@example.test",
+                "newmember",
+                "Анна",
+                "Тестова")
         };
         await using ServiceProvider provider = CreateProvider(services =>
         {
@@ -460,16 +565,26 @@ public sealed class IdentityAuthorizationPipelineTests
 
         // Невалидные поля и неизвестная роль дают PipelineError.ValidationFailed.
         Result<CreateUserResult, PipelineError> outer = await pipeline.ExecuteAsync(
-            new CreateUserCommand("invalid", "a b", "short", "Анна2", " ", (UserRole)99, "2"),
+            new CreateUserCommand(
+                "invalid",
+                "a b",
+                "short",
+                "Анна2",
+                " ",
+                (UserRole)99,
+                "2"),
             CancellationToken.None);
 
         // Проверяем полный набор ошибочных полей и отсутствие вызовов порта регистрации.
         PipelineError error = Assert.IsType<PipelineError>(outer.Value);
         ValidationFailed failed = Assert.IsType<ValidationFailed>(error.Value);
+
         Assert.Equal(
             _expectedInvalidCreateUserFields,
             failed.Errors.Select(fieldError => fieldError.Field).Order(StringComparer.Ordinal));
-        Assert.All(failed.Errors, fieldError => Assert.False(string.IsNullOrWhiteSpace(fieldError.Message)));
+        Assert.All(
+            failed.Errors,
+            fieldError => Assert.False(string.IsNullOrWhiteSpace(fieldError.Message)));
         Assert.Equal(0, registration.CreateAsAdministratorCallCount);
         Assert.Equal(0, registration.RegisterCallCount);
     }
@@ -487,7 +602,11 @@ public sealed class IdentityAuthorizationPipelineTests
         // Production-checker даёт Admin все известные разрешения, включая Users.Create и Users.CreateAdmin.
         var registration = new FakeUserRegistrationService
         {
-            AdministrativeCreationOutcome = CreateDomainUser("newmember@example.test", "newmember", "Анна", "Тестова")
+            AdministrativeCreationOutcome = CreateDomainUser(
+                "newmember@example.test",
+                "newmember",
+                "Анна",
+                "Тестова")
         };
         FakeCurrentUser caller = CreateAuthenticatedCaller(UserRole.Admin);
         await using ServiceProvider provider = CreateProvider(services =>
@@ -503,12 +622,18 @@ public sealed class IdentityAuthorizationPipelineTests
         // Авторизация, валидация, адаптер и обработчик пропускают команду; handler сам проверяет CreateAdmin.
         Result<CreateUserResult, PipelineError> outer = await pipeline.ExecuteAsync(
             new CreateUserCommand(
-                "newmember@example.test", "newmember", ValidPassword, "Анна", "Тестова", role),
+                "newmember@example.test",
+                "newmember",
+                ValidPassword,
+                "Анна",
+                "Тестова",
+                role),
             CancellationToken.None);
 
         // Внешний успех содержит UserDto созданного пользователя с запрошенной ролью.
         CreateUserResult business = Assert.IsType<CreateUserResult>(outer.Value);
         UserDto dto = Assert.IsType<UserDto>(business.Value);
+
         Assert.Equal("newmember@example.test", dto.Email);
         Assert.Equal("newmember", dto.Username);
         Assert.Equal(role, dto.Role);
@@ -530,7 +655,11 @@ public sealed class IdentityAuthorizationPipelineTests
             .Grant(IdentityPermissions.Users.Create);
         var registration = new FakeUserRegistrationService
         {
-            AdministrativeCreationOutcome = CreateDomainUser("newadmin@example.test", "newadmin", "Иван", "Админов")
+            AdministrativeCreationOutcome = CreateDomainUser(
+                "newadmin@example.test",
+                "newadmin",
+                "Иван",
+                "Админов")
         };
         await using ServiceProvider provider = CreateProvider(services =>
         {
@@ -546,11 +675,17 @@ public sealed class IdentityAuthorizationPipelineTests
         // Запрос роли Admin проходит декоратор, но handler возвращает бизнес-вариант Forbidden.
         Result<CreateUserResult, PipelineError> outer = await pipeline.ExecuteAsync(
             new CreateUserCommand(
-                "newadmin@example.test", "newadmin", ValidPassword, "Иван", "Админов", UserRole.Admin),
+                "newadmin@example.test",
+                "newadmin",
+                ValidPassword,
+                "Иван",
+                "Админов",
+                UserRole.Admin),
             CancellationToken.None);
 
         // Внешний результат успешен: бизнес-отказ Forbidden находится внутри CreateUserResult, а не в PipelineError.
         CreateUserResult business = Assert.IsType<CreateUserResult>(outer.Value);
+
         Assert.IsType<CreateUserResult.Forbidden>(business.Value);
         Assert.Equal(0, registration.CreateAsAdministratorCallCount);
         Assert.Equal(0, registration.RegisterCallCount);
@@ -570,7 +705,11 @@ public sealed class IdentityAuthorizationPipelineTests
             .Grant(IdentityPermissions.Users.CreateAdmin);
         var registration = new FakeUserRegistrationService
         {
-            AdministrativeCreationOutcome = CreateDomainUser("newadmin@example.test", "newadmin", "Иван", "Админов")
+            AdministrativeCreationOutcome = CreateDomainUser(
+                "newadmin@example.test",
+                "newadmin",
+                "Иван",
+                "Админов")
         };
         await using ServiceProvider provider = CreateProvider(services =>
         {
@@ -586,11 +725,17 @@ public sealed class IdentityAuthorizationPipelineTests
         // Decorator запрашивает Users.Create, получает отказ и не доходит до обработчика.
         Result<CreateUserResult, PipelineError> outer = await pipeline.ExecuteAsync(
             new CreateUserCommand(
-                "newadmin@example.test", "newadmin", ValidPassword, "Иван", "Админов", UserRole.Admin),
+                "newadmin@example.test",
+                "newadmin",
+                ValidPassword,
+                "Иван",
+                "Админов",
+                UserRole.Admin),
             CancellationToken.None);
 
         // Возвращается PipelineError.Forbidden, порт не вызывается, checker спрошен только про Users.Create.
         PipelineError error = Assert.IsType<PipelineError>(outer.Value);
+
         Assert.IsType<Forbidden>(error.Value);
         Assert.Equal(0, registration.CreateAsAdministratorCallCount);
         Assert.Equal(0, registration.RegisterCallCount);
@@ -611,6 +756,7 @@ public sealed class IdentityAuthorizationPipelineTests
         services.AddIdentityModule(UnusedConnectionString);
         services.AddSingleton<TimeProvider>(new FakeTimeProvider(_now));
         configure(services);
+
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
     }
 
@@ -664,7 +810,14 @@ public sealed class IdentityAuthorizationPipelineTests
         string? patronymic = "Иванович")
     {
         // Доменная фабрика проверяет профиль; для валидных тестовых данных ожидается User.
-        Result<User, OperationError> result = User.Create(email, username, firstName, lastName, patronymic, _now);
+        Result<User, OperationError> result = User.Create(
+            email,
+            username,
+            firstName,
+            lastName,
+            patronymic,
+            _now);
+
         return Assert.IsType<User>(result.Value);
     }
 
@@ -674,7 +827,9 @@ public sealed class IdentityAuthorizationPipelineTests
     /// <param name="userId">Идентификатор владельца профиля.</param>
     /// <param name="roleName">Каноническое имя единственной роли.</param>
     /// <returns>Активный профиль с заполненными обязательными полями.</returns>
-    private static UserProfile CreateProfile(Guid userId, string roleName)
+    private static UserProfile CreateProfile(
+        Guid userId,
+        string roleName)
     {
         // Профиль валиден для UserProfileMapper: роль, email, username, имя и фамилия заданы.
         return new UserProfile(

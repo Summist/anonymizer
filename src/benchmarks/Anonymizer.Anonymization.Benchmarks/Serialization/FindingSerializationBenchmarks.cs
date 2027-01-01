@@ -46,13 +46,19 @@ public class FindingSerializationBenchmarks : IDisposable
     {
         // DTO создаются до измерения; сам замер отвечает только за преобразование в JSON.
         _items = new FindingJsonDto[Count];
+
         for (int i = 0; i < Count; i++)
         {
-            _items[i] = new FindingJsonDto(i * 8L, 16L, EntityCategory.Phone);
+            _items[i] = new FindingJsonDto(
+                i * 8L,
+                16L,
+                EntityCategory.Phone);
         }
 
         // Буфер создаётся с запасом, чтобы во время измерения не происходило роста и лишних аллокаций.
-        _buffer = new ArrayBufferWriter<byte>(Math.Max(1_024, Count * 64));
+        _buffer = new ArrayBufferWriter<byte>(Math.Max(
+            1_024,
+            Count * 64));
         _writer = new Utf8JsonWriter(_buffer);
     }
 
@@ -64,7 +70,10 @@ public class FindingSerializationBenchmarks : IDisposable
     public int Serialize_SourceGenerated()
     {
         // Source-generated контекст не требует reflection-метаданных; на каждый вызов возвращается новый byte[].
-        byte[] utf8 = JsonSerializer.SerializeToUtf8Bytes(_items, BenchmarkJsonContext.Default.FindingJsonDtoArray);
+        byte[] utf8 = JsonSerializer.SerializeToUtf8Bytes(
+            _items,
+            BenchmarkJsonContext.Default.FindingJsonDtoArray);
+
         return utf8.Length;
     }
 
@@ -76,7 +85,10 @@ public class FindingSerializationBenchmarks : IDisposable
     public int Serialize_Reflection()
     {
         // Reflection-путь сохранён только как контрольная точка; в AOT/trimmed-публикации он не подходит.
-        byte[] utf8 = JsonSerializer.SerializeToUtf8Bytes(_items, _reflectionOptions);
+        byte[] utf8 = JsonSerializer.SerializeToUtf8Bytes(
+            _items,
+            _reflectionOptions);
+
         return utf8.Length;
     }
 
@@ -91,18 +103,26 @@ public class FindingSerializationBenchmarks : IDisposable
         _buffer.Clear();
         _writer.Reset(_buffer);
         _writer.WriteStartArray();
+
         foreach (FindingJsonDto item in _items)
         {
             // Имена свойств заранее закодированы в UTF-8 и переиспользуются; строковых ключей на каждый объект нет.
             _writer.WriteStartObject();
-            _writer.WriteNumber(_startProperty, item.Start);
-            _writer.WriteNumber(_lengthProperty, item.Length);
-            _writer.WriteNumber(_categoryProperty, (int)item.Category);
+            _writer.WriteNumber(
+                _startProperty,
+                item.Start);
+            _writer.WriteNumber(
+                _lengthProperty,
+                item.Length);
+            _writer.WriteNumber(
+                _categoryProperty,
+                (int)item.Category);
             _writer.WriteEndObject();
         }
 
         _writer.WriteEndArray();
         _writer.Flush();
+
         return _buffer.WrittenCount;
     }
 

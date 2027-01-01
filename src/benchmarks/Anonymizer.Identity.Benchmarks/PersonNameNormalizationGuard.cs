@@ -17,10 +17,26 @@ internal static class PersonNameNormalizationGuard
         foreach (string name in PersonNameSamples.Names)
         {
             (string? input, string expected) = PersonNameSamples.Resolve(name);
-            EnsureEqual(name, nameof(PersonNameNormalizationVariants.Baseline), expected, PersonNameNormalizationVariants.Baseline(input));
-            EnsureEqual(name, nameof(PersonNameNormalizationVariants.FastPath), expected, PersonNameNormalizationVariants.FastPath(input));
-            EnsureEqual(name, nameof(PersonNameNormalizationVariants.StringCreate), expected, PersonNameNormalizationVariants.StringCreate(input));
-            EnsureEqual(name, nameof(PersonNameRules.Normalize), expected, PersonNameRules.Normalize(input));
+            EnsureEqual(
+                name,
+                nameof(PersonNameNormalizationVariants.Baseline),
+                expected,
+                PersonNameNormalizationVariants.Baseline(input));
+            EnsureEqual(
+                name,
+                nameof(PersonNameNormalizationVariants.FastPath),
+                expected,
+                PersonNameNormalizationVariants.FastPath(input));
+            EnsureEqual(
+                name,
+                nameof(PersonNameNormalizationVariants.StringCreate),
+                expected,
+                PersonNameNormalizationVariants.StringCreate(input));
+            EnsureEqual(
+                name,
+                nameof(PersonNameRules.Normalize),
+                expected,
+                PersonNameRules.Normalize(input));
         }
     }
 
@@ -32,10 +48,17 @@ internal static class PersonNameNormalizationGuard
     /// <param name="expected">Ожидаемый нормализованный результат.</param>
     /// <param name="actual">Фактический результат реализации.</param>
     /// <exception cref="InvalidOperationException">Результат не совпадает с эталоном.</exception>
-    private static void EnsureEqual(string sampleName, string implementationName, string expected, string actual)
+    private static void EnsureEqual(
+        string sampleName,
+        string implementationName,
+        string expected,
+        string actual)
     {
         // Сравниваем строки ordinally и не выводим в сообщение содержимое значения, только длины для диагностики.
-        if (!string.Equals(expected, actual, StringComparison.Ordinal))
+        if (!string.Equals(
+            expected,
+            actual,
+            StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
                 $"Реализация {implementationName} вернула неожиданный результат на наборе «{sampleName}»: "

@@ -53,10 +53,13 @@ public sealed class AnonymizationAuthorizationPipelineTests
 
         // Выполняем запрос от имени анонимного контекста.
         Result<ScannedTextDto, PipelineError> result =
-            await pipeline.ExecuteAsync(new ScanTextQuery(null), CancellationToken.None);
+            await pipeline.ExecuteAsync(
+                new ScanTextQuery(null),
+                CancellationToken.None);
 
         // Наружу возвращается только безопасный отказ авторизации без сведений о полях и исходном тексте.
         PipelineError error = Assert.IsType<PipelineError>(result.Value);
+
         Assert.IsType<Unauthenticated>(error.Value);
         Assert.Equal(1, checker.IsAuthenticatedCallCount);
         Assert.Equal(0, checker.HasPermissionCallCount);
@@ -91,7 +94,9 @@ public sealed class AnonymizationAuthorizationPipelineTests
 
         // Выполняем валидный запрос подтверждённого пользователя.
         Result<ScannedTextDto, PipelineError> result =
-            await pipeline.ExecuteAsync(new ScanTextQuery(SampleText), CancellationToken.None);
+            await pipeline.ExecuteAsync(
+                new ScanTextQuery(SampleText),
+                CancellationToken.None);
 
         // Успешный DTO проходит через валидатор и handler; проверка разрешений не должна вызываться для одной аутентификации.
         Assert.IsType<ScannedTextDto>(result.Value);
@@ -130,7 +135,9 @@ public sealed class AnonymizationAuthorizationPipelineTests
 
         // Отмена должна быть исключением с исходным токеном, а не Unauthenticated или ValidationFailed.
         OperationCanceledException exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => pipeline.ExecuteAsync(new ScanTextQuery(SampleText), cancellation.Token));
+            () => pipeline.ExecuteAsync(
+                new ScanTextQuery(SampleText),
+                cancellation.Token));
 
         // Ни один этап выполнения не вызывается, включая чтение признака личности из checker-а.
         Assert.Equal(cancellation.Token, exception.CancellationToken);

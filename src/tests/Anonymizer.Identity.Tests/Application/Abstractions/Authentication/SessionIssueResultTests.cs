@@ -17,11 +17,21 @@ public sealed class SessionIssueResultTests
     {
         // Сырой токен — секрет cookie, поэтому строковое представление содержит только срок действия.
         const string rawToken = "secret-session-token-value";
-        DateTimeOffset expiresAtUtc = new(2026, 12, 27, 0, 0, 0, TimeSpan.Zero);
-        var issued = new SessionIssueResult.Issued(rawToken, expiresAtUtc);
+        DateTimeOffset expiresAtUtc = new(
+            2026,
+            12,
+            27,
+            0,
+            0,
+            0,
+            TimeSpan.Zero);
+        var issued = new SessionIssueResult.Issued(
+            rawToken,
+            expiresAtUtc);
 
         // Проверяем, что токен не попал в диагностическую строку, а безопасные признаки остались доступны.
         string text = issued.ToString();
+
         Assert.DoesNotContain(rawToken, text);
         Assert.Contains(nameof(SessionIssueResult.Issued), text);
         Assert.Contains(nameof(SessionIssueResult.Issued.ExpiresAtUtc), text);

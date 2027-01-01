@@ -18,13 +18,18 @@ public sealed class PipelineErrorTests
     public void PipelineError_ValidationFailedVariant_KeepsValidationErrors()
     {
         // Создаём ошибку валидации с синтетическими данными и помещаем её в union.
-        var validationFailed = new ValidationFailed([new FieldError("email", "Укажите email.")]);
+        var validationFailed = new ValidationFailed([new FieldError(
+            "email",
+            "Укажите email.")]);
         PipelineError error = validationFailed;
 
         // Чтение варианта возвращает тот же объект с исходными ошибками полей.
         ValidationFailed stored = Assert.IsType<ValidationFailed>(error.Value);
+
         Assert.Same(validationFailed, stored);
+
         FieldError fieldError = Assert.Single(stored.Errors);
+
         Assert.Equal("email", fieldError.Field);
         Assert.Equal("Укажите email.", fieldError.Message);
     }
@@ -41,6 +46,7 @@ public sealed class PipelineErrorTests
 
         // Union сохраняет именно вариант Unauthenticated.
         Unauthenticated stored = Assert.IsType<Unauthenticated>(error.Value);
+
         Assert.Same(unauthenticated, stored);
     }
 
@@ -56,6 +62,7 @@ public sealed class PipelineErrorTests
 
         // Union сохраняет именно вариант Forbidden.
         Forbidden stored = Assert.IsType<Forbidden>(error.Value);
+
         Assert.Same(forbidden, stored);
     }
 
@@ -72,6 +79,7 @@ public sealed class PipelineErrorTests
         // Сначала внешний union содержит PipelineError, затем внутренний — Forbidden.
         PipelineError storedError = Assert.IsType<PipelineError>(result.Value);
         Forbidden storedForbidden = Assert.IsType<Forbidden>(storedError.Value);
+
         Assert.NotNull(storedForbidden);
     }
 
@@ -82,13 +90,16 @@ public sealed class PipelineErrorTests
     public void PipelineError_InResult_NestedReadReturnsValidationFailedVariant()
     {
         // Ошибка валидации остаётся отдельным вариантом внутри PipelineError, а не смешивается с отказами доступа.
-        var validationFailed = new ValidationFailed([new FieldError("name", "Укажите имя.")]);
+        var validationFailed = new ValidationFailed([new FieldError(
+            "name",
+            "Укажите имя.")]);
         PipelineError error = validationFailed;
         Result<int, PipelineError> result = error;
 
         // Двухуровневое чтение возвращает исходный объект ValidationFailed.
         PipelineError storedError = Assert.IsType<PipelineError>(result.Value);
         ValidationFailed stored = Assert.IsType<ValidationFailed>(storedError.Value);
+
         Assert.Same(validationFailed, stored);
     }
 

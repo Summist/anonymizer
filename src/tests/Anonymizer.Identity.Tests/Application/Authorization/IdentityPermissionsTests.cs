@@ -54,11 +54,15 @@ public sealed class IdentityPermissionsTests
         string[] groupNames = typeof(IdentityPermissions)
             .GetNestedTypes(BindingFlags.Public)
             .Select(type => type.Name)
-            .OrderBy(name => name, StringComparer.Ordinal)
+            .OrderBy(
+                name => name,
+                StringComparer.Ordinal)
             .ToArray();
 
         // Добавление третьей группы или новых констант требует явного обновления этой проверки и карты ролей.
-        Assert.Equal(new[] { nameof(IdentityPermissions.Sessions), nameof(IdentityPermissions.Users) }, groupNames);
+        Assert.Equal(
+            new[] { nameof(IdentityPermissions.Sessions), nameof(IdentityPermissions.Users) },
+            groupNames);
         Assert.Equal(_expectedUsersConstantNames, users);
         Assert.Equal(_expectedSessionsConstantNames, sessions);
     }
@@ -75,7 +79,9 @@ public sealed class IdentityPermissionsTests
             .GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
             .Where(field => field.IsLiteral && field.FieldType == typeof(string))
             .Select(field => field.Name)
-            .OrderBy(name => name, StringComparer.Ordinal)
+            .OrderBy(
+                name => name,
+                StringComparer.Ordinal)
             .ToArray();
     }
 }

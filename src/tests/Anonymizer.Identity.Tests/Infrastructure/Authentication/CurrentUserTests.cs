@@ -35,6 +35,7 @@ public sealed class CurrentUserTests
 
         // Оба идентификатора отсутствуют, потому что доверенной личности запроса нет.
         ICurrentUser currentUser = fixture.CurrentUser;
+
         Assert.Null(currentUser.UserId);
         Assert.Null(currentUser.SessionId);
         Assert.Null(currentUser.Role);
@@ -67,7 +68,11 @@ public sealed class CurrentUserTests
         // Identity без authenticationType считается неаутентифицированной, даже если содержит корректные claims.
         using CurrentUserScope fixture = CreateScope();
         var identity = new ClaimsIdentity(
-            [new Claim(IdentityClaimTypes.UserId, _userId.ToString()), new Claim(IdentityClaimTypes.SessionId, _sessionId.ToString())]);
+            [new Claim(
+                IdentityClaimTypes.UserId,
+                _userId.ToString()), new Claim(
+                IdentityClaimTypes.SessionId,
+                _sessionId.ToString())]);
         fixture.Accessor.HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(identity) };
 
         // Оба значения отсутствуют: адаптер проверяет IsAuthenticated до чтения claims.
@@ -87,8 +92,12 @@ public sealed class CurrentUserTests
         using CurrentUserScope fixture = CreateScope();
         fixture.Accessor.HttpContext = CreateContext(identity =>
         {
-            identity.AddClaim(new Claim(IdentityClaimTypes.UserId, _userId.ToString()));
-            identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, _sessionId.ToString()));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.UserId,
+                _userId.ToString()));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.SessionId,
+                _sessionId.ToString()));
         });
 
         // Адаптер возвращает именно значения доверенных claims.
@@ -107,7 +116,9 @@ public sealed class CurrentUserTests
         // Identity пользователя отсутствует, но сессия указана корректно.
         using CurrentUserScope fixture = CreateScope();
         fixture.Accessor.HttpContext = CreateContext(identity =>
-            identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, _sessionId.ToString())));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.SessionId,
+                _sessionId.ToString())));
 
         // Каждое свойство читается независимо и проверяет только свой claim.
         Assert.Null(fixture.CurrentUser.UserId);
@@ -125,7 +136,9 @@ public sealed class CurrentUserTests
         // Identity пользователя указана корректно, claim сессии отсутствует.
         using CurrentUserScope fixture = CreateScope();
         fixture.Accessor.HttpContext = CreateContext(identity =>
-            identity.AddClaim(new Claim(IdentityClaimTypes.UserId, _userId.ToString())));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.UserId,
+                _userId.ToString())));
 
         // Значение пользователя доступно, идентификатор сессии отсутствует.
         Assert.Equal(_userId, fixture.CurrentUser.UserId);
@@ -149,8 +162,12 @@ public sealed class CurrentUserTests
         using CurrentUserScope fixture = CreateScope();
         fixture.Accessor.HttpContext = CreateContext(identity =>
         {
-            identity.AddClaim(new Claim(IdentityClaimTypes.UserId, invalidValue));
-            identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, invalidValue));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.UserId,
+                invalidValue));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.SessionId,
+                invalidValue));
         });
 
         // Некорректный формат означает отсутствие доверенного идентификатора.
@@ -170,8 +187,12 @@ public sealed class CurrentUserTests
         using CurrentUserScope fixture = CreateScope();
         fixture.Accessor.HttpContext = CreateContext(identity =>
         {
-            identity.AddClaim(new Claim(IdentityClaimTypes.UserId, Guid.Empty.ToString()));
-            identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, Guid.Empty.ToString()));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.UserId,
+                Guid.Empty.ToString()));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.SessionId,
+                Guid.Empty.ToString()));
         });
 
         // Адаптер явно отклоняет пустой идентификатор.
@@ -193,10 +214,17 @@ public sealed class CurrentUserTests
         var otherSessionId = Guid.Parse("44444444-4444-4444-8444-444444444444");
         fixture.Accessor.HttpContext = CreateContext(identity =>
         {
-            identity.AddClaim(new Claim(IdentityClaimTypes.UserId, _userId.ToString()));
-            identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, _sessionId.ToString()));
-            identity.AddClaim(new Claim(IdentityClaimTypes.Role, nameof(UserRole.Admin)));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.UserId,
+                _userId.ToString()));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.SessionId,
+                _sessionId.ToString()));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.Role,
+                nameof(UserRole.Admin)));
         });
+
         Assert.Equal(_userId, fixture.CurrentUser.UserId);
         Assert.Equal(UserRole.Admin, fixture.CurrentUser.Role);
         Assert.True(fixture.CurrentUser.IsAuthenticated);
@@ -204,10 +232,17 @@ public sealed class CurrentUserTests
         // Подменяем контекст: адаптер обязан вернуть идентификаторы второго запроса, а не сохранённую копию.
         fixture.Accessor.HttpContext = CreateContext(identity =>
         {
-            identity.AddClaim(new Claim(IdentityClaimTypes.UserId, otherUserId.ToString()));
-            identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, otherSessionId.ToString()));
-            identity.AddClaim(new Claim(IdentityClaimTypes.Role, nameof(UserRole.User)));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.UserId,
+                otherUserId.ToString()));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.SessionId,
+                otherSessionId.ToString()));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.Role,
+                nameof(UserRole.User)));
         });
+
         Assert.Equal(otherUserId, fixture.CurrentUser.UserId);
         Assert.Equal(otherSessionId, fixture.CurrentUser.SessionId);
         Assert.Equal(UserRole.User, fixture.CurrentUser.Role);
@@ -223,10 +258,16 @@ public sealed class CurrentUserTests
         // Основная личность содержит только идентификатор пользователя.
         using CurrentUserScope fixture = CreateScope();
         DefaultHttpContext context = CreateContext(identity =>
-            identity.AddClaim(new Claim(IdentityClaimTypes.UserId, _userId.ToString())));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.UserId,
+                _userId.ToString())));
         var other = new ClaimsIdentity(authenticationType: "Other");
-        other.AddClaim(new Claim(IdentityClaimTypes.SessionId, _sessionId.ToString()));
-        other.AddClaim(new Claim(IdentityClaimTypes.Role, nameof(UserRole.Admin)));
+        other.AddClaim(new Claim(
+            IdentityClaimTypes.SessionId,
+            _sessionId.ToString()));
+        other.AddClaim(new Claim(
+            IdentityClaimTypes.Role,
+            nameof(UserRole.Admin)));
         context.User.AddIdentity(other);
         fixture.Accessor.HttpContext = context;
 
@@ -251,7 +292,10 @@ public sealed class CurrentUserTests
     {
         // Полный контекст содержит валидные пользователя, сессию и одну известную роль.
         using CurrentUserScope fixture = CreateScope();
-        fixture.Accessor.HttpContext = CreateFullContext(_userId, _sessionId, roleName);
+        fixture.Accessor.HttpContext = CreateFullContext(
+            _userId,
+            _sessionId,
+            roleName);
 
         // Роль и признак полной аутентификации возвращаются вместе с идентификаторами.
         Assert.Equal(expectedRole, fixture.CurrentUser.Role);
@@ -270,12 +314,17 @@ public sealed class CurrentUserTests
         using CurrentUserScope fixture = CreateScope();
         fixture.Accessor.HttpContext = CreateContext(identity =>
         {
-            identity.AddClaim(new Claim(IdentityClaimTypes.UserId, _userId.ToString()));
-            identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, _sessionId.ToString()));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.UserId,
+                _userId.ToString()));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.SessionId,
+                _sessionId.ToString()));
         });
 
         // Идентификаторы читаются независимо, но полного аутентифицированного контекста нет.
         ICurrentUser currentUser = fixture.CurrentUser;
+
         Assert.Equal(_userId, currentUser.UserId);
         Assert.Equal(_sessionId, currentUser.SessionId);
         Assert.Null(currentUser.Role);
@@ -306,7 +355,10 @@ public sealed class CurrentUserTests
     {
         // Роль должна точно совпадать с каноническим именем системной роли; остальные значения отклоняются.
         using CurrentUserScope fixture = CreateScope();
-        fixture.Accessor.HttpContext = CreateFullContext(_userId, _sessionId, roleName);
+        fixture.Accessor.HttpContext = CreateFullContext(
+            _userId,
+            _sessionId,
+            roleName);
 
         // Неизвестная роль не подменяется значением enum по умолчанию и не даёт полной аутентификации.
         Assert.Null(fixture.CurrentUser.Role);
@@ -324,16 +376,26 @@ public sealed class CurrentUserTests
     [InlineData(nameof(UserRole.Admin), nameof(UserRole.User))]
     [InlineData(nameof(UserRole.Admin), nameof(UserRole.Admin))]
     [InlineData(nameof(UserRole.User), "admin")]
-    public void Role_MultipleRoleClaims_ReturnsNullAndIsNotAuthenticated(string firstRole, string secondRole)
+    public void Role_MultipleRoleClaims_ReturnsNullAndIsNotAuthenticated(
+        string firstRole,
+        string secondRole)
     {
         // Дублирование claim роли делает неоднозначным выбор роли, поэтому адаптер обязан отказать.
         using CurrentUserScope fixture = CreateScope();
         fixture.Accessor.HttpContext = CreateContext(identity =>
         {
-            identity.AddClaim(new Claim(IdentityClaimTypes.UserId, _userId.ToString()));
-            identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, _sessionId.ToString()));
-            identity.AddClaim(new Claim(IdentityClaimTypes.Role, firstRole));
-            identity.AddClaim(new Claim(IdentityClaimTypes.Role, secondRole));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.UserId,
+                _userId.ToString()));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.SessionId,
+                _sessionId.ToString()));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.Role,
+                firstRole));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.Role,
+                secondRole));
         });
 
         // Роль отсутствует, полная аутентификация не подтверждена, но идентификаторы по-прежнему читаются.
@@ -353,11 +415,17 @@ public sealed class CurrentUserTests
         using CurrentUserScope fixture = CreateScope();
         DefaultHttpContext context = CreateContext(identity =>
         {
-            identity.AddClaim(new Claim(IdentityClaimTypes.UserId, _userId.ToString()));
-            identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, _sessionId.ToString()));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.UserId,
+                _userId.ToString()));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.SessionId,
+                _sessionId.ToString()));
         });
         var secondary = new ClaimsIdentity(authenticationType: "Other");
-        secondary.AddClaim(new Claim(IdentityClaimTypes.Role, nameof(UserRole.Admin)));
+        secondary.AddClaim(new Claim(
+            IdentityClaimTypes.Role,
+            nameof(UserRole.Admin)));
         context.User.AddIdentity(secondary);
         fixture.Accessor.HttpContext = context;
 
@@ -376,13 +444,25 @@ public sealed class CurrentUserTests
     {
         // Основная личность без authenticationType неаутентифицирована, вторичная — аутентифицирована и полна.
         var primary = new ClaimsIdentity(authenticationType: null);
-        primary.AddClaim(new Claim(IdentityClaimTypes.UserId, _userId.ToString()));
-        primary.AddClaim(new Claim(IdentityClaimTypes.SessionId, _sessionId.ToString()));
-        primary.AddClaim(new Claim(IdentityClaimTypes.Role, nameof(UserRole.Admin)));
+        primary.AddClaim(new Claim(
+            IdentityClaimTypes.UserId,
+            _userId.ToString()));
+        primary.AddClaim(new Claim(
+            IdentityClaimTypes.SessionId,
+            _sessionId.ToString()));
+        primary.AddClaim(new Claim(
+            IdentityClaimTypes.Role,
+            nameof(UserRole.Admin)));
         var secondary = new ClaimsIdentity(authenticationType: "Other");
-        secondary.AddClaim(new Claim(IdentityClaimTypes.UserId, _userId.ToString()));
-        secondary.AddClaim(new Claim(IdentityClaimTypes.SessionId, _sessionId.ToString()));
-        secondary.AddClaim(new Claim(IdentityClaimTypes.Role, nameof(UserRole.Admin)));
+        secondary.AddClaim(new Claim(
+            IdentityClaimTypes.UserId,
+            _userId.ToString()));
+        secondary.AddClaim(new Claim(
+            IdentityClaimTypes.SessionId,
+            _sessionId.ToString()));
+        secondary.AddClaim(new Claim(
+            IdentityClaimTypes.Role,
+            nameof(UserRole.Admin)));
         var principal = new ClaimsPrincipal(primary);
         principal.AddIdentity(secondary);
         using CurrentUserScope fixture = CreateScope();
@@ -390,6 +470,7 @@ public sealed class CurrentUserTests
 
         // Адаптер смотрит только на HttpContext.User.Identity и не ищет другую аутентифицированную личность.
         ICurrentUser currentUser = fixture.CurrentUser;
+
         Assert.Null(currentUser.UserId);
         Assert.Null(currentUser.SessionId);
         Assert.Null(currentUser.Role);
@@ -406,14 +487,21 @@ public sealed class CurrentUserTests
         using CurrentUserScope fixture = CreateScope();
         var identity = new ClaimsIdentity(
         [
-            new Claim(IdentityClaimTypes.UserId, _userId.ToString()),
-            new Claim(IdentityClaimTypes.SessionId, _sessionId.ToString()),
-            new Claim(IdentityClaimTypes.Role, nameof(UserRole.Admin))
+            new Claim(
+                IdentityClaimTypes.UserId,
+                _userId.ToString()),
+            new Claim(
+                IdentityClaimTypes.SessionId,
+                _sessionId.ToString()),
+            new Claim(
+                IdentityClaimTypes.Role,
+                nameof(UserRole.Admin))
         ]);
         fixture.Accessor.HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(identity) };
 
         // Ни одно из свойств не читает claims неаутентифицированной личности.
         ICurrentUser currentUser = fixture.CurrentUser;
+
         Assert.Null(currentUser.UserId);
         Assert.Null(currentUser.SessionId);
         Assert.Null(currentUser.Role);
@@ -434,14 +522,23 @@ public sealed class CurrentUserTests
         Guid secondUserId = sameValue ? _userId : Guid.Parse("33333333-3333-4333-8333-333333333333");
         fixture.Accessor.HttpContext = CreateContext(identity =>
         {
-            identity.AddClaim(new Claim(IdentityClaimTypes.UserId, _userId.ToString()));
-            identity.AddClaim(new Claim(IdentityClaimTypes.UserId, secondUserId.ToString()));
-            identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, _sessionId.ToString()));
-            identity.AddClaim(new Claim(IdentityClaimTypes.Role, nameof(UserRole.Admin)));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.UserId,
+                _userId.ToString()));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.UserId,
+                secondUserId.ToString()));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.SessionId,
+                _sessionId.ToString()));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.Role,
+                nameof(UserRole.Admin)));
         });
 
         // Пользователь не определён, полная аутентификация ложна, остальные значения читаются независимо.
         ICurrentUser currentUser = fixture.CurrentUser;
+
         Assert.Null(currentUser.UserId);
         Assert.False(currentUser.IsAuthenticated);
         Assert.Equal(_sessionId, currentUser.SessionId);
@@ -462,14 +559,23 @@ public sealed class CurrentUserTests
         Guid secondSessionId = sameValue ? _sessionId : Guid.Parse("44444444-4444-4444-8444-444444444444");
         fixture.Accessor.HttpContext = CreateContext(identity =>
         {
-            identity.AddClaim(new Claim(IdentityClaimTypes.UserId, _userId.ToString()));
-            identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, _sessionId.ToString()));
-            identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, secondSessionId.ToString()));
-            identity.AddClaim(new Claim(IdentityClaimTypes.Role, nameof(UserRole.User)));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.UserId,
+                _userId.ToString()));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.SessionId,
+                _sessionId.ToString()));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.SessionId,
+                secondSessionId.ToString()));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.Role,
+                nameof(UserRole.User)));
         });
 
         // Сессия не определена, полная аутентификация ложна, остальные значения читаются независимо.
         ICurrentUser currentUser = fixture.CurrentUser;
+
         Assert.Equal(_userId, currentUser.UserId);
         Assert.Null(currentUser.SessionId);
         Assert.False(currentUser.IsAuthenticated);
@@ -486,12 +592,17 @@ public sealed class CurrentUserTests
         using CurrentUserScope fixture = CreateScope();
         fixture.Accessor.HttpContext = CreateContext(identity =>
         {
-            identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, _sessionId.ToString()));
-            identity.AddClaim(new Claim(IdentityClaimTypes.Role, nameof(UserRole.Admin)));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.SessionId,
+                _sessionId.ToString()));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.Role,
+                nameof(UserRole.Admin)));
         });
 
         // Полного контекста нет, при этом независимые свойства не подменяются.
         ICurrentUser currentUser = fixture.CurrentUser;
+
         Assert.False(currentUser.IsAuthenticated);
         Assert.Null(currentUser.UserId);
         Assert.Equal(_sessionId, currentUser.SessionId);
@@ -508,12 +619,17 @@ public sealed class CurrentUserTests
         using CurrentUserScope fixture = CreateScope();
         fixture.Accessor.HttpContext = CreateContext(identity =>
         {
-            identity.AddClaim(new Claim(IdentityClaimTypes.UserId, _userId.ToString()));
-            identity.AddClaim(new Claim(IdentityClaimTypes.Role, nameof(UserRole.User)));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.UserId,
+                _userId.ToString()));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.Role,
+                nameof(UserRole.User)));
         });
 
         // Полного контекста нет, при этом независимые свойства не подменяются.
         ICurrentUser currentUser = fixture.CurrentUser;
+
         Assert.False(currentUser.IsAuthenticated);
         Assert.Equal(_userId, currentUser.UserId);
         Assert.Null(currentUser.SessionId);
@@ -536,13 +652,20 @@ public sealed class CurrentUserTests
         using CurrentUserScope fixture = CreateScope();
         fixture.Accessor.HttpContext = CreateContext(identity =>
         {
-            identity.AddClaim(new Claim(IdentityClaimTypes.UserId, invalidUserId));
-            identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, _sessionId.ToString()));
-            identity.AddClaim(new Claim(IdentityClaimTypes.Role, nameof(UserRole.Admin)));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.UserId,
+                invalidUserId));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.SessionId,
+                _sessionId.ToString()));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.Role,
+                nameof(UserRole.Admin)));
         });
 
         // Невалидный пользователь равен null, признак полной аутентификации ложен.
         ICurrentUser currentUser = fixture.CurrentUser;
+
         Assert.Null(currentUser.UserId);
         Assert.False(currentUser.IsAuthenticated);
         Assert.Equal(_sessionId, currentUser.SessionId);
@@ -565,13 +688,20 @@ public sealed class CurrentUserTests
         using CurrentUserScope fixture = CreateScope();
         fixture.Accessor.HttpContext = CreateContext(identity =>
         {
-            identity.AddClaim(new Claim(IdentityClaimTypes.UserId, _userId.ToString()));
-            identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, invalidSessionId));
-            identity.AddClaim(new Claim(IdentityClaimTypes.Role, nameof(UserRole.User)));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.UserId,
+                _userId.ToString()));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.SessionId,
+                invalidSessionId));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.Role,
+                nameof(UserRole.User)));
         });
 
         // Невалидная сессия равна null, признак полной аутентификации ложен.
         ICurrentUser currentUser = fixture.CurrentUser;
+
         Assert.Equal(_userId, currentUser.UserId);
         Assert.Null(currentUser.SessionId);
         Assert.False(currentUser.IsAuthenticated);
@@ -586,17 +716,26 @@ public sealed class CurrentUserTests
     {
         // Один scope последовательно получает контексты администратора, пользователя и анонимного запроса.
         using CurrentUserScope fixture = CreateScope();
-        fixture.Accessor.HttpContext = CreateFullContext(_userId, _sessionId, nameof(UserRole.Admin));
+        fixture.Accessor.HttpContext = CreateFullContext(
+            _userId,
+            _sessionId,
+            nameof(UserRole.Admin));
+
         Assert.Equal(UserRole.Admin, fixture.CurrentUser.Role);
         Assert.True(fixture.CurrentUser.IsAuthenticated);
 
         // Второй запрос с ролью User не должен унаследовать роль администратора.
-        fixture.Accessor.HttpContext = CreateFullContext(Guid.NewGuid(), Guid.NewGuid(), nameof(UserRole.User));
+        fixture.Accessor.HttpContext = CreateFullContext(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            nameof(UserRole.User));
+
         Assert.Equal(UserRole.User, fixture.CurrentUser.Role);
         Assert.True(fixture.CurrentUser.IsAuthenticated);
 
         // После потери контекста адаптер снова возвращает пустое и неаутентифицированное состояние.
         fixture.Accessor.HttpContext = new DefaultHttpContext();
+
         Assert.Null(fixture.CurrentUser.Role);
         Assert.False(fixture.CurrentUser.IsAuthenticated);
     }
@@ -618,16 +757,30 @@ public sealed class CurrentUserTests
         using IServiceScope second = provider.CreateScope();
         ICurrentUser firstUser = first.ServiceProvider.GetRequiredService<ICurrentUser>();
         ICurrentUser secondUser = second.ServiceProvider.GetRequiredService<ICurrentUser>();
+
         Assert.NotSame(firstUser, secondUser);
 
         // Каждая операция устанавливает контекст до первой приостановки. Разрешаем чтение только после обеих установок.
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Task firstRequest = CheckRequestAsync(
-            accessor, firstUser, _userId, _sessionId, UserRole.Admin, start.Task);
+            accessor,
+            firstUser,
+            _userId,
+            _sessionId,
+            UserRole.Admin,
+            start.Task);
         Task secondRequest = CheckRequestAsync(
-            accessor, secondUser, Guid.NewGuid(), Guid.NewGuid(), UserRole.User, start.Task);
+            accessor,
+            secondUser,
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            UserRole.User,
+            start.Task);
         start.SetResult();
-        await Task.WhenAll(firstRequest, secondRequest);
+        await Task.WhenAll(
+            firstRequest,
+            secondRequest);
+
         Assert.Null(accessor.HttpContext);
     }
 
@@ -650,19 +803,29 @@ public sealed class CurrentUserTests
         Task start)
     {
         // Каноническое имя роли получаем доменным преобразованием, а не Enum.ToString.
-        Assert.True(UserRoleExtensions.TryGetRoleName(role, out string roleName));
+        Assert.True(UserRoleExtensions.TryGetRoleName(
+            role,
+            out string roleName));
 
         // Заполняем личность только данными этого запроса.
         accessor.HttpContext = CreateContext(identity =>
         {
-            identity.AddClaim(new Claim(IdentityClaimTypes.UserId, userId.ToString()));
-            identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, sessionId.ToString()));
-            identity.AddClaim(new Claim(IdentityClaimTypes.Role, roleName));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.UserId,
+                userId.ToString()));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.SessionId,
+                sessionId.ToString()));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.Role,
+                roleName));
         });
+
         try
         {
             // После переключения между запросами должны сохраниться оба значения.
             await start;
+
             Assert.Equal(userId, currentUser.UserId);
             Assert.Equal(sessionId, currentUser.SessionId);
             Assert.Equal(role, currentUser.Role);
@@ -685,6 +848,7 @@ public sealed class CurrentUserTests
         // AuthenticationType делает identity аутентифицированной без реального обработчика аутентификации.
         var identity = new ClaimsIdentity(authenticationType: "TestSession");
         addClaims(identity);
+
         return new DefaultHttpContext { User = new ClaimsPrincipal(identity) };
     }
 
@@ -695,14 +859,23 @@ public sealed class CurrentUserTests
     /// <param name="sessionId">Идентификатор сессии.</param>
     /// <param name="roleName">Исходное имя роли.</param>
     /// <returns>HTTP-контекст с аутентифицированной основной личностью.</returns>
-    private static DefaultHttpContext CreateFullContext(Guid userId, Guid sessionId, string roleName)
+    private static DefaultHttpContext CreateFullContext(
+        Guid userId,
+        Guid sessionId,
+        string roleName)
     {
         // Полный контекст содержит ровно по одному claim пользователя, сессии и роли.
         return CreateContext(identity =>
         {
-            identity.AddClaim(new Claim(IdentityClaimTypes.UserId, userId.ToString()));
-            identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, sessionId.ToString()));
-            identity.AddClaim(new Claim(IdentityClaimTypes.Role, roleName));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.UserId,
+                userId.ToString()));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.SessionId,
+                sessionId.ToString()));
+            identity.AddClaim(new Claim(
+                IdentityClaimTypes.Role,
+                roleName));
         });
     }
 
@@ -721,7 +894,12 @@ public sealed class CurrentUserTests
             new ServiceProviderOptions { ValidateScopes = true });
         IServiceScope scope = provider.CreateScope();
         ICurrentUser currentUser = scope.ServiceProvider.GetRequiredService<ICurrentUser>();
-        return new CurrentUserScope(provider, scope, accessor, currentUser);
+
+        return new CurrentUserScope(
+            provider,
+            scope,
+            accessor,
+            currentUser);
     }
 
     /// <summary>

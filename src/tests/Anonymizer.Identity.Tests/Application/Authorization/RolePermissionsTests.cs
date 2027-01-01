@@ -34,8 +34,16 @@ public sealed class RolePermissionsTests
 
         Assert.Equal(8, _expectedPermissions.Distinct(StringComparer.Ordinal).Count());
         Assert.True(declared.SetEquals(_expectedPermissions));
-        Assert.All(declared, permission => Assert.True(RolePermissions.HasPermission(UserRole.Admin, permission)));
-        Assert.All(declared, permission => Assert.False(RolePermissions.HasPermission(UserRole.User, permission)));
+        Assert.All(
+            declared,
+            permission => Assert.True(RolePermissions.HasPermission(
+                UserRole.Admin,
+                permission)));
+        Assert.All(
+            declared,
+            permission => Assert.False(RolePermissions.HasPermission(
+                UserRole.User,
+                permission)));
     }
 
     /// <summary>
@@ -54,7 +62,9 @@ public sealed class RolePermissionsTests
     public void HasPermission_Admin_KnownPermission_ReturnsTrue(string permission)
     {
         // Каждое зарегистрированное разрешение входит в набор администратора.
-        Assert.True(RolePermissions.HasPermission(UserRole.Admin, permission));
+        Assert.True(RolePermissions.HasPermission(
+            UserRole.Admin,
+            permission));
     }
 
     /// <summary>
@@ -73,7 +83,9 @@ public sealed class RolePermissionsTests
     public void HasPermission_User_KnownPermission_ReturnsFalse(string permission)
     {
         // Права администратора не попадают в набор обычного пользователя.
-        Assert.False(RolePermissions.HasPermission(UserRole.User, permission));
+        Assert.False(RolePermissions.HasPermission(
+            UserRole.User,
+            permission));
     }
 
     /// <summary>
@@ -97,7 +109,9 @@ public sealed class RolePermissionsTests
     public void HasPermission_Admin_UnknownEmptyOrWrongCasePermission_ReturnsFalse(string? permission)
     {
         // Администратор получает только зарегистрированные разрешения с точным ordinal-совпадением.
-        Assert.False(RolePermissions.HasPermission(UserRole.Admin, permission));
+        Assert.False(RolePermissions.HasPermission(
+            UserRole.Admin,
+            permission));
     }
 
     /// <summary>
@@ -113,8 +127,12 @@ public sealed class RolePermissionsTests
     public void HasPermission_UnknownPermission_ReturnsFalseForAllKnownRoles(string permission)
     {
         // Неизвестное разрешение не становится доступным ни администратору, ни пользователю.
-        Assert.False(RolePermissions.HasPermission(UserRole.Admin, permission));
-        Assert.False(RolePermissions.HasPermission(UserRole.User, permission));
+        Assert.False(RolePermissions.HasPermission(
+            UserRole.Admin,
+            permission));
+        Assert.False(RolePermissions.HasPermission(
+            UserRole.User,
+            permission));
     }
 
     /// <summary>
@@ -132,7 +150,9 @@ public sealed class RolePermissionsTests
         // Неизвестная роль не сопоставляется ни с одной веткой карты.
         Assert.All(
             _expectedPermissions,
-            permission => Assert.False(RolePermissions.HasPermission(role, permission)));
+            permission => Assert.False(RolePermissions.HasPermission(
+                role,
+                permission)));
     }
 
     /// <summary>
@@ -146,11 +166,21 @@ public sealed class RolePermissionsTests
         {
             string capitalized = char.ToUpperInvariant(permission[0]) + permission[1..];
 
-            Assert.True(RolePermissions.HasPermission(UserRole.Admin, permission));
-            Assert.False(RolePermissions.HasPermission(UserRole.Admin, permission.ToUpperInvariant()));
-            Assert.False(RolePermissions.HasPermission(UserRole.Admin, capitalized));
-            Assert.False(RolePermissions.HasPermission(UserRole.Admin, " " + permission));
-            Assert.False(RolePermissions.HasPermission(UserRole.Admin, permission + " "));
+            Assert.True(RolePermissions.HasPermission(
+                UserRole.Admin,
+                permission));
+            Assert.False(RolePermissions.HasPermission(
+                UserRole.Admin,
+                permission.ToUpperInvariant()));
+            Assert.False(RolePermissions.HasPermission(
+                UserRole.Admin,
+                capitalized));
+            Assert.False(RolePermissions.HasPermission(
+                UserRole.Admin,
+                " " + permission));
+            Assert.False(RolePermissions.HasPermission(
+                UserRole.Admin,
+                permission + " "));
         }
     }
 
@@ -162,7 +192,10 @@ public sealed class RolePermissionsTests
     {
         // Рекурсивно обходим вложенные группы разрешений, чтобы новая группа не осталась вне сверки с картой ролей.
         var values = new HashSet<string>(StringComparer.Ordinal);
-        CollectDeclaredIdentityPermissions(typeof(IdentityPermissions), values);
+        CollectDeclaredIdentityPermissions(
+            typeof(IdentityPermissions),
+            values);
+
         return values;
     }
 
@@ -171,7 +204,9 @@ public sealed class RolePermissionsTests
     /// </summary>
     /// <param name="container">Тип-контейнер, например <see cref="IdentityPermissions"/> или группа разрешений.</param>
     /// <param name="values">Накапливаемое множество объявленных значений.</param>
-    private static void CollectDeclaredIdentityPermissions(Type container, HashSet<string> values)
+    private static void CollectDeclaredIdentityPermissions(
+        Type container,
+        HashSet<string> values)
     {
         // Сначала читаем собственные литеральные константы строкового типа проверяемого контейнера.
         foreach (FieldInfo field in container.GetFields(
@@ -187,7 +222,9 @@ public sealed class RolePermissionsTests
         // Затем повторяем обход для каждой публичной вложенной группы разрешений.
         foreach (Type nested in container.GetNestedTypes(BindingFlags.Public))
         {
-            CollectDeclaredIdentityPermissions(nested, values);
+            CollectDeclaredIdentityPermissions(
+                nested,
+                values);
         }
     }
 }

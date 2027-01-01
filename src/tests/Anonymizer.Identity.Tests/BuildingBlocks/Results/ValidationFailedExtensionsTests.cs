@@ -33,10 +33,18 @@ public sealed class ValidationFailedExtensionsTests
         // Готовим ошибки с разными вариантами имени свойства, включая пустое и уже camelCase.
         ValidationFailure[] failures =
         [
-            new ValidationFailure("Email", "Укажите корректный email."),
-            new ValidationFailure("Password", "Пароль слишком короткий."),
-            new ValidationFailure("email", "Повторная ошибка email."),
-            new ValidationFailure(string.Empty, "Общая ошибка.")
+            new ValidationFailure(
+                "Email",
+                "Укажите корректный email."),
+            new ValidationFailure(
+                "Password",
+                "Пароль слишком короткий."),
+            new ValidationFailure(
+                "email",
+                "Повторная ошибка email."),
+            new ValidationFailure(
+                string.Empty,
+                "Общая ошибка.")
         ];
 
         // Преобразуем ошибки FluentValidation в ошибки Application.
@@ -76,6 +84,7 @@ public sealed class ValidationFailedExtensionsTests
         // Null не является допустимым списком ошибок валидации.
         IEnumerable<ValidationFailure> failures = null!;
         ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() => failures.ToValidationFailed());
+
         Assert.Equal("failures", exception.ParamName);
     }
 
@@ -89,15 +98,20 @@ public sealed class ValidationFailedExtensionsTests
     [InlineData("Email.Address", "email.Address")]
     [InlineData("A", "a")]
     [InlineData("Имя", "имя")]
-    public void ToValidationFailed_PropertyName_ChangesOnlyFirstCharacter(string propertyName, string expectedField)
+    public void ToValidationFailed_PropertyName_ChangesOnlyFirstCharacter(
+        string propertyName,
+        string expectedField)
     {
         // Создаём одну ошибку с проверяемым именем свойства.
-        var failure = new ValidationFailure(propertyName, "Сообщение валидации.");
+        var failure = new ValidationFailure(
+            propertyName,
+            "Сообщение валидации.");
 
         // Приводим имя к camelCase только в первой позиции.
         ValidationFailed result = new[] { failure }.ToValidationFailed();
 
         FieldError error = Assert.Single(result.Errors);
+
         Assert.Equal(expectedField, error.Field);
         Assert.Equal("Сообщение валидации.", error.Message);
     }
@@ -111,8 +125,12 @@ public sealed class ValidationFailedExtensionsTests
         // Готовим результат валидации с ошибками в разных полях.
         ValidationFailure[] failures =
         [
-            new ValidationFailure("Email", "Укажите корректный email."),
-            new ValidationFailure("Password", "Пароль слишком короткий.")
+            new ValidationFailure(
+                "Email",
+                "Укажите корректный email."),
+            new ValidationFailure(
+                "Password",
+                "Пароль слишком короткий.")
         ];
         var validationResult = new ValidationResult(failures);
 
@@ -157,6 +175,7 @@ public sealed class ValidationFailedExtensionsTests
         // Null не является допустимым результатом валидации.
         ValidationResult validationResult = null!;
         ArgumentNullException exception = Assert.Throws<ArgumentNullException>(() => validationResult.ToValidationFailed());
+
         Assert.Equal("validationResult", exception.ParamName);
     }
 }

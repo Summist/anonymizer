@@ -13,7 +13,9 @@ namespace Anonymizer.Notifications.Tests.Application.Features;
 /// </summary>
 public sealed class EmailDeliveryProcessorTests
 {
-    private static readonly OperationError _error = new("test.failure", "Тестовый отказ.");
+    private static readonly OperationError _error = new(
+        "test.failure",
+        "Тестовый отказ.");
 
     /// <summary>
     /// Пустая очередь не вызывает отправителя.
@@ -24,6 +26,7 @@ public sealed class EmailDeliveryProcessorTests
     {
         // Отсутствие работы завершает пачку.
         var scenario = new Scenario { Empty = true };
+
         Assert.False(await scenario.ProcessAsync());
         Assert.Empty(scenario.Sent);
         Assert.Empty(scenario.Recorded);
@@ -39,14 +42,19 @@ public sealed class EmailDeliveryProcessorTests
         // После первого отказа письмо остаётся доступным в назначенный срок.
         var scenario = new Scenario();
         await scenario.ProcessAsync();
+
         Assert.Equal(EmailMessageStatus.Pending, scenario.Mail.Status);
+
         scenario.Outcome = new EmailSendResult.Sent();
+
         Assert.True(await scenario.ProcessAsync());
         Assert.Equal(2, scenario.Sent.Count);
         Assert.Equal(scenario.Sent[0], scenario.Sent[1]);
         Assert.Equal(EmailMessageStatus.Sent, scenario.Mail.Status);
         Assert.Equal(2, scenario.Mail.AttemptCount);
-        Assert.Equal([EmailMessageStatus.Pending, EmailMessageStatus.Sent], scenario.Recorded);
+        Assert.Equal(
+            [EmailMessageStatus.Pending, EmailMessageStatus.Sent],
+            scenario.Recorded);
     }
 
     /// <summary>
@@ -58,19 +66,24 @@ public sealed class EmailDeliveryProcessorTests
     {
         // Двигаем время к следующему сроку, не ожидая реальные минуты.
         var scenario = new Scenario();
+
         foreach (int minutes in new[] { 1, 2, 4, 8 })
         {
             DateTimeOffset previous = scenario.Now;
+
             Assert.True(await scenario.ProcessAsync());
             Assert.Equal(previous.AddMinutes(minutes), scenario.Mail.NextAttemptAtUtc);
         }
 
         await scenario.ProcessAsync();
+
         Assert.Equal(EmailMessageStatus.Failed, scenario.Mail.Status);
         Assert.Null(scenario.Mail.NextAttemptAtUtc);
         Assert.Equal(5, scenario.Mail.AttemptCount);
         Assert.Equal(5, scenario.Recorded.Count);
-        Assert.All(scenario.Recorded.Take(4), status => Assert.Equal(EmailMessageStatus.Pending, status));
+        Assert.All(
+            scenario.Recorded.Take(4),
+            status => Assert.Equal(EmailMessageStatus.Pending, status));
         Assert.Equal(EmailMessageStatus.Failed, scenario.Recorded[^1]);
     }
 
@@ -84,6 +97,7 @@ public sealed class EmailDeliveryProcessorTests
         // Отказ адресату учитывается ровно один раз.
         var scenario = new Scenario { Outcome = new EmailSendResult.PermanentFailure(_error) };
         await scenario.ProcessAsync();
+
         Assert.Equal(EmailMessageStatus.Failed, scenario.Mail.Status);
         Assert.Equal(1, scenario.Mail.AttemptCount);
         Assert.Equal(EmailMessageStatus.Failed, Assert.Single(scenario.Recorded));
@@ -100,6 +114,7 @@ public sealed class EmailDeliveryProcessorTests
         // Не зацикливаем одно письмо при неисправном соединении.
         var scenario = new Scenario { Failure = new InvalidOperationException() };
         await Assert.ThrowsAsync<InvalidOperationException>(() => scenario.ProcessAsync());
+
         Assert.Equal(1, scenario.Mail.AttemptCount);
         Assert.Equal(EmailMessageStatus.Pending, scenario.Mail.Status);
         Assert.Equal(EmailMessageStatus.Pending, Assert.Single(scenario.Recorded));
@@ -116,6 +131,7 @@ public sealed class EmailDeliveryProcessorTests
         using var stop = new CancellationTokenSource();
         var scenario = new Scenario { Stop = stop };
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => scenario.ProcessAsync(stop.Token));
+
         Assert.Equal(0, scenario.Mail.AttemptCount);
         Assert.Single(scenario.Sent);
         Assert.Empty(scenario.Recorded);
@@ -140,6 +156,7 @@ public sealed class EmailDeliveryProcessorTests
         };
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => scenario.ProcessAsync());
+
         Assert.Single(scenario.Sent);
         Assert.Empty(scenario.Recorded);
     }
@@ -153,7 +170,12 @@ public sealed class EmailDeliveryProcessorTests
         internal bool FailCommit { get; init; }
         internal List<EmailMessageStatus> Recorded { get; } = [];
         internal EmailMessage Mail { get; } = Assert.IsType<EmailMessage>(
-            EmailMessage.Create("test@example.test", "Тема", "Текст", DateTimeOffset.UnixEpoch, "<p>Текст</p>").Value);
+            EmailMessage.Create(
+                "test@example.test",
+                "Тема",
+                "Текст",
+                DateTimeOffset.UnixEpoch,
+                "<p>Текст</p>").Value);
         internal DateTimeOffset Now => Mail.NextAttemptAtUtc!.Value;
         internal List<EmailDeliveryRequest> Sent { get; } = [];
         internal EmailSendResult Outcome { get; set; } = new EmailSendResult.TransientFailure(_error);
@@ -169,8 +191,14 @@ public sealed class EmailDeliveryProcessorTests
         internal Task<bool> ProcessAsync(CancellationToken token = default)
         {
             // Отдельно учитываем запросы к серверу и подтверждённые записи.
-            var processor = new EmailDeliveryProcessor(this, this, TimeProvider.System);
-            return processor.ProcessNextAsync(token, (_, status, _) => Recorded.Add(status));
+            var processor = new EmailDeliveryProcessor(
+                this,
+                this,
+                TimeProvider.System);
+
+            return processor.ProcessNextAsync(
+                token,
+                (_, status, _) => Recorded.Add(status));
         }
 
         /// <summary>
@@ -193,8 +221,17 @@ public sealed class EmailDeliveryProcessorTests
         public Task<EmailDeliveryLease?> TryAcquireAsync(CancellationToken cancellationToken)
         {
             // Отправителю не передаётся изменяемое состояние очереди.
-            var request = new EmailDeliveryRequest(Mail.Id, Mail.Recipient, Mail.Subject, Mail.TextBody, Mail.HtmlBody);
-            return Task.FromResult(Empty ? null : new EmailDeliveryLease(Guid.CreateVersion7(), DateTimeOffset.UtcNow.AddMinutes(1), request));
+            var request = new EmailDeliveryRequest(
+                Mail.Id,
+                Mail.Recipient,
+                Mail.Subject,
+                Mail.TextBody,
+                Mail.HtmlBody);
+
+            return Task.FromResult(Empty ? null : new EmailDeliveryLease(
+                Guid.CreateVersion7(),
+                DateTimeOffset.UtcNow.AddMinutes(1),
+                request));
         }
 
         /// <summary>
@@ -203,12 +240,16 @@ public sealed class EmailDeliveryProcessorTests
         /// <param name="request">Данные отправки.</param>
         /// <param name="cancellationToken">Отмена передачи.</param>
         /// <returns>Ответ сервера.</returns>
-        public Task<EmailSendResult> SendAsync(EmailDeliveryRequest request, CancellationToken cancellationToken)
+        public Task<EmailSendResult> SendAsync(
+            EmailDeliveryRequest request,
+            CancellationToken cancellationToken)
         {
             // Сохраняем последовательность фактических запросов.
             Sent.Add(request);
             Stop?.Cancel();
+
             cancellationToken.ThrowIfCancellationRequested();
+
             return Failure is null ? Task.FromResult(Outcome) : Task.FromException<EmailSendResult>(Failure);
         }
 
@@ -219,18 +260,25 @@ public sealed class EmailDeliveryProcessorTests
         /// <param name="recordAttempt">Проверяемый переход.</param>
         /// <param name="cancellationToken">Отмена записи.</param>
         /// <returns>Подтверждение записи.</returns>
-        public Task<EmailMessageStatus?> TryCompleteAsync(EmailDeliveryLease lease,
+        public Task<EmailMessageStatus?> TryCompleteAsync(
+            EmailDeliveryLease lease,
             Func<EmailMessage, DateTimeOffset, Result<EmailMessage, OperationError>> recordAttempt,
             CancellationToken cancellationToken)
         {
             // Выполняем настоящую доменную операцию в момент наступления срока.
             Assert.Equal(Mail.Id, lease.Request.MessageId);
+
             if (LoseLease)
             {
                 return Task.FromResult<EmailMessageStatus?>(null);
             }
 
-            Assert.Same(Mail, Assert.IsType<EmailMessage>(recordAttempt(Mail, Now).Value));
+            Assert.Same(
+                Mail,
+                Assert.IsType<EmailMessage>(recordAttempt(
+                Mail,
+                Now).Value));
+
             if (FailCommit)
             {
                 throw new InvalidOperationException("Сбой фиксации результата.");

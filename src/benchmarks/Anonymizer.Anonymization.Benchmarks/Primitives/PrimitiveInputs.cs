@@ -79,7 +79,9 @@ internal static class PrimitiveInputs
     {
         // Префикс содержит эмодзи, комбинируемый знак и CRLF, но плотные диапазоны начинаются правее него.
         const string prefix = "😀e\u0301\r\n";
-        return prefix + new string('x', ScanTextLength - prefix.Length);
+        return prefix + new string(
+            'x',
+            ScanTextLength - prefix.Length);
     }
 
     /// <summary>
@@ -90,6 +92,7 @@ internal static class PrimitiveInputs
     {
         // При повторении позиций сверх числа слотов начала остаются валидными и не выходят за предел текста.
         long[] starts = new long[MaxSeriesCount];
+
         for (int i = 0; i < starts.Length; i++)
         {
             starts[i] = _baseFindingStart + (long)(i % _denseSlots) * _denseStride;
@@ -106,7 +109,10 @@ internal static class PrimitiveInputs
     {
         // Все синтетические находки имеют одинаковую длину, чтобы изменение результата определяли координаты.
         long[] lengths = new long[MaxSeriesCount];
-        Array.Fill(lengths, (long)FindingLength);
+        Array.Fill(
+            lengths,
+            (long)FindingLength);
+
         return lengths;
     }
 
@@ -118,6 +124,7 @@ internal static class PrimitiveInputs
     {
         // Три поддерживаемые категории чередуются, чтобы проверка и сортировка не видели одно постоянное значение.
         var categories = new EntityCategory[MaxSeriesCount];
+
         for (int i = 0; i < categories.Length; i++)
         {
             categories[i] = (i % 3) switch
@@ -139,15 +146,20 @@ internal static class PrimitiveInputs
     {
         // Массивы координат уже подготовлены, а фабрики вызываются только при инициализации вне измерения.
         var findings = new Finding[MaxSeriesCount];
+
         for (int i = 0; i < findings.Length; i++)
         {
-            TextRange range = TextRange.Create(_denseStarts[i], _denseLengths[i]) switch
+            TextRange range = TextRange.Create(
+                _denseStarts[i],
+                _denseLengths[i]) switch
             {
                 TextRange value => value,
                 OperationError error => throw new InvalidOperationException(
                     $"Невозможный отказ TextRange.Create на синтетических данных: {error.Code}.")
             };
-            findings[i] = Finding.Create(range, _denseCategories[i]) switch
+            findings[i] = Finding.Create(
+                range,
+                _denseCategories[i]) switch
             {
                 Finding value => value,
                 OperationError error => throw new InvalidOperationException(
@@ -164,10 +176,14 @@ internal static class PrimitiveInputs
     /// <param name="start">Начало диапазона.</param>
     /// <param name="length">Положительная длина.</param>
     /// <returns>Проверенный доменный диапазон.</returns>
-    internal static TextRange CreateRange(long start, long length)
+    internal static TextRange CreateRange(
+        long start,
+        long length)
     {
         // Невозможный отказ на подготовленных координатах останавливает подготовку с безопасным кодом.
-        return TextRange.Create(start, length) switch
+        return TextRange.Create(
+            start,
+            length) switch
         {
             TextRange value => value,
             OperationError error => throw new InvalidOperationException(
@@ -182,11 +198,19 @@ internal static class PrimitiveInputs
     /// <param name="length">Положительная длина.</param>
     /// <param name="category">Поддерживаемая категория.</param>
     /// <returns>Проверенная доменная находка.</returns>
-    internal static Finding CreateFinding(long start, long length, EntityCategory category)
+    internal static Finding CreateFinding(
+        long start,
+        long length,
+        EntityCategory category)
     {
         // Сначала проверяется диапазон, затем категория; оба отказа были бы ошибкой подготовки данных.
-        TextRange range = CreateRange(start, length);
-        return Finding.Create(range, category) switch
+        TextRange range = CreateRange(
+            start,
+            length);
+
+        return Finding.Create(
+            range,
+            category) switch
         {
             Finding value => value,
             OperationError error => throw new InvalidOperationException(
@@ -201,13 +225,20 @@ internal static class PrimitiveInputs
     /// <param name="firstStart">Начало первой находки.</param>
     /// <param name="category">Категория находок.</param>
     /// <returns>Массив валидных находок с шагом десять единиц.</returns>
-    internal static Finding[] CreateSequentialFindings(int count, long firstStart, EntityCategory category)
+    internal static Finding[] CreateSequentialFindings(
+        int count,
+        long firstStart,
+        EntityCategory category)
     {
         // Каждая находка отделена промежутком, чтобы координаты были различны и помещались в допустимый текст.
         var findings = new Finding[count];
+
         for (int i = 0; i < count; i++)
         {
-            findings[i] = CreateFinding(firstStart + i * _denseStride, FindingLength, category);
+            findings[i] = CreateFinding(
+                firstStart + i * _denseStride,
+                FindingLength,
+                category);
         }
 
         return findings;
@@ -227,13 +258,17 @@ internal static class PrimitiveInputs
         // Короткий шаблон повторяется целиком, чтобы не обрывать суррогатную пару при заполнении.
         const string pattern = "Ж\r\n😀e\u0301z a";
         var builder = new StringBuilder(length);
+
         while (builder.Length + pattern.Length <= length)
         {
             builder.Append(pattern);
         }
 
         // Остаток заполняется ASCII-символом, который не создаёт новых суррогатных пар.
-        builder.Append('x', length - builder.Length);
+        builder.Append(
+            'x',
+            length - builder.Length);
+
         return builder.ToString();
     }
 
@@ -247,17 +282,25 @@ internal static class PrimitiveInputs
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="count"/> отрицателен, <paramref name="failurePercent"/> вне диапазона или превышает допустимый размер серии.
     /// </exception>
-    internal static TextRange[] CreateFailureRanges(int count, int failurePercent, bool grouped)
+    internal static TextRange[] CreateFailureRanges(
+        int count,
+        int failurePercent,
+        bool grouped)
     {
         // Некорректные параметры нагрузки не должны молча менять распределение отказов.
         ArgumentOutOfRangeException.ThrowIfNegative(count);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(count, MaxSeriesCount);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            count,
+            MaxSeriesCount);
         ArgumentOutOfRangeException.ThrowIfNegative(failurePercent);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(failurePercent, 100);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            failurePercent,
+            100);
 
         // Число отказов округляется до ближайшего целого, чтобы один процент не исчезал на короткой серии.
         int failureCount = (int)(((long)count * failurePercent + 50) / 100);
         var ranges = new TextRange[count];
+
         for (int i = 0; i < count; i++)
         {
             // Сначала формируем общий набор, включая одинаковые координаты успешных диапазонов.
@@ -273,7 +316,9 @@ internal static class PrimitiveInputs
             // Чередуются два разных ожидаемых отказа: default и разрез эмодзи в Unicode-префиксе.
             ranges[i] = i % 2 == 0
                 ? default
-                : CreateRange(0L, 1L);
+                : CreateRange(
+                    0L,
+                    1L);
         }
 
         // Меняем только порядок уже готовых значений вне измеряемого вызова.

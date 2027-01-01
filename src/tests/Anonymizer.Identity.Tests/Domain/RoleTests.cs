@@ -33,7 +33,9 @@ public sealed class RoleTests
         Assert.NotEqual(Guid.Empty, created.Id);
         Assert.Equal(expectedName, created.Name);
         Assert.Equal(expectedNormalizedName, created.NormalizedName);
-        Assert.True(Guid.TryParse(created.ConcurrencyStamp, out _));
+        Assert.True(Guid.TryParse(
+            created.ConcurrencyStamp,
+            out _));
     }
 
     /// <summary>
@@ -47,6 +49,7 @@ public sealed class RoleTests
 
         // Ожидаем вариант отказа с типизированным кодом, а не исключение.
         OperationError failure = Assert.IsType<OperationError>(result.Value);
+
         Assert.Equal(IdentityErrorCodes.InvalidRole, failure.Code);
         Assert.Equal("Роль не входит в фиксированный набор системных ролей.", failure.Message);
     }

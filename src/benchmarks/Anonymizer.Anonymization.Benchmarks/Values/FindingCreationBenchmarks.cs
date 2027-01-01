@@ -38,10 +38,15 @@ public class FindingCreationBenchmarks
         // Прежний доменный вариант: на каждую находку создаются два объекта — FindingClass и вложенный TextRangeClass.
         var findings = new FindingClass[Count];
         long checksum = 0;
+
         for (int i = 0; i < Count; i++)
         {
-            var range = TextRangeClass.Create(i * 8L, 16L);
-            var finding = FindingClass.Create(range, EntityCategory.Phone);
+            var range = TextRangeClass.Create(
+                i * 8L,
+                16L);
+            var finding = FindingClass.Create(
+                range,
+                EntityCategory.Phone);
             findings[i] = finding;
             checksum += finding.Range.Start + finding.Range.Length + (int)finding.Category;
         }
@@ -59,15 +64,20 @@ public class FindingCreationBenchmarks
         // Гибридный вариант: диапазон хранится значением, но сама находка остаётся одним объектом в куче.
         var findings = new FindingClassWithStructRange[Count];
         long checksum = 0;
+
         for (int i = 0; i < Count; i++)
         {
-            TextRange range = TextRange.Create(i * 8L, 16L) switch
+            TextRange range = TextRange.Create(
+                i * 8L,
+                16L) switch
             {
                 TextRange value => value,
                 OperationError error => throw new InvalidOperationException(
                     $"Невозможный отказ TextRange.Create на синтетических данных: {error.Code}.")
             };
-            var finding = FindingClassWithStructRange.Create(range, EntityCategory.Phone);
+            var finding = FindingClassWithStructRange.Create(
+                range,
+                EntityCategory.Phone);
             findings[i] = finding;
             checksum += finding.Range.Start + finding.Range.Length + (int)finding.Category;
         }
@@ -85,15 +95,20 @@ public class FindingCreationBenchmarks
         // Доменный вариант: массив хранит значения Finding, отдельных объектов в куче нет.
         var findings = new Finding[Count];
         long checksum = 0;
+
         for (int i = 0; i < Count; i++)
         {
-            TextRange range = TextRange.Create(i * 8L, 16L) switch
+            TextRange range = TextRange.Create(
+                i * 8L,
+                16L) switch
             {
                 TextRange value => value,
                 OperationError error => throw new InvalidOperationException(
                     $"Невозможный отказ TextRange.Create на синтетических данных: {error.Code}.")
             };
-            Finding finding = Finding.Create(range, EntityCategory.Phone) switch
+            Finding finding = Finding.Create(
+                range,
+                EntityCategory.Phone) switch
             {
                 Finding value => value,
                 OperationError error => throw new InvalidOperationException(

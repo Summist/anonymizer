@@ -17,7 +17,9 @@ public sealed class AuthorizationPolicyTests
     [InlineData(true)]
     public void Constructor_NoPermissions_CreatesPolicy(bool requiresAuthentication)
     {
-        var policy = new AuthorizationPolicy(requiresAuthentication, []);
+        var policy = new AuthorizationPolicy(
+            requiresAuthentication,
+            []);
 
         Assert.Equal(requiresAuthentication, policy.RequiresAuthentication);
         Assert.Equal(!requiresAuthentication, policy.IsAnonymous);
@@ -30,7 +32,9 @@ public sealed class AuthorizationPolicyTests
     [Fact]
     public void Constructor_ValidPermissions_CreatesAuthenticatedPolicyWithAllPermissions()
     {
-        var policy = new AuthorizationPolicy(true, ["Documents.Read", "Documents.Export"]);
+        var policy = new AuthorizationPolicy(
+            true,
+            ["Documents.Read", "Documents.Export"]);
 
         Assert.False(policy.IsAnonymous);
         Assert.True(policy.RequiresAuthentication);
@@ -47,7 +51,9 @@ public sealed class AuthorizationPolicyTests
     public void Constructor_CallerMutatesSourceArray_PolicyKeepsOriginalPermissions()
     {
         string[] source = ["Documents.Read", "Documents.Export"];
-        var policy = new AuthorizationPolicy(true, source);
+        var policy = new AuthorizationPolicy(
+            true,
+            source);
 
         source[0] = "Documents.Delete";
 
@@ -63,7 +69,9 @@ public sealed class AuthorizationPolicyTests
     [Fact]
     public void Constructor_ReturnedCollection_IsReadOnly()
     {
-        var policy = new AuthorizationPolicy(true, ["Documents.Read"]);
+        var policy = new AuthorizationPolicy(
+            true,
+            ["Documents.Read"]);
         IList<string> permissions = Assert.IsAssignableFrom<IList<string>>(policy.RequiredPermissions);
 
         Assert.True(permissions.IsReadOnly);
@@ -78,7 +86,9 @@ public sealed class AuthorizationPolicyTests
     public void Constructor_AnonymousWithPermissions_ThrowsArgumentException()
     {
         ArgumentException exception = Assert.Throws<ArgumentException>(
-            () => new AuthorizationPolicy(false, ["Documents.Read"]));
+            () => new AuthorizationPolicy(
+                false,
+                ["Documents.Read"]));
 
         Assert.Equal("permissions", exception.ParamName);
     }
@@ -90,7 +100,9 @@ public sealed class AuthorizationPolicyTests
     public void Constructor_NullPermissions_ThrowsArgumentNullException()
     {
         ArgumentNullException exception = Assert.Throws<ArgumentNullException>(
-            () => new AuthorizationPolicy(true, null!));
+            () => new AuthorizationPolicy(
+                true,
+                null!));
 
         Assert.Equal("permissions", exception.ParamName);
     }
@@ -107,7 +119,9 @@ public sealed class AuthorizationPolicyTests
     public void Constructor_InvalidPermission_ThrowsArgumentException(string? permission)
     {
         ArgumentException exception = Assert.Throws<ArgumentException>(
-            () => new AuthorizationPolicy(true, [permission!]));
+            () => new AuthorizationPolicy(
+                true,
+                [permission!]));
 
         Assert.Equal("permissions", exception.ParamName);
     }

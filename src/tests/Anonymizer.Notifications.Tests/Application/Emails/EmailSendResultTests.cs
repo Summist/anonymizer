@@ -29,7 +29,9 @@ public sealed class EmailSendResultTests
     public void TransientFailure_TemporaryRejection_PreservesError()
     {
         // Прикладной сценарий определяет возможность повтора по варианту результата.
-        var error = new OperationError("notifications.temporary_rejection", "Отправка временно недоступна.");
+        var error = new OperationError(
+            "notifications.temporary_rejection",
+            "Отправка временно недоступна.");
         EmailSendResult result = new EmailSendResult.TransientFailure(error);
 
         Assert.Equal(error, Assert.IsType<EmailSendResult.TransientFailure>(result.Value).Error);
@@ -42,7 +44,9 @@ public sealed class EmailSendResultTests
     public void PermanentFailure_FinalRejection_PreservesError()
     {
         // Отказ получателя должен отличаться от временной недоступности.
-        var error = new OperationError("notifications.permanent_rejection", "Сервер отклонил письмо.");
+        var error = new OperationError(
+            "notifications.permanent_rejection",
+            "Сервер отклонил письмо.");
         EmailSendResult result = new EmailSendResult.PermanentFailure(error);
 
         Assert.Equal(error, Assert.IsType<EmailSendResult.PermanentFailure>(result.Value).Error);

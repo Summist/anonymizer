@@ -38,11 +38,21 @@ internal static class GcPressureProbe
         Console.WriteLine();
 
         // Прогреваем JIT и пути выделения на маленьких размерах, чтобы первый измеряемый замер не включал компиляцию.
-        _ = MeasureArray(1_000, CreateRangeClasses);
-        _ = MeasureArray(1_000, CreateRangeStructs);
-        _ = MeasureArray(1_000, CreateFindingClasses);
-        _ = MeasureArray(1_000, CreateFindingHybrids);
-        _ = MeasureArray(1_000, CreateFindingStructs);
+        _ = MeasureArray(
+            1_000,
+            CreateRangeClasses);
+        _ = MeasureArray(
+            1_000,
+            CreateRangeStructs);
+        _ = MeasureArray(
+            1_000,
+            CreateFindingClasses);
+        _ = MeasureArray(
+            1_000,
+            CreateFindingHybrids);
+        _ = MeasureArray(
+            1_000,
+            CreateFindingStructs);
 
         RunStorageProbe();
         Console.WriteLine();
@@ -64,11 +74,36 @@ internal static class GcPressureProbe
         // Сопоставляем поколения и затраты памяти для разных представлений при одном размере массива.
         foreach (int count in _storageCounts)
         {
-            PrintStorageRow("TextRange: классы", count, MeasureArray(count, CreateRangeClasses));
-            PrintStorageRow("TextRange: структуры", count, MeasureArray(count, CreateRangeStructs));
-            PrintStorageRow("Finding: классы", count, MeasureArray(count, CreateFindingClasses));
-            PrintStorageRow("Finding: гибрид", count, MeasureArray(count, CreateFindingHybrids));
-            PrintStorageRow("Finding: структуры", count, MeasureArray(count, CreateFindingStructs));
+            PrintStorageRow(
+                "TextRange: классы",
+                count,
+                MeasureArray(
+                    count,
+                    CreateRangeClasses));
+            PrintStorageRow(
+                "TextRange: структуры",
+                count,
+                MeasureArray(
+                    count,
+                    CreateRangeStructs));
+            PrintStorageRow(
+                "Finding: классы",
+                count,
+                MeasureArray(
+                    count,
+                    CreateFindingClasses));
+            PrintStorageRow(
+                "Finding: гибрид",
+                count,
+                MeasureArray(
+                    count,
+                    CreateFindingHybrids));
+            PrintStorageRow(
+                "Finding: структуры",
+                count,
+                MeasureArray(
+                    count,
+                    CreateFindingStructs));
         }
     }
 
@@ -106,9 +141,12 @@ internal static class GcPressureProbe
     {
         // Заполняем массив объектами, чтобы каждый диапазон был отдельной аллокацией в куче.
         var ranges = new TextRangeClass[count];
+
         for (int i = 0; i < count; i++)
         {
-            ranges[i] = TextRangeClass.Create(i * 8L, 16L);
+            ranges[i] = TextRangeClass.Create(
+                i * 8L,
+                16L);
         }
 
         return ranges;
@@ -123,9 +161,12 @@ internal static class GcPressureProbe
     {
         // Заполняем массив значениями: при больших размерах весь массив уходит в LOH одним объектом.
         var ranges = new TextRange[count];
+
         for (int i = 0; i < count; i++)
         {
-            TextRange range = TextRange.Create(i * 8L, 16L) switch
+            TextRange range = TextRange.Create(
+                i * 8L,
+                16L) switch
             {
                 TextRange value => value,
                 OperationError error => throw new InvalidOperationException(
@@ -146,10 +187,15 @@ internal static class GcPressureProbe
     {
         // На каждую находку создаются два маленьких объекта, которые живут в SOH и требуют работы сборщика мусора.
         var findings = new FindingClass[count];
+
         for (int i = 0; i < count; i++)
         {
-            var range = TextRangeClass.Create(i * 8L, 16L);
-            findings[i] = FindingClass.Create(range, EntityCategory.Phone);
+            var range = TextRangeClass.Create(
+                i * 8L,
+                16L);
+            findings[i] = FindingClass.Create(
+                range,
+                EntityCategory.Phone);
         }
 
         return findings;
@@ -164,15 +210,20 @@ internal static class GcPressureProbe
     {
         // Диапазон лежит внутри класса значением, поэтому на находку остаётся один объект в куче.
         var findings = new FindingClassWithStructRange[count];
+
         for (int i = 0; i < count; i++)
         {
-            TextRange range = TextRange.Create(i * 8L, 16L) switch
+            TextRange range = TextRange.Create(
+                i * 8L,
+                16L) switch
             {
                 TextRange value => value,
                 OperationError error => throw new InvalidOperationException(
                     $"Невозможный отказ TextRange.Create на синтетических данных: {error.Code}.")
             };
-            findings[i] = FindingClassWithStructRange.Create(range, EntityCategory.Phone);
+            findings[i] = FindingClassWithStructRange.Create(
+                range,
+                EntityCategory.Phone);
         }
 
         return findings;
@@ -187,15 +238,20 @@ internal static class GcPressureProbe
     {
         // Массив хранит значения Finding подряд; при больших размерах он становится одним объектом LOH.
         var findings = new Finding[count];
+
         for (int i = 0; i < count; i++)
         {
-            TextRange range = TextRange.Create(i * 8L, 16L) switch
+            TextRange range = TextRange.Create(
+                i * 8L,
+                16L) switch
             {
                 TextRange value => value,
                 OperationError error => throw new InvalidOperationException(
                     $"Невозможный отказ TextRange.Create на синтетических данных: {error.Code}.")
             };
-            Finding finding = Finding.Create(range, EntityCategory.Phone) switch
+            Finding finding = Finding.Create(
+                range,
+                EntityCategory.Phone) switch
             {
                 Finding value => value,
                 OperationError error => throw new InvalidOperationException(
@@ -219,7 +275,9 @@ internal static class GcPressureProbe
         Func<int, T[]> factory)
     {
         // Небольшой прогревающий вызов выполняем до базовой линии, чтобы JIT и статические инициализации не искажали замер.
-        T[] warmup = factory(Math.Min(count, 1_000));
+        T[] warmup = factory(Math.Min(
+            count,
+            1_000));
         GC.KeepAlive(warmup);
 
         // Полная сборка и фиксация базовой линии дают стабильную точку отсчёта для живой памяти.
@@ -229,7 +287,11 @@ internal static class GcPressureProbe
 
         // Создание и удержание измеряем в отдельном невстраиваемом методе, чтобы после его возврата ссылка на массив исчезла.
         (long allocatedBytes, long retainedBytes, int storageGeneration, double elapsedMilliseconds) =
-            CreateAndMeasureLive(count, factory, liveBefore, allocatedBefore);
+            CreateAndMeasureLive(
+                count,
+                factory,
+                liveBefore,
+                allocatedBefore);
 
         // После возврата из помощника массив уже недостижим; проверяем, что полная сборка его действительно освобождает.
         ForceFullGc();
@@ -304,7 +366,10 @@ internal static class GcPressureProbe
             long sourceTextAllocatedBytes,
             long retainedWithStringBytes,
             long retainedWithSourceTextBytes,
-            double elapsedMilliseconds) = CreateTextAndMeasureLive(length, liveBefore, allocatedBefore);
+            double elapsedMilliseconds) = CreateTextAndMeasureLive(
+                length,
+                liveBefore,
+                allocatedBefore);
 
         // После возврата из помощника ссылки на строку и SourceText исчезли; проверяем освобождение памяти полной сборкой.
         ForceFullGc();
@@ -334,11 +399,16 @@ internal static class GcPressureProbe
         long SourceTextAllocatedBytes,
         long RetainedWithStringBytes,
         long RetainedWithSourceTextBytes,
-        double ElapsedMilliseconds) CreateTextAndMeasureLive(int length, long liveBefore, long allocatedBefore)
+        double ElapsedMilliseconds) CreateTextAndMeasureLive(
+            int length,
+            long liveBefore,
+            long allocatedBefore)
     {
         // Счётчик выделенной памяти должен учитывать строку без объекта секундомера.
         long startedAt = Stopwatch.GetTimestamp();
-        string text = new('а', length);
+        string text = new(
+            'а',
+            length);
         double elapsedMilliseconds = Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
 
         long stringAllocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
@@ -387,9 +457,17 @@ internal static class GcPressureProbe
     private static void ForceFullGc()
     {
         // Две сборки нужны, чтобы финализируемые объекты и оставшиеся после них ссылки тоже были учтены.
-        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+        GC.Collect(
+            GC.MaxGeneration,
+            GCCollectionMode.Forced,
+            blocking: true,
+            compacting: true);
         GC.WaitForPendingFinalizers();
-        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+        GC.Collect(
+            GC.MaxGeneration,
+            GCCollectionMode.Forced,
+            blocking: true,
+            compacting: true);
     }
 
     /// <summary>

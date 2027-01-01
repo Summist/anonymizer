@@ -26,7 +26,9 @@ public sealed class TextRangeTests
         long expectedEnd)
     {
         // Создаём диапазон через union-фабрику и извлекаем успешный вариант.
-        Result<TextRange, OperationError> result = TextRange.Create(start, length);
+        Result<TextRange, OperationError> result = TextRange.Create(
+            start,
+            length);
         TextRange range = Assert.IsType<TextRange>(result.Value);
 
         // Проверяем все три координаты, включая вычисляемый конец.
@@ -43,13 +45,18 @@ public sealed class TextRangeTests
     [Theory]
     [InlineData(-1L, 1L)]
     [InlineData(long.MinValue, 1L)]
-    public void Create_NegativeStart_ReturnsInvalidRangeFailure(long start, long length)
+    public void Create_NegativeStart_ReturnsInvalidRangeFailure(
+        long start,
+        long length)
     {
         // Новый доменный контракт возвращает общий результат с типизированной ошибкой операции.
-        Result<TextRange, OperationError> result = TextRange.Create(start, length);
+        Result<TextRange, OperationError> result = TextRange.Create(
+            start,
+            length);
 
         // Проверяем точный строковый код отказа, не зависящий от константы в продуктовом коде.
         OperationError failure = Assert.IsType<OperationError>(result.Value);
+
         Assert.Equal("anonymization.invalid_range", failure.Code);
         Assert.False(string.IsNullOrWhiteSpace(failure.Message));
     }
@@ -63,12 +70,17 @@ public sealed class TextRangeTests
     [InlineData(0L, 0L)]
     [InlineData(6L, -1L)]
     [InlineData(long.MaxValue, long.MinValue)]
-    public void Create_NonPositiveLength_ReturnsInvalidRangeFailure(long start, long length)
+    public void Create_NonPositiveLength_ReturnsInvalidRangeFailure(
+        long start,
+        long length)
     {
         // Пустой и отрицательный диапазоны не допускаются: диапазон всегда должен покрывать хотя бы одну позицию.
-        Result<TextRange, OperationError> result = TextRange.Create(start, length);
+        Result<TextRange, OperationError> result = TextRange.Create(
+            start,
+            length);
 
         OperationError failure = Assert.IsType<OperationError>(result.Value);
+
         Assert.Equal("anonymization.invalid_range", failure.Code);
         Assert.False(string.IsNullOrWhiteSpace(failure.Message));
     }
@@ -81,12 +93,17 @@ public sealed class TextRangeTests
     [Theory]
     [InlineData(long.MaxValue, 1L)]
     [InlineData(long.MaxValue - 4, 5L)]
-    public void Create_EndOverflow_ReturnsInvalidRangeFailure(long start, long length)
+    public void Create_EndOverflow_ReturnsInvalidRangeFailure(
+        long start,
+        long length)
     {
         // Переполнение при вычислении конца делает диапазон невалидным, а не отрицательным.
-        Result<TextRange, OperationError> result = TextRange.Create(start, length);
+        Result<TextRange, OperationError> result = TextRange.Create(
+            start,
+            length);
 
         OperationError failure = Assert.IsType<OperationError>(result.Value);
+
         Assert.Equal("anonymization.invalid_range", failure.Code);
         Assert.False(string.IsNullOrWhiteSpace(failure.Message));
     }
@@ -98,9 +115,15 @@ public sealed class TextRangeTests
     public void Create_SameCoordinates_ProducesEqualRanges()
     {
         // Равенство по значению позволяет сравнивать диапазоны и использовать их как ключи без сравнения ссылок.
-        TextRange first = CreateRange(6L, 16L);
-        TextRange second = CreateRange(6L, 16L);
-        TextRange different = CreateRange(7L, 16L);
+        TextRange first = CreateRange(
+            6L,
+            16L);
+        TextRange second = CreateRange(
+            6L,
+            16L);
+        TextRange different = CreateRange(
+            7L,
+            16L);
 
         Assert.Equal(first, second);
         Assert.Equal(first.GetHashCode(), second.GetHashCode());
@@ -123,11 +146,18 @@ public sealed class TextRangeTests
     [InlineData(4L, 4L, false)]
     [InlineData(20L, 4L, false)]
     [InlineData(0L, 22L, false)]
-    public void Contains_GivenRange_ReturnsExpectedResult(long otherStart, long otherLength, bool expected)
+    public void Contains_GivenRange_ReturnsExpectedResult(
+        long otherStart,
+        long otherLength,
+        bool expected)
     {
         // Проверяем вложенность на границах: касание концом не считается вхождением.
-        TextRange range = CreateRange(6L, 16L);
-        TextRange other = CreateRange(otherStart, otherLength);
+        TextRange range = CreateRange(
+            6L,
+            16L);
+        TextRange other = CreateRange(
+            otherStart,
+            otherLength);
 
         Assert.Equal(expected, range.Contains(other));
     }
@@ -147,11 +177,18 @@ public sealed class TextRangeTests
     [InlineData(22L, 5L, false)]
     [InlineData(0L, 5L, false)]
     [InlineData(23L, 5L, false)]
-    public void Overlaps_GivenRange_ReturnsExpectedResult(long otherStart, long otherLength, bool expected)
+    public void Overlaps_GivenRange_ReturnsExpectedResult(
+        long otherStart,
+        long otherLength,
+        bool expected)
     {
         // Соседние полуоткрытые диапазоны не пересекаются, потому что конец одного равен началу другого.
-        TextRange range = CreateRange(6L, 16L);
-        TextRange other = CreateRange(otherStart, otherLength);
+        TextRange range = CreateRange(
+            6L,
+            16L);
+        TextRange other = CreateRange(
+            otherStart,
+            otherLength);
 
         Assert.Equal(expected, range.Overlaps(other));
         Assert.Equal(expected, other.Overlaps(range));
@@ -164,7 +201,9 @@ public sealed class TextRangeTests
     public void Contains_DefaultRange_ReturnsFalse()
     {
         // default-структура имеет нулевую длину; с невалидным операндом вложенность не выполняется и не бросается исключение.
-        TextRange range = CreateRange(6L, 16L);
+        TextRange range = CreateRange(
+            6L,
+            16L);
 
         Assert.False(range.Contains(default));
         Assert.False(default(TextRange).Contains(range));
@@ -178,7 +217,9 @@ public sealed class TextRangeTests
     public void Overlaps_DefaultRange_ReturnsFalse()
     {
         // default-значение не считается диапазоном и не пересекается ни с чем; результат возвращается без исключения.
-        TextRange range = CreateRange(6L, 16L);
+        TextRange range = CreateRange(
+            6L,
+            16L);
 
         Assert.False(range.Overlaps(default));
         Assert.False(default(TextRange).Overlaps(range));
@@ -195,13 +236,18 @@ public sealed class TextRangeTests
     [InlineData(-1L, long.MinValue)]
     [InlineData(long.MinValue, long.MaxValue)]
     [InlineData(-7L, long.MaxValue)]
-    public void Create_NegativeStartWithOtherViolations_ReturnsExactNegativeStartMessage(long start, long length)
+    public void Create_NegativeStartWithOtherViolations_ReturnsExactNegativeStartMessage(
+        long start,
+        long length)
     {
         // Нарушаем сразу несколько правил: отрицательное начало должно проверяться первым.
-        Result<TextRange, OperationError> result = TextRange.Create(start, length);
+        Result<TextRange, OperationError> result = TextRange.Create(
+            start,
+            length);
 
         // Сверяем код и полный текст сообщения с литералами, не зависящими от реализации.
         OperationError failure = Assert.IsType<OperationError>(result.Value);
+
         Assert.Equal("anonymization.invalid_range", failure.Code);
         Assert.Equal("Начало диапазона текста не может быть отрицательным.", failure.Message);
     }
@@ -215,12 +261,17 @@ public sealed class TextRangeTests
     [InlineData(long.MaxValue, 0L)]
     [InlineData(long.MaxValue - 1, -5L)]
     [InlineData(0L, long.MinValue)]
-    public void Create_NonPositiveLengthWithLargeStart_ReturnsExactPositiveLengthMessage(long start, long length)
+    public void Create_NonPositiveLengthWithLargeStart_ReturnsExactPositiveLengthMessage(
+        long start,
+        long length)
     {
         // Длина проверяется после начала, но до сложения, поэтому её сообщение не зависит от величины начала.
-        Result<TextRange, OperationError> result = TextRange.Create(start, length);
+        Result<TextRange, OperationError> result = TextRange.Create(
+            start,
+            length);
 
         OperationError failure = Assert.IsType<OperationError>(result.Value);
+
         Assert.Equal("anonymization.invalid_range", failure.Code);
         Assert.Equal("Длина диапазона текста должна быть положительной.", failure.Message);
     }
@@ -235,14 +286,21 @@ public sealed class TextRangeTests
     [InlineData(1L, long.MaxValue)]
     [InlineData(long.MaxValue - 10, 11L)]
     [InlineData(long.MaxValue - 100, 101L)]
-    public void Create_EndOverflow_ReturnsExactOverflowMessage(long start, long length)
+    public void Create_EndOverflow_ReturnsExactOverflowMessage(
+        long start,
+        long length)
     {
         // Переполнение вычисляется до сложения, поэтому отказ остаётся ожидаемым значением, а не исключением.
-        Result<TextRange, OperationError> result = TextRange.Create(start, length);
+        Result<TextRange, OperationError> result = TextRange.Create(
+            start,
+            length);
 
         OperationError failure = Assert.IsType<OperationError>(result.Value);
+
         Assert.Equal("anonymization.invalid_range", failure.Code);
-        Assert.Equal("Конец диапазона текста выходит за допустимый предел координат.", failure.Message);
+        Assert.Equal(
+            "Конец диапазона текста выходит за допустимый предел координат.",
+            failure.Message);
     }
 
     /// <summary>
@@ -263,7 +321,9 @@ public sealed class TextRangeTests
         long expectedEnd)
     {
         // Граница int не должна обрезать глобальные координаты: фабрика работает с long на всём диапазоне.
-        Result<TextRange, OperationError> result = TextRange.Create(start, length);
+        Result<TextRange, OperationError> result = TextRange.Create(
+            start,
+            length);
         TextRange range = Assert.IsType<TextRange>(result.Value);
 
         Assert.Equal(start, range.Start);
@@ -277,10 +337,15 @@ public sealed class TextRangeTests
     /// <param name="start">Начало диапазона.</param>
     /// <param name="length">Положительная длина диапазона.</param>
     /// <returns>Успешный вариант результата фабрики.</returns>
-    private static TextRange CreateRange(long start, long length)
+    private static TextRange CreateRange(
+        long start,
+        long length)
     {
         // В тестах операций используются только корректные координаты, поэтому извлекаем успешный вариант.
-        Result<TextRange, OperationError> result = TextRange.Create(start, length);
+        Result<TextRange, OperationError> result = TextRange.Create(
+            start,
+            length);
+
         return Assert.IsType<TextRange>(result.Value);
     }
 }
