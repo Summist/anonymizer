@@ -312,8 +312,10 @@ Identity владеет исходящей таблицей, миграциям�
 проверка сессии с актуальной ролью, системная авторизация сценариев и чтение
 текущего профиля. Production-адаптеры портов входа, сессий, проверки пароля,
 `ICurrentUser` и `IPermissionChecker` находятся в `Infrastructure`.
-Слой `Presentation` обслуживает [вход по HTTP](../src/Modules/Identity/docs/AUTHENTICATION.md#вход-по-http),
-подтверждение почты и сброс пароля. Эти команды [защищены от CSRF](../src/Modules/Identity/docs/AUTHENTICATION.md#защита-от-csrf).
+Слой `Presentation` обслуживает [первичную настройку](../src/Modules/Identity/docs/AUTHENTICATION.md#первичная-настройка-по-http),
+[вход по HTTP](../src/Modules/Identity/docs/AUTHENTICATION.md#вход-по-http),
+[профиль и выход](../src/Modules/Identity/docs/AUTHENTICATION.md#профиль-и-выход),
+подтверждение почты и сброс пароля. Изменяющие запросы [защищены от CSRF](../src/Modules/Identity/docs/AUTHENTICATION.md#защита-от-csrf).
 При входе сервер выдаёт cookie, а при следующих запросах [проверяет сессию](../src/Modules/Identity/docs/AUTHENTICATION.md#аутентификация-http-запроса).
 Подробности по слоям, сценариям, модели данных и классам — в
 документации модуля:

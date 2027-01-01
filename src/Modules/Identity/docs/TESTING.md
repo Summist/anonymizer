@@ -160,6 +160,12 @@ Identity-эндпоинты (их нет) и не описаны здесь по
 
 ## Одноразовая настройка
 
+- [SetupEndpointTests](../../../tests/Anonymizer.Integration.Tests/Identity/SetupEndpointTests.cs)
+  проверяют два одновременных запроса к Web.Api, отсутствие автовхода,
+  защиту CSRF, валидацию и одинаковый отказ по секрету до и после настройки.
+  Отдельно проверены откат при отсутствии роли, журнал, OpenAPI и вход
+  после исчерпания лимита настройки.
+
 - `IdentityServiceCollectionExtensionsTests.SetupPipeline_UnverifiedSecret_RejectsBeforeDatabaseAccess`
   проверяет отсутствие конфигурации, пустые, неверные и несовпадающие значения,
   регистр и пробелы. Все случаи дают `InvalidSetupSecret` до соединения с БД.
@@ -504,10 +510,18 @@ dotnet run -c Release --project src/benchmarks/Anonymizer.Identity.Benchmarks/An
 лимит и OpenAPI. В `EmailDeliveryWorkerTests` вход остаётся доступным после
 исчерпания лимита почтовых форм.
 
+## Профиль и выход
+
+[SessionEndpointTests](../../../tests/Anonymizer.Integration.Tests/Identity/SessionEndpointTests.cs)
+проверяют два HTTP-клиента одного пользователя, состав профиля, запрет кеширования,
+отзыв одной сессии в PostgreSQL, параметры удаления cookie и OpenAPI.
+Отдельно проверены недействительная cookie, единый ответ без сессии и при
+повреждении профиля, отсутствие заголовка CSRF и токен до входа.
+При конфликте времени отзыва клиент сохраняет сессию и получает `409`.
+
 ## Что не покрыто
 
-- Выход и `/me` по HTTP.
-- Защищённые HTTP-сценарии с проверкой полномочий конкретного пользователя.
+- HTTP-сценарии с проверкой системных разрешений.
 - Производственного сценария смены системной роли (`ChangeRole`) нет: в
   `IdentityAuthorizationTests` роль меняется прямым SQL. Четыре
   зарезервированных permissions (`Users.Read`, `Users.Deactivate`,

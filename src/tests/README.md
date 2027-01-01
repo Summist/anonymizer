@@ -440,9 +440,13 @@ span-профили — в `BufferLease<char>` до буфера/`Normalize`; д
   и сброс пароля с доставкой писем в Mailpit.
 - [Проверки сессии](../Modules/Identity/docs/TESTING.md#аутентификация-http-запроса)
   охватывают проверку cookie, текущую роль, изменение прав и отзыв сессии.
+- [Тесты первичной настройки](Anonymizer.Integration.Tests/Identity/SetupEndpointTests.cs)
+  проверяют создание одного администратора, секрет, CSRF, откат и лимит.
 - [Тесты входа](Anonymizer.Integration.Tests/Identity/LoginEndpointTests.cs) проверяют
   выдачу cookie, защиту от CSRF, роль, единый отказ и лимит запросов.
-- В плане остаются выход, `/me` и регистрация по HTTP,
+- [Тесты текущей сессии](Anonymizer.Integration.Tests/Identity/SessionEndpointTests.cs)
+  проверяют чтение профиля, выход, защиту от CSRF и сохранение других сессий.
+- В плане остаются регистрация по HTTP,
   аудит, защита последнего администратора,
   фоновая очистка сессий и внешние декораторы. Производственного сценария
   смены роли (`ChangeRole`) нет: роль в `IdentityAuthorizationTests` меняется

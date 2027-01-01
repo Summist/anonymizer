@@ -27,7 +27,7 @@
 | Домен | `Domain/` | сущности `User`, `Role`, `Session`, правила email, username, ФИО и пароля, коды ошибок | `Anonymizer.BuildingBlocks.Results`; для `User` и `Role` — базовые типы ASP.NET Core Identity (`IdentityUser<Guid>`, `IdentityRole<Guid>`) | EF Core, `DbContext`, FluentValidation, HTTP, `UserManager`, `Application` |
 | Приложение | `Application/` | команды и запросы, бизнес-обработчики, валидаторы, порты, DTO, маппер профиля, константы сессий, системные permissions и карта ролей | `Domain`, `BuildingBlocks` (`ICommand`, `IQuery`, `IPipeline`, `Result`, `OperationError`, `ValidationFailed`, `PipelineError`, `IPermissionChecker`, атрибуты доступа), FluentValidation | EF Core, Npgsql, `Infrastructure`, `HttpContext`, `ClaimsPrincipal`, `UserManager`, `IPasswordHasher` |
 | Инфраструктура | `Infrastructure/` | реализация портов средствами EF Core, Npgsql и ASP.NET Core Identity, конфигурации EF, миграции, DI, адаптер `CurrentUser` и `PermissionChecker`, исходящая очередь Outbox | `Application`, `Domain`, `BuildingBlocks`, `Anonymizer.Infrastructure`, ASP.NET Core Identity, EF Core, Npgsql, `IHttpContextAccessor` только в `Authentication` | — |
-| Представление | `Presentation/` | вход, выдача cookie, почтовые формы, лимиты запросов, HTTP-ответы | `Application`, `IPipeline`, `BuildingBlocks.AspNetCore`, Minimal API, `SessionCookie` | EF Core, хранилища и реализации служб Notifications |
+| Представление | `Presentation/` | первичная настройка, вход, профиль, выход, выдача cookie, почтовые формы, лимиты запросов, HTTP-ответы | `Application`, `IPipeline`, `BuildingBlocks.AspNetCore`, Minimal API, `SessionCookie` | EF Core, хранилища и реализации служб Notifications |
 
 Направление зависимостей — `Infrastructure → Application → Domain`
 и `Presentation → Application`. Слои `Application` и `Domain` не зависят
@@ -49,7 +49,7 @@ flowchart BT
     DATA["EF Core, Npgsql, PostgreSQL"]
     COMMON_INFRA["Anonymizer.Infrastructure<br/>Outbox"]
     HTTP["ASP.NET Core HTTP<br/>IHttpContextAccessor, ClaimsPrincipal"]
-    PRESENTATION["Presentation<br/>Вход и почтовые формы"] --> APP
+    PRESENTATION["Presentation<br/>Настройка, сессия, профиль и почтовые формы"] --> APP
     PRESENTATION --> HTTP
     PRESENTATION --> HTTPBLOCKS["BuildingBlocks.AspNetCore"] --> BB
     DOMAIN --> BB
@@ -124,7 +124,7 @@ flowchart BT
 ```mermaid
 flowchart TB
     subgraph Presentation["Identity.Presentation"]
-        HTTP["Вход и четыре команды почтовых форм"]
+        HTTP["Настройка, вход, профиль, выход и четыре команды почтовых форм"]
     end
     subgraph Application["Application"]
         PIPE["IPipeline: Setup, Register,<br/>CreateUser, Login, GetCurrentUser,<br/>ChangePassword, EmailActions, управление сессиями<br/>+ AuthorizationDecorator / ValidationDecorator"]
@@ -190,11 +190,24 @@ flowchart TB
     DI -.->|"регистрирует"| CHECKER
 ```
 
-Вход и почтовые команды доступны без сессии. Проверка сессии и
-[вход по HTTP](AUTHENTICATION.md#вход-по-http) не зависят от настройки доставки.
+[Первичная настройка](AUTHENTICATION.md#первичная-настройка-по-http),
+[вход](AUTHENTICATION.md#вход-по-http) и почтовые команды доступны без сессии.
+Настройка, вход и проверка сессии не зависят от доставки писем.
+`SetupEndpoint` переводит `SetupRequest` в `SetupCommand`. Секрет проверяет
+`InitialSetupService`. После фиксации администратор получает `UserProfileResponse`
+без cookie сессии. Для первичной настройки действует отдельный лимит запросов.
+
 `LoginEndpoint` вызывает конвейер `LoginCommand` и передаёт токен в
 `SessionCookie.Write` из `Infrastructure/Authentication`. Выдача и удаление
 cookie используют общие параметры. Для входа действует отдельный лимит запросов.
+
+Для [профиля и выхода](AUTHENTICATION.md#профиль-и-выход) маршруты создают
+`GetCurrentUserQuery` и `LogoutCommand` без клиентских параметров.
+Проверку доступа по `[RequireAuthentication]` выполняет `AuthorizationDecorator`.
+Профиль и вход используют общий `UserProfileResponse`. При выходе
+`SessionCookie.Delete` удаляет cookie после отзыва сессии.
+`SessionProblems` сохраняет единый код `identity.unauthenticated`
+для отказов конвейера и прикладных сценариев без действующей сессии.
 
 ## Почтовые формы
 
@@ -399,7 +412,7 @@ return result switch
 | `GetCurrentUserResult` | `UserDto`, `GetCurrentUserResult.Unauthenticated`, `GetCurrentUserResult.ProfileUnavailable(Message)` |
 
 `InvalidCredentials.Message` и `ProfileUnavailable.Message` — внутренние
-причины для журнала. При входе их скрывает от клиента `LoginEndpoint`.
+причины для журнала. Их скрывают от клиента `LoginEndpoint` и `GetCurrentUserEndpoint`.
 Тексты не содержат email, пароля, ФИО или токена.
 
 ## Репозитории и единица работы
