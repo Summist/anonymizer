@@ -119,11 +119,20 @@ public sealed class LargeWorkflowWriterTests
         var scenario = new TestScenario(
             secondSegment: "sample leak");
 
-        OperationError error = Assert.IsType<OperationError>((await scenario.ExportAsync()).Value);
+        LargeWorkflowOutcome outcome = Assert.IsType<LargeWorkflowOutcome>((await scenario.ExportAsync()).Value);
+        var manifest = LargeWorkflowManifest.Read(outcome.Payload);
 
-        Assert.Equal("anonymization.residual_candidates", error.Code);
-        Assert.Null(scenario.Manifest.ExportId);
+        Assert.Equal(WorkflowStage.NeedsReview, outcome.Stage);
+        Assert.Equal("anonymization.residual_review_required", outcome.ErrorCode);
+        Assert.Null(manifest.ExportId);
         Assert.Single(scenario.Deleted);
+
+        ResidualIssue issue = Assert.Single(manifest.ResidualIssues);
+
+        Assert.Equal(1, issue.SegmentIndex);
+        Assert.Equal(7, issue.Start);
+        Assert.Equal(4, issue.Length);
+        Assert.Equal(EntityCategory.Login, issue.Category);
     }
 
     /// <summary>

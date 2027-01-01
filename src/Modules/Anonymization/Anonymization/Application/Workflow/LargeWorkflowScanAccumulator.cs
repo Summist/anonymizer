@@ -91,6 +91,19 @@ internal sealed class LargeWorkflowScanAccumulator : IDisposable
             segment.Text,
             cancellationToken).ConfigureAwait(false);
 
+        Result<IReadOnlyList<FindingDto>, OperationError> closure = await ResidualCandidatePlanner.CloseDefaultAsync(
+            segment.Text,
+            findings,
+            _cache,
+            cancellationToken).ConfigureAwait(false);
+
+        if (closure.Value is OperationError closureError)
+        {
+            return closureError;
+        }
+
+        findings = (IReadOnlyList<FindingDto>)closure.Value;
+
         if (findings.Count == 1)
         {
             BatchFinding candidate = CreateFindings(

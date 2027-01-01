@@ -27,6 +27,11 @@ internal sealed class LargeWorkflowManifest
     public Dictionary<EntityCategory, long> CandidateCountsByCategory { get; set; } = [];
     public List<BatchFinding> ManualFindings { get; set; } = [];
     public Dictionary<long, BatchSelectionOverride> ManualOverrides { get; set; } = [];
+    public List<ResidualIssue> ResidualIssues { get; set; } = [];
+    public bool ResidualIssuesTruncated { get; set; }
+    public int ResidualReviewAddedCount { get; set; }
+    public long? ResidualReviewStartId { get; set; }
+
     public Dictionary<EntityCategory, bool> CategorySelection { get; set; } = [];
     public Dictionary<EntityCategory, long> CategoryEpoch { get; set; } = [];
     public Dictionary<EntityCategory, long> OverrideDeltas { get; set; } = [];

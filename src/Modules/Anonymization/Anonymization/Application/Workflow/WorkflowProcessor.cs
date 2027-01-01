@@ -221,6 +221,22 @@ internal sealed class WorkflowProcessor
 
         var outcome = (LargeWorkflowOutcome)result.Value;
 
+        if (outcome.Stage == WorkflowStage.NeedsReview &&
+            LargeWorkflowManifest.IsLarge(outcome.Payload))
+        {
+            var updated = LargeWorkflowManifest.Read(outcome.Payload);
+
+            if (updated.ResidualIssues.Count > 0)
+            {
+                ResidualReview.Merge(updated);
+
+                return new WorkflowOutcome(
+                    outcome.Stage,
+                    updated.Serialize(),
+                    outcome.ErrorCode);
+            }
+        }
+
         return new WorkflowOutcome(outcome.Stage, outcome.Payload, outcome.ErrorCode);
     }
 

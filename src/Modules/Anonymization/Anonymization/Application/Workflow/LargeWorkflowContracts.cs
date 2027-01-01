@@ -207,7 +207,10 @@ public sealed record WorkflowJobMetadata(
     bool CanRestore,
     int RestoreCount,
     bool SupportsPagedReview,
-    WorkflowReviewState? Review)
+    WorkflowReviewState? Review,
+    int ResidualReviewAddedCount = 0,
+    bool ResidualIssuesTruncated = false,
+    long? ResidualReviewStartId = null)
 {
     /// <inheritdoc />
     public override string ToString()

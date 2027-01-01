@@ -8,7 +8,6 @@ using Anonymizer.Anonymization.Application.Abstractions;
 using Anonymizer.Anonymization.Application.Abstractions.Documents;
 using Anonymizer.Anonymization.Application.Abstractions.Workflow;
 using Anonymizer.Anonymization.Application.Features.ScanText;
-using Anonymizer.Anonymization.Domain.Categories;
 using Anonymizer.Anonymization.Domain.Findings;
 using Anonymizer.Anonymization.Domain.Markers;
 using Anonymizer.Anonymization.Domain.Text;
@@ -159,6 +158,16 @@ internal sealed class LargeWorkflowWriter
             if (verificationError is not null)
             {
                 return verificationError;
+            }
+
+            if (manifest.ResidualIssues.Count > 0)
+            {
+                // Новые видимые диапазоны предъявляются пользователю до новой выгрузки.
+                // Артефакт этого прохода не становится доступным для скачивания.
+                return new LargeWorkflowOutcome(
+                    WorkflowStage.NeedsReview,
+                    manifest.Serialize(),
+                    "anonymization.residual_review_required");
             }
 
             if (!await progress.ReportDetailedAsync(
@@ -740,6 +749,9 @@ internal sealed class LargeWorkflowWriter
         long processed = 0;
         long markerCount = 0;
 
+        var issues = new List<ResidualIssue>();
+        bool truncated = false;
+
         Result<DocumentReadSummary, OperationError> result = await ReadWithPrefetchAsync(
             output,
             manifest.Extension,
@@ -829,16 +841,40 @@ internal sealed class LargeWorkflowWriter
                     throw ReadInterrupted();
                 }
 
-                if (!await CheckResidualAsync(
+                Result<IReadOnlyList<FindingDto>, OperationError> residual = await CheckResidualAsync(
                     original,
-                    verificationText,
-                    restored.Matches,
+                    matches,
                     cache,
-                    cancellationToken).ConfigureAwait(false))
+                    cancellationToken).ConfigureAwait(false);
+
+                if (residual.Value is OperationError residualError)
                 {
-                    verificationError = WorkflowErrors.Input("anonymization.residual_candidates");
+                    verificationError = residualError;
 
                     throw ReadInterrupted();
+                }
+
+                foreach (FindingDto issue in (IReadOnlyList<FindingDto>)residual.Value)
+                {
+                    // Полностью отключённая категория означает явное решение пользователя
+                    // оставить её данные. Не меняем этот выбор при повторном поиске.
+                    if (!manifest.IsCategorySelected(issue.Category))
+                    {
+                        continue;
+                    }
+
+                    if (issues.Count < 256)
+                    {
+                        issues.Add(new ResidualIssue(
+                            segment.Index,
+                            (int)issue.Start,
+                            (int)issue.Length,
+                            issue.Category));
+                    }
+                    else
+                    {
+                        truncated = true;
+                    }
                 }
 
                 markerCount += restored.RestoredCount;
@@ -882,6 +918,9 @@ internal sealed class LargeWorkflowWriter
         {
             return IncompleteExport();
         }
+
+        manifest.ResidualIssues = issues;
+        manifest.ResidualIssuesTruncated = truncated;
 
         return null;
     }
@@ -973,119 +1012,54 @@ internal sealed class LargeWorkflowWriter
     }
 
     /// <summary>
-    /// Сопоставляет остаточные находки только с точными ранее отклонёнными диапазонами исходного сегмента.
+    /// Проверяет выбранные позиции и остаточные данные в тех же координатах, что использовались до ревью.
     /// </summary>
-    private static async Task<bool> CheckResidualAsync(
+    private static Task<Result<IReadOnlyList<FindingDto>, OperationError>> CheckResidualAsync(
         ReviewedWorkflowSegment original,
-        string output,
-        IReadOnlyList<MarkerRestoreMatch> markers,
+        List<MarkerExportMatch> markers,
         WorkflowScanResultCache cache,
         CancellationToken token)
     {
-        HashSet<ResidualRange> rejected = BuildRejected(original);
-
-        string masked = output;
-
-        if (markers.Count > 0)
-        {
-            char[] chars = output.ToCharArray();
-
-            foreach (MarkerRestoreMatch marker in markers)
-            {
-                chars.AsSpan(
-                    marker.Start,
-                    marker.Length).Fill(' ');
-            }
-
-            masked = new string(chars);
-
-            chars.AsSpan().Clear();
-        }
-
-        if (string.IsNullOrWhiteSpace(masked))
-        {
-            return true;
-        }
-
-        IReadOnlyList<FindingDto> findings = await cache.GetAsync(
-            masked,
-            token).ConfigureAwait(false);
-
-        long shift = 0;
-        int markerIndex = 0;
-
-        foreach (FindingDto finding in findings)
-        {
-            token.ThrowIfCancellationRequested();
-
-            while (markerIndex < markers.Count &&
-                   markers[markerIndex].Start + markers[markerIndex].Length <= finding.Start)
-            {
-                MarkerRestoreMatch marker = markers[markerIndex];
-
-                shift += marker.Original.Length - (long)marker.Length;
-                markerIndex++;
-            }
-
-            bool crossesMarker = markerIndex < markers.Count &&
-                markers[markerIndex].Start < finding.Start + finding.Length;
-
-            long originalStart = finding.Start + shift;
-
-            if (crossesMarker ||
-                originalStart < 0 ||
-                finding.Length <= 0 ||
-                originalStart > original.Segment.Text.Length - finding.Length ||
-                !rejected.Contains(new ResidualRange(
-                    (int)originalStart,
-                    (int)finding.Length,
-                    finding.Category)))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    /// <summary>
-    /// Собирает точные оставленные пользователем кандидаты, не пересекающие выбранные замены.
-    /// </summary>
-    private static HashSet<ResidualRange> BuildRejected(ReviewedWorkflowSegment segment)
-    {
-        BatchFinding[] selected = segment.Findings
+        FindingDto[] selected = original.Findings
             .Where(item => item.Selected)
-            .Select(item => item.Finding)
+            .Select(item => new FindingDto(
+                item.Finding.Start,
+                item.Finding.Length,
+                item.Finding.Category))
             .OrderBy(item => item.Start)
             .ToArray();
 
-        var rejected = new HashSet<ResidualRange>();
-        int selectedIndex = 0;
-
-        foreach (BatchFinding finding in segment.Findings
-            .Where(item => !item.Selected)
-            .Select(item => item.Finding)
-            .OrderBy(item => item.Start))
+        if (markers.Count != selected.Length)
         {
-            while (selectedIndex < selected.Length &&
-                   selected[selectedIndex].Start + selected[selectedIndex].Length <= finding.Start)
-            {
-                selectedIndex++;
-            }
-
-            if (selectedIndex < selected.Length &&
-                selected[selectedIndex].Start < finding.Start + finding.Length)
-            {
-                continue;
-            }
-
-            rejected.Add(new ResidualRange(
-                finding.Start,
-                finding.Length,
-                finding.Category));
+            return Task.FromResult<Result<IReadOnlyList<FindingDto>, OperationError>>(IncompleteExport());
         }
 
-        return rejected;
+        for (int index = 0; index < markers.Count; index++)
+        {
+            if (markers[index].Start != selected[index].Start ||
+                markers[index].Length != selected[index].Length)
+            {
+                return Task.FromResult<Result<IReadOnlyList<FindingDto>, OperationError>>(IncompleteExport());
+            }
+        }
+
+        FindingDto[] rejected = original.Findings
+            .Where(item => !item.Selected)
+            .Select(item => new FindingDto(
+                item.Finding.Start,
+                item.Finding.Length,
+                item.Finding.Category))
+            .ToArray();
+
+        // Фактический результат уже проверен посегментно: подлинные маркеры
+        // восстановили ровно оригинал. Поэтому сканируем неизменившиеся видимые
+        // части в канонической маске и не передаём детекторам символы маркеров.
+        return ResidualCandidatePlanner.FindUnexpectedAsync(
+            original.Segment.Text,
+            selected,
+            rejected,
+            cache,
+            token);
     }
 
     /// <summary>
@@ -1539,14 +1513,6 @@ internal sealed class LargeWorkflowWriter
     private sealed record ExportSegment(
         WorkflowSegment Segment,
         Finding[] Selected);
-
-    /// <summary>
-    /// Точный диапазон кандидата, сознательно оставленного пользователем.
-    /// </summary>
-    private readonly record struct ResidualRange(
-        int Start,
-        int Length,
-        EntityCategory Category);
 
     /// <summary>
     /// Счётчик и контрольная сумма всех ожидаемых восстановленных фрагментов.

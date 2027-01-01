@@ -75,7 +75,10 @@ internal sealed class LargeWorkflowReviewService : IWorkflowReviewService
             manifest.ExportId is not null && manifest.SelectedCount > 0 && manifest.RestoreIds.Count < 3,
             manifest.RestoreIds.Count,
             true,
-            manifest.AnalysisSetId is null ? null : manifest.Review(job.Version));
+            manifest.AnalysisSetId is null ? null : manifest.Review(job.Version),
+            manifest.ResidualReviewAddedCount,
+            manifest.ResidualIssuesTruncated,
+            manifest.ResidualReviewStartId);
     }
 
     /// <summary>

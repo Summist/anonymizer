@@ -45,7 +45,7 @@ public sealed class LargeWorkflowScannerTests
         Assert.Equal(segmentCount * 2, manifest.CandidateCountsByCategory[EntityCategory.Email]);
         Assert.Equal(segmentCount, manifest.CandidateCountsByCategory[EntityCategory.Phone]);
         Assert.Equal(segmentCount, manifest.CandidateCountsByCategory[EntityCategory.Inn]);
-        Assert.Equal(1, scenario.Detector.CallCount);
+        Assert.Equal(2, scenario.Detector.CallCount);
         Assert.Equal(1, scenario.MalwareScanner.CallCount);
         Assert.Equal(1, scenario.Adapter.CallCount);
 
