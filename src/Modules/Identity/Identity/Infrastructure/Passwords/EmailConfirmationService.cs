@@ -27,9 +27,14 @@ internal sealed class EmailConfirmationService : IEmailConfirmationService
     }
 
     /// <inheritdoc />
-    public Task<Result<Unit, OperationError>> RequestConfirmationAsync(string email, CancellationToken cancellationToken)
+    public Task<Result<Unit, OperationError>> RequestConfirmationAsync(
+        string email,
+        CancellationToken cancellationToken)
     {
-        return _emailActions.RequestAsync(email, EmailActionService.Confirmation, cancellationToken);
+        return _emailActions.RequestAsync(
+            email,
+            EmailActionService.Confirmation,
+            cancellationToken);
     }
 
     /// <summary>
@@ -39,13 +44,22 @@ internal sealed class EmailConfirmationService : IEmailConfirmationService
     /// <param name="user">Новый пользователь.</param>
     /// <param name="cancellationToken">Отмена записи.</param>
     /// <returns>Задача сохранения запроса.</returns>
-    internal Task RequestConfirmationAsync(IdentityDbContext dbContext, User user, CancellationToken cancellationToken)
+    internal Task RequestConfirmationAsync(
+        IdentityDbContext dbContext,
+        User user,
+        CancellationToken cancellationToken)
     {
-        return _emailActions.SaveRequestAsync(dbContext, user, EmailActionService.Confirmation, cancellationToken);
+        return _emailActions.SaveRequestAsync(
+            dbContext,
+            user,
+            EmailActionService.Confirmation,
+            cancellationToken);
     }
 
     /// <inheritdoc />
-    public Task<Result<Unit, OperationError>> ConfirmEmailAsync(string token, CancellationToken cancellationToken)
+    public Task<Result<Unit, OperationError>> ConfirmEmailAsync(
+        string token,
+        CancellationToken cancellationToken)
     {
         return _emailActions.RedeemAsync(
             token,

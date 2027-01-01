@@ -93,10 +93,13 @@ internal sealed class SessionIssuer : ISessionIssuer
     }
 
     /// <inheritdoc />
-    public async Task<SessionIssueResult> IssueAsync(User user, CancellationToken cancellationToken)
+    public async Task<SessionIssueResult> IssueAsync(
+        User user,
+        CancellationToken cancellationToken)
     {
         // Проверяем контракт вызова и отмену до выпуска токена и открытия транзакции.
         ArgumentNullException.ThrowIfNull(user);
+
         cancellationToken.ThrowIfCancellationRequested();
 
         // Сохранение затронет весь контекст. Не включаем изменения вызывающего кода в транзакцию входа.
@@ -134,6 +137,7 @@ internal sealed class SessionIssuer : ISessionIssuer
         cancellationToken.ThrowIfCancellationRequested();
 
         bool committed = false;
+
         try
         {
             // Локальная транзакция охватывает проверку SecurityStamp, вставку сессии и фиксацию.
@@ -163,7 +167,11 @@ internal sealed class SessionIssuer : ISessionIssuer
             cancellationToken.ThrowIfCancellationRequested();
 
             // Репозиторий только добавляет сущность; запись произойдёт в транзакции ниже.
-            await _sessions.AddAsync(session, cancellationToken).ConfigureAwait(false);
+            await _sessions
+                .AddAsync(
+                    session,
+                    cancellationToken)
+                .ConfigureAwait(false);
 
             // Повторная проверка отмены закрывает окно между добавлением сущности и сохранением.
             cancellationToken.ThrowIfCancellationRequested();
@@ -179,7 +187,9 @@ internal sealed class SessionIssuer : ISessionIssuer
             committed = true;
 
             // Возвращаем исходный токен именно созданной сессии и её абсолютный срок истечения.
-            return new SessionIssueResult.Issued(rawToken, session.ExpiresAtUtc);
+            return new SessionIssueResult.Issued(
+                rawToken,
+                session.ExpiresAtUtc);
         }
         finally
         {
@@ -201,6 +211,7 @@ internal sealed class SessionIssuer : ISessionIssuer
     {
         // Получаем запись отслеживания; для уже отсоединённой сущности изменение состояния не требуется.
         EntityEntry<Session> entry = _dbContext.Entry(session);
+
         if (entry.State is not EntityState.Detached)
         {
             // Снимаем только эту сессию, не очищая ChangeTracker целиком.

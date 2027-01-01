@@ -27,25 +27,37 @@ internal sealed class UserRepository : IUserRepository
     /// </summary>
     /// <param name="dbContext">Контекст модуля.</param>
     /// <param name="normalizer">Нормализация ключей поиска.</param>
-    public UserRepository(IdentityDbContext dbContext, ILookupNormalizer normalizer)
+    public UserRepository(
+        IdentityDbContext dbContext,
+        ILookupNormalizer normalizer)
     {
         // Поиск должен использовать тот же ключ, который записывает менеджер пользователей.
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(normalizer);
+
         _dbContext = dbContext;
         _normalizer = normalizer;
     }
 
     /// <inheritdoc />
-    public Task<User?> FindByEmailAsync(string email, CancellationToken cancellationToken)
+    public Task<User?> FindByEmailAsync(
+        string email,
+        CancellationToken cancellationToken)
     {
         // Для проверки пароля нужен актуальный снимок, а не отслеживаемая копия.
         string? normalized = _normalizer.NormalizeEmail(EmailRules.Normalize(email));
-        return _dbContext.Users.AsNoTracking().SingleOrDefaultAsync(user => user.NormalizedEmail == normalized, cancellationToken);
+
+        return _dbContext.Users
+            .AsNoTracking()
+            .SingleOrDefaultAsync(
+                user => user.NormalizedEmail == normalized,
+                cancellationToken);
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<string>> GetRoleNamesAsync(Guid userId, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<string>> GetRoleNamesAsync(
+        Guid userId,
+        CancellationToken cancellationToken)
     {
         // Проекция читает только имена ролей: хеш пароля и профиль для решения о входе не нужны.
         // Сохраняем число назначений даже при повреждении имени, чтобы проверка профиля отклонила запись.
@@ -56,7 +68,9 @@ internal sealed class UserRepository : IUserRepository
                 _dbContext.Roles.AsNoTracking(),
                 assignment => assignment.RoleId,
                 role => role.Id,
-                (assignment, role) => role.Name ?? string.Empty)
+                (
+                    assignment,
+                    role) => role.Name ?? string.Empty)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
     }

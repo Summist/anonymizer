@@ -24,6 +24,7 @@ internal sealed class SessionTokenService : ISessionTokenService
     {
         // База хранит только хеш исходной строки, а не предъявляемое пользователем значение.
         ArgumentException.ThrowIfNullOrEmpty(rawToken);
+
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(rawToken)));
     }
 }

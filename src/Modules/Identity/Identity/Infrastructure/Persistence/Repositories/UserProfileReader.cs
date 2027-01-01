@@ -22,17 +22,26 @@ internal sealed class UserProfileReader : IUserProfileReader
     {
         // Все поля профиля и назначения получаем через одно подключение.
         ArgumentNullException.ThrowIfNull(dbContext);
+
         _dbContext = dbContext;
     }
 
     /// <inheritdoc />
-    public Task<UserProfile?> GetByIdAsync(Guid userId, CancellationToken cancellationToken)
+    public Task<UserProfile?> GetByIdAsync(
+        Guid userId,
+        CancellationToken cancellationToken)
     {
         // Проекция читает данные одним запросом без отслеживания, сохраняя исходные имена и количество ролей.
         return _dbContext.Users.AsNoTracking()
             .Where(user => user.Id == userId)
             .Select(user => new UserProfile(
-                user.Id, user.Email, user.UserName, user.FirstName, user.LastName, user.Patronymic, user.IsActive,
+                user.Id,
+                user.Email,
+                user.UserName,
+                user.FirstName,
+                user.LastName,
+                user.Patronymic,
+                user.IsActive,
                 _dbContext.UserRoles
                     .AsNoTracking()
                     .Where(assignment => assignment.UserId == user.Id)
@@ -40,7 +49,9 @@ internal sealed class UserProfileReader : IUserProfileReader
                         _dbContext.Roles.AsNoTracking(),
                         assignment => assignment.RoleId,
                         role => role.Id,
-                        (assignment, role) => role.Name ?? string.Empty)
+                        (
+                            assignment,
+                            role) => role.Name ?? string.Empty)
                     .ToList()))
             .SingleOrDefaultAsync(cancellationToken);
     }

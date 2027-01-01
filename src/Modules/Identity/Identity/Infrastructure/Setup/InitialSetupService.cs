@@ -99,7 +99,9 @@ internal sealed class InitialSetupService : IInitialSetupService
         // Берём исключительную блокировку таблицы пользователей до проверки и вставки.
         // Она сериализует параллельные setup и не даёт создать двух администраторов.
         await _dbContext.Database
-            .ExecuteSqlRawAsync("LOCK TABLE identity.users IN EXCLUSIVE MODE", cancellationToken)
+            .ExecuteSqlRawAsync(
+                "LOCK TABLE identity.users IN EXCLUSIVE MODE",
+                cancellationToken)
             .ConfigureAwait(false);
 
         // Единственную отметку можно вставить только в пустой системе. Откат отменит и её, и создание пользователя.
@@ -109,7 +111,9 @@ internal sealed class InitialSetupService : IInitialSetupService
             SELECT TRUE WHERE NOT EXISTS (SELECT 1 FROM identity.users)
             ON CONFLICT (completed) DO NOTHING
             """,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken)
+            .ConfigureAwait(false);
+
         if (inserted != 1)
         {
             // Существующие пользователи или отметка после их удаления закрывают повторную настройку.
@@ -150,6 +154,7 @@ internal sealed class InitialSetupService : IInitialSetupService
     {
         // Формат фиксирован для 32 случайных байтов. Пустая или ошибочная конфигурация закрывает настройку.
         string? expected = _configuration?["Identity:SetupSecret"];
+
         if (expected is not { Length: SetupSecretLength }
             || provided is not { Length: SetupSecretLength }
             || !expected.All(char.IsAsciiHexDigit))
@@ -187,10 +192,15 @@ internal sealed class InitialSetupService : IInitialSetupService
     {
         // При любом выходе до фиксации освобождение транзакции откатит запись администратора.
         bool committed = false;
+
         try
         {
             UserAccountCreationResult result = await _accountCreator
-                .CreateAsync(administrator, password, UserRole.Admin, cancellationToken)
+                .CreateAsync(
+                    administrator,
+                    password,
+                    UserRole.Admin,
+                    cancellationToken)
                 .ConfigureAwait(false);
 
             if (result.Succeeded)

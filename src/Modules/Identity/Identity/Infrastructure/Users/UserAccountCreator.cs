@@ -36,7 +36,9 @@ internal sealed class UserAccountCreator
     /// <exception cref="ArgumentNullException">
     /// <paramref name="dbContext"/> или <paramref name="userManager"/> равен <see langword="null"/>.
     /// </exception>
-    public UserAccountCreator(IdentityDbContext dbContext, UserManager<User> userManager)
+    public UserAccountCreator(
+        IdentityDbContext dbContext,
+        UserManager<User> userManager)
     {
         // Проверяем зависимости до сохранения, чтобы ошибка конфигурации была явной.
         ArgumentNullException.ThrowIfNull(dbContext);
@@ -87,7 +89,9 @@ internal sealed class UserAccountCreator
 
         // Создаём пользователя и хешируем пароль средствами UserManager; изменения остаются в транзакции вызывающего.
         IdentityResult createResult = await _userManager
-            .CreateAsync(user, password)
+            .CreateAsync(
+                user,
+                password)
             .ConfigureAwait(false);
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -131,7 +135,9 @@ internal sealed class UserAccountCreator
         cancellationToken.ThrowIfCancellationRequested();
 
         IdentityResult roleResult = await _userManager
-            .AddToRoleAsync(user, canonicalRoleName)
+            .AddToRoleAsync(
+                user,
+                canonicalRoleName)
             .ConfigureAwait(false);
 
         cancellationToken.ThrowIfCancellationRequested();

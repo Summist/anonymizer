@@ -26,7 +26,7 @@ internal sealed class PasswordResetService : IPasswordResetService
     /// <summary>
     /// Предоставляет время смены учётных данных.
     /// </summary>
-    private readonly TimeProvider _clock;
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>
     /// Сериализует событие смены пароля для исходящей очереди.
@@ -38,40 +38,55 @@ internal sealed class PasswordResetService : IPasswordResetService
     /// </summary>
     /// <param name="emailActions">Общая механика одноразовых ссылок.</param>
     /// <param name="hasher">Хеширование нового пароля.</param>
-    /// <param name="clock">Источник времени.</param>
+    /// <param name="timeProvider">Источник времени.</param>
     /// <param name="serializer">Сериализатор исходящей очереди.</param>
     public PasswordResetService(
         EmailActionService emailActions,
         IPasswordHasher<User> hasher,
-        TimeProvider clock,
+        TimeProvider timeProvider,
         IIntegrationEventSerializer serializer)
     {
         ArgumentNullException.ThrowIfNull(emailActions);
         ArgumentNullException.ThrowIfNull(hasher);
-        ArgumentNullException.ThrowIfNull(clock);
+        ArgumentNullException.ThrowIfNull(timeProvider);
         ArgumentNullException.ThrowIfNull(serializer);
 
         _emailActions = emailActions;
         _hasher = hasher;
-        _clock = clock;
+        _timeProvider = timeProvider;
         _serializer = serializer;
     }
 
     /// <inheritdoc />
-    public Task<Result<Unit, OperationError>> RequestPasswordResetAsync(string email, CancellationToken cancellationToken)
+    public Task<Result<Unit, OperationError>> RequestPasswordResetAsync(
+        string email,
+        CancellationToken cancellationToken)
     {
-        return _emailActions.RequestAsync(email, EmailActionService.Reset, cancellationToken);
+        return _emailActions.RequestAsync(
+            email,
+            EmailActionService.Reset,
+            cancellationToken);
     }
 
     /// <inheritdoc />
-    public Task<Result<Unit, OperationError>> ResetPasswordAsync(string token, string newPassword, CancellationToken cancellationToken)
+    public Task<Result<Unit, OperationError>> ResetPasswordAsync(
+        string token,
+        string newPassword,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(newPassword);
 
         return _emailActions.RedeemAsync(
             token,
             EmailActionService.Reset,
-            (dbContext, user, ct) => ApplyResetAsync(dbContext, user, newPassword, ct),
+            (
+                dbContext,
+                user,
+                ct) => ApplyResetAsync(
+                dbContext,
+                user,
+                newPassword,
+                ct),
             cancellationToken);
     }
 
@@ -84,14 +99,16 @@ internal sealed class PasswordResetService : IPasswordResetService
         string newPassword,
         CancellationToken cancellationToken)
     {
-        string hash = _hasher.HashPassword(user, newPassword);
+        string hash = _hasher.HashPassword(
+            user,
+            newPassword);
 
         return ChangePasswordService.ApplyAsync(
             dbContext,
             user,
             hash,
             null,
-            _clock.GetUtcNow(),
+            _timeProvider.GetUtcNow(),
             _serializer,
             cancellationToken);
     }

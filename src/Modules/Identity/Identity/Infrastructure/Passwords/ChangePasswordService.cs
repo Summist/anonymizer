@@ -289,6 +289,8 @@ internal sealed class ChangePasswordService : IChangePasswordService
     private static OperationError Denied()
     {
         // Не различаем неверный пароль и устаревшую сессию во внешнем сообщении.
-        return new OperationError(IdentityErrorCodes.PasswordChangeDenied, "Не удалось изменить пароль.");
+        return new OperationError(
+            IdentityErrorCodes.PasswordChangeDenied,
+            "Не удалось изменить пароль.");
     }
 }

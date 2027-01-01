@@ -33,15 +33,22 @@ internal sealed class UserEmailRecipientReader : IUserEmailRecipientReader
     /// <param name="cancellationToken">Отмена запроса.</param>
     /// <returns>Получатель либо отсутствие доступного адреса.</returns>
     /// <exception cref="OperationCanceledException">Чтение отменено.</exception>
-    public async Task<EmailRecipient?> GetAsync(Guid userId, CancellationToken cancellationToken)
+    public async Task<EmailRecipient?> GetAsync(
+        Guid userId,
+        CancellationToken cancellationToken)
     {
         // Не используем контекст издателя, который может удерживать транзакцию исходящей очереди.
-        await using IdentityDbContext dbContext = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using IdentityDbContext dbContext = await _factory
+            .CreateDbContextAsync(cancellationToken)
+            .ConfigureAwait(false);
 
         // Загружаем только данные для письма без отслеживания пользователя.
-        return await dbContext.Users.AsNoTracking()
+        return await dbContext.Users
+            .AsNoTracking()
             .Where(user => user.Id == userId && user.EmailConfirmed && !string.IsNullOrWhiteSpace(user.Email))
-            .Select(user => new EmailRecipient(user.Email!, user.FirstName))
+            .Select(user => new EmailRecipient(
+                user.Email!,
+                user.FirstName))
             .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
     }
 }
