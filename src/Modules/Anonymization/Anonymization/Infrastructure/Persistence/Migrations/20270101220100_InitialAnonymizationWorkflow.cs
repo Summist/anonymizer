@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
-namespace Anonymizer.Anonymization.Infrastructure.Workflow.Migrations;
+namespace Anonymizer.Anonymization.Infrastructure.Persistence.Migrations;
 
 /// <inheritdoc />
 public partial class _20270101220100_InitialAnonymizationWorkflow : Migration

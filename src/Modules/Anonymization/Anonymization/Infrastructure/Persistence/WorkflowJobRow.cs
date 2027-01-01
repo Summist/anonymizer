@@ -1,4 +1,4 @@
-namespace Anonymizer.Anonymization.Infrastructure.Workflow;
+namespace Anonymizer.Anonymization.Infrastructure.Persistence;
 
 /// <summary>
 /// Представляет строку хранилища и не содержит исходный текст в открытом виде.

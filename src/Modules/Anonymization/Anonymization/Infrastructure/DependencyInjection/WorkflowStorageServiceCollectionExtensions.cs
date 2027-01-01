@@ -1,4 +1,6 @@
 using Anonymizer.Anonymization.Application.Abstractions.Workflow;
+using Anonymizer.Anonymization.Infrastructure.Persistence;
+using Anonymizer.Anonymization.Infrastructure.Persistence.Repositories;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -6,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 using Npgsql;
 
-namespace Anonymizer.Anonymization.Infrastructure.Workflow;
+namespace Anonymizer.Anonymization.Infrastructure.DependencyInjection;
 
 /// <summary>
 /// Регистрирует долговечное хранилище приватных заданий.

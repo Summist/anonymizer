@@ -1,7 +1,8 @@
 using System.Text;
 
 using Anonymizer.Anonymization.Application.Abstractions.Workflow;
-using Anonymizer.Anonymization.Infrastructure.Workflow;
+using Anonymizer.Anonymization.Infrastructure.DependencyInjection;
+using Anonymizer.Anonymization.Infrastructure.Persistence;
 using Anonymizer.BuildingBlocks.Results;
 
 using Microsoft.AspNetCore.DataProtection;

@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 using Npgsql;
 
-namespace Anonymizer.Anonymization.Infrastructure.Workflow;
+namespace Anonymizer.Anonymization.Infrastructure.Persistence.Repositories;
 
 /// <summary>
 /// Хранит зашифрованные задания PostgreSQL и выдаёт версии рабочих аренд.

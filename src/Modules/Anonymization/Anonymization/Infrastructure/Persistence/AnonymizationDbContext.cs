@@ -1,6 +1,8 @@
+using Anonymizer.Anonymization.Infrastructure.Persistence.Configurations;
+
 using Microsoft.EntityFrameworkCore;
 
-namespace Anonymizer.Anonymization.Infrastructure.Workflow;
+namespace Anonymizer.Anonymization.Infrastructure.Persistence;
 
 /// <summary>
 /// Хранит приватные задания модуля Anonymization.

@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
-namespace Anonymizer.Anonymization.Infrastructure.Workflow;
+namespace Anonymizer.Anonymization.Infrastructure.Persistence.Configurations;
 
 /// <summary>
 /// Настраивает таблицу состояния, рабочие аренды и зашифрованное содержимое.
