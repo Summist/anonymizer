@@ -2,6 +2,7 @@ using Anonymizer.BuildingBlocks.CQRS;
 using Anonymizer.Identity.Application.Abstractions.Authentication;
 using Anonymizer.Identity.Application.Abstractions.Persistence;
 using Anonymizer.Identity.Application.Users.Profiles;
+using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
 
 namespace Anonymizer.Identity.Application.Features.Login;
@@ -68,13 +69,15 @@ public sealed class LoginCommandHandler : ICommandHandler<LoginCommand, LoginRes
     /// <returns>
     /// <see cref="LoginResult.Authenticated"/> с DTO пользователя, сырым токеном сессии и временем её истечения<br/>
     /// или <see cref="LoginResult.InvalidCredentials"/> с внутренней причиной при неизвестном email,<br/>
-    /// неверном пароле, деактивации, повреждённых данных или изменении учётных данных во время входа.
+    /// неверном пароле, деактивации, неподтверждённой почте обычного пользователя, повреждённых данных или изменении учётных данных во время входа.
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="command"/> равен <see langword="null"/>.</exception>
     /// <exception cref="OperationCanceledException">
     /// Операция отменена через <paramref name="cancellationToken"/>.
     /// </exception>
-    public async Task<LoginResult> HandleAsync(LoginCommand command, CancellationToken cancellationToken)
+    public async Task<LoginResult> HandleAsync(
+        LoginCommand command,
+        CancellationToken cancellationToken)
     {
         // Проверяем контракт вызова до любых обращений к портам.
         ArgumentNullException.ThrowIfNull(command);
@@ -83,12 +86,20 @@ public sealed class LoginCommandHandler : ICommandHandler<LoginCommand, LoginRes
         cancellationToken.ThrowIfCancellationRequested();
 
         // Ищем пользователя по нормализованному email без учёта регистра на стороне адаптера.
-        User? user = await _users.FindByEmailAsync(command.Email, cancellationToken).ConfigureAwait(false);
+        User? user = await _users
+            .FindByEmailAsync(
+                command.Email,
+                cancellationToken)
+            .ConfigureAwait(false);
 
         // Проверяем пароль всегда, чтобы неизвестный email тоже выполнял фиктивную проверку по времени.
         bool passwordMatches = await _passwords
-            .VerifyAsync(user, command.Password, cancellationToken)
+            .VerifyAsync(
+                user,
+                command.Password,
+                cancellationToken)
             .ConfigureAwait(false);
+
         if (user is null)
         {
             // Не раскрываем клиенту, что email не найден; понятная причина остаётся для внутреннего лога.
@@ -109,14 +120,22 @@ public sealed class LoginCommandHandler : ICommandHandler<LoginCommand, LoginRes
 
         // Читаем роли пользователя; проверку ровно одной известной роли и профиля выполнит общий маппер.
         IReadOnlyList<string> roleNames = await _users
-            .GetRoleNamesAsync(user.Id, cancellationToken)
+            .GetRoleNamesAsync(
+                user.Id,
+                cancellationToken)
             .ConfigureAwait(false);
 
         // Общий маппер проверяет роли и сохранённый профиль; каждый исход читаем исчерпывающим switch expression.
-        return UserProfileMapper.Map(user, roleNames) switch
+        return UserProfileMapper.Map(
+            user,
+            roleNames) switch
         {
             // Успешный профиль продолжает вход выпуском и сохранением серверной сессии через порт.
-            UserDto dto => await CompleteAuthenticationAsync(dto, user, cancellationToken).ConfigureAwait(false),
+            UserDto dto => await CompleteAuthenticationAsync(
+                    dto,
+                    user,
+                    cancellationToken)
+                .ConfigureAwait(false),
 
             // Разбираем причину отдельно, чтобы компилятор проверял полноту вариантов результата.
             UserProfileViolation violation => violation switch
@@ -154,9 +173,16 @@ public sealed class LoginCommandHandler : ICommandHandler<LoginCommand, LoginRes
         User user,
         CancellationToken cancellationToken)
     {
+        if (dto.Role == UserRole.User && !user.EmailConfirmed)
+        {
+            return new LoginResult.InvalidCredentials("Электронная почта не подтверждена.");
+        }
+
         // Инфраструктура сама создаёт сессию, проверяет SecurityStamp и фиксирует запись в транзакции.
         SessionIssueResult issueResult = await _sessions
-            .IssueAsync(user, cancellationToken)
+            .IssueAsync(
+                user,
+                cancellationToken)
             .ConfigureAwait(false);
 
         // Исчерпывающе читаем безопасный результат порта: наружу не попадают EF-сущности и токен до фиксации.

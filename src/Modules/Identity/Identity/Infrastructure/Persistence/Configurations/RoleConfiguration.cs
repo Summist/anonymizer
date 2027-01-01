@@ -25,13 +25,22 @@ public sealed class RoleConfiguration : IEntityTypeConfiguration<Role>
     public void Configure(EntityTypeBuilder<Role> builder)
     {
         // Таблица ролей принадлежит схеме identity и называется roles.
-        builder.ToTable("roles", "identity");
+        builder.ToTable(
+            "roles",
+            "identity");
 
         // Первичный ключ — UUID роли; имя и нормализованное имя ограничены разумной длиной.
         builder.HasKey(role => role.Id);
         builder.Property(role => role.Id).HasColumnName("id");
-        builder.Property(role => role.Name).HasColumnName("name").HasMaxLength(256);
-        builder.Property(role => role.NormalizedName).HasColumnName("normalized_name").HasMaxLength(256);
+
+        builder.Property(role => role.Name)
+            .HasColumnName("name")
+            .HasMaxLength(256);
+
+        builder.Property(role => role.NormalizedName)
+            .HasColumnName("normalized_name")
+            .HasMaxLength(256);
+
         builder.Property(role => role.ConcurrencyStamp)
             .HasColumnName("concurrency_stamp")
             .IsConcurrencyToken();
@@ -43,8 +52,14 @@ public sealed class RoleConfiguration : IEntityTypeConfiguration<Role>
 
         // Начальные роли Admin и User засеваются миграцией с фиксированными идентификаторами.
         builder.HasData(
-            CreateSeedRole(UserRole.Admin, _adminRoleId, "seed-admin-concurrency-stamp"),
-            CreateSeedRole(UserRole.User, _userRoleId, "seed-user-concurrency-stamp"));
+            CreateSeedRole(
+                UserRole.Admin,
+                _adminRoleId,
+                "seed-admin-concurrency-stamp"),
+            CreateSeedRole(
+                UserRole.User,
+                _userRoleId,
+                "seed-user-concurrency-stamp"));
     }
 
     /// <summary>
@@ -57,7 +72,10 @@ public sealed class RoleConfiguration : IEntityTypeConfiguration<Role>
     /// <exception cref="InvalidOperationException">
     /// <see cref="Role.Create"/> вернул отказ: seed-роль не входит в фиксированный набор <see cref="UserRole"/>.
     /// </exception>
-    private static Role CreateSeedRole(UserRole role, Guid id, string concurrencyStamp)
+    private static Role CreateSeedRole(
+        UserRole role,
+        Guid id,
+        string concurrencyStamp)
     {
         // Создаём роль через доменную фабрику, чтобы имя и нормализованное имя пришли из enum.
         Result<Role, OperationError> createResult = Role.Create(role);
@@ -72,6 +90,7 @@ public sealed class RoleConfiguration : IEntityTypeConfiguration<Role>
         // Переопределяем случайные значения фабрики фиксированными для детерминированной миграции.
         seedRole.Id = id;
         seedRole.ConcurrencyStamp = concurrencyStamp;
+
         return seedRole;
     }
 }

@@ -85,7 +85,7 @@ src/
 │       │                                 AUTHORIZATION.md, DATA-MODEL.md, CLASS-MAP.md, TESTING.md
 │       ├── Contracts/                    Anonymizer.Identity.Contracts.csproj
 │       │   ├── Events/                   PasswordChanged, EmailConfirmationRequested, PasswordResetRequested
-│       │   └── Users/                    IUserEmailRecipientReader, EmailRecipient, IEmailActionReader, EmailAction
+│       │   └── Users/                    IUserEmailRecipientReader, EmailRecipient, IEmailActionService, EmailAction
 │       └── Identity/                     Anonymizer.Identity.csproj
 │           ├── Domain/
 │           │   ├── Users/                User
@@ -119,13 +119,14 @@ src/
 │               ├── Authorization/        PermissionChecker
 │               ├── Sessions/             SessionIssuer, SessionValidator, SessionTokenService,
 │               │                     SessionReader, SessionRevocationService, SessionAccessGuard
-│               ├── Passwords/            PasswordVerifier, DummyPasswordHash, DummyPasswordHashCache, ChangePasswordService, EmailConfirmationService, PasswordResetService, EmailActionWorkflow
+│               ├── Passwords/            PasswordVerifier, DummyPasswordHash, DummyPasswordHashCache, ChangePasswordService, EmailConfirmationService, PasswordResetService, EmailActionService
 │               ├── Outbox/               IdentityIntegrationEventPublisher, IdentityOutboxStore
 │               ├── Persistence/          IdentityDbContext, IdentityDbContextFactory, конфигурации, миграции,
 │               │   │                     IdentityUnitOfWork
 │               │   └── Repositories/     UserRepository, UserProfileReader, SessionRepository
 │               ├── Setup/                InitialSetupService
-│               ├── Registration/         UserRegistrationService, UserAccountWriter, UserAccountWriteResult
+│               ├── Registration/         UserRegistrationService
+│               ├── Users/                UserAccountCreator, UserAccountCreationResult, UserEmailRecipientReader
 │               └── DependencyInjection/  AddIdentityModule, AddIdentityIntegrationEvents, AddIdentityOutboxWorker
 ├── Hosts/
 │   └── Anonymizer.Web.Api/               Program.cs, Endpoints/Health/, Endpoints/Account/, README.md
@@ -407,7 +408,7 @@ IPipeline<CreateUserCommand, Result<CreateUserResult, PipelineError>>
       → TimeProvider + IUserRegistrationService.CreateAsAdministratorAsync
         → UserRegistrationService: BEGIN; FOR UPDATE вызывающего; FOR SHARE ролей;
           активность + ровно одна точная роль Admin, иначе бизнес-Forbidden без записи;
-          UserAccountWriter: UserManager.CreateAsync, целевая роль FOR SHARE, AddToRoleAsync, SaveChangesAsync; COMMIT
+          UserAccountCreator: UserManager.CreateAsync, целевая роль FOR SHARE, AddToRoleAsync, SaveChangesAsync; COMMIT
         → UserDto | Forbidden | RegistrationConflict | RegistrationRoleUnavailable
     → итог в успешной ветке внешнего Result
 ```
@@ -466,7 +467,7 @@ HTTP-маппинга `PipelineError` нет. `SessionIssuer`/`SessionValidator`
 | Откуда берётся текущий пользователь, роль и claims? | `Infrastructure/Authentication/CurrentUser.cs`, `IdentityClaimTypes.cs`, `Application/Abstractions/Authentication/ICurrentUser.cs`; [AUTHENTICATION.md](../src/Modules/Identity/docs/AUTHENTICATION.md), [AUTHORIZATION.md](../src/Modules/Identity/docs/AUTHORIZATION.md) |
 | Где реализован `IPermissionChecker` и как проверяются разрешения? | `Infrastructure/Authorization/PermissionChecker.cs`, `Application/Authorization/RolePermissions.cs`; [Identity docs/AUTHORIZATION.md](../src/Modules/Identity/docs/AUTHORIZATION.md) |
 | Как работают регистрация, административное создание и проверка ролей? | `Application/Features/Register/`, `Application/Features/CreateUser/`, `Application/Abstractions/Services/IUserRegistrationService.cs`, `Infrastructure/Registration/`, `Domain/Roles/UserRoleExtensions.cs` |
-| Где выполняются первичная настройка, запись и откат? | `Infrastructure/Setup/InitialSetupService.cs`, `Infrastructure/Registration/UserAccountWriter.cs`, `src/tests/Anonymizer.Integration.Tests/Identity/` |
+| Где выполняются первичная настройка, запись и откат? | `Infrastructure/Setup/InitialSetupService.cs`, `Infrastructure/Users/UserAccountCreator.cs`, `src/tests/Anonymizer.Integration.Tests/Identity/` |
 | Где проверяют полномочия во время записи и повторные попытки после отката? | `Infrastructure/Registration/UserRegistrationService.cs` (`LockAndCheckAdministratorAsync`), `IdentityRegistrationEdgeCaseTests.cs`, `IdentityAuthorizationTests.cs` |
 | Как проверены авторизация, сессии, гонки и откаты на PostgreSQL? | `IdentityAuthorizationTests.cs`, `IdentityAuthenticationTests.cs`, `SessionIssuerTests.cs`, `SessionValidatorTests.cs`, `IdentityPersistenceTests.cs`; [docs/TESTING.md](../src/Modules/Identity/docs/TESTING.md) |
 | Почему реализации `PersonNameRules` выбраны именно такие и как их мерили? | `src/benchmarks/Anonymizer.Identity.Benchmarks/` и его [README](../src/benchmarks/Anonymizer.Identity.Benchmarks/README.md) |

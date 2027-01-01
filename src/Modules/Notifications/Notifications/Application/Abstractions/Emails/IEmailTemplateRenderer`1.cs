@@ -23,7 +23,9 @@ public interface IEmailTemplateRenderer<in TModel>
     /// <exception cref="OperationCanceledException">
     /// Операция отменена через <paramref name="cancellationToken"/>.
     /// </exception>
-    Task<RenderedEmail> RenderAsync(TModel model, CancellationToken cancellationToken);
+    Task<RenderedEmail> RenderAsync(
+        TModel model,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -32,7 +34,10 @@ public interface IEmailTemplateRenderer<in TModel>
 /// <param name="Subject">Тема письма.</param>
 /// <param name="TextBody">Текст письма без разметки.</param>
 /// <param name="HtmlBody">Дополнительная версия с разметкой.</param>
-public sealed record RenderedEmail(string Subject, string TextBody, string? HtmlBody = null)
+public sealed record RenderedEmail(
+    string Subject,
+    string TextBody,
+    string? HtmlBody = null)
 {
     /// <summary>
     /// Возвращает описание результата без темы и текста письма.

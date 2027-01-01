@@ -11,7 +11,14 @@ public sealed class FakeSessionIssuer : ISessionIssuer
     /// <summary>
     /// Момент истечения по умолчанию для успешно выпущенной тестовой сессии.
     /// </summary>
-    public static readonly DateTimeOffset DefaultExpiresAtUtc = new(2026, 12, 27, 0, 0, 0, TimeSpan.Zero);
+    public static readonly DateTimeOffset DefaultExpiresAtUtc = new(
+        2026,
+        12,
+        27,
+        0,
+        0,
+        0,
+        TimeSpan.Zero);
 
     /// <summary>
     /// Возвращает или задаёт результат, который вернёт <see cref="IssueAsync"/>.
@@ -46,7 +53,9 @@ public sealed class FakeSessionIssuer : ISessionIssuer
     /// <param name="user">Снимок владельца, проверенный сценарием входа.</param>
     /// <param name="cancellationToken">Токен отмены операции.</param>
     /// <returns>Заранее заданный результат выпуска сессии.</returns>
-    public Task<SessionIssueResult> IssueAsync(User user, CancellationToken cancellationToken)
+    public Task<SessionIssueResult> IssueAsync(
+        User user,
+        CancellationToken cancellationToken)
     {
         // Фиксируем аргументы, чтобы тест проверил снимок владельца и передачу отмены.
         CallCount++;

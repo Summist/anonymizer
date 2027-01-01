@@ -16,15 +16,24 @@ internal sealed class EmailDeliveryMetrics : IDisposable
     private const string Prefix = "notifications.email";
 
     private static readonly Action<ILogger, Guid, Exception?> _logRetry = LoggerMessage.Define<Guid>(
-        LogLevel.Warning, new EventId(2, "EmailRetryScheduled"),
+        LogLevel.Warning,
+        new EventId(
+            2,
+            "EmailRetryScheduled"),
         "Назначена повторная отправка письма {MessageId}.");
 
     private static readonly Action<ILogger, Guid, Exception?> _logFailure = LoggerMessage.Define<Guid>(
-        LogLevel.Error, new EventId(3, "EmailDeliveryStopped"),
+        LogLevel.Error,
+        new EventId(
+            3,
+            "EmailDeliveryStopped"),
         "Отправка письма {MessageId} прекращена.");
 
     private static readonly Action<ILogger, string, Exception?> _logMeasurementFailure = LoggerMessage.Define<string>(
-        LogLevel.Warning, new EventId(4, "EmailMeasurementFailed"),
+        LogLevel.Warning,
+        new EventId(
+            4,
+            "EmailMeasurementFailed"),
         "Сбой чтения показателей почтовой очереди. Тип ошибки {ExceptionType}.");
 
     private readonly ILogger _logger;
@@ -35,15 +44,24 @@ internal sealed class EmailDeliveryMetrics : IDisposable
     /// <summary>
     /// Добавляет к общим показателям очереди число доступных и арендованных писем.
     /// </summary>
-    /// <param name="clock">Часы фоновой службы.</param>
+    /// <param name="timeProvider">Часы фоновой службы.</param>
     /// <param name="logger">Журнал отказов и сбоев чтения.</param>
-    internal EmailDeliveryMetrics(TimeProvider clock, ILogger logger)
+    internal EmailDeliveryMetrics(
+        TimeProvider timeProvider,
+        ILogger logger)
     {
         // Все инструменты живут до остановки одного воркера.
         _logger = logger;
-        _queue = new QueueMetrics("Anonymizer.Notifications", Prefix, clock);
-        _ready = _queue.Meter.CreateGauge<long>($"{Prefix}.ready", "{message}");
-        _leased = _queue.Meter.CreateGauge<long>($"{Prefix}.leased", "{message}");
+        _queue = new QueueMetrics(
+            "Anonymizer.Notifications",
+            Prefix,
+            timeProvider);
+        _ready = _queue.Meter.CreateGauge<long>(
+            $"{Prefix}.ready",
+            "{message}");
+        _leased = _queue.Meter.CreateGauge<long>(
+            $"{Prefix}.leased",
+            "{message}");
     }
 
     /// <summary>
@@ -52,23 +70,38 @@ internal sealed class EmailDeliveryMetrics : IDisposable
     /// <param name="messageId">Идентификатор письма только для журнала.</param>
     /// <param name="status">Состояние после фиксации.</param>
     /// <param name="elapsed">Время от начала захвата до фиксации результата.</param>
-    internal void RecordAttempt(Guid messageId, EmailMessageStatus status, TimeSpan elapsed)
+    internal void RecordAttempt(
+        Guid messageId,
+        EmailMessageStatus status,
+        TimeSpan elapsed)
     {
         // Журнал отказов не содержит адреса, текста письма или ответа сервера.
         switch (status)
         {
             case EmailMessageStatus.Sent:
-                _queue.RecordAttempt("sent", elapsed);
+                _queue.RecordAttempt(
+                    "sent",
+                    elapsed);
                 break;
 
             case EmailMessageStatus.Pending:
-                _queue.RecordAttempt("retry", elapsed);
-                _logRetry(_logger, messageId, null);
+                _queue.RecordAttempt(
+                    "retry",
+                    elapsed);
+                _logRetry(
+                    _logger,
+                    messageId,
+                    null);
                 break;
 
             case EmailMessageStatus.Failed:
-                _queue.RecordAttempt("failed", elapsed);
-                _logFailure(_logger, messageId, null);
+                _queue.RecordAttempt(
+                    "failed",
+                    elapsed);
+                _logFailure(
+                    _logger,
+                    messageId,
+                    null);
                 break;
         }
     }
@@ -87,12 +120,18 @@ internal sealed class EmailDeliveryMetrics : IDisposable
         return _queue.MeasureAsync(
             async token =>
             {
-                EmailQueueSnapshot snapshot = await read(token).ConfigureAwait(false);
-                _queue.RecordQueue(snapshot.Pending, snapshot.OldestCreatedAtUtc);
+                EmailQueueSnapshot snapshot = await read(token)
+                    .ConfigureAwait(false);
+                _queue.RecordQueue(
+                    snapshot.Pending,
+                    snapshot.OldestCreatedAtUtc);
                 _ready.Record(snapshot.Ready);
                 _leased.Record(snapshot.Leased);
             },
-            type => _logMeasurementFailure(_logger, type, null),
+            type => _logMeasurementFailure(
+                _logger,
+                type,
+                null),
             stoppingToken,
             additionalEnabled: _ready.Enabled || _leased.Enabled);
     }

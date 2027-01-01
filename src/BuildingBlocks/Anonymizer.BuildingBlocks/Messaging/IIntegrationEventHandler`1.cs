@@ -27,5 +27,7 @@ public interface IIntegrationEventHandler<in TEvent>
     /// <param name="cancellationToken">Токен для отмены операции.</param>
     /// <returns>Задача, представляющая выполнение обработки события.</returns>
     /// <exception cref="OperationCanceledException">Операция отменена через <paramref name="cancellationToken"/>.</exception>
-    Task HandleAsync(TEvent integrationEvent, CancellationToken cancellationToken);
+    Task HandleAsync(
+        TEvent integrationEvent,
+        CancellationToken cancellationToken);
 }

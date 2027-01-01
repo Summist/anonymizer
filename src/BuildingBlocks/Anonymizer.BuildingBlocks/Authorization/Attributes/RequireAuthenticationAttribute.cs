@@ -8,7 +8,10 @@ namespace Anonymizer.BuildingBlocks.Authorization;
 /// Политика требует аутентификацию и не требует дополнительных системных разрешений. Если на типе нет<br/>
 /// ни одного атрибута авторизации или он сочетается с <see cref="AllowAnonymousAttribute"/>, доступ запрещается.
 /// </remarks>
-[AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
+[AttributeUsage(
+    AttributeTargets.Class,
+    Inherited = false,
+    AllowMultiple = false)]
 public sealed class RequireAuthenticationAttribute : Attribute
 {
 }

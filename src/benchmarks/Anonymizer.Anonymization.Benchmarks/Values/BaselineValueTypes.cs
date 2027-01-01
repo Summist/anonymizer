@@ -32,7 +32,9 @@ internal sealed record TextRangeClass
     /// </summary>
     /// <param name="start">Проверенное начало диапазона.</param>
     /// <param name="length">Проверенная длина диапазона.</param>
-    private TextRangeClass(long start, long length)
+    private TextRangeClass(
+        long start,
+        long length)
     {
         // Конструктор закрыт, чтобы снаружи диапазон создавался только фабрикой с проверками.
         Start = start;
@@ -48,7 +50,9 @@ internal sealed record TextRangeClass
     /// <exception cref="ArgumentOutOfRangeException">
     /// Начало отрицательно, длина не положительна или конец выходит за пределы <see cref="long"/>.
     /// </exception>
-    public static TextRangeClass Create(long start, long length)
+    public static TextRangeClass Create(
+        long start,
+        long length)
     {
         // Повторяем проверки доменного TextRange, чтобы сравнение времени было сопоставимым.
         if (start < 0)
@@ -75,7 +79,9 @@ internal sealed record TextRangeClass
         }
 
         // Возвращаем класс, который требует отдельной аллокации в куче.
-        return new TextRangeClass(start, length);
+        return new TextRangeClass(
+            start,
+            length);
     }
 }
 
@@ -102,7 +108,9 @@ internal sealed record FindingClass
     /// </summary>
     /// <param name="range">Проверенный диапазон текста.</param>
     /// <param name="category">Проверенная категория сущности.</param>
-    private FindingClass(TextRangeClass range, EntityCategory category)
+    private FindingClass(
+        TextRangeClass range,
+        EntityCategory category)
     {
         // Конструктор закрыт: снаружи находка создаётся только фабричным методом.
         Range = range;
@@ -119,7 +127,9 @@ internal sealed record FindingClass
     /// <exception cref="ArgumentOutOfRangeException">
     /// Значение <paramref name="category"/> не определено в <see cref="EntityCategory"/>.
     /// </exception>
-    public static FindingClass Create(TextRangeClass range, EntityCategory category)
+    public static FindingClass Create(
+        TextRangeClass range,
+        EntityCategory category)
     {
         // Повторяем проверку null, чтобы поведение фабрики совпадало с прежней доменной находкой.
         ArgumentNullException.ThrowIfNull(range);
@@ -133,7 +143,9 @@ internal sealed record FindingClass
         }
 
         // Возвращаем класс: вместе с TextRangeClass это два объекта в куче на одну находку.
-        return new FindingClass(range, category);
+        return new FindingClass(
+            range,
+            category);
     }
 }
 
@@ -161,7 +173,9 @@ internal sealed record FindingClassWithStructRange
     /// </summary>
     /// <param name="range">Проверенный доменный диапазон-структура.</param>
     /// <param name="category">Проверенная категория сущности.</param>
-    private FindingClassWithStructRange(TextRange range, EntityCategory category)
+    private FindingClassWithStructRange(
+        TextRange range,
+        EntityCategory category)
     {
         // Конструктор закрыт: снаружи находка создаётся только фабричным методом.
         Range = range;
@@ -177,7 +191,9 @@ internal sealed record FindingClassWithStructRange
     /// <exception cref="ArgumentOutOfRangeException">
     /// Диапазон пуст или категория не определена.
     /// </exception>
-    public static FindingClassWithStructRange Create(TextRange range, EntityCategory category)
+    public static FindingClassWithStructRange Create(
+        TextRange range,
+        EntityCategory category)
     {
         // Проверяем диапазон до категории, чтобы гибридная фабрика отклоняла default так же, как доменная.
         if (range.Start < 0 || range.Length <= 0)
@@ -196,6 +212,8 @@ internal sealed record FindingClassWithStructRange
         }
 
         // Возвращаем класс: структурный диапазон лежит внутри него и не создаёт второй объект в куче.
-        return new FindingClassWithStructRange(range, category);
+        return new FindingClassWithStructRange(
+            range,
+            category);
     }
 }

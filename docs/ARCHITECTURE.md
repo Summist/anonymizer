@@ -347,7 +347,7 @@ HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CS
     SessionId, Role)`);
   - `Application/Authorization`: `IdentityPermissions` (8 констант, 4
     используются, 4 зарезервированы) и `RolePermissions` (неизменяемая
-    `FrozenDictionary`/`FrozenSet`, ordinal);
+    набор `FrozenSet`, ordinal; `HasPermission`);
   - `Application/Abstractions/Persistence`: `IUserRepository`,
     `ISessionRepository`, `ISessionReader`, `IIdentityUnitOfWork`, `IUserProfileReader` с `UserProfile`;
   - `Application/Features/Setup`: `IInitialSetupService` с `InitialSetupResult`;
@@ -388,8 +388,8 @@ HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CS
     миграции, `Repositories/` (`SessionRepository`, `UserRepository`,
     `UserProfileReader`) и `IdentityUnitOfWork`;
   - `Infrastructure/Setup`: `InitialSetupService`;
-    `Infrastructure/Registration`: `UserRegistrationService`,
-    `UserAccountWriter`, `UserAccountWriteResult`;
+    `Infrastructure/Registration`: `UserRegistrationService`;
+    `Infrastructure/Users`: `UserAccountCreator`, `UserAccountCreationResult`, `UserEmailRecipientReader`;
   - `Infrastructure/DependencyInjection`: `AddIdentityModule`.
   - [Anonymizer.Identity.Contracts](../src/Modules/Identity/Contracts/Anonymizer.Identity.Contracts.csproj)
     содержит [PasswordChanged](../src/Modules/Identity/Contracts/Events/PasswordChanged.cs)
@@ -412,8 +412,8 @@ HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CS
 | `IUserProfileReader` | `GetByIdAsync` | `UserProfileReader`: `AsNoTracking`-проекция профиля и имён ролей без `PasswordHash` |
 | `ISessionRepository` | `AddAsync`, `FindByIdAsync` | `SessionRepository`: `AddAsync` только добавляет сущность; `FindByIdAsync` намеренно возвращает отслеживаемую сессию для доменного `Revoke` и сохранения; `UpdateAsync`/`FindByTokenHashAsync` удалены |
 | `IIdentityUnitOfWork` | `Task SaveChangesAsync(CancellationToken)` | `IdentityUnitOfWork`: тонкая обёртка над `IdentityDbContext.SaveChangesAsync`; методов конкретных бизнес-сценариев нет |
-| `IInitialSetupService` | `TryCreateAdministratorAsync` → `InitialSetupResult` | `InitialSetupService`: явная транзакция, `LOCK TABLE identity.users IN EXCLUSIVE MODE`, общий `UserAccountWriter` |
-| `IUserRegistrationService` | `RegisterAsync` → `SelfRegistrationResult`; `CreateAsAdministratorAsync` → `AdministrativeUserCreationResult` | `UserRegistrationService` (scoped): явная транзакция, проверка предусловий/полномочий и запись через `UserAccountWriter` |
+| `IInitialSetupService` | `TryCreateAdministratorAsync` → `InitialSetupResult` | `InitialSetupService`: явная транзакция, `LOCK TABLE identity.users IN EXCLUSIVE MODE`, общий `UserAccountCreator` |
+| `IUserRegistrationService` | `RegisterAsync` → `SelfRegistrationResult`; `CreateAsAdministratorAsync` → `AdministrativeUserCreationResult` | `UserRegistrationService` (scoped): явная транзакция, проверка предусловий/полномочий и запись через `UserAccountCreator` |
 
 Публичные результаты и коды:
 
@@ -539,10 +539,10 @@ HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CS
   нормализует профиль общим `UserProfileMapper.Map`. Отсутствующий,
   деактивированный или повреждённый профиль даёт
   `GetCurrentUserResult.ProfileUnavailable` с внутренним текстом причины.
-- `UserAccountWriter` — единственное место записи нового пользователя и
+- `UserAccountCreator` — единственное место записи нового пользователя и
   назначения роли для Setup и регистрации: `UserManager.CreateAsync`, поиск
   роли по `NormalizedName`, точная проверка исходного `Name`, `AddToRoleAsync`
-  по каноническому имени и `SaveChangesAsync`. Writer не владеет транзакцией,
+  по каноническому имени и `SaveChangesAsync`. Creator не владеет транзакцией,
   не откатывает и не очищает контекст и не перехватывает технические
   исключения. `InitialSetupService` сохраняет явную транзакцию,
   `LOCK TABLE identity.users IN EXCLUSIVE MODE`, проверку пустоты и прежние

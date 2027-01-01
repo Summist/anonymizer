@@ -21,7 +21,9 @@ internal static class DataProtectionServiceCollectionExtensions
     /// <param name="builder">Построитель приложения с настройками окружения.</param>
     /// <param name="emailActionsEnabled">Хост выпускает и принимает одноразовые ссылки.</param>
     /// <exception cref="InvalidOperationException">Хранилище или сертификат недоступны.</exception>
-    internal static void AddApplicationDataProtection(this WebApplicationBuilder builder, bool emailActionsEnabled)
+    internal static void AddApplicationDataProtection(
+        this WebApplicationBuilder builder,
+        bool emailActionsEnabled)
     {
         // При локальном запуске без явного каталога сохраняем стандартное хранилище платформы.
         IConfigurationSection settings = builder.Configuration.GetSection("DataProtection");
@@ -41,6 +43,7 @@ internal static class DataProtectionServiceCollectionExtensions
 
         // Имя приложения не зависит от пути установки или идентификатора контейнера.
         DirectoryInfo directory = GetWritableDirectory(path);
+
         IDataProtectionBuilder protection = builder.Services.AddDataProtection()
             .SetApplicationName("Anonymizer")
             .PersistKeysToFileSystem(directory);
@@ -48,7 +51,11 @@ internal static class DataProtectionServiceCollectionExtensions
         if (!isDevelopment || certificateConfigured)
         {
             RequireEncryptedKeys(directory);
-            X509Certificate2 certificate = LoadCertificate(certificatePath, password);
+
+            X509Certificate2 certificate = LoadCertificate(
+                certificatePath,
+                password);
+
             protection.ProtectKeysWithCertificate(certificate);
         }
     }
@@ -68,6 +75,7 @@ internal static class DataProtectionServiceCollectionExtensions
 
         // Чтение описания заставляет платформу открыть ключ до автоматического выпуска нового.
         IKeyManager manager = app.Services.GetRequiredService<IKeyManager>();
+
         try
         {
             foreach (IKey key in manager.GetAllKeys())
@@ -105,7 +113,10 @@ internal static class DataProtectionServiceCollectionExtensions
         try
         {
             // Проверяем право записи и при наличии действующих ключей. Файл удалится при закрытии.
-            string probe = Path.Combine(path, Path.GetRandomFileName());
+            string probe = Path.Combine(
+                path,
+                Path.GetRandomFileName());
+
             using var stream = new FileStream(
                 probe,
                 FileMode.CreateNew,
@@ -129,7 +140,9 @@ internal static class DataProtectionServiceCollectionExtensions
     /// <param name="password">Пароль из хранилища секретов.</param>
     /// <returns>Сертификат для защиты ключей на диске.</returns>
     /// <exception cref="InvalidOperationException">Сертификат не задан, недоступен или непригоден.</exception>
-    private static X509Certificate2 LoadCertificate(string? path, string? password)
+    private static X509Certificate2 LoadCertificate(
+        string? path,
+        string? password)
     {
         // Неполные настройки не должны приводить к хранению открытых ключей.
         if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path) || string.IsNullOrWhiteSpace(password))
@@ -142,7 +155,9 @@ internal static class DataProtectionServiceCollectionExtensions
         {
             // Не создаём дополнительную копию закрытого ключа в профиле пользователя.
             X509Certificate2 certificate = X509CertificateLoader.LoadPkcs12FromFile(
-                path, password, X509KeyStorageFlags.EphemeralKeySet);
+                path,
+                password,
+                X509KeyStorageFlags.EphemeralKeySet);
 
             using RSA? privateKey = certificate.GetRSAPrivateKey();
             DateTime now = DateTime.UtcNow;
@@ -171,7 +186,10 @@ internal static class DataProtectionServiceCollectionExtensions
     private static void RequireEncryptedKeys(DirectoryInfo directory)
     {
         // Сертификат защищает только новые ключи. Ранее созданные файлы не перезаписываются.
-        var repository = new FileSystemXmlRepository(directory, NullLoggerFactory.Instance);
+        var repository = new FileSystemXmlRepository(
+            directory,
+            NullLoggerFactory.Instance);
+
         try
         {
             foreach (XElement element in repository.GetAllElements())
@@ -182,6 +200,7 @@ internal static class DataProtectionServiceCollectionExtensions
                 }
 
                 bool encrypted = element.Descendants().Any(node => node.Name.LocalName == "encryptedSecret");
+
                 if (!encrypted)
                 {
                     throw new InvalidOperationException("В каталоге DataProtection:KeysPath есть незашифрованные ключи.");

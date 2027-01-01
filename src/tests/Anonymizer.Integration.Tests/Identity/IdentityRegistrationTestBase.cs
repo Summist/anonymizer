@@ -40,7 +40,9 @@ public abstract class IdentityRegistrationTestBase : IdentityDatabaseTestBase
     /// </summary>
     /// <param name="fixture">Общий для класса экземпляр PostgreSQL.</param>
     protected IdentityRegistrationTestBase(PostgresDatabaseFixture fixture)
-        : base(fixture, services =>
+        : base(
+            fixture,
+            services =>
         {
             services.AddScoped<Caller>();
             services.AddScoped<ICurrentUser>(provider => provider.GetRequiredService<Caller>());
@@ -65,6 +67,7 @@ public abstract class IdentityRegistrationTestBase : IdentityDatabaseTestBase
         currentCaller.SessionId = caller?.SessionId;
         currentCaller.Role = caller?.Role;
         currentCaller.IsAuthenticated = caller?.IsAuthenticated ?? false;
+
         return scope;
     }
 
@@ -84,7 +87,11 @@ public abstract class IdentityRegistrationTestBase : IdentityDatabaseTestBase
         where TCommand : ICommand<TResult>
     {
         // Для успешных и бизнес-отказных сценариев проверяем только бизнес-вариант внешнего Result.
-        Result<TResult, PipelineError> result = await ExecuteResultAsync<TCommand, TResult>(command, caller, start);
+        Result<TResult, PipelineError> result = await ExecuteResultAsync<TCommand, TResult>(
+            command,
+            caller,
+            start);
+
         return Assert.IsType<TResult>(result.Value);
     }
 
@@ -105,6 +112,7 @@ public abstract class IdentityRegistrationTestBase : IdentityDatabaseTestBase
     {
         // Изоляция областей исключает совместное использование контекста базы в гонке.
         await using AsyncServiceScope scope = CreateScope(caller);
+
         if (start is not null)
         {
             await start.WaitAsync(TestToken);
@@ -113,7 +121,10 @@ public abstract class IdentityRegistrationTestBase : IdentityDatabaseTestBase
         // Возвращаем весь внешний результат, чтобы тесты различали отказ декоратора и бизнес-отказ.
         IPipeline<TCommand, Result<TResult, PipelineError>> pipeline =
             scope.ServiceProvider.GetRequiredService<IPipeline<TCommand, Result<TResult, PipelineError>>>();
-        return await pipeline.ExecuteAsync(command, TestToken);
+
+        return await pipeline.ExecuteAsync(
+            command,
+            TestToken);
     }
 
     /// <summary>
@@ -164,17 +175,27 @@ public abstract class IdentityRegistrationTestBase : IdentityDatabaseTestBase
     /// <param name="secondUsername">Имя из второй команды.</param>
     /// <returns>Задача проверки победителя и состояния базы.</returns>
     protected async Task AssertSingleWinnerAsync(
-        UserDto?[] outcomes, string username, string secondEmail, string secondUsername)
+        UserDto?[] outcomes,
+        string username,
+        string secondEmail,
+        string secondUsername)
     {
         // Победить может любая команда, но сохранённые поля обязаны принадлежать одной из них целиком.
         UserDto created = Assert.Single(outcomes.OfType<UserDto>());
+
         Assert.Single(outcomes, item => item is null);
         Assert.Equal(UserRole.User, created.Role);
         Assert.True((created.Email == Email && created.Username == username)
             || (created.Email == secondEmail.Trim() && created.Username == secondUsername.Trim()));
 
-        await AssertCreatedAsync(created, UserRole.User, created.Email, created.Username);
-        await AssertStateAsync(2, 2);
+        await AssertCreatedAsync(
+            created,
+            UserRole.User,
+            created.Email,
+            created.Username);
+        await AssertStateAsync(
+            2,
+            2);
     }
 
     /// <summary>
@@ -185,13 +206,20 @@ public abstract class IdentityRegistrationTestBase : IdentityDatabaseTestBase
     /// <param name="email">Ожидаемый адрес.</param>
     /// <param name="username">Ожидаемое имя пользователя.</param>
     /// <returns>Задача проверки профиля, пароля и назначенной роли.</returns>
-    protected async Task AssertCreatedAsync(UserDto created, UserRole expectedRole, string email, string username)
+    protected async Task AssertCreatedAsync(
+        UserDto created,
+        UserRole expectedRole,
+        string email,
+        string username)
     {
         // Новый контекст проверяет зафиксированное состояние независимо от исходной транзакции.
         using var limit = new CancellationTokenSource(OperationTimeout);
         await using AsyncServiceScope scope = CreateScope();
         IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        User user = await dbContext.Users.AsNoTracking().SingleAsync(item => item.Id == created.Id, limit.Token);
+        User user = await dbContext.Users.AsNoTracking().SingleAsync(
+            item => item.Id == created.Id,
+            limit.Token);
+
         Assert.NotEqual(Guid.Empty, user.Id);
         Assert.True(user.IsActive);
         Assert.True(user.CanSignIn());
@@ -207,13 +235,18 @@ public abstract class IdentityRegistrationTestBase : IdentityDatabaseTestBase
 
         // Должен работать именно заданный пароль, включая пробелы по краям.
         UserManager<User> manager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+
         Assert.False(string.IsNullOrWhiteSpace(user.PasswordHash));
         Assert.NotEqual(Password, user.PasswordHash);
-        Assert.True(await manager.CheckPasswordAsync(user, Password));
+        Assert.True(await manager.CheckPasswordAsync(
+            user,
+            Password));
 
         // Читаем фактические роли и проверяем совместимость с построением профиля при входе.
         IList<string> roles = await manager.GetRolesAsync(user);
-        Result<UserDto, UserProfileViolation> mapped = UserProfileMapper.Map(user, roles.ToArray());
+        Result<UserDto, UserProfileViolation> mapped = UserProfileMapper.Map(
+            user,
+            roles.ToArray());
         var expected = new UserDto(
             user.Id,
             email,
@@ -222,6 +255,7 @@ public abstract class IdentityRegistrationTestBase : IdentityDatabaseTestBase
             FirstName,
             LastName,
             null);
+
         Assert.Equal(expected, Assert.IsType<UserDto>(mapped.Value));
         Assert.Equal(expected, created);
     }
@@ -232,12 +266,15 @@ public abstract class IdentityRegistrationTestBase : IdentityDatabaseTestBase
     /// <param name="expectedUsers">Ожидаемое число пользователей.</param>
     /// <param name="expectedUserRoles">Ожидаемое число назначений ролей.</param>
     /// <returns>Задача проверки сохранённых данных.</returns>
-    protected async Task AssertStateAsync(int expectedUsers, int expectedUserRoles)
+    protected async Task AssertStateAsync(
+        int expectedUsers,
+        int expectedUserRoles)
     {
         // Каждый сценарий читает только зафиксированное состояние в отдельном контексте.
         using var limit = new CancellationTokenSource(OperationTimeout);
         await using AsyncServiceScope scope = CreateScope();
         IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+
         Assert.Equal(expectedUsers, await dbContext.Users.CountAsync(limit.Token));
         Assert.Equal(expectedUserRoles, await dbContext.UserRoles.CountAsync(limit.Token));
         Assert.False(await dbContext.Sessions.AnyAsync(limit.Token));
@@ -264,7 +301,11 @@ public abstract class IdentityRegistrationTestBase : IdentityDatabaseTestBase
         /// <summary>
         /// Возвращает анонимный снимок без идентификаторов, сессии и роли.
         /// </summary>
-        public static CallerAccount Anonymous { get; } = new(null, null, null, false);
+        public static CallerAccount Anonymous { get; } = new(
+            null,
+            null,
+            null,
+            false);
 
         /// <summary>
         /// Создаёт полный аутентифицированный снимок с заданными пользователем и ролью.
@@ -272,10 +313,16 @@ public abstract class IdentityRegistrationTestBase : IdentityDatabaseTestBase
         /// <param name="userId">Идентификатор пользователя из проверенных claims.</param>
         /// <param name="role">Системная роль из проверенных claims.</param>
         /// <returns>Снимок с непустой сессией и признаком аутентификации.</returns>
-        public static CallerAccount Authenticated(Guid userId, UserRole role)
+        public static CallerAccount Authenticated(
+            Guid userId,
+            UserRole role)
         {
             // Сессия обязательна для полного контекста, даже если права проверяются по роли из claims.
-            return new CallerAccount(userId, Guid.NewGuid(), role, true);
+            return new CallerAccount(
+                userId,
+                Guid.NewGuid(),
+                role,
+                true);
         }
     }
 

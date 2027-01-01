@@ -56,6 +56,7 @@ public class SnippetReadingBenchmarks
     {
         // Строковый метод создаёт новый string на каждый вызов; это плата за удобный строковый результат.
         long checksum = 0;
+
         for (int i = 0; i < _ranges.Length; i++)
         {
             string snippet = _source.GetText(_ranges[i]) switch
@@ -84,11 +85,14 @@ public class SnippetReadingBenchmarks
         // Срез ReadOnlySpan<char> ссылается на ту же строку и не создаёт новых объектов; смещение окна в стенде равно нулю.
         ReadOnlySpan<char> text = _source.Value.AsSpan();
         long checksum = 0;
+
         for (int i = 0; i < _ranges.Length; i++)
         {
             TextRange range = _ranges[i];
             int start = (int)(range.Start - _source.Offset);
-            ReadOnlySpan<char> snippet = text.Slice(start, (int)range.Length);
+            ReadOnlySpan<char> snippet = text.Slice(
+                start,
+                (int)range.Length);
             checksum += snippet.Length + snippet[0];
         }
 

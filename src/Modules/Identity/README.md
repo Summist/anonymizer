@@ -11,6 +11,9 @@
 Модуль владеет схемой PostgreSQL `identity`. Для подтверждения почты и
 сброса пароля [Web.Api](../../Hosts/Anonymizer.Web.Api/README.md#одноразовые-ссылки)
 предоставляет страницы и маршруты. Письма формирует Notifications.
+Пользователь с ролью `User` допускается к входу только после подтверждения
+почты; роль `Admin` подтверждения не требует. При отключённой доставке
+обычные пользователи смогут подтвердить адрес после её настройки.
 Доступ к проектам и документам определяет будущая ресурсная модель
 модулей-владельцев, а не `Identity`: проектные роли, дополнительные и
 документные permissions — **план**, описанный в
@@ -26,7 +29,7 @@
 | Первичная настройка, самостоятельная регистрация, административное создание пользователя | реализовано; доступно через `IPipeline` и реальный PostgreSQL |
 | Системные разрешения Identity (`IdentityPermissions`, `RolePermissions`) и `PermissionChecker` | реализовано; 4 разрешения используются, 4 зарезервированы |
 | Атрибуты сценариев и `AuthorizationDecorator` в общем конвейере | реализовано: `Setup`/`Register`/`Login` анонимны, `GetCurrentUser` требует личность, `CreateUser` требует `Users.Create` и условно `Users.CreateAdmin` |
-| Вход, выпуск и проверка серверной сессии (с актуальной ролью) | реализовано в `Application` и `Infrastructure`; HTTP-входа нет |
+| Вход, выпуск и проверка серверной сессии (с актуальной ролью и подтверждением почты для User) | реализовано в `Application` и `Infrastructure`; HTTP-входа нет |
 | Чтение профиля текущего пользователя | реализовано; личность и роль берутся из доверенных claims адаптера `CurrentUser` |
 | Регистрация модуля в DI (`AddIdentityModule`) | подключается в `Web.Api` при включении уведомлений |
 | HTTP-вход, `SessionAuthenticationHandler`, cookie, CSRF, JWT/Bearer, маппинг `PipelineError` в HTTP-статусы | не реализовано (целевая архитектура) |
@@ -180,8 +183,9 @@ src/Modules/Identity/
         ├── Sessions/                 SessionIssuer, SessionValidator,
         │                             SessionTokenService, SessionReader,
         │                             SessionRevocationService, SessionAccessGuard
-        ├── Registration/             UserRegistrationService, UserAccountWriter,
-        │                             UserAccountWriteResult
+        ├── Registration/             UserRegistrationService
+        ├── Users/                    UserAccountCreator, UserAccountCreationResult,
+        │                             UserEmailRecipientReader
         ├── Setup/                    InitialSetupService
         ├── Persistence/              IdentityDbContext, IdentityDbContextFactory,
         │   │                         IdentityUnitOfWork

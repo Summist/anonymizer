@@ -136,6 +136,7 @@ public sealed class FakeInitialSetupService : IInitialSetupService
         if (FailureReason is { } reason)
         {
             InitialSetupResult failedResult = new InitialSetupFailed(reason);
+
             return Task.FromResult(failedResult);
         }
 
@@ -148,6 +149,7 @@ public sealed class FakeInitialSetupService : IInitialSetupService
 
         // По умолчанию имитируем уже выполненную настройку, как реальный сервис при существующих пользователях.
         InitialSetupResult alreadyInitializedResult = new SetupAlreadyInitialized();
+
         return Task.FromResult(alreadyInitializedResult);
     }
 }

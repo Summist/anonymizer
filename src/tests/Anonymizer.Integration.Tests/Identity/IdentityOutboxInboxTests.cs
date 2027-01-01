@@ -32,7 +32,7 @@ public sealed class IdentityOutboxInboxTests : IdentityDatabaseTestBase
     /// <summary>
     /// Управляемое время попыток доставки.
     /// </summary>
-    private readonly TestClock _clock = new();
+    private readonly TestClock _timeProvider = new();
 
     /// <summary>
     /// Политика повторов, не требующая ожидания реальных секунд.
@@ -50,7 +50,9 @@ public sealed class IdentityOutboxInboxTests : IdentityDatabaseTestBase
     /// </summary>
     /// <param name="fixture">Контейнер PostgreSQL.</param>
     public IdentityOutboxInboxTests(PostgresDatabaseFixture fixture)
-        : base(fixture, services =>
+        : base(
+            fixture,
+            services =>
         {
             services.AddSingleton<IIntegrationEventSerializer>(
                 new JsonIntegrationEventSerializer(new Dictionary<string, Type>
@@ -68,24 +70,45 @@ public sealed class IdentityOutboxInboxTests : IdentityDatabaseTestBase
     public async Task OutboxCommitFailure_RedeliveryDoesNotRepeatCommittedReceiver()
     {
         await using var source = NpgsqlDataSource.Create(ConnectionString);
-        await CreateReceiverAsync(source, "receiver_first");
+        await CreateReceiverAsync(
+            source,
+            "receiver_first");
         int calls = 0;
-        var integrationEvent = new TestEvent(Guid.CreateVersion7(), _clock.UtcNow, "synthetic");
+        var integrationEvent = new TestEvent(
+            Guid.CreateVersion7(),
+            _timeProvider.UtcNow,
+            "synthetic");
 
-        await using ServiceProvider receivers = CreateReceivers(source, async (message, transaction, token) =>
+        await using ServiceProvider receivers = CreateReceivers(
+            source,
+            async (message, transaction, token) =>
         {
             calls++;
+
             Assert.Equal(integrationEvent, message);
-            await WriteEffectAsync("receiver_first", transaction, message, token);
+
+            await WriteEffectAsync(
+                "receiver_first",
+                transaction,
+                message,
+                token);
         });
 
         await PublishAsync(integrationEvent);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => DeliverAsync(receivers, failBeforeCommit: true));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DeliverAsync(
+            receivers,
+            failBeforeCommit: true));
 
         Assert.Equal(1, calls);
-        Assert.Equal((1L, 1L), await ReadCountsAsync(source, "receiver_first"));
+        Assert.Equal(
+            (1L, 1L),
+            await ReadCountsAsync(
+                source,
+                "receiver_first"));
+
         OutboxMessage pending = await ReadOutboxAsync(integrationEvent.Id);
+
         Assert.Null(pending.ProcessedAtUtc);
         Assert.Equal(0, pending.AttemptCount);
 
@@ -94,8 +117,14 @@ public sealed class IdentityOutboxInboxTests : IdentityDatabaseTestBase
         Assert.False(await DeliverAsync(receivers));
 
         Assert.Equal(1, calls);
-        Assert.Equal((1L, 1L), await ReadCountsAsync(source, "receiver_first"));
+        Assert.Equal(
+            (1L, 1L),
+            await ReadCountsAsync(
+                source,
+                "receiver_first"));
+
         OutboxMessage delivered = await ReadOutboxAsync(integrationEvent.Id);
+
         Assert.NotNull(delivered.ProcessedAtUtc);
         Assert.Equal(1, delivered.AttemptCount);
     }
@@ -109,7 +138,9 @@ public sealed class IdentityOutboxInboxTests : IdentityDatabaseTestBase
     {
         // В тестовой схеме подавляем вставку без ошибки и без конфликта ключей.
         await using var source = NpgsqlDataSource.Create(ConnectionString);
-        await CreateReceiverAsync(source, "receiver_first");
+        await CreateReceiverAsync(
+            source,
+            "receiver_first");
         await using NpgsqlCommand suppress = source.CreateCommand("""
             CREATE FUNCTION receiver_first.skip_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
@@ -121,34 +152,57 @@ public sealed class IdentityOutboxInboxTests : IdentityDatabaseTestBase
             """);
         await suppress.ExecuteNonQueryAsync(TestToken);
 
-        var integrationEvent = new TestEvent(Guid.CreateVersion7(), _clock.UtcNow, "synthetic");
+        var integrationEvent = new TestEvent(
+            Guid.CreateVersion7(),
+            _timeProvider.UtcNow,
+            "synthetic");
         int calls = 0;
-        await using ServiceProvider receivers = CreateReceivers(source, async (message, transaction, token) =>
+        await using ServiceProvider receivers = CreateReceivers(
+            source,
+            async (message, transaction, token) =>
         {
             calls++;
-            await WriteEffectAsync("receiver_first", transaction, message, token);
+            await WriteEffectAsync(
+                "receiver_first",
+                transaction,
+                message,
+                token);
         });
 
         // Отправитель должен увидеть ошибку, а получатель не должен начать обработку.
         await PublishAsync(integrationEvent);
+
         Assert.True(await DeliverAsync(receivers));
+
         OutboxMessage pending = await ReadOutboxAsync(integrationEvent.Id);
+
         Assert.Null(pending.ProcessedAtUtc);
         Assert.Equal("outbox.dispatch_failed", pending.LastErrorCode);
         Assert.Equal(0, calls);
-        Assert.Equal((0L, 0L), await ReadCountsAsync(source, "receiver_first"));
+        Assert.Equal(
+            (0L, 0L),
+            await ReadCountsAsync(
+                source,
+                "receiver_first"));
 
         // Разрешаем вставку и переводим часы на следующую попытку.
         await using NpgsqlCommand restore = source.CreateCommand(
             "DROP TRIGGER skip_receipt ON receiver_first.inbox_messages");
         await restore.ExecuteNonQueryAsync(TestToken);
-        _clock.UtcNow = _clock.UtcNow.AddSeconds(10);
+        _timeProvider.UtcNow = _timeProvider.UtcNow.AddSeconds(10);
+
         Assert.True(await DeliverAsync(receivers));
+
         OutboxMessage delivered = await ReadOutboxAsync(integrationEvent.Id);
+
         Assert.NotNull(delivered.ProcessedAtUtc);
         Assert.Equal(2, delivered.AttemptCount);
         Assert.Equal(1, calls);
-        Assert.Equal((1L, 1L), await ReadCountsAsync(source, "receiver_first"));
+        Assert.Equal(
+            (1L, 1L),
+            await ReadCountsAsync(
+                source,
+                "receiver_first"));
     }
 
     /// <summary>
@@ -158,22 +212,39 @@ public sealed class IdentityOutboxInboxTests : IdentityDatabaseTestBase
     public async Task MultipleReceivers_LaterFailureRetriesOnlyUncommittedReceiver()
     {
         await using var source = NpgsqlDataSource.Create(ConnectionString);
-        await CreateReceiverAsync(source, "receiver_first");
-        await CreateReceiverAsync(source, "receiver_second");
+        await CreateReceiverAsync(
+            source,
+            "receiver_first");
+        await CreateReceiverAsync(
+            source,
+            "receiver_second");
         int firstCalls = 0;
         int secondCalls = 0;
-        var integrationEvent = new TestEvent(Guid.CreateVersion7(), _clock.UtcNow, "synthetic");
+        var integrationEvent = new TestEvent(
+            Guid.CreateVersion7(),
+            _timeProvider.UtcNow,
+            "synthetic");
 
-        await using ServiceProvider receivers = CreateReceivers(source,
+        await using ServiceProvider receivers = CreateReceivers(
+            source,
             async (message, transaction, token) =>
             {
                 firstCalls++;
-                await WriteEffectAsync("receiver_first", transaction, message, token);
+                await WriteEffectAsync(
+                    "receiver_first",
+                    transaction,
+                    message,
+                    token);
             },
             async (message, transaction, token) =>
             {
                 secondCalls++;
-                await WriteEffectAsync("receiver_second", transaction, message, token);
+                await WriteEffectAsync(
+                    "receiver_second",
+                    transaction,
+                    message,
+                    token);
+
                 if (secondCalls == 1)
                 {
                     throw new InvalidOperationException("Синтетический сбой второго получателя.");
@@ -181,26 +252,47 @@ public sealed class IdentityOutboxInboxTests : IdentityDatabaseTestBase
             });
 
         await PublishAsync(integrationEvent);
+
         Assert.True(await DeliverAsync(receivers));
 
         OutboxMessage pending = await ReadOutboxAsync(integrationEvent.Id);
+
         Assert.Equal("outbox.dispatch_failed", pending.LastErrorCode);
         Assert.Null(pending.ProcessedAtUtc);
         Assert.Equal(1, pending.AttemptCount);
         Assert.Equal(1, firstCalls);
         Assert.Equal(1, secondCalls);
-        Assert.Equal((1L, 1L), await ReadCountsAsync(source, "receiver_first"));
-        Assert.Equal((0L, 0L), await ReadCountsAsync(source, "receiver_second"));
+        Assert.Equal(
+            (1L, 1L),
+            await ReadCountsAsync(
+                source,
+                "receiver_first"));
+        Assert.Equal(
+            (0L, 0L),
+            await ReadCountsAsync(
+                source,
+                "receiver_second"));
         Assert.False(await DeliverAsync(receivers));
 
-        _clock.UtcNow = _clock.UtcNow.AddSeconds(10);
+        _timeProvider.UtcNow = _timeProvider.UtcNow.AddSeconds(10);
+
         Assert.True(await DeliverAsync(receivers));
 
         Assert.Equal(1, firstCalls);
         Assert.Equal(2, secondCalls);
-        Assert.Equal((1L, 1L), await ReadCountsAsync(source, "receiver_first"));
-        Assert.Equal((1L, 1L), await ReadCountsAsync(source, "receiver_second"));
+        Assert.Equal(
+            (1L, 1L),
+            await ReadCountsAsync(
+                source,
+                "receiver_first"));
+        Assert.Equal(
+            (1L, 1L),
+            await ReadCountsAsync(
+                source,
+                "receiver_second"));
+
         OutboxMessage delivered = await ReadOutboxAsync(integrationEvent.Id);
+
         Assert.NotNull(delivered.ProcessedAtUtc);
         Assert.Null(delivered.LastErrorCode);
         Assert.Equal(2, delivered.AttemptCount);
@@ -213,36 +305,63 @@ public sealed class IdentityOutboxInboxTests : IdentityDatabaseTestBase
     public async Task Dispatcher_TwoConsumersInSameSchema_DeduplicatesEachIndependently()
     {
         await using var source = NpgsqlDataSource.Create(ConnectionString);
-        await CreateReceiverAsync(source, "receiver_first");
-        var integrationEvent = new TestEvent(Guid.CreateVersion7(), _clock.UtcNow, "synthetic");
-        var processor = new PostgresInboxProcessor(new PostgresInboxStore("receiver_first"), _clock);
+        await CreateReceiverAsync(
+            source,
+            "receiver_first");
+        var integrationEvent = new TestEvent(
+            Guid.CreateVersion7(),
+            _timeProvider.UtcNow,
+            "synthetic");
+        var processor = new PostgresInboxProcessor(
+            new PostgresInboxStore("receiver_first"),
+            _timeProvider);
         int calls = 0;
 
         Func<TestEvent, NpgsqlTransaction, CancellationToken, Task> handle = async (message, transaction, token) =>
         {
             calls++;
-            await WriteEffectAsync("receiver_first", transaction, message, token);
+            await WriteEffectAsync(
+                "receiver_first",
+                transaction,
+                message,
+                token);
         };
 
         var services = new ServiceCollection();
         services.AddScoped<IIntegrationEventHandler<TestEvent>>(_ =>
-            new PostgresInboxEventHandler<TestEvent>(source, processor, FirstConsumer, handle));
+            new PostgresInboxEventHandler<TestEvent>(
+                source,
+                processor,
+                FirstConsumer,
+                handle));
         services.AddScoped<IIntegrationEventHandler<TestEvent>>(_ =>
-            new PostgresInboxEventHandler<TestEvent>(source, processor, SecondConsumer, handle));
+            new PostgresInboxEventHandler<TestEvent>(
+                source,
+                processor,
+                SecondConsumer,
+                handle));
         await using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 
         await using (AsyncServiceScope scope = provider.CreateAsyncScope())
         {
-            await new IntegrationEventDispatcher(scope.ServiceProvider).DispatchAsync(integrationEvent, TestToken);
+            await new IntegrationEventDispatcher(scope.ServiceProvider).DispatchAsync(
+                integrationEvent,
+                TestToken);
         }
 
         await using (AsyncServiceScope scope = provider.CreateAsyncScope())
         {
-            await new IntegrationEventDispatcher(scope.ServiceProvider).DispatchAsync(integrationEvent, TestToken);
+            await new IntegrationEventDispatcher(scope.ServiceProvider).DispatchAsync(
+                integrationEvent,
+                TestToken);
         }
 
         Assert.Equal(2, calls);
-        Assert.Equal((2L, 2L), await ReadCountsAsync(source, "receiver_first"));
+        Assert.Equal(
+            (2L, 2L),
+            await ReadCountsAsync(
+                source,
+                "receiver_first"));
     }
 
     /// <summary>
@@ -252,14 +371,26 @@ public sealed class IdentityOutboxInboxTests : IdentityDatabaseTestBase
     public async Task OutboxCancellation_RollsBackReceiverAndAllowsRedelivery()
     {
         await using var source = NpgsqlDataSource.Create(ConnectionString);
-        await CreateReceiverAsync(source, "receiver_first");
-        var integrationEvent = new TestEvent(Guid.CreateVersion7(), _clock.UtcNow, "synthetic");
+        await CreateReceiverAsync(
+            source,
+            "receiver_first");
+        var integrationEvent = new TestEvent(
+            Guid.CreateVersion7(),
+            _timeProvider.UtcNow,
+            "synthetic");
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
         int calls = 0;
-        await using ServiceProvider receivers = CreateReceivers(source, async (message, transaction, token) =>
+        await using ServiceProvider receivers = CreateReceivers(
+            source,
+            async (message, transaction, token) =>
         {
             calls++;
-            await WriteEffectAsync("receiver_first", transaction, message, token);
+            await WriteEffectAsync(
+                "receiver_first",
+                transaction,
+                message,
+                token);
+
             if (calls == 1)
             {
                 await cancellation.CancelAsync();
@@ -267,13 +398,23 @@ public sealed class IdentityOutboxInboxTests : IdentityDatabaseTestBase
         });
 
         await PublishAsync(integrationEvent);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => DeliverAsync(receivers, token: cancellation.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => DeliverAsync(
+            receivers,
+            token: cancellation.Token));
 
-        Assert.Equal((0L, 0L), await ReadCountsAsync(source, "receiver_first"));
+        Assert.Equal(
+            (0L, 0L),
+            await ReadCountsAsync(
+                source,
+                "receiver_first"));
         Assert.Equal(0, (await ReadOutboxAsync(integrationEvent.Id)).AttemptCount);
         Assert.True(await DeliverAsync(receivers));
         Assert.Equal(2, calls);
-        Assert.Equal((1L, 1L), await ReadCountsAsync(source, "receiver_first"));
+        Assert.Equal(
+            (1L, 1L),
+            await ReadCountsAsync(
+                source,
+                "receiver_first"));
     }
 
     /// <summary>
@@ -283,10 +424,16 @@ public sealed class IdentityOutboxInboxTests : IdentityDatabaseTestBase
     public async Task Constructor_WithInvalidConsumerId_RejectsConfiguration()
     {
         await using var source = NpgsqlDataSource.Create(ConnectionString);
-        var processor = new PostgresInboxProcessor(new PostgresInboxStore("receiver_first"), _clock);
+        var processor = new PostgresInboxProcessor(
+            new PostgresInboxStore("receiver_first"),
+            _timeProvider);
 
         Assert.Throws<ArgumentException>(() =>
-            new PostgresInboxEventHandler<TestEvent>(source, processor, "bad consumer", (_, _, _) => Task.CompletedTask));
+            new PostgresInboxEventHandler<TestEvent>(
+                source,
+                processor,
+                "bad consumer",
+                (_, _, _) => Task.CompletedTask));
     }
 
     /// <summary>
@@ -299,13 +446,24 @@ public sealed class IdentityOutboxInboxTests : IdentityDatabaseTestBase
         // Закрытый источник выявит любую попытку обращения к базе до проверки события.
         var source = NpgsqlDataSource.Create(ConnectionString);
         await source.DisposeAsync();
-        var processor = new PostgresInboxProcessor(new PostgresInboxStore("receiver_first"), _clock);
-        var adapter = new PostgresInboxEventHandler<TestEvent>(source, processor, FirstConsumer,
+        var processor = new PostgresInboxProcessor(
+            new PostgresInboxStore("receiver_first"),
+            _timeProvider);
+        var adapter = new PostgresInboxEventHandler<TestEvent>(
+            source,
+            processor,
+            FirstConsumer,
             (_, _, _) => Task.CompletedTask);
 
-        var integrationEvent = new TestEvent(Guid.Empty, _clock.UtcNow, "synthetic");
+        var integrationEvent = new TestEvent(
+            Guid.Empty,
+            _timeProvider.UtcNow,
+            "synthetic");
         ArgumentException error = await Assert.ThrowsAsync<ArgumentException>(() =>
-            adapter.HandleAsync(integrationEvent, TestToken));
+            adapter.HandleAsync(
+                integrationEvent,
+                TestToken));
+
         Assert.Equal("eventId", error.ParamName);
     }
 
@@ -316,10 +474,17 @@ public sealed class IdentityOutboxInboxTests : IdentityDatabaseTestBase
     public async Task HandleAsync_PreCanceled_DoesNotCallReceiver()
     {
         await using var source = NpgsqlDataSource.Create(ConnectionString);
-        var processor = new PostgresInboxProcessor(new PostgresInboxStore("receiver_first"), _clock);
-        var adapter = new PostgresInboxEventHandler<TestEvent>(source, processor, FirstConsumer, (_, _, _) =>
+        var processor = new PostgresInboxProcessor(
+            new PostgresInboxStore("receiver_first"),
+            _timeProvider);
+        var adapter = new PostgresInboxEventHandler<TestEvent>(
+            source,
+            processor,
+            FirstConsumer,
+            (_, _, _) =>
         {
             Assert.Fail("Получатель не должен вызываться после отмены.");
+
             return Task.CompletedTask;
         });
 
@@ -327,7 +492,12 @@ public sealed class IdentityOutboxInboxTests : IdentityDatabaseTestBase
         await cancellation.CancelAsync();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            adapter.HandleAsync(new TestEvent(Guid.NewGuid(), _clock.UtcNow, "synthetic"), cancellation.Token));
+            adapter.HandleAsync(
+                new TestEvent(
+                    Guid.NewGuid(),
+                    _timeProvider.UtcNow,
+                    "synthetic"),
+                cancellation.Token));
     }
 
     /// <summary>
@@ -340,14 +510,24 @@ public sealed class IdentityOutboxInboxTests : IdentityDatabaseTestBase
     {
         var services = new ServiceCollection();
         services.AddScoped<IIntegrationEventHandler<TestEvent>>(_ =>
-            new PostgresInboxEventHandler<TestEvent>(source,
-                new PostgresInboxProcessor(new PostgresInboxStore("receiver_first"), _clock), FirstConsumer, first));
+            new PostgresInboxEventHandler<TestEvent>(
+                source,
+                new PostgresInboxProcessor(
+                    new PostgresInboxStore("receiver_first"),
+                    _timeProvider),
+                FirstConsumer,
+                first));
 
         if (second is not null)
         {
             services.AddScoped<IIntegrationEventHandler<TestEvent>>(_ =>
-                new PostgresInboxEventHandler<TestEvent>(source,
-                    new PostgresInboxProcessor(new PostgresInboxStore("receiver_second"), _clock), SecondConsumer, second));
+                new PostgresInboxEventHandler<TestEvent>(
+                    source,
+                    new PostgresInboxProcessor(
+                        new PostgresInboxStore("receiver_second"),
+                        _timeProvider),
+                    SecondConsumer,
+                    second));
         }
 
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
@@ -356,7 +536,9 @@ public sealed class IdentityOutboxInboxTests : IdentityDatabaseTestBase
     /// <summary>
     /// Создаёт отдельную схему синтетического принимающего модуля, не меняя Identity.
     /// </summary>
-    private async Task CreateReceiverAsync(NpgsqlDataSource source, string schema)
+    private async Task CreateReceiverAsync(
+        NpgsqlDataSource source,
+        string schema)
     {
         await using NpgsqlCommand command = source.CreateCommand($"""
             CREATE SCHEMA "{schema}";
@@ -385,21 +567,30 @@ public sealed class IdentityOutboxInboxTests : IdentityDatabaseTestBase
     {
         await using var command = new NpgsqlCommand(
             $"INSERT INTO \"{schema}\".business_effects (event_id, content) VALUES (@event_id, @content)",
-            transaction.Connection, transaction);
-        command.Parameters.AddWithValue("event_id", message.Id);
-        command.Parameters.AddWithValue("content", message.Value);
+            transaction.Connection,
+            transaction);
+        command.Parameters.AddWithValue(
+            "event_id",
+            message.Id);
+        command.Parameters.AddWithValue(
+            "content",
+            message.Value);
         await command.ExecuteNonQueryAsync(token);
     }
 
     /// <summary>
     /// Читает подтверждённые квитанции и бизнес-изменения через независимое соединение.
     /// </summary>
-    private async Task<(long Receipts, long Effects)> ReadCountsAsync(NpgsqlDataSource source, string schema)
+    private async Task<(long Receipts, long Effects)> ReadCountsAsync(
+        NpgsqlDataSource source,
+        string schema)
     {
         await using NpgsqlCommand command = source.CreateCommand(
             $"SELECT (SELECT count(*) FROM \"{schema}\".inbox_messages), (SELECT count(*) FROM \"{schema}\".business_effects)");
         await using NpgsqlDataReader reader = await command.ExecuteReaderAsync(TestToken);
+
         Assert.True(await reader.ReadAsync(TestToken));
+
         return (reader.GetInt64(0), reader.GetInt64(1));
     }
 
@@ -410,7 +601,9 @@ public sealed class IdentityOutboxInboxTests : IdentityDatabaseTestBase
     {
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredKeyedService<IIntegrationEventPublisher>("identity")
-            .PublishAsync(integrationEvent, TestToken);
+            .PublishAsync(
+                integrationEvent,
+                TestToken);
         await scope.ServiceProvider.GetRequiredService<IIdentityUnitOfWork>().SaveChangesAsync(TestToken);
     }
 
@@ -426,14 +619,18 @@ public sealed class IdentityOutboxInboxTests : IdentityDatabaseTestBase
         await using AsyncServiceScope receiverScope = receivers.CreateAsyncScope();
 
         IOutboxStore store = senderScope.ServiceProvider.GetRequiredKeyedService<IOutboxStore>("identity");
+
         if (failBeforeCommit)
         {
             store = new FaultingOutboxStore(store);
         }
 
-        var processor = new OutboxProcessor(store,
+        var processor = new OutboxProcessor(
+            store,
             senderScope.ServiceProvider.GetRequiredService<IIntegrationEventSerializer>(),
-            new IntegrationEventDispatcher(receiverScope.ServiceProvider), _clock, _options);
+            new IntegrationEventDispatcher(receiverScope.ServiceProvider),
+            _timeProvider,
+            _options);
 
         return await processor.ProcessNextAsync(token ?? TestToken);
     }
@@ -445,13 +642,19 @@ public sealed class IdentityOutboxInboxTests : IdentityDatabaseTestBase
     {
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        return await dbContext.OutboxMessages.AsNoTracking().SingleAsync(message => message.Id == eventId, TestToken);
+
+        return await dbContext.OutboxMessages.AsNoTracking().SingleAsync(
+            message => message.Id == eventId,
+            TestToken);
     }
 
     /// <summary>
     /// Синтетическое событие с содержимым, которое проходит реальный сериализатор.
     /// </summary>
-    private sealed record TestEvent(Guid Id, DateTimeOffset OccurredAtUtc, string Value) : IIntegrationEvent;
+    private sealed record TestEvent(
+        Guid Id,
+        DateTimeOffset OccurredAtUtc,
+        string Value) : IIntegrationEvent;
 
     /// <summary>
     /// Управляемые часы доставки.
@@ -461,7 +664,14 @@ public sealed class IdentityOutboxInboxTests : IdentityDatabaseTestBase
         /// <summary>
         /// Текущий момент обработки.
         /// </summary>
-        public DateTimeOffset UtcNow { get; set; } = new(2026, 12, 28, 12, 0, 0, TimeSpan.Zero);
+        public DateTimeOffset UtcNow { get; set; } = new(
+            2026,
+            12,
+            28,
+            12,
+            0,
+            0,
+            TimeSpan.Zero);
 
         /// <inheritdoc />
         public override DateTimeOffset GetUtcNow() => UtcNow;
@@ -483,16 +693,25 @@ public sealed class IdentityOutboxInboxTests : IdentityDatabaseTestBase
         public FaultingOutboxStore(IOutboxStore inner)
         {
             ArgumentNullException.ThrowIfNull(inner);
+
             _inner = inner;
         }
 
         /// <inheritdoc />
-        public Task<bool> ProcessNextAsync(DateTimeOffset nowUtc, Func<OutboxMessage, CancellationToken, Task> process,
+        public Task<bool> ProcessNextAsync(
+            DateTimeOffset nowUtc,
+            Func<OutboxMessage, CancellationToken, Task> process,
             CancellationToken cancellationToken) =>
-            _inner.ProcessNextAsync(nowUtc, async (message, token) =>
+            _inner.ProcessNextAsync(
+                nowUtc,
+                async (message, token) =>
             {
-                await process(message, token);
+                await process(
+                    message,
+                    token);
+
                 throw new InvalidOperationException("Синтетический сбой до фиксации исходящей транзакции.");
-            }, cancellationToken);
+            },
+                cancellationToken);
     }
 }

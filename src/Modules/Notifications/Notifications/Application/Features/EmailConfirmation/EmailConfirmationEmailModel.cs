@@ -6,7 +6,10 @@ namespace Anonymizer.Notifications.Application.Features.EmailConfirmation;
 /// <param name="FirstName">Имя для приветствия.</param>
 /// <param name="Token">Одноразовое значение для ссылки без предварительного кодирования.</param>
 /// <param name="ExpiresAtUtc">Срок действия ссылки.</param>
-public sealed record EmailConfirmationEmailModel(string FirstName, string Token, DateTimeOffset ExpiresAtUtc)
+public sealed record EmailConfirmationEmailModel(
+    string FirstName,
+    string Token,
+    DateTimeOffset ExpiresAtUtc)
 {
     /// <summary>
     /// Возвращает название модели без данных получателя.

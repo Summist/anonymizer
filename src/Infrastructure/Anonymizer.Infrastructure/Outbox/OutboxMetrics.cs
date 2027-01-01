@@ -19,14 +19,17 @@ internal sealed partial class OutboxMetrics : IDisposable
     /// </summary>
     /// <param name="store">Имя типа хранилища.</param>
     /// <param name="logger">Журнал воркера.</param>
-    /// <param name="clock">Часы фоновой службы.</param>
-    internal OutboxMetrics(string store, ILogger logger, TimeProvider clock)
+    /// <param name="timeProvider">Часы фоновой службы.</param>
+    internal OutboxMetrics(
+        string store,
+        ILogger logger,
+        TimeProvider timeProvider)
     {
         // Все хранилища исходящих событий используют общий набор имён.
         Queue = new QueueMetrics(
             "Anonymizer.Outbox",
             "outbox",
-            clock,
+            timeProvider,
             store);
 
         _logger = logger;
@@ -43,7 +46,10 @@ internal sealed partial class OutboxMetrics : IDisposable
     /// <param name="message">Сообщение с сохранённым состоянием.</param>
     /// <param name="elapsed">Длительность обработки с фиксацией результата.</param>
     /// <param name="exceptionType">Только имя типа исключения, если оно было.</param>
-    internal void RecordAttempt(OutboxMessage message, TimeSpan elapsed, string? exceptionType)
+    internal void RecordAttempt(
+        OutboxMessage message,
+        TimeSpan elapsed,
+        string? exceptionType)
     {
         // Сначала определяем исход попытки по сохранённому состоянию сообщения.
         bool failed = message.FailedAtUtc.HasValue;
@@ -62,7 +68,9 @@ internal sealed partial class OutboxMetrics : IDisposable
             outcome = "retry";
         }
 
-        Queue.RecordAttempt(outcome, elapsed);
+        Queue.RecordAttempt(
+            outcome,
+            elapsed);
 
         // Успешная попытка не записывает ошибку в журнал.
         if (message.LastErrorCode is not { } code)

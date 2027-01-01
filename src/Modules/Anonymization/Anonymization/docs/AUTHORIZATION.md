@@ -13,7 +13,7 @@
 стоит только общий атрибут
 `Anonymizer.BuildingBlocks.Authorization.RequireAuthenticationAttribute`.
 Собственных атрибутов авторизации модуль не объявляет. `AuthorizationPolicyResolver`
-строит политику `Authenticated`: `IsAnonymous == false`,
+строит политику с требованием аутентификации: `IsAnonymous == false`,
 `RequiresAuthentication == true`, `RequiredPermissions` пуст.
 
 | Субъект | Результат | Что происходит |

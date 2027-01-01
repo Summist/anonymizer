@@ -185,8 +185,7 @@ PostgreSQL. После T-0006 в нём проверяются:
 - `Authorization/AuthorizationAttributesTests`: `AttributeUsage` атрибутов
   (только класс, `Inherited = false`, `AllowMultiple` только у
   `RequirePermission`), значения разрешений;
-- `Authorization/AuthorizationPolicyTests`: состояния `Anonymous`,
-  `Authenticated`, `RequirePermissions`, неизменяемость набора разрешений и
+- `Authorization/AuthorizationPolicyTests`: анонимная политика, требование входа и разрешений, запрет конфликтов, неизменяемость набора разрешений и
   защита от `null`/изменения исходного массива;
 - `Authorization/AuthorizationPolicyResolverTests`: `Resolve<T>()`/`Resolve(Type)`,
   собственные атрибуты без наследования, запрет по умолчанию, сочетание
@@ -240,10 +239,9 @@ PostgreSQL. После T-0006 в нём проверяются:
   кеширования, изоляция двух scope;
 - `Application/Authorization/IdentityPermissionsTests`: точные значения семи
   констант, отсутствие лишних констант;
-- `Application/Authorization/RolePermissionsTests`: `KnownPermissions` — все
-  объявленные константы; `Admin` — все известные, `User` — пустой набор;
+- `Application/Authorization/RolePermissionsTests`: `HasPermission` проверяет все объявленные константы; `Admin` — все известные, `User` — пустой набор;
   неизвестная роль/разрешение, пустые, пробельные и неверный регистр — `false`
-  для всех ролей, включая `Admin`; замороженность множеств и карты;
+  для всех ролей, включая `Admin`;
 - `Infrastructure/Authorization/PermissionCheckerTests`: полный контекст с
   `Admin`/`User`; `IsAuthenticated` ложен при анонимном контексте или
   отсутствии/пустоте `UserId`/`SessionId`/`Role`, неизвестной роли;

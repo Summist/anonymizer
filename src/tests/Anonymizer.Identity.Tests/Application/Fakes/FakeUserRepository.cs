@@ -64,7 +64,9 @@ public sealed class FakeUserRepository : IUserRepository
     /// <param name="email">Email, переданный обработчиком.</param>
     /// <param name="cancellationToken">Токен отмены операции.</param>
     /// <returns>Задача с заранее заданным пользователем или <see langword="null"/>.</returns>
-    public Task<User?> FindByEmailAsync(string email, CancellationToken cancellationToken)
+    public Task<User?> FindByEmailAsync(
+        string email,
+        CancellationToken cancellationToken)
     {
         // Фиксируем аргументы, чтобы тест проверил нормализацию email и передачу отмены.
         FindByEmailCallCount++;
@@ -87,7 +89,9 @@ public sealed class FakeUserRepository : IUserRepository
     /// <param name="userId">Идентификатор пользователя, переданный обработчиком.</param>
     /// <param name="cancellationToken">Токен отмены операции.</param>
     /// <returns>Задача с заранее заданным списком имён ролей.</returns>
-    public Task<IReadOnlyList<string>> GetRoleNamesAsync(Guid userId, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<string>> GetRoleNamesAsync(
+        Guid userId,
+        CancellationToken cancellationToken)
     {
         // Фиксируем аргументы, чтобы тест проверил обращение к ролям нужного пользователя.
         GetRoleNamesCallCount++;

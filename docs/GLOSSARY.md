@@ -38,7 +38,7 @@
 | Неаутентифицированный отказ конвейера | Unauthenticated | `PipelineError.Unauthenticated`: полный доверенный контекст не подтверждён; безопасная запись без данных. |
 | Запрещённый отказ конвейера | Forbidden | `PipelineError.Forbidden`: личность подтверждена, но системного разрешения политики нет; безопасная запись без данных. |
 | Атрибуты доступа | Authorization attributes | `AllowAnonymousAttribute`, `RequireAuthenticationAttribute`, `RequirePermissionAttribute` в `BuildingBlocks.Authorization`; ставятся на класс команды/запроса, не наследуются; отсутствие атрибута запрещает доступ. |
-| Политика авторизации | Authorization policy | Неизменяемая `AuthorizationPolicy` (Anonymous, Authenticated, RequirePermissions), построенная `AuthorizationPolicyResolver` по собственным атрибутам типа. |
+| Политика авторизации | Authorization policy | Неизменяемая `AuthorizationPolicy` (признак аутентификации и обязательные разрешения), построенная `AuthorizationPolicyResolver` по собственным атрибутам типа. |
 | Проверка разрешений | Permission checker | `IPermissionChecker` (`IsAuthenticated`, `HasPermission`); в Identity — scoped `PermissionChecker` по полному контексту `ICurrentUser` и карте `RolePermissions`, без БД и кеша. |
 | Системное разрешение | Permission (system) | Именованное право на системное действие, например `identity.users.create`; константы `IdentityPermissions`, карта ролей `RolePermissions`; сравнение точное ordinal. |
 | Системная роль | System role | Фиксированная роль `Admin` или `User` (`UserRole`), не зависящая от проектов; назначается доверенными сценариями Identity, не берётся из параметров клиента. |

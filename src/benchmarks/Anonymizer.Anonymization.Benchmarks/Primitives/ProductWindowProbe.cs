@@ -26,7 +26,11 @@ internal sealed class ProductWindowProbe : IWindowDetector
     public int RightContext => 0;
 
     /// <summary>Готовит один считыватель на исполнителя. Байты и кодовые единицы совпадают только на этом корпусе.</summary>
-    internal ProductWindowProbe(FileStream file, int step, Finding[] input, bool edges)
+    internal ProductWindowProbe(
+        FileStream file,
+        int step,
+        Finding[] input,
+        bool edges)
     {
         // Запас вмещает весь контекст и выравнивание на обеих границах.
         _file = file;
@@ -42,15 +46,26 @@ internal sealed class ProductWindowProbe : IWindowDetector
     }
 
     /// <summary>Читает участок в указанный буфер и сразу декодирует его без создания строки.</summary>
-    private int Read(long offset, Span<char> destination, CancellationToken token)
+    private int Read(
+        long offset,
+        Span<char> destination,
+        CancellationToken token)
     {
         // Файловый указатель не разделяется параллельными исполнителями.
-        Span<byte> bytes = _bytes.AsSpan(0, destination.Length);
+        Span<byte> bytes = _bytes.AsSpan(
+            0,
+            destination.Length);
         int filled = 0;
+
         while (filled < bytes.Length)
         {
             token.ThrowIfCancellationRequested();
-            int read = RandomAccess.Read(_file.SafeFileHandle, bytes[filled..], offset + filled);
+
+            int read = RandomAccess.Read(
+                _file.SafeFileHandle,
+                bytes[filled..],
+                offset + filled);
+
             if (read == 0)
             {
                 throw new EndOfStreamException("Неожиданный конец корпуса.");
@@ -59,15 +74,26 @@ internal sealed class ProductWindowProbe : IWindowDetector
             filled += read;
         }
 
-        return Encoding.ASCII.GetChars(bytes, destination);
+        return Encoding.ASCII.GetChars(
+            bytes,
+            destination);
     }
 
     /// <summary>Сравнивает все глобальные координаты с независимо рассчитанной выдачей.</summary>
-    internal int Check(int start, FindingDto[] expected, CancellationToken token)
+    internal int Check(
+        int start,
+        FindingDto[] expected,
+        CancellationToken token)
     {
         // На каждом внутреннем стыке добавляется ровно одна находка текущей части.
         bool marker = _edges && start + _step < _length;
-        IReadOnlyList<FindingDto> result = _scanner.ScanPart(_length, start, _step, _read, token).Findings;
+        IReadOnlyList<FindingDto> result = _scanner.ScanPart(
+            _length,
+            start,
+            _step,
+            _read,
+            token).Findings;
+
         if (result.Count != expected.Length + (marker ? 1 : 0))
         {
             throw new InvalidOperationException("Пропуск или повтор в выдаче части.");
@@ -76,6 +102,7 @@ internal sealed class ProductWindowProbe : IWindowDetector
         for (int i = 0; i < expected.Length; i++)
         {
             FindingDto actual = result[i];
+
             if (actual.Start != start + expected[i].Start || actual.Length != expected[i].Length
                 || actual.Category != expected[i].Category)
             {
@@ -93,10 +120,16 @@ internal sealed class ProductWindowProbe : IWindowDetector
     }
 
     /// <summary>Воспроизводит плотность эталонного корпуса и ищет в прочитанном тексте реальные маркеры стыков.</summary>
-    public void DetectWindow(ReadOnlySpan<char> text, long offset, bool final, ref WindowFindings output, CancellationToken token)
+    public void DetectWindow(
+        ReadOnlySpan<char> text,
+        long offset,
+        bool final,
+        ref WindowFindings output,
+        CancellationToken token)
     {
         // Базовая серия повторяется через фиксированный шаг. Порядок внутри серии перемешан.
         long end = offset + text.Length;
+
         for (long origin = offset / _step * _step; origin < end; origin += _step)
         {
             if (origin + _last <= offset || origin + _first >= end)
@@ -107,10 +140,16 @@ internal sealed class ProductWindowProbe : IWindowDetector
             foreach (Finding item in _input)
             {
                 token.ThrowIfCancellationRequested();
+
                 long start = origin + item.Range.Start - offset;
+
                 if (start >= 0 && start + item.Range.Length <= text.Length)
                 {
-                    Append(start, item.Range.Length, item.Category, ref output);
+                    Append(
+                        start,
+                        item.Range.Length,
+                        item.Category,
+                        ref output);
                 }
             }
         }
@@ -122,28 +161,53 @@ internal sealed class ProductWindowProbe : IWindowDetector
 
         // Ищем на всей строке окна. Два детекторных повтора и повтор в соседнем окне должны дать одну запись.
         int position = 0;
+
         while (position < text.Length)
         {
             token.ThrowIfCancellationRequested();
-            int found = text[position..].IndexOf("{xy}", StringComparison.Ordinal);
+
+            int found = text[position..].IndexOf(
+                "{xy}",
+                StringComparison.Ordinal);
+
             if (found < 0)
             {
                 break;
             }
 
             position += found;
-            Append(position, 4, EntityCategory.Email, ref output);
-            Append(position, 4, EntityCategory.Email, ref output);
+            Append(
+                position,
+                4,
+                EntityCategory.Email,
+                ref output);
+            Append(
+                position,
+                4,
+                EntityCategory.Email,
+                ref output);
             position += 4;
         }
     }
 
     /// <summary>Создаёт находку без упаковки и передаёт область владения сканеру.</summary>
-    private static void Append(long start, long length, EntityCategory category, ref WindowFindings output)
+    private static void Append(
+        long start,
+        long length,
+        EntityCategory category,
+        ref WindowFindings output)
     {
         // Некорректный эталон прерывает измерение.
-        if (!TextRange.TryCreate(start, length, out TextRange range, out _)
-            || !Finding.TryCreate(range, category, out Finding finding, out _))
+        if (!TextRange.TryCreate(
+            start,
+            length,
+            out TextRange range,
+            out _)
+            || !Finding.TryCreate(
+                range,
+                category,
+                out Finding finding,
+                out _))
         {
             throw new InvalidOperationException("Некорректные данные контрольного корпуса.");
         }
@@ -152,13 +216,26 @@ internal sealed class ProductWindowProbe : IWindowDetector
     }
 
     /// <summary>Обрабатывает целый текст тем же правилом при работе без окон.</summary>
-    public Task<IReadOnlyList<Finding>> DetectAsync(SourceText text, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<Finding>> DetectAsync(
+        SourceText text,
+        CancellationToken cancellationToken)
     {
         // Копируем значения до возврата аренды, поскольку асинхронный контракт допускает удержание выдачи.
-        var output = new WindowFindings(0, text.Value.Length, MaxLength, text.Value.Length);
+        var output = new WindowFindings(
+            0,
+            text.Value.Length,
+            MaxLength,
+            text.Value.Length);
+
         try
         {
-            DetectWindow(text.Value, text.Offset, true, ref output, cancellationToken);
+            DetectWindow(
+                text.Value,
+                text.Offset,
+                true,
+                ref output,
+                cancellationToken);
+
             return Task.FromResult<IReadOnlyList<Finding>>(output.Values.ToArray());
         }
         finally

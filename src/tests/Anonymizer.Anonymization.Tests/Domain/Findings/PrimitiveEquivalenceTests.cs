@@ -105,11 +105,15 @@ public sealed class PrimitiveEquivalenceTests
             long.MaxValue - 1L,
             long.MaxValue,
         ];
+
         for (int startIndex = 0; startIndex < starts.Length; startIndex++)
         {
             for (int lengthIndex = 0; lengthIndex < lengths.Length; lengthIndex++)
             {
-                CheckTextRangeCreate(ref caseNumber, starts[startIndex], lengths[lengthIndex]);
+                CheckTextRangeCreate(
+                    ref caseNumber,
+                    starts[startIndex],
+                    lengths[lengthIndex]);
             }
         }
 
@@ -117,11 +121,15 @@ public sealed class PrimitiveEquivalenceTests
         var generator = new DeterministicGenerator(_seed);
         long[] randomStarts = [-3L, -1L, 0L, 1L, 7L, 2_147_483_647L, 2_147_483_648L, 3_000_000_000L, long.MaxValue - 1L, long.MaxValue];
         long[] randomLengths = [long.MinValue, -1L, 0L, 1L, 2L, 5L, 1_000_000L, 2_147_483_648L, long.MaxValue - 1L, long.MaxValue];
+
         for (int sample = 0; sample < 256; sample++)
         {
             long start = randomStarts[generator.NextInt(randomStarts.Length)];
             long length = randomLengths[generator.NextInt(randomLengths.Length)];
-            CheckTextRangeCreate(ref caseNumber, start, length);
+            CheckTextRangeCreate(
+                ref caseNumber,
+                start,
+                length);
         }
     }
 
@@ -140,14 +148,25 @@ public sealed class PrimitiveEquivalenceTests
         // Добавляем валидные диапазоны, включая координаты больше int.MaxValue и конец ровно на long.MaxValue.
         long[] starts = [0L, 1L, 6L, 2_147_483_647L, 2_147_483_648L, 3_000_000_000L, long.MaxValue - 5L];
         long[] lengths = [1L, 2L, 5L];
+
         for (int startIndex = 0; startIndex < starts.Length; startIndex++)
         {
             for (int lengthIndex = 0; lengthIndex < lengths.Length; lengthIndex++)
             {
-                Result<TextRange, OperationError> rangeResult = TextRange.Create(starts[startIndex], lengths[lengthIndex]);
+                Result<TextRange, OperationError> rangeResult = TextRange.Create(
+                    starts[startIndex],
+                    lengths[lengthIndex]);
+
                 if (rangeResult.Value is not TextRange range)
                 {
-                    Fail(caseNumber, 0, 0L, starts[startIndex], lengths[lengthIndex], "finding_setup_range_rejected");
+                    Fail(
+                        caseNumber,
+                        0,
+                        0L,
+                        starts[startIndex],
+                        lengths[lengthIndex],
+                        "finding_setup_range_rejected");
+
                     return;
                 }
 
@@ -156,10 +175,20 @@ public sealed class PrimitiveEquivalenceTests
         }
 
         // Отдельно фиксируем диапазон [long.MaxValue - 1, long.MaxValue), чтобы проверить самый верхний конец.
-        Result<TextRange, OperationError> lastRangeResult = TextRange.Create(long.MaxValue - 1L, 1L);
+        Result<TextRange, OperationError> lastRangeResult = TextRange.Create(
+            long.MaxValue - 1L,
+            1L);
+
         if (lastRangeResult.Value is not TextRange lastRange)
         {
-            Fail(caseNumber, 0, 0L, long.MaxValue - 1L, 1L, "finding_setup_last_range_rejected");
+            Fail(
+                caseNumber,
+                0,
+                0L,
+                long.MaxValue - 1L,
+                1L,
+                "finding_setup_last_range_rejected");
+
             return;
         }
 
@@ -178,20 +207,26 @@ public sealed class PrimitiveEquivalenceTests
             (EntityCategory)int.MinValue,
             (EntityCategory)int.MaxValue,
         ];
+
         for (int rangeIndex = 0; rangeIndex < ranges.Count; rangeIndex++)
         {
             for (int categoryIndex = 0; categoryIndex < categories.Length; categoryIndex++)
             {
-                CheckFindingCreate(ref caseNumber, ranges[rangeIndex], categories[categoryIndex]);
+                CheckFindingCreate(
+                    ref caseNumber,
+                    ranges[rangeIndex],
+                    categories[categoryIndex]);
             }
         }
 
         // Добавляем детерминированные сочетания диапазонов и категорий из собственного генератора.
         var generator = new DeterministicGenerator(_seed);
+
         for (int sample = 0; sample < 128; sample++)
         {
             TextRange range = ranges[generator.NextInt(ranges.Count)];
             EntityCategory category;
+
             if (generator.NextInt(3) == 0)
             {
                 int rawValue = unchecked((int)generator.NextUInt64());
@@ -202,7 +237,10 @@ public sealed class PrimitiveEquivalenceTests
                 category = categories[generator.NextInt(categories.Length)];
             }
 
-            CheckFindingCreate(ref caseNumber, range, category);
+            CheckFindingCreate(
+                ref caseNumber,
+                range,
+                category);
         }
     }
 
@@ -217,8 +255,12 @@ public sealed class PrimitiveEquivalenceTests
         var generator = new DeterministicGenerator(_seed);
 
         // Готовим длинные строки: чистый ASCII и смешанный Unicode с суррогатными парами и одиночными суррогатами.
-        string longAscii = new string('a', 4_099);
-        string longUnicode = BuildLongText(generator, 16_387);
+        string longAscii = new string(
+            'a',
+            4_099);
+        string longUnicode = BuildLongText(
+            generator,
+            16_387);
         var values = new List<string?>();
         values.Add(null);
         values.Add(string.Empty);
@@ -239,36 +281,72 @@ public sealed class PrimitiveEquivalenceTests
             3_000_000_000L,
             4_294_967_296L,
         ];
+
         for (int valueIndex = 0; valueIndex < values.Count; valueIndex++)
         {
             string? value = values[valueIndex];
+
             for (int offsetIndex = 0; offsetIndex < fixedOffsets.Length; offsetIndex++)
             {
-                CheckSourceTextCreate(ref caseNumber, value, fixedOffsets[offsetIndex]);
+                CheckSourceTextCreate(
+                    ref caseNumber,
+                    value,
+                    fixedOffsets[offsetIndex]);
             }
 
             // Возле long.MaxValue проверяем конец ровно на пределе, переполнение на единицу и пустые окна.
             int length = value?.Length ?? 0;
+
             if (length == 0)
             {
-                CheckSourceTextCreate(ref caseNumber, value, long.MaxValue - 1L);
-                CheckSourceTextCreate(ref caseNumber, value, long.MaxValue);
+                CheckSourceTextCreate(
+                    ref caseNumber,
+                    value,
+                    long.MaxValue - 1L);
+                CheckSourceTextCreate(
+                    ref caseNumber,
+                    value,
+                    long.MaxValue);
             }
             else
             {
-                CheckSourceTextCreate(ref caseNumber, value, long.MaxValue - length - 1L);
-                CheckSourceTextCreate(ref caseNumber, value, long.MaxValue - length);
-                CheckSourceTextCreate(ref caseNumber, value, long.MaxValue - length + 1L);
-                CheckSourceTextCreate(ref caseNumber, value, long.MaxValue - 1L);
-                CheckSourceTextCreate(ref caseNumber, value, long.MaxValue);
+                CheckSourceTextCreate(
+                    ref caseNumber,
+                    value,
+                    long.MaxValue - length - 1L);
+                CheckSourceTextCreate(
+                    ref caseNumber,
+                    value,
+                    long.MaxValue - length);
+                CheckSourceTextCreate(
+                    ref caseNumber,
+                    value,
+                    long.MaxValue - length + 1L);
+                CheckSourceTextCreate(
+                    ref caseNumber,
+                    value,
+                    long.MaxValue - 1L);
+                CheckSourceTextCreate(
+                    ref caseNumber,
+                    value,
+                    long.MaxValue);
             }
 
             // Детерминированные случайные смещения дополняют граничные случаи тремя разными областями long.
             for (int sample = 0; sample < 8; sample++)
             {
-                CheckSourceTextCreate(ref caseNumber, value, NextNonNegativeLong(generator));
-                CheckSourceTextCreate(ref caseNumber, value, 2_147_483_648L + (long)(generator.NextUInt64() % 3_000_000_000UL));
-                CheckSourceTextCreate(ref caseNumber, value, long.MaxValue - (long)generator.NextInt(16));
+                CheckSourceTextCreate(
+                    ref caseNumber,
+                    value,
+                    NextNonNegativeLong(generator));
+                CheckSourceTextCreate(
+                    ref caseNumber,
+                    value,
+                    2_147_483_648L + (long)(generator.NextUInt64() % 3_000_000_000UL));
+                CheckSourceTextCreate(
+                    ref caseNumber,
+                    value,
+                    long.MaxValue - (long)generator.NextInt(16));
             }
         }
     }
@@ -281,13 +359,18 @@ public sealed class PrimitiveEquivalenceTests
     {
         // Для каждой короткой строки перебираем все непустые диапазоны UTF-16 и несколько смещений окна.
         int caseNumber = 1;
+
         for (int stringIndex = 0; stringIndex < _shortStrings.Length; stringIndex++)
         {
             string source = _shortStrings[stringIndex];
             long[] offsets = CreateValidWindowOffsets(source.Length);
+
             for (int offsetIndex = 0; offsetIndex < offsets.Length; offsetIndex++)
             {
-                CheckAllBoundaries(ref caseNumber, source, offsets[offsetIndex]);
+                CheckAllBoundaries(
+                    ref caseNumber,
+                    source,
+                    offsets[offsetIndex]);
             }
         }
     }
@@ -303,55 +386,134 @@ public sealed class PrimitiveEquivalenceTests
         var generator = new DeterministicGenerator(_seed);
 
         // Строим длинную ASCII-строку и длинную смешанную Unicode-строку с известным префиксом суррогатных пар.
-        string longAscii = new string('a', 4_099);
-        string longUnicode = BuildLongText(generator, 16_387);
+        string longAscii = new string(
+            'a',
+            4_099);
+        string longUnicode = BuildLongText(
+            generator,
+            16_387);
         string[] longStrings = [longAscii, longUnicode];
+
         for (int stringIndex = 0; stringIndex < longStrings.Length; stringIndex++)
         {
             string source = longStrings[stringIndex];
 
             // В смешанной строке обязательно должна найтись граница суррогатной пары для граничных диапазонов.
             int splitIndex = FindFirstSplitBoundary(source);
+
             if (stringIndex > 0 && splitIndex < 0)
             {
-                Fail(caseNumber, source.Length, 0L, 0L, source.Length, "long_setup_split_boundary_missing");
+                Fail(
+                    caseNumber,
+                    source.Length,
+                    0L,
+                    0L,
+                    source.Length,
+                    "long_setup_split_boundary_missing");
+
                 return;
             }
 
             long[] offsets = CreateValidWindowOffsets(source.Length);
+
             for (int offsetIndex = 0; offsetIndex < offsets.Length; offsetIndex++)
             {
                 // Для каждого смещения создаём окно, которое по построению должно быть допустимым.
                 long offset = offsets[offsetIndex];
-                Result<SourceText, OperationError> sourceResult = SourceText.Create(source, offset);
+                Result<SourceText, OperationError> sourceResult = SourceText.Create(
+                    source,
+                    offset);
+
                 if (sourceResult.Value is not SourceText text)
                 {
-                    Fail(caseNumber, source.Length, offset, offset, source.Length, "window_setup_source_rejected");
+                    Fail(
+                        caseNumber,
+                        source.Length,
+                        offset,
+                        offset,
+                        source.Length,
+                        "window_setup_source_rejected");
+
                     return;
                 }
 
                 // Проверяем начало, конец, последний code unit и обе стороны суррогатной пары.
-                CheckRepresentableWindowRange(ref caseNumber, text, source, offset, offset, 1L);
-                CheckRepresentableWindowRange(ref caseNumber, text, source, offset, offset, source.Length);
-                CheckRepresentableWindowRange(ref caseNumber, text, source, offset, offset + source.Length - 1L, 1L);
+                CheckRepresentableWindowRange(
+                    ref caseNumber,
+                    text,
+                    source,
+                    offset,
+                    offset,
+                    1L);
+                CheckRepresentableWindowRange(
+                    ref caseNumber,
+                    text,
+                    source,
+                    offset,
+                    offset,
+                    source.Length);
+                CheckRepresentableWindowRange(
+                    ref caseNumber,
+                    text,
+                    source,
+                    offset,
+                    offset + source.Length - 1L,
+                    1L);
+
                 if (splitIndex > 0)
                 {
-                    CheckRepresentableWindowRange(ref caseNumber, text, source, offset, offset + splitIndex - 1L, 1L);
-                    CheckRepresentableWindowRange(ref caseNumber, text, source, offset, offset + splitIndex, 1L);
-                    CheckRepresentableWindowRange(ref caseNumber, text, source, offset, offset + splitIndex - 1L, 2L);
+                    CheckRepresentableWindowRange(
+                        ref caseNumber,
+                        text,
+                        source,
+                        offset,
+                        offset + splitIndex - 1L,
+                        1L);
+                    CheckRepresentableWindowRange(
+                        ref caseNumber,
+                        text,
+                        source,
+                        offset,
+                        offset + splitIndex,
+                        1L);
+                    CheckRepresentableWindowRange(
+                        ref caseNumber,
+                        text,
+                        source,
+                        offset,
+                        offset + splitIndex - 1L,
+                        2L);
+
                     if (splitIndex + 1 < source.Length)
                     {
-                        CheckRepresentableWindowRange(ref caseNumber, text, source, offset, offset + splitIndex - 1L, 3L);
+                        CheckRepresentableWindowRange(
+                            ref caseNumber,
+                            text,
+                            source,
+                            offset,
+                            offset + splitIndex - 1L,
+                            3L);
                     }
                 }
 
                 // Добавляем диапазоны вне окна и на его границах, затем случайные позиции из собственного генератора.
-                CheckWindowBoundaryCandidates(ref caseNumber, text, source, offset);
+                CheckWindowBoundaryCandidates(
+                    ref caseNumber,
+                    text,
+                    source,
+                    offset);
+
                 for (int sample = 0; sample < 96; sample++)
                 {
                     int startLocal = generator.NextInt(source.Length);
                     int length = 1 + generator.NextInt(source.Length - startLocal);
-                    CheckRepresentableWindowRange(ref caseNumber, text, source, offset, offset + startLocal, length);
+                    CheckRepresentableWindowRange(
+                        ref caseNumber,
+                        text,
+                        source,
+                        offset,
+                        offset + startLocal,
+                        length);
                 }
             }
         }
@@ -364,7 +526,13 @@ public sealed class PrimitiveEquivalenceTests
     public void Diagnostic_ContainsOnlySafeMetadataWithoutStringContent()
     {
         // Формируем диагностику для координат больше int.MaxValue и убеждаемся в точном безопасном формате.
-        string diagnostic = FormatDiagnostic(17, 42, 2_147_483_648L, 2_147_483_650L, 5L, "gettext_content_mismatch");
+        string diagnostic = FormatDiagnostic(
+            17,
+            42,
+            2_147_483_648L,
+            2_147_483_650L,
+            5L,
+            "gettext_content_mismatch");
 
         // Проверяем наличие номера случая, длины, смещения, координат и кода отличия, но не содержимого строки.
         Assert.Equal(
@@ -373,8 +541,17 @@ public sealed class PrimitiveEquivalenceTests
         Assert.DoesNotContain("Секретная синтетическая строка", diagnostic);
 
         // Для переполняющего long конца диагностика не вычисляет end и явно помечает его как n/a.
-        string overflowDiagnostic = FormatDiagnostic(18, 1, 0L, long.MaxValue, 1L, "text_range_code_mismatch");
-        Assert.Contains("length=1; offset=0; start=9223372036854775807; end=n/a; rangeLength=1", overflowDiagnostic);
+        string overflowDiagnostic = FormatDiagnostic(
+            18,
+            1,
+            0L,
+            long.MaxValue,
+            1L,
+            "text_range_code_mismatch");
+
+        Assert.Contains(
+            "length=1; offset=0; start=9223372036854775807; end=n/a; rangeLength=1",
+            overflowDiagnostic);
         Assert.Contains("diff=text_range_code_mismatch", overflowDiagnostic);
     }
 
@@ -396,7 +573,13 @@ public sealed class PrimitiveEquivalenceTests
         string differenceCode)
     {
         // Единая точка отказа: сообщение строится только из числовых метаданных и кода отличия, без строки и её фрагментов.
-        Assert.Fail(FormatDiagnostic(caseNumber, textLength, offset, start, rangeLength, differenceCode));
+        Assert.Fail(FormatDiagnostic(
+            caseNumber,
+            textLength,
+            offset,
+            start,
+            rangeLength,
+            differenceCode));
     }
 
     /// <summary>
@@ -419,6 +602,7 @@ public sealed class PrimitiveEquivalenceTests
     {
         // Конец вычисляем только когда он представим в long; иначе печатаем n/a и не рискуем переполнением.
         string endText = "n/a";
+
         if (start >= 0L && rangeLength >= 0L && rangeLength <= long.MaxValue - start)
         {
             endText = (start + rangeLength).ToString(CultureInfo.InvariantCulture);
@@ -436,7 +620,10 @@ public sealed class PrimitiveEquivalenceTests
     /// <param name="caseNumber">Счётчик номера случая; после проверки увеличивается на единицу.</param>
     /// <param name="start">Запрошенное начало диапазона.</param>
     /// <param name="length">Запрошенная длина диапазона.</param>
-    private static void CheckTextRangeCreate(ref int caseNumber, long start, long length)
+    private static void CheckTextRangeCreate(
+        ref int caseNumber,
+        long start,
+        long length)
     {
         // Номер случая фиксируем до проверки, чтобы диагностика указывала на конкретный вход.
         int currentCase = caseNumber;
@@ -447,6 +634,7 @@ public sealed class PrimitiveEquivalenceTests
         long expectedEnd = 0L;
         string expectedCode = string.Empty;
         string expectedMessage = string.Empty;
+
         if (start < 0L)
         {
             expectedCode = _invalidRangeCode;
@@ -469,30 +657,60 @@ public sealed class PrimitiveEquivalenceTests
         }
 
         // Сверяем исход и значение с ожиданием оракула, не печатая входные данные в диагностике.
-        Result<TextRange, OperationError> result = TextRange.Create(start, length);
+        Result<TextRange, OperationError> result = TextRange.Create(
+            start,
+            length);
+
         if (result.Value is TextRange actual)
         {
             if (!expectsSuccess)
             {
-                Fail(currentCase, 0, 0L, start, length, "text_range_unexpected_success");
+                Fail(
+                    currentCase,
+                    0,
+                    0L,
+                    start,
+                    length,
+                    "text_range_unexpected_success");
+
                 return;
             }
 
             if (actual.Start != start)
             {
-                Fail(currentCase, 0, 0L, start, length, "text_range_start_mismatch");
+                Fail(
+                    currentCase,
+                    0,
+                    0L,
+                    start,
+                    length,
+                    "text_range_start_mismatch");
+
                 return;
             }
 
             if (actual.Length != length)
             {
-                Fail(currentCase, 0, 0L, start, length, "text_range_length_mismatch");
+                Fail(
+                    currentCase,
+                    0,
+                    0L,
+                    start,
+                    length,
+                    "text_range_length_mismatch");
+
                 return;
             }
 
             if (actual.End != expectedEnd)
             {
-                Fail(currentCase, 0, 0L, start, length, "text_range_end_mismatch");
+                Fail(
+                    currentCase,
+                    0,
+                    0L,
+                    start,
+                    length,
+                    "text_range_end_mismatch");
             }
 
             return;
@@ -502,25 +720,57 @@ public sealed class PrimitiveEquivalenceTests
         {
             if (expectsSuccess)
             {
-                Fail(currentCase, 0, 0L, start, length, "text_range_unexpected_failure");
+                Fail(
+                    currentCase,
+                    0,
+                    0L,
+                    start,
+                    length,
+                    "text_range_unexpected_failure");
+
                 return;
             }
 
-            if (!string.Equals(error.Code, expectedCode, StringComparison.Ordinal))
+            if (!string.Equals(
+                error.Code,
+                expectedCode,
+                StringComparison.Ordinal))
             {
-                Fail(currentCase, 0, 0L, start, length, "text_range_code_mismatch");
+                Fail(
+                    currentCase,
+                    0,
+                    0L,
+                    start,
+                    length,
+                    "text_range_code_mismatch");
+
                 return;
             }
 
-            if (!string.Equals(error.Message, expectedMessage, StringComparison.Ordinal))
+            if (!string.Equals(
+                error.Message,
+                expectedMessage,
+                StringComparison.Ordinal))
             {
-                Fail(currentCase, 0, 0L, start, length, "text_range_message_mismatch");
+                Fail(
+                    currentCase,
+                    0,
+                    0L,
+                    start,
+                    length,
+                    "text_range_message_mismatch");
             }
 
             return;
         }
 
-        Fail(currentCase, 0, 0L, start, length, "text_range_result_type_mismatch");
+        Fail(
+            currentCase,
+            0,
+            0L,
+            start,
+            length,
+            "text_range_result_type_mismatch");
     }
 
     /// <summary>
@@ -529,7 +779,10 @@ public sealed class PrimitiveEquivalenceTests
     /// <param name="caseNumber">Счётчик номера случая; после проверки увеличивается на единицу.</param>
     /// <param name="range">Проверяемый диапазон находки.</param>
     /// <param name="category">Проверяемая категория сущности.</param>
-    private static void CheckFindingCreate(ref int caseNumber, TextRange range, EntityCategory category)
+    private static void CheckFindingCreate(
+        ref int caseNumber,
+        TextRange range,
+        EntityCategory category)
     {
         // Номер случая фиксируем до проверки, чтобы диагностика указывала на конкретные координаты.
         int currentCase = caseNumber;
@@ -542,6 +795,7 @@ public sealed class PrimitiveEquivalenceTests
         bool expectsSuccess = rangeIsValid && categoryIsDefined;
         string expectedCode = string.Empty;
         string expectedMessage = string.Empty;
+
         if (!rangeIsValid)
         {
             expectedCode = _invalidRangeCode;
@@ -554,24 +808,47 @@ public sealed class PrimitiveEquivalenceTests
         }
 
         // Сверяем исход и значения находки с ожиданием оракула, не выводя категорию или текст в диагностику.
-        Result<Finding, OperationError> result = Finding.Create(range, category);
+        Result<Finding, OperationError> result = Finding.Create(
+            range,
+            category);
+
         if (result.Value is Finding actual)
         {
             if (!expectsSuccess)
             {
-                Fail(currentCase, 0, 0L, range.Start, range.Length, "finding_unexpected_success");
+                Fail(
+                    currentCase,
+                    0,
+                    0L,
+                    range.Start,
+                    range.Length,
+                    "finding_unexpected_success");
+
                 return;
             }
 
             if (actual.Range != range)
             {
-                Fail(currentCase, 0, 0L, range.Start, range.Length, "finding_range_mismatch");
+                Fail(
+                    currentCase,
+                    0,
+                    0L,
+                    range.Start,
+                    range.Length,
+                    "finding_range_mismatch");
+
                 return;
             }
 
             if (actual.Category != category)
             {
-                Fail(currentCase, 0, 0L, range.Start, range.Length, "finding_category_mismatch");
+                Fail(
+                    currentCase,
+                    0,
+                    0L,
+                    range.Start,
+                    range.Length,
+                    "finding_category_mismatch");
             }
 
             return;
@@ -581,25 +858,57 @@ public sealed class PrimitiveEquivalenceTests
         {
             if (expectsSuccess)
             {
-                Fail(currentCase, 0, 0L, range.Start, range.Length, "finding_unexpected_failure");
+                Fail(
+                    currentCase,
+                    0,
+                    0L,
+                    range.Start,
+                    range.Length,
+                    "finding_unexpected_failure");
+
                 return;
             }
 
-            if (!string.Equals(error.Code, expectedCode, StringComparison.Ordinal))
+            if (!string.Equals(
+                error.Code,
+                expectedCode,
+                StringComparison.Ordinal))
             {
-                Fail(currentCase, 0, 0L, range.Start, range.Length, "finding_code_mismatch");
+                Fail(
+                    currentCase,
+                    0,
+                    0L,
+                    range.Start,
+                    range.Length,
+                    "finding_code_mismatch");
+
                 return;
             }
 
-            if (!string.Equals(error.Message, expectedMessage, StringComparison.Ordinal))
+            if (!string.Equals(
+                error.Message,
+                expectedMessage,
+                StringComparison.Ordinal))
             {
-                Fail(currentCase, 0, 0L, range.Start, range.Length, "finding_message_mismatch");
+                Fail(
+                    currentCase,
+                    0,
+                    0L,
+                    range.Start,
+                    range.Length,
+                    "finding_message_mismatch");
             }
 
             return;
         }
 
-        Fail(currentCase, 0, 0L, range.Start, range.Length, "finding_result_type_mismatch");
+        Fail(
+            currentCase,
+            0,
+            0L,
+            range.Start,
+            range.Length,
+            "finding_result_type_mismatch");
     }
 
     /// <summary>
@@ -608,7 +917,10 @@ public sealed class PrimitiveEquivalenceTests
     /// <param name="caseNumber">Счётчик номера случая; после проверки увеличивается на единицу.</param>
     /// <param name="value">Проверяемая строка или <see langword="null"/>.</param>
     /// <param name="offset">Проверяемое глобальное смещение окна.</param>
-    private static void CheckSourceTextCreate(ref int caseNumber, string? value, long offset)
+    private static void CheckSourceTextCreate(
+        ref int caseNumber,
+        string? value,
+        long offset)
     {
         // Номер случая и длина строки нужны для безопасной диагностики без содержимого.
         int currentCase = caseNumber;
@@ -620,6 +932,7 @@ public sealed class PrimitiveEquivalenceTests
         long expectedEnd = 0L;
         string expectedCode = string.Empty;
         string expectedMessage = string.Empty;
+
         if (value is null)
         {
             expectedCode = _invalidTextCode;
@@ -642,36 +955,76 @@ public sealed class PrimitiveEquivalenceTests
         }
 
         // Сверяем исход, координаты окна и равенство значения без вывода самой строки в диагностику.
-        Result<SourceText, OperationError> result = SourceText.Create(value, offset);
+        Result<SourceText, OperationError> result = SourceText.Create(
+            value,
+            offset);
+
         if (result.Value is SourceText actual)
         {
             if (!expectsSuccess)
             {
-                Fail(currentCase, textLength, offset, offset, textLength, "source_unexpected_success");
+                Fail(
+                    currentCase,
+                    textLength,
+                    offset,
+                    offset,
+                    textLength,
+                    "source_unexpected_success");
+
                 return;
             }
 
             if (actual.Offset != offset)
             {
-                Fail(currentCase, textLength, offset, offset, textLength, "source_offset_mismatch");
+                Fail(
+                    currentCase,
+                    textLength,
+                    offset,
+                    offset,
+                    textLength,
+                    "source_offset_mismatch");
+
                 return;
             }
 
             if (actual.Length != textLength)
             {
-                Fail(currentCase, textLength, offset, offset, textLength, "source_length_mismatch");
+                Fail(
+                    currentCase,
+                    textLength,
+                    offset,
+                    offset,
+                    textLength,
+                    "source_length_mismatch");
+
                 return;
             }
 
             if (actual.End != expectedEnd)
             {
-                Fail(currentCase, textLength, offset, offset, textLength, "source_end_mismatch");
+                Fail(
+                    currentCase,
+                    textLength,
+                    offset,
+                    offset,
+                    textLength,
+                    "source_end_mismatch");
+
                 return;
             }
 
-            if (!string.Equals(actual.Value, value, StringComparison.Ordinal))
+            if (!string.Equals(
+                actual.Value,
+                value,
+                StringComparison.Ordinal))
             {
-                Fail(currentCase, textLength, offset, offset, textLength, "source_value_mismatch");
+                Fail(
+                    currentCase,
+                    textLength,
+                    offset,
+                    offset,
+                    textLength,
+                    "source_value_mismatch");
             }
 
             return;
@@ -681,25 +1034,57 @@ public sealed class PrimitiveEquivalenceTests
         {
             if (expectsSuccess)
             {
-                Fail(currentCase, textLength, offset, offset, textLength, "source_unexpected_failure");
+                Fail(
+                    currentCase,
+                    textLength,
+                    offset,
+                    offset,
+                    textLength,
+                    "source_unexpected_failure");
+
                 return;
             }
 
-            if (!string.Equals(error.Code, expectedCode, StringComparison.Ordinal))
+            if (!string.Equals(
+                error.Code,
+                expectedCode,
+                StringComparison.Ordinal))
             {
-                Fail(currentCase, textLength, offset, offset, textLength, "source_code_mismatch");
+                Fail(
+                    currentCase,
+                    textLength,
+                    offset,
+                    offset,
+                    textLength,
+                    "source_code_mismatch");
+
                 return;
             }
 
-            if (!string.Equals(error.Message, expectedMessage, StringComparison.Ordinal))
+            if (!string.Equals(
+                error.Message,
+                expectedMessage,
+                StringComparison.Ordinal))
             {
-                Fail(currentCase, textLength, offset, offset, textLength, "source_message_mismatch");
+                Fail(
+                    currentCase,
+                    textLength,
+                    offset,
+                    offset,
+                    textLength,
+                    "source_message_mismatch");
             }
 
             return;
         }
 
-        Fail(currentCase, textLength, offset, offset, textLength, "source_result_type_mismatch");
+        Fail(
+            currentCase,
+            textLength,
+            offset,
+            offset,
+            textLength,
+            "source_result_type_mismatch");
     }
 
     /// <summary>
@@ -737,7 +1122,9 @@ public sealed class PrimitiveEquivalenceTests
     /// <param name="generator">Детерминированный генератор выбора токенов.</param>
     /// <param name="targetLength">Требуемая длина строки в UTF-16 code units.</param>
     /// <returns>Строка ровно заданной длины с ASCII, кириллицей, эмодзи, CRLF, комбинируемыми и одиночными суррогатами.</returns>
-    private static string BuildLongText(DeterministicGenerator generator, int targetLength)
+    private static string BuildLongText(
+        DeterministicGenerator generator,
+        int targetLength)
     {
         // Префикс гарантирует наличие CRLF, комбинируемой последовательности, ZWJ, селектора варианта, одиночных и перевёрнутых суррогатов и валидной пары.
         const string prefix = "Начало:😀\r\nе\u0301 \uD83D \uDE00 \uDE00\uD83D 👩\u200D💻 ❤\uFE0F ";
@@ -759,14 +1146,18 @@ public sealed class PrimitiveEquivalenceTests
         ];
         var builder = new StringBuilder(targetLength);
         builder.Append(prefix);
+
         while (builder.Length < targetLength)
         {
             // Выбираем следующую синтетическую единицу генератором, чтобы состав длинной строки был воспроизводимым.
             string token = tokens[generator.NextInt(tokens.Length)];
+
             if (builder.Length + token.Length > targetLength)
             {
                 // Остаток добиваем ASCII-символами, чтобы длина строки была ровно targetLength.
-                builder.Append('x', targetLength - builder.Length);
+                builder.Append(
+                    'x',
+                    targetLength - builder.Length);
                 break;
             }
 
@@ -790,6 +1181,7 @@ public sealed class PrimitiveEquivalenceTests
             char current = source[index];
             bool previousIsHigh = previous >= '\uD800' && previous <= '\uDBFF';
             bool currentIsLow = current >= '\uDC00' && current <= '\uDFFF';
+
             if (previousIsHigh && currentIsLow)
             {
                 return index;
@@ -805,18 +1197,36 @@ public sealed class PrimitiveEquivalenceTests
     /// <param name="caseNumber">Счётчик номера случая.</param>
     /// <param name="source">Синтетическая строка окна.</param>
     /// <param name="offset">Допустимое глобальное смещение окна.</param>
-    private static void CheckAllBoundaries(ref int caseNumber, string source, long offset)
+    private static void CheckAllBoundaries(
+        ref int caseNumber,
+        string source,
+        long offset)
     {
         // Создаём окно; для выбранных смещений оно обязано быть допустимым.
-        Result<SourceText, OperationError> sourceResult = SourceText.Create(source, offset);
+        Result<SourceText, OperationError> sourceResult = SourceText.Create(
+            source,
+            offset);
+
         if (sourceResult.Value is not SourceText text)
         {
-            Fail(caseNumber, source.Length, offset, offset, source.Length, "window_setup_source_rejected");
+            Fail(
+                caseNumber,
+                source.Length,
+                offset,
+                offset,
+                source.Length,
+                "window_setup_source_rejected");
+
             return;
         }
 
         // default-диапазон проверяет приоритет невалидности диапазона над границами окна.
-        CheckWindowRange(ref caseNumber, text, source, offset, default);
+        CheckWindowRange(
+            ref caseNumber,
+            text,
+            source,
+            offset,
+            default);
 
         // Перебираем все непустые диапазоны внутри окна: каждое начало и каждую длину до конца окна.
         for (int startLocal = 0; startLocal < source.Length; startLocal++)
@@ -824,19 +1234,38 @@ public sealed class PrimitiveEquivalenceTests
             for (int length = 1; length <= source.Length - startLocal; length++)
             {
                 long globalStart = offset + startLocal;
-                Result<TextRange, OperationError> rangeResult = TextRange.Create(globalStart, length);
+                Result<TextRange, OperationError> rangeResult = TextRange.Create(
+                    globalStart,
+                    length);
+
                 if (rangeResult.Value is not TextRange range)
                 {
-                    Fail(caseNumber, source.Length, offset, globalStart, length, "range_setup_text_range_rejected");
+                    Fail(
+                        caseNumber,
+                        source.Length,
+                        offset,
+                        globalStart,
+                        length,
+                        "range_setup_text_range_rejected");
+
                     return;
                 }
 
-                CheckWindowRange(ref caseNumber, text, source, offset, range);
+                CheckWindowRange(
+                    ref caseNumber,
+                    text,
+                    source,
+                    offset,
+                    range);
             }
         }
 
         // Добавляем диапазоны, которые начинаются до окна, после него или пересекают его конец.
-        CheckWindowBoundaryCandidates(ref caseNumber, text, source, offset);
+        CheckWindowBoundaryCandidates(
+            ref caseNumber,
+            text,
+            source,
+            offset);
     }
 
     /// <summary>
@@ -854,37 +1283,94 @@ public sealed class PrimitiveEquivalenceTests
     {
         // Кандидаты ниже начала окна имеют смысл только при положительном смещении.
         int length = source.Length;
+
         if (offset > 0L)
         {
-            CheckRepresentableWindowRange(ref caseNumber, text, source, offset, offset - 1L, 1L);
+            CheckRepresentableWindowRange(
+                ref caseNumber,
+                text,
+                source,
+                offset,
+                offset - 1L,
+                1L);
+
             if (offset <= long.MaxValue - 1L)
             {
-                CheckRepresentableWindowRange(ref caseNumber, text, source, offset, offset - 1L, 2L);
+                CheckRepresentableWindowRange(
+                    ref caseNumber,
+                    text,
+                    source,
+                    offset,
+                    offset - 1L,
+                    2L);
             }
 
-            CheckRepresentableWindowRange(ref caseNumber, text, source, offset, 0L, 1L);
+            CheckRepresentableWindowRange(
+                ref caseNumber,
+                text,
+                source,
+                offset,
+                0L,
+                1L);
         }
 
         // Кандидаты на конце окна существуют, если глобальный конец окна меньше long.MaxValue.
         if (offset + length < long.MaxValue)
         {
             long windowEnd = offset + length;
-            CheckRepresentableWindowRange(ref caseNumber, text, source, offset, windowEnd, 1L);
+            CheckRepresentableWindowRange(
+                ref caseNumber,
+                text,
+                source,
+                offset,
+                windowEnd,
+                1L);
+
             if (windowEnd <= long.MaxValue - 2L)
             {
-                CheckRepresentableWindowRange(ref caseNumber, text, source, offset, windowEnd + 1L, 1L);
+                CheckRepresentableWindowRange(
+                    ref caseNumber,
+                    text,
+                    source,
+                    offset,
+                    windowEnd + 1L,
+                    1L);
             }
 
             if (length >= 1)
             {
-                CheckRepresentableWindowRange(ref caseNumber, text, source, offset, offset, length + 1L);
-                CheckRepresentableWindowRange(ref caseNumber, text, source, offset, windowEnd - 1L, 2L);
+                CheckRepresentableWindowRange(
+                    ref caseNumber,
+                    text,
+                    source,
+                    offset,
+                    offset,
+                    length + 1L);
+                CheckRepresentableWindowRange(
+                    ref caseNumber,
+                    text,
+                    source,
+                    offset,
+                    windowEnd - 1L,
+                    2L);
             }
         }
 
         // Диапазоны далеко выше короткого окна и возле long.MaxValue проверяют глобальные границы до сужения до int.
-        CheckRepresentableWindowRange(ref caseNumber, text, source, offset, 2_147_483_658L, 1L);
-        CheckRepresentableWindowRange(ref caseNumber, text, source, offset, long.MaxValue - 1L, 1L);
+        CheckRepresentableWindowRange(
+            ref caseNumber,
+            text,
+            source,
+            offset,
+            2_147_483_658L,
+            1L);
+        CheckRepresentableWindowRange(
+            ref caseNumber,
+            text,
+            source,
+            offset,
+            long.MaxValue - 1L,
+            1L);
     }
 
     /// <summary>
@@ -905,10 +1391,18 @@ public sealed class PrimitiveEquivalenceTests
         long length)
     {
         // Непредставимые в long координаты отдельно проверяет TextRangeCreate; здесь кандидат пропускается.
-        Result<TextRange, OperationError> rangeResult = TextRange.Create(start, length);
+        Result<TextRange, OperationError> rangeResult = TextRange.Create(
+            start,
+            length);
+
         if (rangeResult.Value is TextRange range)
         {
-            CheckWindowRange(ref caseNumber, text, source, offset, range);
+            CheckWindowRange(
+                ref caseNumber,
+                text,
+                source,
+                offset,
+                range);
         }
     }
 
@@ -943,36 +1437,72 @@ public sealed class PrimitiveEquivalenceTests
 
         // Сначала сверяем ValidateRange: успешный вариант обязан вернуть те же координаты.
         Result<TextRange, OperationError> validationResult = text.ValidateRange(range);
+
         if (expectsSuccess)
         {
             if (validationResult.Value is TextRange accepted)
             {
                 if (accepted.Start != range.Start)
                 {
-                    Fail(validateCase, source.Length, offset, range.Start, range.Length, "validate_start_mismatch");
+                    Fail(
+                        validateCase,
+                        source.Length,
+                        offset,
+                        range.Start,
+                        range.Length,
+                        "validate_start_mismatch");
+
                     return;
                 }
 
                 if (accepted.Length != range.Length)
                 {
-                    Fail(validateCase, source.Length, offset, range.Start, range.Length, "validate_length_mismatch");
+                    Fail(
+                        validateCase,
+                        source.Length,
+                        offset,
+                        range.Start,
+                        range.Length,
+                        "validate_length_mismatch");
+
                     return;
                 }
 
                 if (accepted.End != range.End)
                 {
-                    Fail(validateCase, source.Length, offset, range.Start, range.Length, "validate_end_mismatch");
+                    Fail(
+                        validateCase,
+                        source.Length,
+                        offset,
+                        range.Start,
+                        range.Length,
+                        "validate_end_mismatch");
+
                     return;
                 }
             }
             else if (validationResult.Value is OperationError)
             {
-                Fail(validateCase, source.Length, offset, range.Start, range.Length, "validate_unexpected_failure");
+                Fail(
+                    validateCase,
+                    source.Length,
+                    offset,
+                    range.Start,
+                    range.Length,
+                    "validate_unexpected_failure");
+
                 return;
             }
             else
             {
-                Fail(validateCase, source.Length, offset, range.Start, range.Length, "validate_result_type_mismatch");
+                Fail(
+                    validateCase,
+                    source.Length,
+                    offset,
+                    range.Start,
+                    range.Length,
+                    "validate_result_type_mismatch");
+
                 return;
             }
         }
@@ -990,28 +1520,52 @@ public sealed class PrimitiveEquivalenceTests
         }
         else if (validationResult.Value is TextRange)
         {
-            Fail(validateCase, source.Length, offset, range.Start, range.Length, "validate_unexpected_success");
+            Fail(
+                validateCase,
+                source.Length,
+                offset,
+                range.Start,
+                range.Length,
+                "validate_unexpected_success");
+
             return;
         }
         else
         {
-            Fail(validateCase, source.Length, offset, range.Start, range.Length, "validate_result_type_mismatch");
+            Fail(
+                validateCase,
+                source.Length,
+                offset,
+                range.Start,
+                range.Length,
+                "validate_result_type_mismatch");
+
             return;
         }
 
         // Затем сверяем GetText: успешный фрагмент сравнивается по code unit без вывода содержимого в диагностику.
         Result<string, OperationError> readingResult = text.GetText(range);
+
         if (expectsSuccess)
         {
             if (readingResult.Value is string actualFragment)
             {
-                if (!string.Equals(actualFragment, expectedFragment, StringComparison.Ordinal))
+                if (!string.Equals(
+                    actualFragment,
+                    expectedFragment,
+                    StringComparison.Ordinal))
                 {
                     int expectedLength = expectedFragment?.Length ?? 0;
                     string differenceCode = actualFragment.Length != expectedLength
                         ? "gettext_length_mismatch"
                         : "gettext_content_mismatch";
-                    Fail(getTextCase, source.Length, offset, range.Start, range.Length, differenceCode);
+                    Fail(
+                        getTextCase,
+                        source.Length,
+                        offset,
+                        range.Start,
+                        range.Length,
+                        differenceCode);
                 }
 
                 return;
@@ -1019,11 +1573,25 @@ public sealed class PrimitiveEquivalenceTests
 
             if (readingResult.Value is OperationError)
             {
-                Fail(getTextCase, source.Length, offset, range.Start, range.Length, "gettext_unexpected_failure");
+                Fail(
+                    getTextCase,
+                    source.Length,
+                    offset,
+                    range.Start,
+                    range.Length,
+                    "gettext_unexpected_failure");
+
                 return;
             }
 
-            Fail(getTextCase, source.Length, offset, range.Start, range.Length, "gettext_result_type_mismatch");
+            Fail(
+                getTextCase,
+                source.Length,
+                offset,
+                range.Start,
+                range.Length,
+                "gettext_result_type_mismatch");
+
             return;
         }
 
@@ -1038,16 +1606,30 @@ public sealed class PrimitiveEquivalenceTests
                 offset,
                 range,
                 "gettext");
+
             return;
         }
 
         if (readingResult.Value is string)
         {
-            Fail(getTextCase, source.Length, offset, range.Start, range.Length, "gettext_unexpected_success");
+            Fail(
+                getTextCase,
+                source.Length,
+                offset,
+                range.Start,
+                range.Length,
+                "gettext_unexpected_success");
+
             return;
         }
 
-        Fail(getTextCase, source.Length, offset, range.Start, range.Length, "gettext_result_type_mismatch");
+        Fail(
+            getTextCase,
+            source.Length,
+            offset,
+            range.Start,
+            range.Length,
+            "gettext_result_type_mismatch");
     }
 
     /// <summary>
@@ -1072,16 +1654,35 @@ public sealed class PrimitiveEquivalenceTests
         string differencePrefix)
     {
         // Сравниваем стабильный код отказа с литеральным ожиданием оракула.
-        if (!string.Equals(error.Code, expectedCode, StringComparison.Ordinal))
+        if (!string.Equals(
+            error.Code,
+            expectedCode,
+            StringComparison.Ordinal))
         {
-            Fail(caseNumber, textLength, offset, range.Start, range.Length, differencePrefix + "_code_mismatch");
+            Fail(
+                caseNumber,
+                textLength,
+                offset,
+                range.Start,
+                range.Length,
+                differencePrefix + "_code_mismatch");
+
             return;
         }
 
         // Затем сверяем полное безопасное сообщение; строка документа в диагностику не попадает.
-        if (!string.Equals(error.Message, expectedMessage, StringComparison.Ordinal))
+        if (!string.Equals(
+            error.Message,
+            expectedMessage,
+            StringComparison.Ordinal))
         {
-            Fail(caseNumber, textLength, offset, range.Start, range.Length, differencePrefix + "_message_mismatch");
+            Fail(
+                caseNumber,
+                textLength,
+                offset,
+                range.Start,
+                range.Length,
+                differencePrefix + "_message_mismatch");
         }
     }
 
@@ -1113,15 +1714,18 @@ public sealed class PrimitiveEquivalenceTests
         {
             failureCode = _invalidRangeCode;
             failureMessage = _invalidRangeCoordinatesMessage;
+
             return false;
         }
 
         // Затем проверяет глобальные границы окна [offset, offset + length) до любых локальных индексов.
         int length = source.Length;
+
         if (range.Start < offset || range.Start + range.Length > offset + length)
         {
             failureCode = _outOfBoundsCode;
             failureMessage = _outOfBoundsMessage;
+
             return false;
         }
 
@@ -1130,15 +1734,23 @@ public sealed class PrimitiveEquivalenceTests
         int localEnd = localStart + (int)range.Length;
 
         // Границы внутри валидной пары «высокий + низкий суррогат» неделимы и дают InvalidRange.
-        if (!IsCodePointBoundary(source, localStart) || !IsCodePointBoundary(source, localEnd))
+        if (!IsCodePointBoundary(
+            source,
+            localStart) || !IsCodePointBoundary(
+            source,
+            localEnd))
         {
             failureCode = _invalidRangeCode;
             failureMessage = _splitSurrogateMessage;
+
             return false;
         }
 
         // Успешный оракул копирует ровно запрошенный фрагмент исходной строки по локальным индексам.
-        fragment = source.Substring(localStart, localEnd - localStart);
+        fragment = source.Substring(
+            localStart,
+            localEnd - localStart);
+
         return true;
     }
 
@@ -1148,7 +1760,9 @@ public sealed class PrimitiveEquivalenceTests
     /// <param name="source">Строка окна.</param>
     /// <param name="index">Локальный индекс границы от 0 до длины строки включительно.</param>
     /// <returns><see langword="true"/>, если граница допустима; <see langword="false"/> для границы внутри валидной пары.</returns>
-    private static bool IsCodePointBoundary(string source, int index)
+    private static bool IsCodePointBoundary(
+        string source,
+        int index)
     {
         // Края строки всегда допустимы, даже для пустого текста и одиночных суррогатов.
         if (index <= 0 || index >= source.Length)
@@ -1161,6 +1775,7 @@ public sealed class PrimitiveEquivalenceTests
         char current = source[index];
         bool previousIsHigh = previous >= '\uD800' && previous <= '\uDBFF';
         bool currentIsLow = current >= '\uDC00' && current <= '\uDFFF';
+
         return !(previousIsHigh && currentIsLow);
     }
 
@@ -1192,6 +1807,7 @@ public sealed class PrimitiveEquivalenceTests
             ulong value = _state;
             value = (value ^ (value >> 30)) * 0xBF58476D1CE4E5B9UL;
             value = (value ^ (value >> 27)) * 0x94D049BB133111EBUL;
+
             return value ^ (value >> 31);
         }
 

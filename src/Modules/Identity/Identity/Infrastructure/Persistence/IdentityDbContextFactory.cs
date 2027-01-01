@@ -24,7 +24,9 @@ internal sealed class IdentityDbContextFactory : IDesignTimeDbContextFactory<Ide
         DbContextOptions<IdentityDbContext> options = new DbContextOptionsBuilder<IdentityDbContext>()
             .UseNpgsql(
                 "Host=localhost;Database=anonymizer_identity_design;Username=design;Password=design-only",
-                npgsql => npgsql.MigrationsHistoryTable("__EFMigrationsHistory", "identity"))
+                npgsql => npgsql.MigrationsHistoryTable(
+                    "__EFMigrationsHistory",
+                    "identity"))
             .Options;
 
         // Возвращаем контекст, который dotnet-ef использует для построения модели и миграции.

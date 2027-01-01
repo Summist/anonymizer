@@ -58,31 +58,53 @@ public class SourceTextBenchmarks
         // Малая строка взята из общего синтетического набора с вымышленными контактами.
         _sourceString = SyntheticData.SampleLine;
         _smallText = CreateSourceText(_sourceString);
-        _snippetRange = PrimitiveInputs.CreateRange(SyntheticData.PhoneOffset, SyntheticData.PhoneLength);
+        _snippetRange = PrimitiveInputs.CreateRange(
+            SyntheticData.PhoneOffset,
+            SyntheticData.PhoneLength);
 
         // Смешанная строка содержит пробелы, эмодзи, комбинируемый знак, CRLF и две письменности.
         _unicodeString = "  😀e\u0301\r\nЖизнь mixed ASCII 123  ";
         _unicodeText = CreateSourceText(_unicodeString);
-        _unicodeRange = PrimitiveInputs.CreateRange(2L, 7L);
-        _splitRange = PrimitiveInputs.CreateRange(2L, 1L);
-        _outOfBoundsRange = PrimitiveInputs.CreateRange(_unicodeString.Length, 1L);
+        _unicodeRange = PrimitiveInputs.CreateRange(
+            2L,
+            7L);
+        _splitRange = PrimitiveInputs.CreateRange(
+            2L,
+            1L);
+        _outOfBoundsRange = PrimitiveInputs.CreateRange(
+            _unicodeString.Length,
+            1L);
 
         // То же окно со смещением больше int.MaxValue проверяет глобальную арифметику без огромной строки.
-        _offsetText = CreateSourceText(_unicodeString, _offsetBeyondInt32);
-        _offsetRange = PrimitiveInputs.CreateRange(_offsetBeyondInt32 + 2L, 7L);
+        _offsetText = CreateSourceText(
+            _unicodeString,
+            _offsetBeyondInt32);
+        _offsetRange = PrimitiveInputs.CreateRange(
+            _offsetBeyondInt32 + 2L,
+            7L);
 
         // Большой синтетический текст используется только для проверки чтения всего окна без копирования.
         _largeText = CreateSourceText(SyntheticData.CreatePhoneLines(1_000));
-        _wholeLargeRange = PrimitiveInputs.CreateRange(0L, _largeText.Length);
+        _wholeLargeRange = PrimitiveInputs.CreateRange(
+            0L,
+            _largeText.Length);
 
         // Смещение, при котором конец окна переполняет long, вычисляется в подготовке.
         _overflowOffset = long.MaxValue - _sourceString.Length + 1L;
 
         // Диапазоны для булевых операций включают вложенность, касание и частичное пересечение.
-        _containsOuter = PrimitiveInputs.CreateRange(0L, 10L);
-        _containsInner = PrimitiveInputs.CreateRange(2L, 3L);
-        _touchingRange = PrimitiveInputs.CreateRange(10L, 4L);
-        _overlapInner = PrimitiveInputs.CreateRange(5L, 10L);
+        _containsOuter = PrimitiveInputs.CreateRange(
+            0L,
+            10L);
+        _containsInner = PrimitiveInputs.CreateRange(
+            2L,
+            3L);
+        _touchingRange = PrimitiveInputs.CreateRange(
+            10L,
+            4L);
+        _overlapInner = PrimitiveInputs.CreateRange(
+            5L,
+            10L);
     }
 
     /// <summary>
@@ -109,7 +131,9 @@ public class SourceTextBenchmarks
     public long Create_SameString_WithOffsetBeyondInt32()
     {
         // Длинное смещение проверяет только глобальную арифметику и не требует строки такого размера.
-        return SourceText.Create(_sourceString, _offsetBeyondInt32) switch
+        return SourceText.Create(
+            _sourceString,
+            _offsetBeyondInt32) switch
         {
             SourceText text => text.Offset + text.Length,
             OperationError error => throw new InvalidOperationException(
@@ -125,7 +149,9 @@ public class SourceTextBenchmarks
     public long Create_EmptyWindow_AtLongMaxValue()
     {
         // Пустая строка допустима, а конец окна точно равен предельной координате.
-        return SourceText.Create(_emptyString, _maxLongValue) switch
+        return SourceText.Create(
+            _emptyString,
+            _maxLongValue) switch
         {
             SourceText text => text.Offset + text.Length,
             OperationError error => throw new InvalidOperationException(
@@ -156,7 +182,9 @@ public class SourceTextBenchmarks
     public long Create_NegativeOffset()
     {
         // Отрицательное смещение нарушает глобальную систему координат документа.
-        return SourceText.Create(_sourceString, -1L) switch
+        return SourceText.Create(
+            _sourceString,
+            -1L) switch
         {
             SourceText => throw new InvalidOperationException("Невозможный успех SourceText.Create с отрицательным смещением."),
             OperationError error => error.Code.Length + error.Message.Length
@@ -171,7 +199,9 @@ public class SourceTextBenchmarks
     public long Create_EndOverflow()
     {
         // Переполнение конца проверяется до сложения и даёт ожидаемый отказ.
-        return SourceText.Create(_sourceString, _overflowOffset) switch
+        return SourceText.Create(
+            _sourceString,
+            _overflowOffset) switch
         {
             SourceText => throw new InvalidOperationException("Невозможный успех SourceText.Create с переполнением конца."),
             OperationError error => error.Code.Length + error.Message.Length
@@ -253,6 +283,7 @@ public class SourceTextBenchmarks
             OperationError error => throw new InvalidOperationException(
                 $"Невозможный отказ SourceText.GetText на синтетических данных: {error.Code}.")
         };
+
         return snippet.Length + snippet[0] + snippet[^1];
     }
 
@@ -270,6 +301,7 @@ public class SourceTextBenchmarks
             OperationError error => throw new InvalidOperationException(
                 $"Невозможный отказ SourceText.GetText на всём окне: {error.Code}.")
         };
+
         return text.Length + text[0] + text[^1];
     }
 
@@ -287,6 +319,7 @@ public class SourceTextBenchmarks
             OperationError error => throw new InvalidOperationException(
                 $"Невозможный отказ SourceText.GetText при большом смещении: {error.Code}.")
         };
+
         return snippet.Length + snippet[0] + snippet[^1];
     }
 
@@ -333,7 +366,10 @@ public class SourceTextBenchmarks
         // Срез ссылается на исходную строку; здесь измеряется только стоимость доступа без копии и проверок.
         ReadOnlySpan<char> text = _smallText.Value.AsSpan();
         int localStart = (int)(_snippetRange.Start - _smallText.Offset);
-        ReadOnlySpan<char> snippet = text.Slice(localStart, (int)_snippetRange.Length);
+        ReadOnlySpan<char> snippet = text.Slice(
+            localStart,
+            (int)_snippetRange.Length);
+
         return snippet.Length + snippet[0] + snippet[^1];
     }
 
@@ -345,12 +381,15 @@ public class SourceTextBenchmarks
     public long GetText_RecomputedBounds_Model()
     {
         // Модель повторяет текущую последовательность: проверка вычисляет границы, затем они вычисляются снова.
-        string snippet = PrimitiveCandidates.GetTextRecomputed(_smallText, _snippetRange) switch
+        string snippet = PrimitiveCandidates.GetTextRecomputed(
+            _smallText,
+            _snippetRange) switch
         {
             string value => value,
             OperationError error => throw new InvalidOperationException(
                 $"Невозможный отказ GetTextRecomputed на синтетических данных: {error.Code}.")
         };
+
         return snippet.Length + snippet[0] + snippet[^1];
     }
 
@@ -362,12 +401,15 @@ public class SourceTextBenchmarks
     public long GetText_SingleLocalBounds_Model()
     {
         // Локальные границы возвращаются из проверки и повторно не вычисляются.
-        string snippet = PrimitiveCandidates.GetTextSingleLocal(_smallText, _snippetRange) switch
+        string snippet = PrimitiveCandidates.GetTextSingleLocal(
+            _smallText,
+            _snippetRange) switch
         {
             string value => value,
             OperationError error => throw new InvalidOperationException(
                 $"Невозможный отказ GetTextSingleLocal на синтетических данных: {error.Code}.")
         };
+
         return snippet.Length + snippet[0] + snippet[^1];
     }
 
@@ -443,10 +485,14 @@ public class SourceTextBenchmarks
     /// <param name="value">Синтетическая строка окна.</param>
     /// <param name="offset">Глобальное смещение окна.</param>
     /// <returns>Проверенное окно текста.</returns>
-    private static SourceText CreateSourceText(string value, long offset = 0L)
+    private static SourceText CreateSourceText(
+        string value,
+        long offset = 0L)
     {
         // Невозможный отказ на подготовленных данных останавливает настройку с безопасным кодом.
-        return SourceText.Create(value, offset) switch
+        return SourceText.Create(
+            value,
+            offset) switch
         {
             SourceText text => text,
             OperationError error => throw new InvalidOperationException(

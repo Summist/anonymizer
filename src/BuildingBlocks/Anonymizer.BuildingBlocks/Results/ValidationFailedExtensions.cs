@@ -20,9 +20,12 @@ public static class ValidationFailedExtensions
 
         // Преобразуем каждую ошибку FluentValidation в независимую от библиотеки ошибку поля.
         var errors = new List<FieldError>();
+
         foreach (ValidationFailure failure in failures)
         {
-            errors.Add(new FieldError(ToFieldName(failure.PropertyName), failure.ErrorMessage));
+            errors.Add(new FieldError(
+                ToFieldName(failure.PropertyName),
+                failure.ErrorMessage));
         }
 
         // Возвращаем безопасный результат, который можно положить в вариант ответа сценария.

@@ -13,4 +13,6 @@ ManualConfig config = ManualConfig.Create(DefaultConfig.Instance)
     .AddJob(Job.ShortRun);
 
 // Штатный BenchmarkSwitcher сам находит бенчмарки и принимает --filter, --list, --job и другие аргументы BenchmarkDotNet.
-BenchmarkSwitcher.FromAssembly(typeof(PersonNameNormalizeBenchmarks).Assembly).Run(args, config);
+BenchmarkSwitcher.FromAssembly(typeof(PersonNameNormalizeBenchmarks).Assembly).Run(
+    args,
+    config);

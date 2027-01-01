@@ -51,7 +51,10 @@ internal static class ScanTextBenchmarkInputs
 
         // Плотная серия копирует первые сто тысяч заранее подготовленных находок, чтобы каталог владел своим массивом.
         var denseFindings = new Finding[PrimitiveInputs.DenseFindingCount];
-        Array.Copy(PrimitiveInputs.DenseFindings, denseFindings, denseFindings.Length);
+        Array.Copy(
+            PrimitiveInputs.DenseFindings,
+            denseFindings,
+            denseFindings.Length);
         IReadOnlyList<Finding>[] fullDenseDetectors = [denseFindings];
 
         // Три детектора получают по тысяче свежих находок по прежнему детерминированному правилу T-0010.
@@ -60,12 +63,30 @@ internal static class ScanTextBenchmarkInputs
         // Порядок массива фиксирует канонический порядок сценариев для обоих стендов и проверок.
         return
         [
-            new Scenario("short-0", ShortText, shortEmptyDetectors),
-            new Scenario("short-1", ShortText, shortSingleDetectors),
-            new Scenario("full-0", PrimitiveInputs.ScanText, fullEmptyDetectors),
-            new Scenario("full-1", PrimitiveInputs.ScanText, fullSingleDetectors),
-            new Scenario("full-100000", PrimitiveInputs.ScanText, fullDenseDetectors),
-            new Scenario("full-3×1000", PrimitiveInputs.ScanText, threeDetectors)
+            new Scenario(
+                "short-0",
+                ShortText,
+                shortEmptyDetectors),
+            new Scenario(
+                "short-1",
+                ShortText,
+                shortSingleDetectors),
+            new Scenario(
+                "full-0",
+                PrimitiveInputs.ScanText,
+                fullEmptyDetectors),
+            new Scenario(
+                "full-1",
+                PrimitiveInputs.ScanText,
+                fullSingleDetectors),
+            new Scenario(
+                "full-100000",
+                PrimitiveInputs.ScanText,
+                fullDenseDetectors),
+            new Scenario(
+                "full-3×1000",
+                PrimitiveInputs.ScanText,
+                threeDetectors)
         ];
     }
 
@@ -77,11 +98,13 @@ internal static class ScanTextBenchmarkInputs
     {
         // У каждого детектора собственные начала и массив, чтобы результаты не совпадали как дубликаты.
         var detectors = new IReadOnlyList<Finding>[ThreeDetectorCount];
+
         for (int detectorIndex = 0; detectorIndex < detectors.Length; detectorIndex++)
         {
             var findings = new Finding[FindingsPerThreeDetector];
             long firstStart = ThreeDetectorFirstStart
                 + detectorIndex * FindingsPerThreeDetector * ThreeDetectorStride;
+
             for (int index = 0; index < findings.Length; index++)
             {
                 // Категории циклически различаются, а начала образуют непрерывную серию с шагом десять.
@@ -114,7 +137,10 @@ internal static class ScanTextBenchmarkInputs
         /// <param name="name">Каноническое имя сценария.</param>
         /// <param name="text">Синтетический текст запроса.</param>
         /// <param name="detectorFindings">Находки в порядке детекторов; внутренние списки не копируются.</param>
-        internal Scenario(string name, string text, IReadOnlyList<IReadOnlyList<Finding>> detectorFindings)
+        internal Scenario(
+            string name,
+            string text,
+            IReadOnlyList<IReadOnlyList<Finding>> detectorFindings)
         {
             // Сохраняем переданные данные без копирования: каталог уже создал их специально для этого сценария.
             Name = name;
@@ -145,6 +171,7 @@ internal static class ScanTextBenchmarkInputs
         {
             // Каждый вызов создаёт новые экземпляры детекторов поверх общих неизменяемых входов сценария.
             var detectors = new SyntheticEntityDetector[DetectorFindings.Count];
+
             for (int detectorIndex = 0; detectorIndex < detectors.Length; detectorIndex++)
             {
                 detectors[detectorIndex] = SyntheticEntityDetector.FromReadyFindings(DetectorFindings[detectorIndex]);
@@ -161,6 +188,7 @@ internal static class ScanTextBenchmarkInputs
         {
             // Координаты извлекаются из тех же списков находок, что использует готовый режим.
             var detectors = new SyntheticEntityDetector[DetectorFindings.Count];
+
             for (int detectorIndex = 0; detectorIndex < detectors.Length; detectorIndex++)
             {
                 IReadOnlyList<Finding> findings = DetectorFindings[detectorIndex];

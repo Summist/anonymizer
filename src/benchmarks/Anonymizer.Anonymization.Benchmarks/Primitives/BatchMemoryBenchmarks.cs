@@ -26,9 +26,18 @@ public class BatchMemoryBenchmarks : IDisposable
     {
         // Частота находок и доля повторов воспроизводят нагрузочную пробу.
         _input = new byte[Length];
-        Array.Fill(_input, (byte)'A');
-        Finding[] findings = ScanTextReference.CreateInput(Length / 100, 90, "random");
-        _worker = new ScanBatchWorker(findings, Length, Profile);
+        Array.Fill(
+            _input,
+            (byte)'A');
+        Finding[] findings = ScanTextReference.CreateInput(
+            Length / 100,
+            90,
+            "random");
+        _worker = new ScanBatchWorker(
+            findings,
+            Length,
+            Profile);
+
         if (!ScanTextReference.Normalize(findings).SequenceEqual(Scan().Findings))
         {
             throw new InvalidOperationException("Результат обработки части отличается от эталона.");
@@ -40,7 +49,9 @@ public class BatchMemoryBenchmarks : IDisposable
     public ScannedTextDto Scan()
     {
         // Выход уже не зависит от повторно используемой памяти.
-        return _worker.Scan(_input, CancellationToken.None);
+        return _worker.Scan(
+            _input,
+            CancellationToken.None);
     }
 
     /// <summary>Завершает работу исполнителя после всех повторений.</summary>

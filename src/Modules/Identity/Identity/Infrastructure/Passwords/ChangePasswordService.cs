@@ -101,7 +101,9 @@ internal sealed class ChangePasswordService : IChangePasswordService
     {
         // Контекст принадлежит только этой операции и не сохранит чужие изменения.
         cancellationToken.ThrowIfCancellationRequested();
+
         CurrentUserSnapshot actor = _currentUser.Snapshot;
+
         if (!actor.UserId.TryGetNonEmpty(out Guid userId) || !actor.SessionId.TryGetNonEmpty(out Guid sessionId))
         {
             return Denied();
@@ -109,31 +111,62 @@ internal sealed class ChangePasswordService : IChangePasswordService
 
         // Обе дорогие операции выполняем до захвата блокировки. Снимок не отслеживаем.
         await using var dbContext = new IdentityDbContext(_options);
+
         User? snapshot = await dbContext.Users.AsNoTracking()
-            .SingleOrDefaultAsync(user => user.Id == userId, cancellationToken).ConfigureAwait(false);
-        if (!await _verifier.VerifyAsync(snapshot, currentPassword, cancellationToken).ConfigureAwait(false)
-            || snapshot is null || !snapshot.CanSignIn() || string.IsNullOrEmpty(snapshot.SecurityStamp))
+            .SingleOrDefaultAsync(
+                user => user.Id == userId,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        if (!await _verifier.VerifyAsync(
+                snapshot,
+                currentPassword,
+                cancellationToken)
+            .ConfigureAwait(false)
+            || snapshot is null
+            || !snapshot.CanSignIn()
+            || string.IsNullOrEmpty(snapshot.SecurityStamp))
         {
             return Denied();
         }
 
-        string hash = _hasher.HashPassword(snapshot, newPassword);
+        string hash = _hasher.HashPassword(
+            snapshot,
+            newPassword);
+
         cancellationToken.ThrowIfCancellationRequested();
 
         // Блокировка несовместима с разделяемой блокировкой выпуска сессии.
         await using IDbContextTransaction transaction = await dbContext.Database
-            .BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+            .BeginTransactionAsync(cancellationToken)
+            .ConfigureAwait(false);
+
         User? owner = await dbContext.Users
             .FromSql($"SELECT * FROM identity.users WHERE id = {userId} FOR UPDATE")
-            .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        if (owner is null || !owner.CanSignIn() || owner.SecurityStamp != snapshot.SecurityStamp
-            || !await HasValidRoleAsync(dbContext, userId, cancellationToken).ConfigureAwait(false))
+            .SingleOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        if (owner is null
+            || !owner.CanSignIn()
+            || owner.SecurityStamp != snapshot.SecurityStamp
+            || !await HasValidRoleAsync(
+                dbContext,
+                userId,
+                cancellationToken)
+            .ConfigureAwait(false))
         {
             return Denied();
         }
 
         // При обычной смене пароля текущая сессия всё ещё должна быть активна.
-        switch (await ApplyAsync(dbContext, owner, hash, sessionId, _timeProvider.GetUtcNow(), _serializer, cancellationToken)
+        switch (await ApplyAsync(
+                dbContext,
+                owner,
+                hash,
+                sessionId,
+                _timeProvider.GetUtcNow(),
+                _serializer,
+                cancellationToken)
             .ConfigureAwait(false))
         {
             case OperationError error:
@@ -144,9 +177,13 @@ internal sealed class ChangePasswordService : IChangePasswordService
 
         // При любом выходе до фиксации освобождение транзакции откатит запись.
         var unitOfWork = new IdentityUnitOfWork(dbContext);
+
         await unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
         cancellationToken.ThrowIfCancellationRequested();
+
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+
         return new Unit();
     }
 
@@ -172,9 +209,12 @@ internal sealed class ChangePasswordService : IChangePasswordService
     {
         // Читаем сессии отдельным запросом после ожидания всех параллельных входов.
         Guid userId = owner.Id;
+
         List<Session> sessions = await dbContext.Sessions
             .Where(s => s.UserId == userId && s.RevokedAtUtc == null && s.ExpiresAtUtc > now)
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
         if (sessionId.HasValue && !sessions.Any(s => s.Id == sessionId))
         {
             return Denied();
@@ -182,10 +222,15 @@ internal sealed class ChangePasswordService : IChangePasswordService
 
         // Отслеживаемые сущности меняются только доменными методами.
         owner.ChangePassword(hash);
+
         foreach (Session session in sessions)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            switch (session.Revoke(now, userId, SessionRevocationReason.PasswordChanged))
+
+            switch (session.Revoke(
+                now,
+                userId,
+                SessionRevocationReason.PasswordChanged))
             {
                 case Session:
                     break;
@@ -195,9 +240,18 @@ internal sealed class ChangePasswordService : IChangePasswordService
         }
 
         // Издатель должен работать с контекстом этой операции, чтобы событие откатывалось вместе с паролем.
-        var publisher = new IdentityIntegrationEventPublisher(dbContext, serializer);
-        var passwordChanged = new PasswordChanged(Guid.CreateVersion7(), now, owner.Id);
-        await publisher.PublishAsync(passwordChanged, cancellationToken).ConfigureAwait(false);
+        var publisher = new IdentityIntegrationEventPublisher(
+            dbContext,
+            serializer);
+        var passwordChanged = new PasswordChanged(
+            Guid.CreateVersion7(),
+            now,
+            owner.Id);
+
+        await publisher.PublishAsync(
+            passwordChanged,
+            cancellationToken)
+            .ConfigureAwait(false);
 
         return new Unit();
     }
@@ -209,7 +263,10 @@ internal sealed class ChangePasswordService : IChangePasswordService
     /// <param name="userId">Идентификатор владельца.</param>
     /// <param name="cancellationToken">Отмена ожидания блокировки.</param>
     /// <returns>У владельца ровно одна известная системная роль.</returns>
-    private static async Task<bool> HasValidRoleAsync(IdentityDbContext dbContext, Guid userId, CancellationToken cancellationToken)
+    private static async Task<bool> HasValidRoleAsync(
+        IdentityDbContext dbContext,
+        Guid userId,
+        CancellationToken cancellationToken)
     {
         // Как при управлении сессиями, исключаем устаревшие сведения о назначении роли.
         List<string> roles = await dbContext.Database.SqlQuery<string>(
@@ -218,7 +275,10 @@ internal sealed class ChangePasswordService : IChangePasswordService
             JOIN identity.roles r ON r.id = ur.role_id
             WHERE ur.user_id = {userId}
             LIMIT 2 FOR SHARE OF ur, r
-            """).ToListAsync(cancellationToken).ConfigureAwait(false);
+            """)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
         return roles.TryGetSingleRole(out _);
     }
 
@@ -229,6 +289,8 @@ internal sealed class ChangePasswordService : IChangePasswordService
     private static OperationError Denied()
     {
         // Не различаем неверный пароль и устаревшую сессию во внешнем сообщении.
-        return new OperationError(IdentityErrorCodes.PasswordChangeDenied, "Не удалось изменить пароль.");
+        return new OperationError(
+            IdentityErrorCodes.PasswordChangeDenied,
+            "Не удалось изменить пароль.");
     }
 }

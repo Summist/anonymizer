@@ -23,7 +23,9 @@ public static class UserRoleExtensions
     /// Преобразование не использует <see cref="Enum.ToString()"/> и не зависит от культуры.<br/>
     /// Неизвестное или составное значение enum возвращает <see langword="false"/> без исключения.
     /// </remarks>
-    public static bool TryGetRoleName(this UserRole role, out string roleName)
+    public static bool TryGetRoleName(
+        this UserRole role,
+        out string roleName)
     {
         // Сопоставляем только допустимые члены фиксированного набора через константы nameof.
         switch (role)
@@ -47,7 +49,9 @@ public static class UserRoleExtensions
     /// <param name="roleName">Строковое имя роли.</param>
     /// <param name="role">Разобранная роль или значение по умолчанию, если имя не распознано.</param>
     /// <returns><see langword="true"/>, если имя соответствует известной роли; иначе <see langword="false"/>.</returns>
-    public static bool TryParseRoleName(this string? roleName, out UserRole role)
+    public static bool TryParseRoleName(
+        this string? roleName,
+        out UserRole role)
     {
         // Сравниваем имя с теми же константами nameof; регистр должен совпадать с именами ролей Identity.
         switch (roleName)
@@ -80,7 +84,9 @@ public static class UserRoleExtensions
     /// <param name="value">Проверяемая роль или отсутствие значения.</param>
     /// <param name="role">Известная роль при успехе; иначе значение по умолчанию.</param>
     /// <returns>Признак наличия известной системной роли.</returns>
-    public static bool TryGetKnownRole(this UserRole? value, out UserRole role)
+    public static bool TryGetKnownRole(
+        this UserRole? value,
+        out UserRole role)
     {
         if (value is UserRole candidate && candidate.IsKnown())
         {
@@ -100,7 +106,9 @@ public static class UserRoleExtensions
     /// <param name="roleNames">Имена назначенных системных ролей.</param>
     /// <param name="role">Единственная известная роль при успехе; иначе значение по умолчанию.</param>
     /// <returns>Признак наличия ровно одной известной системной роли.</returns>
-    public static bool TryGetSingleRole(this IReadOnlyList<string?> roleNames, out UserRole role)
+    public static bool TryGetSingleRole(
+        this IReadOnlyList<string?> roleNames,
+        out UserRole role)
     {
         ArgumentNullException.ThrowIfNull(roleNames);
 

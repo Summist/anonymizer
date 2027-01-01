@@ -11,4 +11,7 @@ namespace Anonymizer.BuildingBlocks.Results;
 /// В рабочем коде ошибка читается исчерпывающим <c>switch</c> expression напрямую по значению,<br/>
 /// а в тестах допустим <c>Assert.IsType&lt;T&gt;</c> для чтения ожидаемого варианта.
 /// </remarks>
-public readonly union PipelineError(ValidationFailed, Unauthenticated, Forbidden);
+public readonly union PipelineError(
+    ValidationFailed,
+    Unauthenticated,
+    Forbidden);

@@ -43,7 +43,9 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
     /// </summary>
     /// <param name="fixture">Изолированный сервер базы данных.</param>
     /// <param name="mail">Тестовый почтовый сервер.</param>
-    public EmailDeliveryWorkerTests(PostgresDatabaseFixture fixture, MailServer mail)
+    public EmailDeliveryWorkerTests(
+        PostgresDatabaseFixture fixture,
+        MailServer mail)
         : base(fixture)
     {
         ArgumentNullException.ThrowIfNull(mail);
@@ -60,6 +62,7 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
     {
         // База теста не содержит схемы уведомлений.
         await using var host = new WebApiTestFactory(ConnectionString);
+
         Assert.Null(host.Services.GetService<IEmailSender>());
         Assert.Null(host.Services.GetService<IDbContextFactory<NotificationsDbContext>>());
     }
@@ -79,12 +82,18 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
         NotificationsDbContext dbContext = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
         await dbContext.Database.MigrateAsync(TestToken);
 
-        await using var factory = new WebApiTestFactory(ConnectionString, "Development");
+        await using var factory = new WebApiTestFactory(
+            ConnectionString,
+            "Development");
         await using WebApplicationFactory<Program> delivery = CreateHost(factory);
         await using WebApplicationFactory<Program> host = delivery.WithWebHostBuilder(builder =>
         {
-            builder.UseSetting("Notifications:Cleanup:Enabled", "true");
-            builder.UseSetting("Notifications:Cleanup:SentRetentionDays", "14");
+            builder.UseSetting(
+                "Notifications:Cleanup:Enabled",
+                "true");
+            builder.UseSetting(
+                "Notifications:Cleanup:SentRetentionDays",
+                "14");
         });
 
         Assert.Single(host.Services.GetServices<IHostedService>().OfType<EmailCleanupWorker>());
@@ -102,7 +111,9 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
         UserDto user = await SetupAsync();
         await using AsyncServiceScope identityScope = Services.CreateAsyncScope();
         IdentityDbContext dbContext = identityScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        await dbContext.Database.ExecuteSqlAsync($"UPDATE identity.users SET email_confirmed = true WHERE id = {user.Id}", TestToken);
+        await dbContext.Database.ExecuteSqlAsync(
+            $"UPDATE identity.users SET email_confirmed = true WHERE id = {user.Id}",
+            TestToken);
         await ChangeOwnerPasswordAsync();
 
         // Миграции применяются отдельно от запуска приложения.
@@ -110,54 +121,74 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
         services.AddNotificationsModule(ConnectionString);
         await using ServiceProvider provider = services.BuildServiceProvider();
         await using AsyncServiceScope verification = provider.CreateAsyncScope();
-        NotificationsDbContext db = verification.ServiceProvider.GetRequiredService<NotificationsDbContext>();
-        await db.Database.MigrateAsync(TestToken);
+        NotificationsDbContext notificationsDbContext = verification.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+        await notificationsDbContext.Database.MigrateAsync(TestToken);
 
         // Подписываемся до первого опроса очереди.
         var measurements = new ConcurrentQueue<EmailMeasurement>();
         using MeterListener listener = EmailMeasurement.Subscribe(measurements);
 
-        await using var factory = new WebApiTestFactory(ConnectionString, "Development");
+        await using var factory = new WebApiTestFactory(
+            ConnectionString,
+            "Development");
         await using WebApplicationFactory<Program> host = CreateHost(factory);
+
         Assert.NotNull(host.Services.GetService<IEmailSender>());
         Assert.Empty(host.Services.GetServices<IHostedService>().OfType<EmailCleanupWorker>());
 
         // Ждём фактическую фиксацию результата, а не произвольное время запуска службы.
-        while (!await db.EmailMessages.AnyAsync(item => item.Status == EmailMessageStatus.Sent, TestToken))
+        while (!await notificationsDbContext.EmailMessages.AnyAsync(
+            item => item.Status == EmailMessageStatus.Sent,
+            TestToken))
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(100), TestToken);
+            await Task.Delay(
+                TimeSpan.FromMilliseconds(100),
+                TestToken);
         }
 
-        EmailMessage stored = await db.EmailMessages.AsNoTracking().SingleAsync(TestToken);
+        EmailMessage stored = await notificationsDbContext.EmailMessages.AsNoTracking().SingleAsync(TestToken);
+
         Assert.Equal(1, stored.AttemptCount);
         Assert.Null(stored.LeaseId);
         Assert.NotNull(stored.CompletedAtUtc);
         Assert.NotNull((await dbContext.OutboxMessages.AsNoTracking().SingleAsync(TestToken)).ProcessedAtUtc);
-        Assert.Single(await db.InboxMessages.AsNoTracking().ToListAsync(TestToken));
+        Assert.Single(await notificationsDbContext.InboxMessages.AsNoTracking().ToListAsync(TestToken));
 
-        using JsonDocument document = await SmtpEmailSenderTests.ReadLatestAsync(_mail.Container, TestToken);
+        using JsonDocument document = await SmtpEmailSenderTests.ReadLatestAsync(
+            _mail.Container,
+            TestToken);
         JsonElement message = document.RootElement;
+
         Assert.Equal($"{stored.Id:N}@example.test", message.GetProperty("MessageID").GetString());
         Assert.Equal(OwnerEmail, message.GetProperty("To")[0].GetProperty("Address").GetString());
         Assert.Equal("Пароль изменён", message.GetProperty("Subject").GetString());
-        Assert.Contains("Иван", message.GetProperty("HTML").GetString(), StringComparison.Ordinal);
+        Assert.Contains(
+            "Иван",
+            message.GetProperty("HTML").GetString(),
+            StringComparison.Ordinal);
 
         // Дожидаемся завершения обработки после фиксации результата в базе.
         await host.DisposeAsync();
         const string prefix = "notifications.email.";
         EmailMeasurement attempt = Assert.Single(measurements, item => item.Name == prefix + "attempts");
         EmailMeasurement duration = Assert.Single(measurements, item => item.Name == prefix + "attempt.duration");
+
         Assert.Equal(1, attempt.Value);
         Assert.True(duration.Value >= 0);
 
-        var outcome = new KeyValuePair<string, object?>("outcome", "sent");
+        var outcome = new KeyValuePair<string, object?>(
+            "outcome",
+            "sent");
+
         Assert.Equal(outcome, Assert.Single(attempt.Tags));
         Assert.Equal(outcome, Assert.Single(duration.Tags));
 
         // Первый снимок может предшествовать постановке письма в очередь.
         foreach (string gauge in new[] { "pending", "oldest.age", "ready", "leased" })
         {
-            Assert.Contains(measurements, item =>
+            Assert.Contains(
+                measurements,
+                item =>
                 item.Name == prefix + gauge && item.Value >= 0 && item.Tags.Length == 0);
         }
     }
@@ -175,31 +206,53 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
         services.AddNotificationsModule(ConnectionString);
         await using ServiceProvider provider = services.BuildServiceProvider();
         await using AsyncServiceScope verification = provider.CreateAsyncScope();
-        NotificationsDbContext db = verification.ServiceProvider.GetRequiredService<NotificationsDbContext>();
-        await db.Database.MigrateAsync(TestToken);
+        NotificationsDbContext notificationsDbContext = verification.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+        await notificationsDbContext.Database.MigrateAsync(TestToken);
 
-        await using var factory = new WebApiTestFactory(ConnectionString, "Development");
-        await using WebApplicationFactory<Program> host = CreateHost(factory, "https://example.test");
+        await using var factory = new WebApiTestFactory(
+            ConnectionString,
+            "Development");
+        await using WebApplicationFactory<Program> host = CreateHost(
+            factory,
+            "https://example.test");
         await using AsyncServiceScope scope = host.Services.CreateAsyncScope();
 
         // Используем конвейер хоста, чтобы проверить реальную регистрацию зависимостей.
-        var register = new RegisterCommand("member@example.test", "member", "member-test-password", "Анна", "Тестова");
-        RegisterResult result = await SendAsync<RegisterCommand, RegisterResult>(scope.ServiceProvider, register);
+        var register = new RegisterCommand(
+            "member@example.test",
+            "member",
+            "member-test-password",
+            "Анна",
+            "Тестова");
+        RegisterResult result = await SendAsync<RegisterCommand, RegisterResult>(
+            scope.ServiceProvider,
+            register);
         UserDto member = Assert.IsType<UserDto>(result.Value);
 
         const string path = "/account/confirm-email";
-        string token = await ReadTokenAsync(db, path, 1, register.Email);
+        string token = await ReadTokenAsync(
+            notificationsDbContext,
+            path,
+            1,
+            register.Email);
 
         // Подтверждаем адрес по ссылке из письма и читаем зафиксированное состояние.
         using HttpClient client = host.CreateClient();
-        using HttpResponseMessage response = await client.PostAsJsonAsync(path, new { token }, TestToken);
+        using HttpResponseMessage response = await client.PostAsJsonAsync(
+            path,
+            new { token },
+            TestToken);
+
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
 
         IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        Assert.Equal(member.Id, await dbContext.Users.Where(user => user.EmailConfirmed)
+
+        Assert.Equal(
+            member.Id,
+            await dbContext.Users.Where(user => user.EmailConfirmed)
             .Select(user => user.Id).SingleAsync(TestToken));
         Assert.False(await dbContext.UserTokens.AnyAsync(TestToken));
-        Assert.Single(await db.EmailMessages.AsNoTracking().ToListAsync(TestToken));
+        Assert.Single(await notificationsDbContext.EmailMessages.AsNoTracking().ToListAsync(TestToken));
     }
 
     /// <summary>
@@ -219,31 +272,59 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
         await dbContext.Database.MigrateAsync(TestToken);
 
         DirectoryInfo directory = Directory.CreateTempSubdirectory("anonymizer-confirmation-");
+
         try
         {
             const string path = "/account/confirm-email";
             const string origin = "https://example.test";
             string token;
-            await using (var factory = new WebApiTestFactory(ConnectionString, "Development"))
-            await using (WebApplicationFactory<Program> first = CreateHost(factory, origin, directory.FullName))
+
+            await using (var factory = new WebApiTestFactory(
+                ConnectionString,
+                "Development"))
+            await using (WebApplicationFactory<Program> first = CreateHost(
+                factory,
+                origin,
+                directory.FullName))
             {
                 using HttpClient client = first.CreateClient();
                 using HttpResponseMessage request = await client.PostAsJsonAsync(
-                    path + "/request", new { email = OwnerEmail }, TestToken);
+                    path + "/request",
+                    new { email = OwnerEmail },
+                    TestToken);
+
                 Assert.Equal(HttpStatusCode.Accepted, request.StatusCode);
 
-                token = await ReadTokenAsync(dbContext, path, 1);
+                token = await ReadTokenAsync(
+                    dbContext,
+                    path,
+                    1);
+
                 Assert.NotEmpty(directory.GetFiles("key-*.xml"));
             }
 
             // Сервис, выпустивший ссылку, уже остановлен.
-            await using var secondFactory = new WebApiTestFactory(ConnectionString, "Development");
-            await using WebApplicationFactory<Program> second = CreateHost(secondFactory, origin, directory.FullName);
+            await using var secondFactory = new WebApiTestFactory(
+                ConnectionString,
+                "Development");
+            await using WebApplicationFactory<Program> second = CreateHost(
+                secondFactory,
+                origin,
+                directory.FullName);
             using HttpClient restarted = second.CreateClient();
 
-            using HttpResponseMessage accepted = await restarted.PostAsJsonAsync(path, new { token }, TestToken);
+            using HttpResponseMessage accepted = await restarted.PostAsJsonAsync(
+                path,
+                new { token },
+                TestToken);
+
             Assert.Equal(HttpStatusCode.NoContent, accepted.StatusCode);
-            using HttpResponseMessage replay = await restarted.PostAsJsonAsync(path, new { token }, TestToken);
+
+            using HttpResponseMessage replay = await restarted.PostAsJsonAsync(
+                path,
+                new { token },
+                TestToken);
+
             Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
         }
         finally
@@ -267,11 +348,16 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
         services.AddNotificationsModule(ConnectionString);
         await using ServiceProvider provider = services.BuildServiceProvider();
         await using AsyncServiceScope verification = provider.CreateAsyncScope();
-        NotificationsDbContext db = verification.ServiceProvider.GetRequiredService<NotificationsDbContext>();
-        await db.Database.MigrateAsync(TestToken);
+        NotificationsDbContext dbContext = verification.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+        await dbContext.Database.MigrateAsync(TestToken);
 
-        await using var factory = new WebApiTestFactory(ConnectionString, "Development");
-        await using WebApplicationFactory<Program> host = CreateHost(factory, "https://example.test");
+        await using var factory = new WebApiTestFactory(
+            ConnectionString,
+            "Development");
+        await using WebApplicationFactory<Program> host = CreateHost(
+            factory,
+            "https://example.test");
+
         Assert.NotNull(host.Services.GetService<IEmailSender>());
 
         using HttpClient client = host.CreateClient(new WebApplicationFactoryClientOptions
@@ -286,40 +372,87 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
 
         // Переход на страницу не расходует ссылку.
         using HttpResponseMessage unknown = await client.PostAsJsonAsync(
-            confirm + "/request", new { email = "unknown@example.test" }, TestToken);
+            confirm + "/request",
+            new { email = "unknown@example.test" },
+            TestToken);
+
         Assert.Equal(HttpStatusCode.Accepted, unknown.StatusCode);
 
-        using HttpResponseMessage request = await client.PostAsJsonAsync(confirm + "/request", address, TestToken);
+        using HttpResponseMessage request = await client.PostAsJsonAsync(
+            confirm + "/request",
+            address,
+            TestToken);
+
         Assert.Equal(HttpStatusCode.Accepted, request.StatusCode);
-        string confirmation = await ReadTokenAsync(db, confirm, 1);
-        using HttpResponseMessage page = await client.GetAsync(confirm, TestToken);
+
+        string confirmation = await ReadTokenAsync(
+            dbContext,
+            confirm,
+            1);
+        using HttpResponseMessage page = await client.GetAsync(
+            confirm,
+            TestToken);
+
         Assert.Equal(HttpStatusCode.OK, page.StatusCode);
 
-        using HttpResponseMessage result = await client.PostAsJsonAsync(confirm, new { token = confirmation }, TestToken);
+        using HttpResponseMessage result = await client.PostAsJsonAsync(
+            confirm,
+            new { token = confirmation },
+            TestToken);
+
         Assert.Equal(HttpStatusCode.NoContent, result.StatusCode);
-        using HttpResponseMessage replay = await client.PostAsJsonAsync(confirm, new { token = confirmation }, TestToken);
+
+        using HttpResponseMessage replay = await client.PostAsJsonAsync(
+            confirm,
+            new { token = confirmation },
+            TestToken);
+
         Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
 
         // Ошибка политики пароля не должна расходовать вторую ссылку.
-        using HttpResponseMessage forgot = await client.PostAsJsonAsync(reset + "/request", address, TestToken);
+        using HttpResponseMessage forgot = await client.PostAsJsonAsync(
+            reset + "/request",
+            address,
+            TestToken);
+
         Assert.Equal(HttpStatusCode.Accepted, forgot.StatusCode);
-        string token = await ReadTokenAsync(db, reset, 2);
-        using HttpResponseMessage weak = await client.PostAsJsonAsync(reset, new { token, newPassword = "short" }, TestToken);
+
+        string token = await ReadTokenAsync(
+            dbContext,
+            reset,
+            2);
+        using HttpResponseMessage weak = await client.PostAsJsonAsync(
+            reset,
+            new { token, newPassword = "short" },
+            TestToken);
+
         Assert.Equal(HttpStatusCode.BadRequest, weak.StatusCode);
 
-        using HttpResponseMessage changed = await client.PostAsJsonAsync(reset, new { token, newPassword }, TestToken);
+        using HttpResponseMessage changed = await client.PostAsJsonAsync(
+            reset,
+            new { token, newPassword },
+            TestToken);
+
         Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
+
         await LoginAsync(password: newPassword);
 
         // Из пятнадцати запросов за минуту семь уже выполнены.
         for (int attempt = 8; attempt <= 15; attempt++)
         {
             using HttpResponseMessage response = await client.PostAsJsonAsync(
-                reset + "/request", new { email = "absent@example.test" }, TestToken);
+                reset + "/request",
+                new { email = "absent@example.test" },
+                TestToken);
+
             Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         }
 
-        using HttpResponseMessage limited = await client.PostAsJsonAsync(reset + "/request", address, TestToken);
+        using HttpResponseMessage limited = await client.PostAsJsonAsync(
+            reset + "/request",
+            address,
+            TestToken);
+
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
     }
 
@@ -337,22 +470,37 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
     {
         // Отправку выполняет только обработчик очереди.
         SmtpOptions smtp = SmtpEmailSenderTests.CreateOptions(_mail.Container);
+
         return factory.WithWebHostBuilder(builder =>
         {
-            builder.UseSetting("Notifications:Enabled", "true");
-            builder.UseSetting("Notifications:Smtp:Host", smtp.Host);
-            builder.UseSetting("Notifications:Smtp:Port", smtp.Port.ToString(CultureInfo.InvariantCulture));
-            builder.UseSetting("Notifications:Smtp:FromAddress", smtp.FromAddress);
-            builder.UseSetting("Notifications:Smtp:Security", smtp.Security);
+            builder.UseSetting(
+                "Notifications:Enabled",
+                "true");
+            builder.UseSetting(
+                "Notifications:Smtp:Host",
+                smtp.Host);
+            builder.UseSetting(
+                "Notifications:Smtp:Port",
+                smtp.Port.ToString(CultureInfo.InvariantCulture));
+            builder.UseSetting(
+                "Notifications:Smtp:FromAddress",
+                smtp.FromAddress);
+            builder.UseSetting(
+                "Notifications:Smtp:Security",
+                smtp.Security);
 
             if (origin is not null)
             {
-                builder.UseSetting("Notifications:PublicOrigin", origin);
+                builder.UseSetting(
+                    "Notifications:PublicOrigin",
+                    origin);
             }
 
             if (keysPath is not null)
             {
-                builder.UseSetting("DataProtection:KeysPath", keysPath);
+                builder.UseSetting(
+                    "DataProtection:KeysPath",
+                    keysPath);
             }
         });
     }
@@ -360,35 +508,53 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
     /// <summary>
     /// Извлекает ссылку из принятого письма после сохранения результата доставки.
     /// </summary>
-    /// <param name="db">Контекст очереди.</param>
+    /// <param name="dbContext">Контекст очереди.</param>
     /// <param name="path">Путь страницы действия.</param>
     /// <param name="count">Ожидаемое число принятых писем.</param>
     /// <param name="recipient">Ожидаемый адрес получателя.</param>
     /// <returns>Одноразовое значение из фрагмента адреса.</returns>
     private async Task<string> ReadTokenAsync(
-        NotificationsDbContext db,
+        NotificationsDbContext dbContext,
         string path,
         int count,
         string recipient = OwnerEmail)
     {
         // Ждём окончания доставки и сверяем обе версии письма.
-        while (await db.EmailMessages.CountAsync(item => item.Status == EmailMessageStatus.Sent, TestToken) < count)
+        while (await dbContext.EmailMessages.CountAsync(
+            item => item.Status == EmailMessageStatus.Sent,
+            TestToken) < count)
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(100), TestToken);
+            await Task.Delay(
+                TimeSpan.FromMilliseconds(100),
+                TestToken);
         }
 
-        using JsonDocument document = await SmtpEmailSenderTests.ReadLatestAsync(_mail.Container, TestToken);
+        using JsonDocument document = await SmtpEmailSenderTests.ReadLatestAsync(
+            _mail.Container,
+            TestToken);
         JsonElement message = document.RootElement;
+
         Assert.Equal(recipient, message.GetProperty("To")[0].GetProperty("Address").GetString());
+
         string prefix = $"https://example.test{path}#token=";
         string line = message.GetProperty("Text").GetString()!.Split('\n')
-            .Single(item => item.StartsWith(prefix, StringComparison.Ordinal)).Trim();
-        Assert.Contains(line, message.GetProperty("HTML").GetString(), StringComparison.Ordinal);
+            .Single(item => item.StartsWith(
+                prefix,
+                StringComparison.Ordinal)).Trim();
+
+        Assert.Contains(
+            line,
+            message.GetProperty("HTML").GetString(),
+            StringComparison.Ordinal);
 
         string token = line[prefix.Length..];
+
         Assert.NotEmpty(token);
-        Assert.False(await db.EmailMessages.AnyAsync(item =>
-            item.TextBody.Contains(token) || (item.HtmlBody != null && item.HtmlBody.Contains(token)), TestToken));
+        Assert.False(await dbContext.EmailMessages.AnyAsync(
+            item =>
+            item.TextBody.Contains(token) || (item.HtmlBody != null && item.HtmlBody.Contains(token)),
+            TestToken));
+
         return token;
     }
 

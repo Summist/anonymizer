@@ -102,7 +102,9 @@ public sealed partial class OutboxWorker<TStore> : BackgroundService
     /// <param name="metrics">Инструменты текущего воркера.</param>
     /// <param name="cancellationToken">Отмена чтения или истечение срока измерения.</param>
     /// <returns>Задача чтения и публикации показателей.</returns>
-    private async Task RecordQueueAsync(QueueMetrics metrics, CancellationToken cancellationToken)
+    private async Task RecordQueueAsync(
+        QueueMetrics metrics,
+        CancellationToken cancellationToken)
     {
         // Хранилище может не предоставлять отдельное чтение статистики.
         await using AsyncServiceScope scope = _scopeFactory.CreateAsyncScope();
@@ -117,7 +119,9 @@ public sealed partial class OutboxWorker<TStore> : BackgroundService
 
         (long count, DateTimeOffset? oldest) = await read(cancellationToken);
 
-        metrics.RecordQueue(count, oldest);
+        metrics.RecordQueue(
+            count,
+            oldest);
     }
 
     /// <summary>
@@ -135,13 +139,20 @@ public sealed partial class OutboxWorker<TStore> : BackgroundService
 
         await QueuePolling.RunAsync(
             scopeFactory: _scopeFactory,
-            clock: _timeProvider,
+            timeProvider: _timeProvider,
             batchSize: _options.BatchSize,
             interval: _options.PollingInterval,
-            processNext: (services, token) => ProcessNextAsync(services, metrics, token),
+            processNext: (
+                services,
+                token) => ProcessNextAsync(
+                    services,
+                    metrics,
+                    token),
             reportFailure: LogCycleFailure,
             stoppingToken: stoppingToken,
-            beforeBatch: token => MeasureQueueAsync(metrics.Queue, token));
+            beforeBatch: token => MeasureQueueAsync(
+                metrics.Queue,
+                token));
     }
 
     /// <summary>
@@ -158,7 +169,9 @@ public sealed partial class OutboxWorker<TStore> : BackgroundService
     {
         OutboxProcessor processor = CreateProcessor(services);
 
-        return processor.ProcessNextAsync(metrics, cancellationToken);
+        return processor.ProcessNextAsync(
+            metrics,
+            cancellationToken);
     }
 
     /// <summary>
@@ -167,10 +180,14 @@ public sealed partial class OutboxWorker<TStore> : BackgroundService
     /// <param name="metrics">Метрики текущей очереди.</param>
     /// <param name="cancellationToken">Сигнал остановки воркера.</param>
     /// <returns>Задача измерения очереди.</returns>
-    private Task MeasureQueueAsync(QueueMetrics metrics, CancellationToken cancellationToken)
+    private Task MeasureQueueAsync(
+        QueueMetrics metrics,
+        CancellationToken cancellationToken)
     {
         return metrics.MeasureAsync(
-            token => RecordQueueAsync(metrics, token),
+            token => RecordQueueAsync(
+                metrics,
+                token),
             LogMeasurementFailure,
             cancellationToken);
     }

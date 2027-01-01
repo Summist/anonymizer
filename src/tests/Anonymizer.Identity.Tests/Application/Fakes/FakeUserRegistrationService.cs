@@ -111,6 +111,7 @@ public sealed class FakeUserRegistrationService : IUserRegistrationService
 
         // Технический сбой имеет приоритет над настроенным бизнес-исходом.
         Exception? exception = RegistrationException;
+
         if (exception is not null)
         {
             return Task.FromException<SelfRegistrationResult>(exception);
@@ -118,6 +119,7 @@ public sealed class FakeUserRegistrationService : IUserRegistrationService
 
         // Неподготовленный фейк не должен случайно изображать успешную регистрацию.
         SelfRegistrationResult? outcome = RegistrationOutcome;
+
         if (outcome is null)
         {
             throw new InvalidOperationException("Исход самостоятельной регистрации не настроен в фейке.");
@@ -125,6 +127,7 @@ public sealed class FakeUserRegistrationService : IUserRegistrationService
 
         // Возвращаем ровно тот исход, который задал тест; после проверки выше значение точно не null.
         SelfRegistrationResult value = outcome.Value;
+
         return Task.FromResult(value);
     }
 
@@ -157,6 +160,7 @@ public sealed class FakeUserRegistrationService : IUserRegistrationService
 
         // Технический сбой имеет приоритет над настроенным бизнес-исходом.
         Exception? exception = AdministrativeCreationException;
+
         if (exception is not null)
         {
             return Task.FromException<AdministrativeUserCreationResult>(exception);
@@ -164,6 +168,7 @@ public sealed class FakeUserRegistrationService : IUserRegistrationService
 
         // Неподготовленный фейк не должен случайно изображать успешное создание пользователя.
         AdministrativeUserCreationResult? outcome = AdministrativeCreationOutcome;
+
         if (outcome is null)
         {
             throw new InvalidOperationException("Исход административного создания не настроен в фейке.");
@@ -171,6 +176,7 @@ public sealed class FakeUserRegistrationService : IUserRegistrationService
 
         // Возвращаем ровно тот исход, который задал тест; после проверки выше значение точно не null.
         AdministrativeUserCreationResult value = outcome.Value;
+
         return Task.FromResult(value);
     }
 }

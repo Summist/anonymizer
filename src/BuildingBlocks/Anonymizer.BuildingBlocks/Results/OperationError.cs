@@ -10,4 +10,6 @@ namespace Anonymizer.BuildingBlocks.Results;
 /// исходного текста, секретов, стектрейсов и подробностей исключений. Константы кодов и типы<br/>
 /// доменных ошибок объявляются в модулях; сопоставление кода с HTTP-ответом выполняет граница.
 /// </remarks>
-public sealed record OperationError(string Code, string Message);
+public sealed record OperationError(
+    string Code,
+    string Message);

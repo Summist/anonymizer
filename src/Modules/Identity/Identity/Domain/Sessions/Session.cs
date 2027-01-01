@@ -200,12 +200,15 @@ public sealed class Session
         if (actorId == Guid.Empty || actorId.HasValue != reason.HasValue
             || (reason.HasValue && !Enum.IsDefined(reason.Value)))
         {
-            return new OperationError(IdentityErrorCodes.InvalidRevocation, "Некорректные сведения об отзыве сессии.");
+            return new OperationError(
+                IdentityErrorCodes.InvalidRevocation,
+                "Некорректные сведения об отзыве сессии.");
         }
 
         RevokedAtUtc = revokedAtUtc;
         RevokedByUserId = actorId;
         RevocationReason = reason;
+
         return this;
     }
 

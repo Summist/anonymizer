@@ -62,6 +62,7 @@ public sealed class PostgresInboxEventHandler<TEvent> : IIntegrationEventHandler
         ArgumentNullException.ThrowIfNull(dataSource);
         ArgumentNullException.ThrowIfNull(processor);
         ArgumentNullException.ThrowIfNull(process);
+
         InboxMessage.ValidateConsumerId(consumerId);
 
         _dataSource = dataSource;
@@ -73,9 +74,12 @@ public sealed class PostgresInboxEventHandler<TEvent> : IIntegrationEventHandler
     /// <inheritdoc />
     /// <exception cref="ArgumentNullException">Событие отсутствует.</exception>
     /// <exception cref="ArgumentException">Идентификатор события пуст.</exception>
-    public async Task HandleAsync(TEvent integrationEvent, CancellationToken cancellationToken)
+    public async Task HandleAsync(
+        TEvent integrationEvent,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(integrationEvent);
+
         cancellationToken.ThrowIfCancellationRequested();
 
         // Некорректное событие отклоняем до обращения к базе получателя.
@@ -90,7 +94,12 @@ public sealed class PostgresInboxEventHandler<TEvent> : IIntegrationEventHandler
             connection,
             eventId,
             _consumerId,
-            (transaction, token) => _process(integrationEvent, transaction, token),
+            (
+                transaction,
+                token) => _process(
+                    integrationEvent,
+                    transaction,
+                    token),
             cancellationToken);
     }
 }

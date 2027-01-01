@@ -16,7 +16,8 @@ internal sealed class ResetPasswordCommandValidator : AbstractValidator<ResetPas
     {
         // Ограничиваем размер данных до проверки защиты ссылки.
         RuleFor(command => command.Token)
-            .NotEmpty().MaximumLength(1024)
+            .NotEmpty()
+            .MaximumLength(1024)
             .WithMessage("Недопустимая ссылка.");
 
         RuleFor(command => command.NewPassword)

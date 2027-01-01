@@ -17,9 +17,20 @@ public sealed class OutboxMessageTests
     {
         // Передаём постоянный идентификатор, логическое имя и сериализованные данные.
         var id = Guid.NewGuid();
-        var occurredAtUtc = new DateTimeOffset(2026, 12, 28, 12, 0, 0, TimeSpan.Zero);
+        var occurredAtUtc = new DateTimeOffset(
+            2026,
+            12,
+            28,
+            12,
+            0,
+            0,
+            TimeSpan.Zero);
 
-        var message = OutboxMessage.Create(id, "test.event.v1", "{}", occurredAtUtc);
+        var message = OutboxMessage.Create(
+            id,
+            "test.event.v1",
+            "{}",
+            occurredAtUtc);
 
         // Первая попытка доступна с момента возникновения события.
         Assert.Equal(id, message.Id);
@@ -41,7 +52,11 @@ public sealed class OutboxMessageTests
     {
         // Событие без идентификатора не должно попадать в очередь.
         Assert.Throws<ArgumentException>(() =>
-            OutboxMessage.Create(Guid.Empty, "test.event.v1", "{}", DateTimeOffset.UnixEpoch));
+            OutboxMessage.Create(
+                Guid.Empty,
+                "test.event.v1",
+                "{}",
+                DateTimeOffset.UnixEpoch));
     }
 
     /// <summary>
@@ -54,11 +69,17 @@ public sealed class OutboxMessageTests
     [InlineData(" ", "{}")]
     [InlineData("test.event.v1", "")]
     [InlineData("test.event.v1", " ")]
-    public void Create_WithBlankEventData_ThrowsArgumentException(string eventType, string payload)
+    public void Create_WithBlankEventData_ThrowsArgumentException(
+        string eventType,
+        string payload)
     {
         // Некорректные данные отклоняются до сохранения.
         Assert.Throws<ArgumentException>(() =>
-            OutboxMessage.Create(Guid.NewGuid(), eventType, payload, DateTimeOffset.UnixEpoch));
+            OutboxMessage.Create(
+                Guid.NewGuid(),
+                eventType,
+                payload,
+                DateTimeOffset.UnixEpoch));
     }
 
     /// <summary>
@@ -68,10 +89,23 @@ public sealed class OutboxMessageTests
     public void Create_WithLongEventType_ChecksStorageLimit()
     {
         // Последний символ занимает две кодовые единицы, но одно место в колонке.
-        string name = new string('a', 199) + "\U00010400";
+        string name = new string(
+            'a',
+            199) + "\U00010400";
         var id = Guid.CreateVersion7();
-        Assert.Equal(name, OutboxMessage.Create(id, name, "{}", DateTimeOffset.UnixEpoch).EventType);
-        Assert.Throws<ArgumentOutOfRangeException>(() => OutboxMessage.Create(id, name + "a", "{}", DateTimeOffset.UnixEpoch));
+
+        Assert.Equal(
+            name,
+            OutboxMessage.Create(
+                id,
+                name,
+                "{}",
+                DateTimeOffset.UnixEpoch).EventType);
+        Assert.Throws<ArgumentOutOfRangeException>(() => OutboxMessage.Create(
+            id,
+            name + "a",
+            "{}",
+            DateTimeOffset.UnixEpoch));
     }
 
     /// <summary>
@@ -81,14 +115,28 @@ public sealed class OutboxMessageTests
     public void RegisterFailure_WithLongErrorCode_PreservesAttempt()
     {
         // После отклонения недопустимого кода допустимо зафиксировать ровно одну попытку.
-        var message = OutboxMessage.Create(Guid.CreateVersion7(), "test.event.v1", "{}", DateTimeOffset.UnixEpoch);
-        string code = new('a', 200);
-        Assert.Throws<ArgumentOutOfRangeException>(() => message.RegisterFailure(code + "a", DateTimeOffset.UnixEpoch, null));
+        var message = OutboxMessage.Create(
+            Guid.CreateVersion7(),
+            "test.event.v1",
+            "{}",
+            DateTimeOffset.UnixEpoch);
+        string code = new(
+            'a',
+            200);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => message.RegisterFailure(
+            code + "a",
+            DateTimeOffset.UnixEpoch,
+            null));
         Assert.Equal(0, message.AttemptCount);
         Assert.Null(message.LastErrorCode);
         Assert.Null(message.FailedAtUtc);
 
-        message.RegisterFailure(code, DateTimeOffset.UnixEpoch, null);
+        message.RegisterFailure(
+            code,
+            DateTimeOffset.UnixEpoch,
+            null);
+
         Assert.Equal(1, message.AttemptCount);
         Assert.Equal(code, message.LastErrorCode);
     }
@@ -100,9 +148,20 @@ public sealed class OutboxMessageTests
     public void Create_WithOffset_NormalizesTimestamp()
     {
         // PostgreSQL хранит момент времени без исходного смещения.
-        var occurredAt = new DateTimeOffset(2026, 12, 28, 15, 0, 0, TimeSpan.FromHours(3));
+        var occurredAt = new DateTimeOffset(
+            2026,
+            12,
+            28,
+            15,
+            0,
+            0,
+            TimeSpan.FromHours(3));
 
-        var message = OutboxMessage.Create(Guid.NewGuid(), "test.event.v1", "{}", occurredAt);
+        var message = OutboxMessage.Create(
+            Guid.NewGuid(),
+            "test.event.v1",
+            "{}",
+            occurredAt);
 
         // Обе даты относятся к одному моменту времени и имеют нулевое смещение.
         Assert.Equal(occurredAt.ToUniversalTime(), message.OccurredAtUtc);
@@ -117,11 +176,18 @@ public sealed class OutboxMessageTests
     public void RegisterFailure_WithRetry_SchedulesNextAttempt()
     {
         // Первая попытка завершилась ошибкой; повторяем через минуту.
-        var message = OutboxMessage.Create(Guid.CreateVersion7(), "test.event.v1", "{}", DateTimeOffset.UnixEpoch);
+        var message = OutboxMessage.Create(
+            Guid.CreateVersion7(),
+            "test.event.v1",
+            "{}",
+            DateTimeOffset.UnixEpoch);
         DateTimeOffset failedAt = DateTimeOffset.UnixEpoch.AddSeconds(1);
         DateTimeOffset nextAttemptAt = failedAt.AddMinutes(1);
 
-        message.RegisterFailure("delivery.failed", failedAt, nextAttemptAt);
+        message.RegisterFailure(
+            "delivery.failed",
+            failedAt,
+            nextAttemptAt);
 
         // Сообщение не завершено, а число завершённых попыток увеличилось.
         Assert.Equal(1, message.AttemptCount);
@@ -138,10 +204,17 @@ public sealed class OutboxMessageTests
     public void RegisterFailure_WithoutRetry_MarksMessageFailed()
     {
         // После исчерпания попыток процессор не назначает повтор.
-        var message = OutboxMessage.Create(Guid.CreateVersion7(), "test.event.v1", "{}", DateTimeOffset.UnixEpoch);
+        var message = OutboxMessage.Create(
+            Guid.CreateVersion7(),
+            "test.event.v1",
+            "{}",
+            DateTimeOffset.UnixEpoch);
         DateTimeOffset failedAt = DateTimeOffset.UnixEpoch.AddSeconds(1);
 
-        message.RegisterFailure("delivery.failed", failedAt, null);
+        message.RegisterFailure(
+            "delivery.failed",
+            failedAt,
+            null);
 
         // Сообщение осталось доступным для диагностики, но больше не готово к доставке.
         Assert.Equal(1, message.AttemptCount);
@@ -159,10 +232,17 @@ public sealed class OutboxMessageTests
     public void MarkAsProcessed_AfterRetry_CompletesMessage()
     {
         // Первая попытка неудачна, вторая завершилась успешно.
-        var message = OutboxMessage.Create(Guid.CreateVersion7(), "test.event.v1", "{}", DateTimeOffset.UnixEpoch);
+        var message = OutboxMessage.Create(
+            Guid.CreateVersion7(),
+            "test.event.v1",
+            "{}",
+            DateTimeOffset.UnixEpoch);
         DateTimeOffset attemptAt = DateTimeOffset.UnixEpoch.AddSeconds(1);
         DateTimeOffset nextAttemptAt = attemptAt.AddMinutes(1);
-        message.RegisterFailure("delivery.failed", attemptAt, nextAttemptAt);
+        message.RegisterFailure(
+            "delivery.failed",
+            attemptAt,
+            nextAttemptAt);
 
         message.MarkAsProcessed(nextAttemptAt);
 
@@ -172,7 +252,10 @@ public sealed class OutboxMessageTests
         Assert.Null(message.FailedAtUtc);
         Assert.Null(message.NextAttemptAtUtc);
         Assert.Null(message.LastErrorCode);
-        Assert.Throws<InvalidOperationException>(() => message.RegisterFailure("delivery.failed", nextAttemptAt, null));
+        Assert.Throws<InvalidOperationException>(() => message.RegisterFailure(
+            "delivery.failed",
+            nextAttemptAt,
+            null));
     }
 
     /// <summary>
@@ -182,11 +265,18 @@ public sealed class OutboxMessageTests
     public void RegisterFailure_WithInvalidRetryTime_LeavesMessageUnchanged()
     {
         // Ошибочная дата не должна частично менять состояние сообщения.
-        var message = OutboxMessage.Create(Guid.CreateVersion7(), "test.event.v1", "{}", DateTimeOffset.UnixEpoch);
+        var message = OutboxMessage.Create(
+            Guid.CreateVersion7(),
+            "test.event.v1",
+            "{}",
+            DateTimeOffset.UnixEpoch);
         DateTimeOffset failedAt = DateTimeOffset.UnixEpoch.AddSeconds(1);
 
         Assert.Throws<ArgumentException>(() =>
-            message.RegisterFailure("delivery.failed", failedAt, failedAt.AddSeconds(-1)));
+            message.RegisterFailure(
+                "delivery.failed",
+                failedAt,
+                failedAt.AddSeconds(-1)));
 
         Assert.Equal(0, message.AttemptCount);
         Assert.Null(message.FailedAtUtc);

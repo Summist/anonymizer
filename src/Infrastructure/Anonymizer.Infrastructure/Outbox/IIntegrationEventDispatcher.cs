@@ -13,5 +13,7 @@ public interface IIntegrationEventDispatcher
     /// <param name="integrationEvent">Восстановленное событие.</param>
     /// <param name="cancellationToken">Токен отмены доставки.</param>
     /// <returns>Задача, завершающаяся после успешной обработки всеми получателями.</returns>
-    Task DispatchAsync(IIntegrationEvent integrationEvent, CancellationToken cancellationToken);
+    Task DispatchAsync(
+        IIntegrationEvent integrationEvent,
+        CancellationToken cancellationToken);
 }

@@ -33,7 +33,9 @@ internal readonly record struct RangeCandidate
     /// </summary>
     /// <param name="start">Проверенное неотрицательное начало.</param>
     /// <param name="length">Проверенная положительная длина.</param>
-    private RangeCandidate(long start, long length)
+    private RangeCandidate(
+        long start,
+        long length)
     {
         // Закрытый конструктор не позволяет получить невалидную модель в обход общей фабрики.
         Start = start;
@@ -46,7 +48,9 @@ internal readonly record struct RangeCandidate
     /// <param name="start">Начало диапазона.</param>
     /// <param name="length">Длина диапазона.</param>
     /// <returns>Успешная модель или безопасная ошибка с кодом <c>anonymization.invalid_range</c>.</returns>
-    public static Result<RangeCandidate, OperationError> Create(long start, long length)
+    public static Result<RangeCandidate, OperationError> Create(
+        long start,
+        long length)
     {
         // Отрицательное начало отклоняется первым, как и в доменной фабрике.
         if (start < 0)
@@ -73,7 +77,9 @@ internal readonly record struct RangeCandidate
         }
 
         // Все инварианты выполнены, поэтому создаём модель по значению.
-        return new RangeCandidate(start, length);
+        return new RangeCandidate(
+            start,
+            length);
     }
 
     /// <summary>
@@ -84,7 +90,9 @@ internal readonly record struct RangeCandidate
     internal static RangeCandidate FromValidated(TextRange range)
     {
         // Копируем только публичные координаты уже проверенного значения.
-        return new RangeCandidate(range.Start, range.Length);
+        return new RangeCandidate(
+            range.Start,
+            range.Length);
     }
 
     /// <summary>
@@ -93,10 +101,14 @@ internal readonly record struct RangeCandidate
     /// <param name="start">Проверенное неотрицательное начало.</param>
     /// <param name="length">Проверенная положительная длина без переполнения конца.</param>
     /// <returns>Модель диапазона.</returns>
-    internal static RangeCandidate FromValidatedCoordinates(long start, long length)
+    internal static RangeCandidate FromValidatedCoordinates(
+        long start,
+        long length)
     {
         // Вызывающий уже выполнил проверку инвариантов, поэтому дополнительная ветка не нужна.
-        return new RangeCandidate(start, length);
+        return new RangeCandidate(
+            start,
+            length);
     }
 
     /// <summary>

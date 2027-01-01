@@ -42,6 +42,7 @@ public class ScanTextPipelineBenchmarks
 
         // Атрибут RequireAuthentication на ScanTextQuery должен дать политику только подтверждённой личности.
         AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ScanTextQuery>();
+
         if (!policy.RequiresAuthentication || policy.IsAnonymous || policy.RequiredPermissions.Count != 0)
         {
             throw new InvalidOperationException("Политика ScanTextQuery должна требовать только подтверждённую личность.");
@@ -52,9 +53,15 @@ public class ScanTextPipelineBenchmarks
 
         // Каждая подготовка получает свежие массивы и детекторы из общего каталога образцов.
         _paired.Clear();
+
         foreach (ScanTextBenchmarkInputs.Scenario scenario in ScanTextBenchmarkInputs.CreateAll())
         {
-            _paired.Add(scenario.Name, PrepareScenario(scenario, permissionChecker, policy));
+            _paired.Add(
+                scenario.Name,
+                PrepareScenario(
+                    scenario,
+                    permissionChecker,
+                    policy));
         }
     }
 
@@ -66,7 +73,9 @@ public class ScanTextPipelineBenchmarks
     public ScannedTextDto Pipeline_Ready_Empty()
     {
         // Готовая пустая задача и пустой список не создаются внутри измеряемого вызова.
-        return Execute(_paired["short-0"].ReadyPipeline, _paired["short-0"].Query);
+        return Execute(
+            _paired["short-0"].ReadyPipeline,
+            _paired["short-0"].Query);
     }
 
     /// <summary>
@@ -77,7 +86,9 @@ public class ScanTextPipelineBenchmarks
     public ScannedTextDto Pipeline_Creating_Empty()
     {
         // Для нуля координат детектор возвращает пустую выдачу без создания массива находок.
-        return Execute(_paired["short-0"].CreatingPipeline, _paired["short-0"].Query);
+        return Execute(
+            _paired["short-0"].CreatingPipeline,
+            _paired["short-0"].Query);
     }
 
     /// <summary>
@@ -88,7 +99,9 @@ public class ScanTextPipelineBenchmarks
     public ScannedTextDto Pipeline_Ready_Small()
     {
         // Короткий текст и единственная готовая находка показывают стоимость полного конвейера на малом запросе.
-        return Execute(_paired["short-1"].ReadyPipeline, _paired["short-1"].Query);
+        return Execute(
+            _paired["short-1"].ReadyPipeline,
+            _paired["short-1"].Query);
     }
 
     /// <summary>
@@ -99,7 +112,9 @@ public class ScanTextPipelineBenchmarks
     public ScannedTextDto Pipeline_Creating_Small()
     {
         // В отличие от готового режима доменные фабрики вызываются внутри измеряемого вызова.
-        return Execute(_paired["short-1"].CreatingPipeline, _paired["short-1"].Query);
+        return Execute(
+            _paired["short-1"].CreatingPipeline,
+            _paired["short-1"].Query);
     }
 
     /// <summary>
@@ -110,7 +125,9 @@ public class ScanTextPipelineBenchmarks
     public ScannedTextDto Pipeline_Ready_FullLength_Empty()
     {
         // Полный текст проходит всю цепочку конвейера, но готовый детектор не создаёт находок.
-        return Execute(_paired["full-0"].ReadyPipeline, _paired["full-0"].Query);
+        return Execute(
+            _paired["full-0"].ReadyPipeline,
+            _paired["full-0"].Query);
     }
 
     /// <summary>
@@ -121,7 +138,9 @@ public class ScanTextPipelineBenchmarks
     public ScannedTextDto Pipeline_Creating_FullLength_Empty()
     {
         // Создающий детектор на нуле координат возвращает пустую выдачу без массива находок.
-        return Execute(_paired["full-0"].CreatingPipeline, _paired["full-0"].Query);
+        return Execute(
+            _paired["full-0"].CreatingPipeline,
+            _paired["full-0"].Query);
     }
 
     /// <summary>
@@ -132,7 +151,9 @@ public class ScanTextPipelineBenchmarks
     public ScannedTextDto Pipeline_Ready_FullLength_Single()
     {
         // Единственная готовая находка на полном тексте проходит авторизацию, валидацию, адаптер и обработчик.
-        return Execute(_paired["full-1"].ReadyPipeline, _paired["full-1"].Query);
+        return Execute(
+            _paired["full-1"].ReadyPipeline,
+            _paired["full-1"].Query);
     }
 
     /// <summary>
@@ -143,7 +164,9 @@ public class ScanTextPipelineBenchmarks
     public ScannedTextDto Pipeline_Creating_FullLength_Single()
     {
         // Доменные фабрики единственной находки вызываются внутри измеряемого вызова вместе с конвейером.
-        return Execute(_paired["full-1"].CreatingPipeline, _paired["full-1"].Query);
+        return Execute(
+            _paired["full-1"].CreatingPipeline,
+            _paired["full-1"].Query);
     }
 
     /// <summary>
@@ -154,7 +177,9 @@ public class ScanTextPipelineBenchmarks
     public ScannedTextDto Pipeline_Ready_Dense100000()
     {
         // Готовая серия проходит авторизацию, валидацию, адаптер, обработчик и нормализацию без создания находок.
-        return Execute(_paired["full-100000"].ReadyPipeline, _paired["full-100000"].Query);
+        return Execute(
+            _paired["full-100000"].ReadyPipeline,
+            _paired["full-100000"].Query);
     }
 
     /// <summary>
@@ -165,7 +190,9 @@ public class ScanTextPipelineBenchmarks
     public ScannedTextDto Pipeline_Creating_Dense100000()
     {
         // Создание ста тысяч диапазонов и находок входит в измеряемую стоимость вместе с работой конвейера.
-        return Execute(_paired["full-100000"].CreatingPipeline, _paired["full-100000"].Query);
+        return Execute(
+            _paired["full-100000"].CreatingPipeline,
+            _paired["full-100000"].Query);
     }
 
     /// <summary>
@@ -176,7 +203,9 @@ public class ScanTextPipelineBenchmarks
     public ScannedTextDto Pipeline_Ready_ThreeDetectors()
     {
         // Три готовых списка обходятся последовательно, а результаты объединяются общим нормализатором.
-        return Execute(_paired["full-3×1000"].ReadyPipeline, _paired["full-3×1000"].Query);
+        return Execute(
+            _paired["full-3×1000"].ReadyPipeline,
+            _paired["full-3×1000"].Query);
     }
 
     /// <summary>
@@ -187,7 +216,9 @@ public class ScanTextPipelineBenchmarks
     public ScannedTextDto Pipeline_Creating_ThreeDetectors()
     {
         // Каждый из трёх вызовов DetectAsync создаёт собственные находки внутри измеряемого вызова.
-        return Execute(_paired["full-3×1000"].CreatingPipeline, _paired["full-3×1000"].Query);
+        return Execute(
+            _paired["full-3×1000"].CreatingPipeline,
+            _paired["full-3×1000"].Query);
     }
 
     /// <summary>
@@ -216,7 +247,9 @@ public class ScanTextPipelineBenchmarks
         CancellationToken token = default)
     {
         // Ожидание завершения обязательно: иначе измерялась бы только постановка асинхронной задачи.
-        Result<ScannedTextDto, PipelineError> result = pipeline.ExecuteAsync(query, token).GetAwaiter().GetResult();
+        Result<ScannedTextDto, PipelineError> result = pipeline.ExecuteAsync(
+            query,
+            token).GetAwaiter().GetResult();
 
         // Сценарии подготовлены валидными и проходят политику, поэтому ошибка конвейера означает неверную сборку стенда.
         return result switch
@@ -263,6 +296,7 @@ public class ScanTextPipelineBenchmarks
 
         // Сверяем обе ветви полного конвейера с эталоном до передачи управления BenchmarkDotNet.
         Verify(prepared);
+
         return prepared;
     }
 
@@ -282,10 +316,15 @@ public class ScanTextPipelineBenchmarks
         var adapter = new QueryHandlerAdapter<ScanTextQuery, ScannedTextDto>(handler);
 
         // Реальный FluentValidation-валидатор расположен снаружи адаптера и получает исходный запрос.
-        var validation = new ValidationDecorator<ScanTextQuery, ScannedTextDto>(adapter, [new ScanTextQueryValidator()]);
+        var validation = new ValidationDecorator<ScanTextQuery, ScannedTextDto>(
+            adapter,
+            [new ScanTextQueryValidator()]);
 
         // Авторизация находится снаружи валидации и проверяет политику до вызова обработчика.
-        return new AuthorizationDecorator<ScanTextQuery, ScannedTextDto>(validation, permissionChecker, policy);
+        return new AuthorizationDecorator<ScanTextQuery, ScannedTextDto>(
+            validation,
+            permissionChecker,
+            policy);
     }
 
     /// <summary>
@@ -296,8 +335,13 @@ public class ScanTextPipelineBenchmarks
     private static void Verify(PreparedPipeline prepared)
     {
         // Оба режима обязаны вернуть полный упорядоченный набор троек, а не только одинаковый между собой результат.
-        ScannedTextDto ready = Execute(prepared.ReadyPipeline, prepared.Query);
-        ScannedTextDto creating = Execute(prepared.CreatingPipeline, prepared.Query);
+        ScannedTextDto ready = Execute(
+            prepared.ReadyPipeline,
+            prepared.Query);
+        ScannedTextDto creating = Execute(
+            prepared.CreatingPipeline,
+            prepared.Query);
+
         if (!prepared.Expected.SequenceEqual(ready.Findings) || !prepared.Expected.SequenceEqual(creating.Findings))
         {
             throw new InvalidOperationException($"Выдача полного конвейера сценария {prepared.CaseName} расходится с эталоном.");
@@ -334,6 +378,7 @@ public class ScanTextPipelineBenchmarks
         {
             // Сохраняем отсутствие разрешений, чтобы неверное расширение политики не прошло незаметно.
             _ = permission;
+
             return false;
         }
     }

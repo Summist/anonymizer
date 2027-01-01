@@ -58,7 +58,9 @@ public sealed class CommandHandlerAdapter<TCommand, TResult>
 
         // Получаем бизнес-результат ровно один раз; технические исключения не перехватываем.
         TResult businessResult = await _handler
-            .HandleAsync(request, cancellationToken)
+            .HandleAsync(
+                request,
+                cancellationToken)
             .ConfigureAwait(false);
 
         // Штатное неявное преобразование union помещает бизнес-результат в успешный внешний вариант.

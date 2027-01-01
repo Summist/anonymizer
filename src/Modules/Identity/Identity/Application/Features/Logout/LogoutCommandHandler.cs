@@ -33,10 +33,13 @@ internal sealed class LogoutCommandHandler
     /// <param name="request">Входные данные сценария.</param>
     /// <param name="cancellationToken">Отмена операции.</param>
     /// <returns>Результат операции или безопасный отказ.</returns>
-    public Task<Result<Unit, OperationError>> HandleAsync(LogoutCommand request, CancellationToken cancellationToken)
+    public Task<Result<Unit, OperationError>> HandleAsync(
+        LogoutCommand request,
+        CancellationToken cancellationToken)
     {
         // Личность и принадлежность сессии устанавливает сервис внутри транзакции.
         ArgumentNullException.ThrowIfNull(request);
+
         return _sessions.LogoutAsync(cancellationToken);
     }
 }

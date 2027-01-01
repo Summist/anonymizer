@@ -89,6 +89,7 @@ public sealed class AuthorizationDecorator<TRequest, TResult>
     {
         // Проверяем контракт вызова и предотмену до любых обращений к checker-у и следующему этапу.
         ArgumentNullException.ThrowIfNull(request);
+
         cancellationToken.ThrowIfCancellationRequested();
 
         // Контравариантность интерфейса не должна переносить политику базового типа на другую операцию.
@@ -109,7 +110,9 @@ public sealed class AuthorizationDecorator<TRequest, TResult>
             {
                 // Отмена внутри checker-а имеет приоритет и не превращается в отказ Unauthenticated.
                 cancellationToken.ThrowIfCancellationRequested();
+
                 PipelineError unauthenticated = new Unauthenticated();
+
                 return unauthenticated;
             }
 
@@ -123,7 +126,9 @@ public sealed class AuthorizationDecorator<TRequest, TResult>
                 {
                     // Отмена внутри HasPermission не превращается в отказ Forbidden.
                     cancellationToken.ThrowIfCancellationRequested();
+
                     PipelineError forbidden = new Forbidden();
+
                     return forbidden;
                 }
 
@@ -137,7 +142,9 @@ public sealed class AuthorizationDecorator<TRequest, TResult>
 
         // Только после успешных проверок вызываем следующий этап ровно один раз с теми же запросом и токеном.
         return await _next
-            .ExecuteAsync(request, cancellationToken)
+            .ExecuteAsync(
+                request,
+                cancellationToken)
             .ConfigureAwait(false);
     }
 }

@@ -59,7 +59,9 @@ public sealed class FakePermissionCheckerTests
     [InlineData("identity.users.create_admin", false)]
     [InlineData("", false)]
     [InlineData("   ", false)]
-    public void HasPermission_AuthenticatedCheckerWithCreateGranted_AllowsOnlyExactOrdinal(string permission, bool expected)
+    public void HasPermission_AuthenticatedCheckerWithCreateGranted_AllowsOnlyExactOrdinal(
+        string permission,
+        bool expected)
     {
         // Выдаём только Users.Create; регистр, пробелы и другие разрешения не должны проходить.
         FakePermissionChecker checker = new FakePermissionChecker { IsAuthenticated = true }
@@ -77,10 +79,12 @@ public sealed class FakePermissionCheckerTests
     {
         // Разрешение выдано, но IsAuthenticated остаётся false.
         FakePermissionChecker checker = new FakePermissionChecker().Grant(IdentityPermissions.Users.CreateAdmin);
+
         Assert.False(checker.HasPermission(IdentityPermissions.Users.CreateAdmin));
 
         // После явного подтверждения личности то же выданное разрешение действует.
         checker.IsAuthenticated = true;
+
         Assert.True(checker.HasPermission(IdentityPermissions.Users.CreateAdmin));
     }
 
@@ -92,10 +96,16 @@ public sealed class FakePermissionCheckerTests
     {
         // Передаём дубль и пустые значения: в наборе должно остаться ровно одно осмысленное разрешение.
         FakePermissionChecker checker = new FakePermissionChecker { IsAuthenticated = true }
-            .Grant(IdentityPermissions.Users.Create, IdentityPermissions.Users.Create, "", "   ", "\t");
+            .Grant(
+                IdentityPermissions.Users.Create,
+                IdentityPermissions.Users.Create,
+                "",
+                "   ",
+                "\t");
 
         // Пустые имена не попадают в набор и не разрешаются.
         string granted = Assert.Single(checker.GetGrantedPermissions());
+
         Assert.Equal(IdentityPermissions.Users.Create, granted);
         Assert.False(checker.HasPermission(string.Empty));
         Assert.False(checker.HasPermission("   "));

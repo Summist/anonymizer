@@ -53,7 +53,9 @@ internal abstract class EmailPage<TModel> : RazorPage<TModel>
         if (firstName is null || firstName.Length > MaxFirstNameLength
             || string.IsNullOrWhiteSpace(firstName) || firstName.Any(char.IsControl))
         {
-            throw new ArgumentException("Недопустимое имя для приветствия.", nameof(firstName));
+            throw new ArgumentException(
+                "Недопустимое имя для приветствия.",
+                nameof(firstName));
         }
 
         return $"Здравствуйте, {firstName}!";
@@ -70,10 +72,14 @@ internal abstract class EmailPage<TModel> : RazorPage<TModel>
         // Результат не зависит от настроек машины, на которой работает обработчик.
         if (time == default)
         {
-            throw new ArgumentException("Не задано время для письма.", nameof(time));
+            throw new ArgumentException(
+                "Не задано время для письма.",
+                nameof(time));
         }
 
-        return time.UtcDateTime.ToString("dd.MM.yyyy HH:mm 'UTC'", CultureInfo.InvariantCulture);
+        return time.UtcDateTime.ToString(
+            "dd.MM.yyyy HH:mm 'UTC'",
+            CultureInfo.InvariantCulture);
     }
 
     /// <summary>
@@ -89,10 +95,13 @@ internal abstract class EmailPage<TModel> : RazorPage<TModel>
         if (token is null || token.Length > MaxTokenLength
             || string.IsNullOrWhiteSpace(token) || token.Any(char.IsControl))
         {
-            throw new ArgumentException("Недопустимое одноразовое значение.", nameof(token));
+            throw new ArgumentException(
+                "Недопустимое одноразовое значение.",
+                nameof(token));
         }
 
         Uri endpoint = ActionEndpoint ?? throw new InvalidOperationException("Для письма не настроен адрес действия.");
+
         return $"{endpoint.AbsoluteUri}#token={Uri.EscapeDataString(token)}";
     }
 }

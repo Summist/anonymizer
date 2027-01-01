@@ -34,10 +34,15 @@ internal sealed class GetUserSessionsQueryHandler
     /// <param name="request">Входные данные сценария.</param>
     /// <param name="cancellationToken">Отмена операции.</param>
     /// <returns>Результат операции или безопасный отказ.</returns>
-    public Task<Result<IReadOnlyList<SessionDto>, OperationError>> HandleAsync(GetUserSessionsQuery request, CancellationToken cancellationToken)
+    public Task<Result<IReadOnlyList<SessionDto>, OperationError>> HandleAsync(
+        GetUserSessionsQuery request,
+        CancellationToken cancellationToken)
     {
         // Личность и принадлежность сессии устанавливает сервис внутри транзакции.
         ArgumentNullException.ThrowIfNull(request);
-        return _sessions.ReadAsync(request.UserId, cancellationToken);
+
+        return _sessions.ReadAsync(
+            request.UserId,
+            cancellationToken);
     }
 }

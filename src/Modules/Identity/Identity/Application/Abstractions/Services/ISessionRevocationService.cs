@@ -20,7 +20,9 @@ public interface ISessionRevocationService
     /// <param name="keepCurrent">Сохранить текущую сессию.</param>
     /// <param name="cancellationToken">Отмена операции.</param>
     /// <returns>Подтверждение или безопасный отказ.</returns>
-    Task<Result<Unit, OperationError>> LogoutAllAsync(bool keepCurrent, CancellationToken cancellationToken);
+    Task<Result<Unit, OperationError>> LogoutAllAsync(
+        bool keepCurrent,
+        CancellationToken cancellationToken);
 
     /// <summary>
     /// Завершает выбранную сессию вызывающего.
@@ -28,7 +30,9 @@ public interface ISessionRevocationService
     /// <param name="sessionId">Идентификатор сессии.</param>
     /// <param name="cancellationToken">Отмена операции.</param>
     /// <returns>Подтверждение или безопасный отказ.</returns>
-    Task<Result<Unit, OperationError>> RevokeAsync(Guid sessionId, CancellationToken cancellationToken);
+    Task<Result<Unit, OperationError>> RevokeAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken);
 
     /// <summary>
     /// Завершает сессии другого пользователя от имени администратора.
@@ -37,5 +41,8 @@ public interface ISessionRevocationService
     /// <param name="sessionId">Выбранная сессия или отсутствие ограничения для массового отзыва.</param>
     /// <param name="cancellationToken">Отмена операции.</param>
     /// <returns>Подтверждение или безопасный отказ.</returns>
-    Task<Result<Unit, OperationError>> RevokeForUserAsync(Guid userId, Guid? sessionId, CancellationToken cancellationToken);
+    Task<Result<Unit, OperationError>> RevokeForUserAsync(
+        Guid userId,
+        Guid? sessionId,
+        CancellationToken cancellationToken);
 }

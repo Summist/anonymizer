@@ -80,13 +80,18 @@ public sealed class RegisterCommandHandler : ICommandHandler<RegisterCommand, Re
 
         // Порт атомарно проверяет завершённость setup, уникальность и роль, создавая пользователя только целиком.
         SelfRegistrationResult registrationResult = await _registration
-            .RegisterAsync(command, createdAtUtc, cancellationToken)
+            .RegisterAsync(
+                command,
+                createdAtUtc,
+                cancellationToken)
             .ConfigureAwait(false);
 
         // Исчерпывающе читаем результат порта: каждый ожидаемый исход преобразуется в вариант команды.
         return registrationResult switch
         {
-            User user => UserProfileMapper.MapRegistered(user, UserRole.User),
+            User user => UserProfileMapper.MapRegistered(
+                user,
+                UserRole.User),
             SelfRegistrationResult.SetupRequired => new RegisterResult.SetupRequired(),
             RegistrationConflict conflict => conflict,
             RegistrationRoleUnavailable roleUnavailable => roleUnavailable

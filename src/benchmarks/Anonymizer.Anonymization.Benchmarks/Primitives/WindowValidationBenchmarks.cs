@@ -56,7 +56,9 @@ public class WindowValidationBenchmarks
 
         // Конечный текст содержит Unicode и имеет умеренный размер, чтобы не материализовать гигабайты.
         _rawSource = PrimitiveInputs.CreateMixedText(_documentLength);
-        _fullText = CreateSourceText(_rawSource, 0L);
+        _fullText = CreateSourceText(
+            _rawSource,
+            0L);
 
         // Границы окон выравниваются по границам символов, чтобы окно не начиналось и не заканчивалось половиной пары.
         var windows = new List<SourceText>();
@@ -64,12 +66,20 @@ public class WindowValidationBenchmarks
         var starts = new List<int>();
         var lengths = new List<int>();
         int windowStart = 0;
+
         for (int boundary = WindowSize; windowStart < _rawSource.Length; boundary += WindowSize)
         {
-            int windowEnd = FindWindowEnd(_rawSource, windowStart, boundary);
+            int windowEnd = FindWindowEnd(
+                _rawSource,
+                windowStart,
+                boundary);
             int windowLength = windowEnd - windowStart;
-            string windowText = _rawSource.Substring(windowStart, windowLength);
-            windows.Add(CreateSourceText(windowText, windowStart));
+            string windowText = _rawSource.Substring(
+                windowStart,
+                windowLength);
+            windows.Add(CreateSourceText(
+                windowText,
+                windowStart));
             starts.Add(windowStart);
             lengths.Add(windowLength);
 
@@ -80,17 +90,22 @@ public class WindowValidationBenchmarks
         for (int i = 0; i < _fragmentRanges.Length; i++)
         {
             int start = i * _step;
+
             if (char.IsLowSurrogate(_rawSource[start]))
             {
                 start++;
             }
 
             int end = start + 8;
+
             if (char.IsHighSurrogate(_rawSource[end - 1]))
             {
                 end--;
             }
-            _fragmentRanges[i] = PrimitiveInputs.CreateRange(start, end - start);
+
+            _fragmentRanges[i] = PrimitiveInputs.CreateRange(
+                start,
+                end - start);
         }
 
         _windows = windows.ToArray();
@@ -102,12 +117,17 @@ public class WindowValidationBenchmarks
         _streamOffsets = new long[_streamWindowCount];
         _streamWindows = new SourceText[_streamWindowCount];
         _streamRanges = new TextRange[_streamWindowCount];
+
         for (int i = 0; i < _streamWindowCount; i++)
         {
             long offset = i * _streamStride;
             _streamOffsets[i] = offset;
-            _streamWindows[i] = CreateSourceText(_reusedStreamText, offset);
-            _streamRanges[i] = PrimitiveInputs.CreateRange(offset, _streamFragmentLength);
+            _streamWindows[i] = CreateSourceText(
+                _reusedStreamText,
+                offset);
+            _streamRanges[i] = PrimitiveInputs.CreateRange(
+                offset,
+                _streamFragmentLength);
         }
     }
 
@@ -121,9 +141,11 @@ public class WindowValidationBenchmarks
         // Подготовленные окна уже существуют; измеряется только проверка диапазона и копирование строки.
         int fragmentsPerWindow = WindowSize / _step;
         long checksum = 0;
+
         for (int i = 0; i < _windows.Length; i++)
         {
             int limit = (i + 1) * fragmentsPerWindow;
+
             for (int index = i * fragmentsPerWindow; index < limit; index++)
             {
                 string fragment = _windows[i].GetText(_fragmentRanges[index]) switch
@@ -148,6 +170,7 @@ public class WindowValidationBenchmarks
     {
         // Контроль отделяет цену чтения фрагментов от накладных расходов оконной оболочки.
         long checksum = 0;
+
         for (int i = 0; i < _fragmentRanges.Length; i++)
         {
             string fragment = _fullText.GetText(_fragmentRanges[i]) switch
@@ -171,10 +194,15 @@ public class WindowValidationBenchmarks
     {
         // Каждое окно создаёт копию подстроки и объект SourceText, но не вызывает GetText.
         long checksum = 0;
+
         for (int i = 0; i < _windowStarts.Length; i++)
         {
-            string windowText = _rawSource.Substring(_windowStarts[i], _windowLengths[i]);
-            SourceText window = SourceText.Create(windowText, _windowStarts[i]) switch
+            string windowText = _rawSource.Substring(
+                _windowStarts[i],
+                _windowLengths[i]);
+            SourceText window = SourceText.Create(
+                windowText,
+                _windowStarts[i]) switch
             {
                 SourceText value => value,
                 OperationError error => throw new InvalidOperationException(
@@ -196,16 +224,22 @@ public class WindowValidationBenchmarks
         // В этой цене объединены построение окна, его проверка и чтение всех фрагментов.
         int fragmentsPerWindow = WindowSize / _step;
         long checksum = 0;
+
         for (int i = 0; i < _windowStarts.Length; i++)
         {
-            string windowText = _rawSource.Substring(_windowStarts[i], _windowLengths[i]);
-            SourceText window = SourceText.Create(windowText, _windowStarts[i]) switch
+            string windowText = _rawSource.Substring(
+                _windowStarts[i],
+                _windowLengths[i]);
+            SourceText window = SourceText.Create(
+                windowText,
+                _windowStarts[i]) switch
             {
                 SourceText value => value,
                 OperationError error => throw new InvalidOperationException(
                     $"Невозможный отказ SourceText.Create при построении окна: {error.Code}.")
             };
             int limit = (i + 1) * fragmentsPerWindow;
+
             for (int index = i * fragmentsPerWindow; index < limit; index++)
             {
                 string fragment = window.GetText(_fragmentRanges[index]) switch
@@ -230,6 +264,7 @@ public class WindowValidationBenchmarks
     {
         // Все окна потока удерживают одну и ту же небольшую строку, различаясь только глобальным смещением.
         long checksum = 0;
+
         for (int i = 0; i < _streamWindows.Length; i++)
         {
             TextRange range = _streamRanges[i];
@@ -254,9 +289,12 @@ public class WindowValidationBenchmarks
     {
         // Измерение включает создание обёртки окна для каждого виртуального смещения, но не копирует большие строки.
         long checksum = 0;
+
         for (int i = 0; i < _streamOffsets.Length; i++)
         {
-            SourceText window = CreateSourceText(_reusedStreamText, _streamOffsets[i]);
+            SourceText window = CreateSourceText(
+                _reusedStreamText,
+                _streamOffsets[i]);
             string fragment = window.GetText(_streamRanges[i]) switch
             {
                 string value => value,
@@ -276,10 +314,16 @@ public class WindowValidationBenchmarks
     /// <param name="start">Начало окна на допустимой границе.</param>
     /// <param name="desiredEnd">Желаемый конец окна до выравнивания.</param>
     /// <returns>Конец окна на допустимой границе символа.</returns>
-    private static int FindWindowEnd(string text, int start, int desiredEnd)
+    private static int FindWindowEnd(
+        string text,
+        int start,
+        int desiredEnd)
     {
         // Конец ограничивается длиной строки; окно всегда содержит хотя бы один символ при непустом остатке.
-        int end = Math.Min(desiredEnd, text.Length);
+        int end = Math.Min(
+            desiredEnd,
+            text.Length);
+
         if (end > start && end < text.Length
             && char.IsHighSurrogate(text[end - 1]) && char.IsLowSurrogate(text[end]))
         {
@@ -296,10 +340,14 @@ public class WindowValidationBenchmarks
     /// <param name="value">Строка окна.</param>
     /// <param name="offset">Глобальное смещение окна.</param>
     /// <returns>Проверенное окно текста.</returns>
-    private static SourceText CreateSourceText(string value, long offset)
+    private static SourceText CreateSourceText(
+        string value,
+        long offset)
     {
         // Невозможный отказ на подготовленных данных останавливает замер с безопасным кодом.
-        return SourceText.Create(value, offset) switch
+        return SourceText.Create(
+            value,
+            offset) switch
         {
             SourceText text => text,
             OperationError error => throw new InvalidOperationException(

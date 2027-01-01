@@ -35,7 +35,7 @@
 
 Для `Setup` атрибут `[AllowAnonymous]` допускает вызов без сессии.
 `InitialSetupService` отдельно проверяет [одноразовый секрет](../README.md#одноразовый-секрет-первичной-настройки).
-Это условие создания первого администратора. При отказе возвращается
+Пустой секрет отклоняет `SetupCommandValidator`; подлинность и формат остаются ответственностью сервиса. При отказе сервиса возвращается
 `InitialSetupFailed(InvalidSetupSecret)` в бизнес-результате.
 
 [Регистрация модуля](../Identity/Infrastructure/DependencyInjection/IdentityServiceCollectionExtensions.cs)
@@ -188,7 +188,7 @@ flowchart TD
     O -- "да" --> P["SELECT r.name JOIN user_roles, roles<br/>FOR SHARE OF ur, r"]
     P --> Q{"Ровно одна роль с точным именем Admin?"}
     Q -- "нет: роли нет, несколько ролей, другая роль или регистр" --> B3
-    Q -- "да" --> R["User.Create → UserAccountWriter<br/>UserManager.CreateAsync: хеш пароля и INSERT пользователя<br/>целевая роль FOR SHARE и точная проверка имени → AddToRoleAsync → SaveChangesAsync"]
+    Q -- "да" --> R["User.Create → UserAccountCreator<br/>UserManager.CreateAsync: хеш пароля и INSERT пользователя<br/>целевая роль FOR SHARE и точная проверка имени → AddToRoleAsync → SaveChangesAsync"]
     R -- "дубль email/username" --> B4["Откат и ChangeTracker.Clear<br/>RegistrationConflict в успешной ветке внешнего Result"]
     R -- "целевая роль недоступна" --> B5["Откат и ChangeTracker.Clear<br/>RegistrationRoleUnavailable в успешной ветке внешнего Result"]
     R -- "пользователь и роль записаны" --> S["COMMIT"]

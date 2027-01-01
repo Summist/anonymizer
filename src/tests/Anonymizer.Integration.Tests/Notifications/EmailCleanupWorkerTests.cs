@@ -31,6 +31,7 @@ public sealed class EmailCleanupWorkerTests : IClassFixture<PostgresDatabaseFixt
     {
         // Используем только базу тестового контейнера.
         ArgumentNullException.ThrowIfNull(fixture);
+
         _fixture = fixture;
     }
 
@@ -46,6 +47,7 @@ public sealed class EmailCleanupWorkerTests : IClassFixture<PostgresDatabaseFixt
         services.AddEmailCleanupWorker(new EmailCleanupOptions());
 
         using ServiceProvider provider = services.BuildServiceProvider();
+
         Assert.Empty(provider.GetServices<IHostedService>().OfType<EmailCleanupWorker>());
     }
 
@@ -65,7 +67,11 @@ public sealed class EmailCleanupWorkerTests : IClassFixture<PostgresDatabaseFixt
     [InlineData(7, 30, 1194, 500)]
     [InlineData(7, 30, 1, 0)]
     [InlineData(7, 30, 1, int.MaxValue)]
-    public void AddEmailCleanupWorker_InvalidOptions_RejectsConfiguration(int sent, int failed, int interval, int size)
+    public void AddEmailCleanupWorker_InvalidOptions_RejectsConfiguration(
+        int sent,
+        int failed,
+        int interval,
+        int size)
     {
         // Проверка параметров не требует подключения к базе.
         var services = new ServiceCollection();
@@ -91,11 +97,11 @@ public sealed class EmailCleanupWorkerTests : IClassFixture<PostgresDatabaseFixt
         // До применения миграций первый запрос должен завершиться ошибкой.
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         CancellationToken token = limit.Token;
-        var clock = new TestClock();
+        var timeProvider = new TestClock();
         using var logs = new RecordingLoggerProvider();
         var services = new ServiceCollection();
         services.AddLogging(builder => builder.AddProvider(logs));
-        services.AddSingleton<TimeProvider>(clock);
+        services.AddSingleton<TimeProvider>(timeProvider);
         services.AddNotificationsModule(_fixture.ConnectionString);
         services.AddEmailCleanupWorker(new EmailCleanupOptions { Enabled = true, BatchSize = 1 });
 
@@ -105,9 +111,14 @@ public sealed class EmailCleanupWorkerTests : IClassFixture<PostgresDatabaseFixt
 
         try
         {
-            await WaitForLogAsync(logs, "EmailCleanupFailed", token);
-            RecordingLoggerProvider.RecordedLogEntry failure = Assert.Single(logs.Entries,
+            await WaitForLogAsync(
+                logs,
+                "EmailCleanupFailed",
+                token);
+            RecordingLoggerProvider.RecordedLogEntry failure = Assert.Single(
+                logs.Entries,
                 entry => entry.EventId.Name == "EmailCleanupFailed");
+
             Assert.Null(failure.ExceptionText);
             Assert.Equal(LogLevel.Error, failure.Level);
 
@@ -115,29 +126,46 @@ public sealed class EmailCleanupWorkerTests : IClassFixture<PostgresDatabaseFixt
             await using AsyncServiceScope scope = provider.CreateAsyncScope();
             NotificationsDbContext dbContext = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
             await dbContext.Database.MigrateAsync(token);
-            DateTimeOffset now = clock.GetUtcNow();
+            DateTimeOffset now = timeProvider.GetUtcNow();
+
             for (int day = 0; day <= 11; day++)
             {
-                AddCompletedPair(dbContext, now.AddDays(-day));
+                AddCompletedPair(
+                    dbContext,
+                    now.AddDays(-day));
             }
 
             await dbContext.SaveChangesAsync(token);
-            Action tick = await clock.Tick.Task.WaitAsync(token);
-            Assert.Equal(TimeSpan.FromHours(1), clock.Interval);
+            Action tick = await timeProvider.Tick.Task.WaitAsync(token);
+
+            Assert.Equal(TimeSpan.FromHours(1), timeProvider.Interval);
+
             tick();
-            await WaitForLogAsync(logs, "EmailCleanupCompleted", token);
+            await WaitForLogAsync(
+                logs,
+                "EmailCleanupCompleted",
+                token);
 
             // Десять пачек отправленных писем не расходуют лимит окончательных отказов.
             List<EmailMessage> remaining = await dbContext.EmailMessages.AsNoTracking().ToListAsync(token);
+
             Assert.Equal(4, remaining.Count);
-            Assert.Contains(remaining, mail =>
+            Assert.Contains(
+                remaining,
+                mail =>
                 mail.Status == EmailMessageStatus.Sent && mail.CompletedAtUtc == now.AddDays(-7));
-            Assert.Contains(remaining, mail =>
+            Assert.Contains(
+                remaining,
+                mail =>
                 mail.Status == EmailMessageStatus.Sent && mail.CompletedAtUtc == now.AddDays(-8));
 
-            Assert.Contains(remaining, mail =>
+            Assert.Contains(
+                remaining,
+                mail =>
                 mail.Status == EmailMessageStatus.Failed && mail.CompletedAtUtc == now.AddDays(-30));
-            Assert.Contains(remaining, mail =>
+            Assert.Contains(
+                remaining,
+                mail =>
                 mail.Status == EmailMessageStatus.Failed && mail.CompletedAtUtc == now.AddDays(-31));
         }
         finally
@@ -153,15 +181,30 @@ public sealed class EmailCleanupWorkerTests : IClassFixture<PostgresDatabaseFixt
     /// </summary>
     /// <param name="dbContext">Контекст очереди.</param>
     /// <param name="day">День истечения срока хранения.</param>
-    private static void AddCompletedPair(NotificationsDbContext dbContext, DateTimeOffset day)
+    private static void AddCompletedPair(
+        NotificationsDbContext dbContext,
+        DateTimeOffset day)
     {
         // Оба письма созданы заведомо раньше завершения.
-        var sent = EmailMessage.ScheduleAction(Guid.CreateVersion7(), Guid.CreateVersion7(), DateTimeOffset.UnixEpoch);
-        var failed = EmailMessage.ScheduleAction(Guid.CreateVersion7(), Guid.CreateVersion7(), DateTimeOffset.UnixEpoch);
-        Assert.Same(sent, sent.MarkAsSent(day.AddDays(-7)).Value);
-        Assert.Same(failed, failed.RegisterFailure(day.AddDays(-30), null).Value);
+        var sent = EmailMessage.ScheduleAction(
+            Guid.CreateVersion7(),
+            Guid.CreateVersion7(),
+            DateTimeOffset.UnixEpoch);
+        var failed = EmailMessage.ScheduleAction(
+            Guid.CreateVersion7(),
+            Guid.CreateVersion7(),
+            DateTimeOffset.UnixEpoch);
 
-        dbContext.EmailMessages.AddRange(sent, failed);
+        Assert.Same(sent, sent.MarkAsSent(day.AddDays(-7)).Value);
+        Assert.Same(
+            failed,
+            failed.RegisterFailure(
+                day.AddDays(-30),
+                null).Value);
+
+        dbContext.EmailMessages.AddRange(
+            sent,
+            failed);
     }
 
     /// <summary>
@@ -171,12 +214,17 @@ public sealed class EmailCleanupWorkerTests : IClassFixture<PostgresDatabaseFixt
     /// <param name="name">Имя ожидаемого события.</param>
     /// <param name="token">Ограничение времени ожидания.</param>
     /// <returns>Задача ожидания записи.</returns>
-    private static async Task WaitForLogAsync(RecordingLoggerProvider logs, string name, CancellationToken token)
+    private static async Task WaitForLogAsync(
+        RecordingLoggerProvider logs,
+        string name,
+        CancellationToken token)
     {
         // Синхронизируемся с фактическим результатом фоновой операции.
         while (!logs.Entries.Any(entry => entry.EventId.Name == name))
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(20), token);
+            await Task.Delay(
+                TimeSpan.FromMilliseconds(20),
+                token);
         }
     }
 
@@ -213,12 +261,21 @@ public sealed class EmailCleanupWorkerTests : IClassFixture<PostgresDatabaseFixt
         /// <param name="dueTime">Время первого сигнала.</param>
         /// <param name="period">Интервал запуска.</param>
         /// <returns>Таймер без автоматического срабатывания.</returns>
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        public override ITimer CreateTimer(
+            TimerCallback callback,
+            object? state,
+            TimeSpan dueTime,
+            TimeSpan period)
         {
             // Сигнал подаём вручную после создания схемы и подготовки писем.
             Interval = period;
             Tick.SetResult(() => callback(state));
-            return base.CreateTimer(callback, state, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+
+            return base.CreateTimer(
+                callback,
+                state,
+                Timeout.InfiniteTimeSpan,
+                Timeout.InfiniteTimeSpan);
         }
     }
 }

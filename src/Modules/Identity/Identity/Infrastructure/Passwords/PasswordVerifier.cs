@@ -34,33 +34,49 @@ internal sealed class PasswordVerifier : IPasswordVerifier
     /// <param name="hasher">Штатный хешер паролей, зарегистрированный контейнером Identity.</param>
     /// <param name="cache">Кеш фиктивного пользователя и его хеша.</param>
     /// <exception cref="ArgumentNullException">Хотя бы одна зависимость равна <see langword="null"/>.</exception>
-    public PasswordVerifier(IPasswordHasher<User> hasher, DummyPasswordHashCache cache)
+    public PasswordVerifier(
+        IPasswordHasher<User> hasher,
+        DummyPasswordHashCache cache)
     {
         // Не создаём PasswordHasher вручную: используется реализация и параметры, внедрённые контейнером.
         ArgumentNullException.ThrowIfNull(hasher);
         ArgumentNullException.ThrowIfNull(cache);
+
         _hasher = hasher;
         _cache = cache;
     }
 
     /// <inheritdoc />
-    public Task<bool> VerifyAsync(User? user, string password, CancellationToken cancellationToken)
+    public Task<bool> VerifyAsync(
+        User? user,
+        string password,
+        CancellationToken cancellationToken)
     {
         // Отмена до криптографической операции не должна доходить до хешера.
         cancellationToken.ThrowIfCancellationRequested();
 
         // Отсутствие пользователя или хеша всегда означает отказ, даже если проверка заглушки успешна.
-        if (user?.PasswordHash is not { Length: > 0 } storedHash)
+        if (user is null || string.IsNullOrEmpty(user.PasswordHash))
         {
             DummyPasswordHash dummy = _cache.GetOrCreate(_hasher);
+
             cancellationToken.ThrowIfCancellationRequested();
-            _hasher.VerifyHashedPassword(dummy.Subject, dummy.Value, password);
+
+            _hasher.VerifyHashedPassword(
+                dummy.Subject,
+                dummy.Value,
+                password);
+
             cancellationToken.ThrowIfCancellationRequested();
+
             return Task.FromResult(false);
         }
 
         // Для настоящего пользователя заглушка не создаётся.
-        PasswordVerificationResult result = _hasher.VerifyHashedPassword(user, storedHash, password);
+        PasswordVerificationResult result = _hasher.VerifyHashedPassword(
+            user,
+            user.PasswordHash,
+            password);
 
         // Отмена после проверки не позволяет вернуть успешный результат отменённой операции.
         cancellationToken.ThrowIfCancellationRequested();
@@ -68,6 +84,7 @@ internal sealed class PasswordVerifier : IPasswordVerifier
         // SuccessRehashNeeded подтверждает верный пароль, но устаревший хеш не обновляется при чтении.
         bool verified = result is
             PasswordVerificationResult.Success or PasswordVerificationResult.SuccessRehashNeeded;
+
         return Task.FromResult(verified);
     }
 }

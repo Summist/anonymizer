@@ -29,10 +29,15 @@ internal static class EmailActionEndpoints
     /// <param name="services">Службы хоста.</param>
     /// <param name="publicOrigin">Доверенный адрес без пути.</param>
     /// <exception cref="InvalidOperationException">Адрес не подходит для ссылок.</exception>
-    internal static void AddEmailActionEndpoints(this IServiceCollection services, string publicOrigin)
+    internal static void AddEmailActionEndpoints(
+        this IServiceCollection services,
+        string publicOrigin)
     {
         // Не используем входящий заголовок хоста для формирования ссылок.
-        if (!Uri.TryCreate(publicOrigin, UriKind.Absolute, out Uri? origin)
+        if (!Uri.TryCreate(
+            publicOrigin,
+            UriKind.Absolute,
+            out Uri? origin)
             || origin.Scheme != Uri.UriSchemeHttps
             || origin.UserInfo.Length != 0
             || origin.PathAndQuery != "/"
@@ -42,13 +47,23 @@ internal static class EmailActionEndpoints
         }
 
         services.AddIdentityEmailActions();
-        services.AddEmailActions(new Uri(origin, Confirmation), new Uri(origin, Reset));
+
+        services.AddEmailActions(
+            new Uri(
+                origin,
+                Confirmation),
+            new Uri(
+                origin,
+                Reset));
 
         // Дополняем ограничение на одну учётную запись общим пределом для клиента.
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            options.AddPolicy(RatePolicy, context => RateLimitPartition.GetFixedWindowLimiter(
+
+            options.AddPolicy(
+                RatePolicy,
+                context => RateLimitPartition.GetFixedWindowLimiter(
                 context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions
                 {
@@ -65,14 +80,35 @@ internal static class EmailActionEndpoints
     internal static void MapEmailActionEndpoints(this WebApplication app)
     {
         // Чтение страницы безопасно для автоматического просмотра почтовым клиентом.
-        app.MapGet(Confirmation, (HttpContext context) => EmailActionPage.Show(context, reset: false));
-        app.MapGet(Reset, (HttpContext context) => EmailActionPage.Show(context, reset: true));
+        app.MapGet(
+            Confirmation,
+            (HttpContext context) => EmailActionPage.Show(
+                context,
+                reset: false));
+
+        app.MapGet(
+            Reset,
+            (HttpContext context) => EmailActionPage.Show(
+                context,
+                reset: true));
 
         RouteGroupBuilder actions = app.MapGroup(string.Empty).RequireRateLimiting(RatePolicy);
-        actions.MapPost(Confirmation + "/request", ExecuteAsync<RequestEmailConfirmationCommand>);
-        actions.MapPost(Reset + "/request", ExecuteAsync<RequestPasswordResetCommand>);
-        actions.MapPost(Confirmation, ExecuteAsync<ConfirmEmailCommand>);
-        actions.MapPost(Reset, ExecuteAsync<ResetPasswordCommand>);
+
+        actions.MapPost(
+            Confirmation + "/request",
+            ExecuteAsync<RequestEmailConfirmationCommand>);
+
+        actions.MapPost(
+            Reset + "/request",
+            ExecuteAsync<RequestPasswordResetCommand>);
+
+        actions.MapPost(
+            Confirmation,
+            ExecuteAsync<ConfirmEmailCommand>);
+
+        actions.MapPost(
+            Reset,
+            ExecuteAsync<ResetPasswordCommand>);
     }
 
     /// <summary>
@@ -91,7 +127,9 @@ internal static class EmailActionEndpoints
     {
         // Ответ на запрос письма одинаков для существующего и неизвестного адресов.
         Result<Result<Unit, OperationError>, PipelineError> result =
-            await pipeline.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
+            await pipeline.ExecuteAsync(
+                command,
+                cancellationToken).ConfigureAwait(false);
 
         return result switch
         {

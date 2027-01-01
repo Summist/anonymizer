@@ -13,4 +13,6 @@ namespace Anonymizer.BuildingBlocks.Results;
 /// Успешное значение или отказ возвращаются напрямую через неявное преобразование в union.<br/>
 /// В рабочем коде результат читается исчерпывающим <c>switch</c> expression напрямую по значению.
 /// </remarks>
-public readonly union Result<TValue, TError>(TValue, TError);
+public readonly union Result<TValue, TError>(
+    TValue,
+    TError);

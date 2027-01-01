@@ -40,7 +40,10 @@ public sealed class ScanTextPipelineTests
     {
         // Исходный текст содержит пробелы по краям, CRLF, суррогатную пару и кириллицу; координаты относятся к нему без нормализации.
         const string rawText = "  😀 Тел.: +7 900 000-00-00, email: ivanov@example.test.\r\n";
-        Finding phone = CreateFinding(11L, 16L, EntityCategory.Phone);
+        Finding phone = CreateFinding(
+            11L,
+            16L,
+            EntityCategory.Phone);
         var detector = new FakeEntityDetector(phone);
         ServiceCollection services = CreateServices(detector);
         using ServiceProvider provider = CreateProvider(services);
@@ -50,15 +53,25 @@ public sealed class ScanTextPipelineTests
         var query = new ScanTextQuery(rawText);
 
         // Выполняем валидный запрос с отдельным токеном, чтобы проверить передачу аргументов через все слои.
-        Result<ScannedTextDto, PipelineError> result = await pipeline.ExecuteAsync(query, cancellation.Token);
+        Result<ScannedTextDto, PipelineError> result = await pipeline.ExecuteAsync(
+            query,
+            cancellation.Token);
 
         // Значение успешной ветки — сам DTO, без вложенного бизнес-Result и без технического варианта.
         ScannedTextDto dto = Assert.IsType<ScannedTextDto>(result.Value);
-        Assert.Equal([new FindingDto(11L, 16L, EntityCategory.Phone)], dto.Findings);
+
+        Assert.Equal(
+            [new FindingDto(
+                11L,
+                16L,
+                EntityCategory.Phone)],
+            dto.Findings);
 
         // Handler получил исходную строку без Trim, нормализации и копирования, а также тот же токен.
         Assert.Equal(1, detector.CallCount);
+
         SourceText received = Assert.IsType<SourceText>(detector.ReceivedText);
+
         Assert.Same(query.Text, received.Value);
         Assert.Equal(rawText, received.Value);
         Assert.Equal(0L, received.Offset);
@@ -90,12 +103,15 @@ public sealed class ScanTextPipelineTests
 
         // Передаём недопустимый вход; до бизнес-обработчика он доходить не должен.
         Result<ScannedTextDto, PipelineError> result =
-            await pipeline.ExecuteAsync(new ScanTextQuery(text), CancellationToken.None);
+            await pipeline.ExecuteAsync(
+                new ScanTextQuery(text),
+                CancellationToken.None);
 
         // Общий ValidationDecorator возвращает безопасную ошибку поля с точным сообщением.
         PipelineError error = Assert.IsType<PipelineError>(result.Value);
         ValidationFailed validation = Assert.IsType<ValidationFailed>(error.Value);
         FieldError fieldError = Assert.Single(validation.Errors);
+
         Assert.Equal("text", fieldError.Field);
         Assert.Equal("Укажите текст для проверки.", fieldError.Message);
         Assert.Equal(0, detector.CallCount);
@@ -108,7 +124,9 @@ public sealed class ScanTextPipelineTests
     public async Task ExecuteAsync_TextLongerThanLimit_ReturnsValidationFailedForTextFieldWithoutCallingDetector()
     {
         // Превышение на одну единицу UTF-16 достаточно, чтобы сработало правило MaximumLength.
-        string text = new string('x', MaxTextLength + 1);
+        string text = new string(
+            'x',
+            MaxTextLength + 1);
         var detector = new FakeEntityDetector();
         ServiceCollection services = CreateServices(detector);
         using ServiceProvider provider = CreateProvider(services);
@@ -117,13 +135,18 @@ public sealed class ScanTextPipelineTests
 
         // Проверяем, что ошибка относится к полю text и содержит закреплённое безопасное сообщение.
         Result<ScannedTextDto, PipelineError> result =
-            await pipeline.ExecuteAsync(new ScanTextQuery(text), CancellationToken.None);
+            await pipeline.ExecuteAsync(
+                new ScanTextQuery(text),
+                CancellationToken.None);
 
         PipelineError error = Assert.IsType<PipelineError>(result.Value);
         ValidationFailed validation = Assert.IsType<ValidationFailed>(error.Value);
         FieldError fieldError = Assert.Single(validation.Errors);
+
         Assert.Equal("text", fieldError.Field);
-        Assert.Equal("Текст не может быть длиннее 1 000 000 символов (единиц кода UTF-16).", fieldError.Message);
+        Assert.Equal(
+            "Текст не может быть длиннее 1 000 000 символов (единиц кода UTF-16).",
+            fieldError.Message);
         Assert.Equal(0, detector.CallCount);
     }
 
@@ -134,7 +157,9 @@ public sealed class ScanTextPipelineTests
     public async Task ExecuteAsync_TextAtLimit_IsScanned()
     {
         // Эмодзи занимает две UTF-16-единицы: итоговая длина ровно 1 000 000, верхняя граница включительна.
-        string text = new string('x', MaxTextLength - 2) + "😀";
+        string text = new string(
+            'x',
+            MaxTextLength - 2) + "😀";
         var detector = new FakeEntityDetector();
         ServiceCollection services = CreateServices(detector);
         using ServiceProvider provider = CreateProvider(services);
@@ -143,12 +168,17 @@ public sealed class ScanTextPipelineTests
 
         // Детектор не реализует внутренний оконный контракт, поэтому получает всю строку как одно окно.
         Result<ScannedTextDto, PipelineError> result =
-            await pipeline.ExecuteAsync(new ScanTextQuery(text), CancellationToken.None);
+            await pipeline.ExecuteAsync(
+                new ScanTextQuery(text),
+                CancellationToken.None);
 
         ScannedTextDto dto = Assert.IsType<ScannedTextDto>(result.Value);
+
         Assert.Empty(dto.Findings);
         Assert.Equal(1, detector.CallCount);
+
         SourceText received = Assert.IsType<SourceText>(detector.ReceivedText);
+
         Assert.Equal((long)MaxTextLength, received.Length);
     }
 
@@ -159,28 +189,62 @@ public sealed class ScanTextPipelineTests
     public async Task ExecuteAsync_MultipleDetectors_ReturnsCombinedNormalizedFindings()
     {
         // Первый детектор возвращает находки не по порядку; второй дублирует телефон и добавляет категорию на тот же диапазон.
-        Finding email = CreateFinding(31L, 19L, EntityCategory.Email);
-        Finding phone = CreateFinding(6L, 16L, EntityCategory.Phone);
-        Finding overlap = CreateFinding(10L, 10L, EntityCategory.Inn);
-        Finding sameRangeOtherCategory = CreateFinding(6L, 16L, EntityCategory.Inn);
-        var first = new FakeEntityDetector(email, overlap, phone);
-        var second = new FakeEntityDetector(phone, sameRangeOtherCategory);
-        ServiceCollection services = CreateServices(first, second);
+        Finding email = CreateFinding(
+            31L,
+            19L,
+            EntityCategory.Email);
+        Finding phone = CreateFinding(
+            6L,
+            16L,
+            EntityCategory.Phone);
+        Finding overlap = CreateFinding(
+            10L,
+            10L,
+            EntityCategory.Inn);
+        Finding sameRangeOtherCategory = CreateFinding(
+            6L,
+            16L,
+            EntityCategory.Inn);
+        var first = new FakeEntityDetector(
+            email,
+            overlap,
+            phone);
+        var second = new FakeEntityDetector(
+            phone,
+            sameRangeOtherCategory);
+        ServiceCollection services = CreateServices(
+            first,
+            second);
         using ServiceProvider provider = CreateProvider(services);
         using IServiceScope scope = provider.CreateScope();
         IPipeline<ScanTextQuery, Result<ScannedTextDto, PipelineError>> pipeline = ResolvePipeline(scope);
 
         // Проверяем полный набор и порядок после удаления точного дубликата и сортировки.
         Result<ScannedTextDto, PipelineError> result =
-            await pipeline.ExecuteAsync(new ScanTextQuery(ValidSample), CancellationToken.None);
+            await pipeline.ExecuteAsync(
+                new ScanTextQuery(ValidSample),
+                CancellationToken.None);
 
         ScannedTextDto dto = Assert.IsType<ScannedTextDto>(result.Value);
+
         Assert.Equal(
             [
-                new FindingDto(6L, 16L, EntityCategory.Phone),
-                new FindingDto(6L, 16L, EntityCategory.Inn),
-                new FindingDto(10L, 10L, EntityCategory.Inn),
-                new FindingDto(31L, 19L, EntityCategory.Email),
+                new FindingDto(
+                    6L,
+                    16L,
+                    EntityCategory.Phone),
+                new FindingDto(
+                    6L,
+                    16L,
+                    EntityCategory.Inn),
+                new FindingDto(
+                    10L,
+                    10L,
+                    EntityCategory.Inn),
+                new FindingDto(
+                    31L,
+                    19L,
+                    EntityCategory.Email),
             ],
             dto.Findings);
         Assert.Equal(1, first.CallCount);
@@ -196,7 +260,9 @@ public sealed class ScanTextPipelineTests
     [InlineData(null, false)]
     [InlineData(ValidSample, false)]
     [InlineData(ValidSample, true)]
-    public async Task ExecuteAsync_LastValidatorCancels_ThrowsWithoutCallingDetector(string? text, bool addFailure)
+    public async Task ExecuteAsync_LastValidatorCancels_ThrowsWithoutCallingDetector(
+        string? text,
+        bool addFailure)
     {
         // Дополнительный валидатор регистрируется после штатного и потому выполняется последним.
         using var cancellation = new CancellationTokenSource();
@@ -206,6 +272,7 @@ public sealed class ScanTextPipelineTests
         {
             // Фиксируем фактическое выполнение последнего правила и при необходимости добавляем ошибку.
             observedCalls++;
+
             if (addFailure)
             {
                 context.AddFailure("Ошибка дополнительной проверки текста.");
@@ -222,7 +289,9 @@ public sealed class ScanTextPipelineTests
 
         // Отмена после последнего правила обязана иметь приоритет над ValidationFailed и не дойти до handler-а.
         OperationCanceledException exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => pipeline.ExecuteAsync(new ScanTextQuery(text), cancellation.Token));
+            () => pipeline.ExecuteAsync(
+                new ScanTextQuery(text),
+                cancellation.Token));
 
         Assert.Equal(cancellation.Token, exception.CancellationToken);
         Assert.Equal(1, observedCalls);
@@ -245,7 +314,9 @@ public sealed class ScanTextPipelineTests
 
         // Ни ValidationDecorator, ни адаптер, ни handler не должны перехватывать технический сбой.
         InvalidOperationException actual = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => pipeline.ExecuteAsync(new ScanTextQuery(ValidSample), CancellationToken.None));
+            () => pipeline.ExecuteAsync(
+                new ScanTextQuery(ValidSample),
+                CancellationToken.None));
 
         Assert.Same(expected, actual);
         Assert.Equal(1, detector.CallCount);
@@ -274,9 +345,13 @@ public sealed class ScanTextPipelineTests
 
         // Два независимых запроса должны дать ровно два вызова наблюдателя и два вызова детектора.
         Result<ScannedTextDto, PipelineError> first =
-            await pipeline.ExecuteAsync(new ScanTextQuery(ValidSample), CancellationToken.None);
+            await pipeline.ExecuteAsync(
+                new ScanTextQuery(ValidSample),
+                CancellationToken.None);
         Result<ScannedTextDto, PipelineError> second =
-            await pipeline.ExecuteAsync(new ScanTextQuery(ValidSample), CancellationToken.None);
+            await pipeline.ExecuteAsync(
+                new ScanTextQuery(ValidSample),
+                CancellationToken.None);
 
         Assert.IsType<ScannedTextDto>(first.Value);
         Assert.IsType<ScannedTextDto>(second.Value);
@@ -292,7 +367,9 @@ public sealed class ScanTextPipelineTests
     {
         // Уникальный синтетический маркер позволяет обнаружить эхо исходного текста в любом диагностическом представлении.
         const string marker = "SYNTHETIC-PRIVATE-MARKER-7f1c1a7e";
-        string text = marker + new string('x', MaxTextLength);
+        string text = marker + new string(
+            'x',
+            MaxTextLength);
         var detector = new FakeEntityDetector();
         ServiceCollection services = CreateServices(detector);
         using ServiceProvider provider = CreateProvider(services);
@@ -301,12 +378,17 @@ public sealed class ScanTextPipelineTests
 
         // Получаем штатную ошибку ValidationFailed и проверяем все доступные строковые представления.
         Result<ScannedTextDto, PipelineError> result =
-            await pipeline.ExecuteAsync(new ScanTextQuery(text), CancellationToken.None);
+            await pipeline.ExecuteAsync(
+                new ScanTextQuery(text),
+                CancellationToken.None);
 
         PipelineError error = Assert.IsType<PipelineError>(result.Value);
         ValidationFailed validation = Assert.IsType<ValidationFailed>(error.Value);
         FieldError fieldError = Assert.Single(validation.Errors);
-        Assert.Equal("Текст не может быть длиннее 1 000 000 символов (единиц кода UTF-16).", fieldError.Message);
+
+        Assert.Equal(
+            "Текст не может быть длиннее 1 000 000 символов (единиц кода UTF-16).",
+            fieldError.Message);
         Assert.DoesNotContain(marker, fieldError.Message);
         Assert.DoesNotContain(marker, validation.ToString());
         Assert.DoesNotContain(marker, error.ToString());
@@ -324,10 +406,17 @@ public sealed class ScanTextPipelineTests
         const string outsideMarker = "OUTSIDE-MARKER-ALPHA-8675309";
         const string insideMarker = "INSIDE-MARKER-BETA-424242";
         string rawText = $"prefix {outsideMarker} between {insideMarker} suffix";
-        int findingStart = rawText.IndexOf(insideMarker, StringComparison.Ordinal);
+        int findingStart = rawText.IndexOf(
+            insideMarker,
+            StringComparison.Ordinal);
+
         Assert.True(findingStart > 0);
         Assert.Contains(outsideMarker, rawText, StringComparison.Ordinal);
-        Finding finding = CreateFinding(findingStart, insideMarker.Length, EntityCategory.Email);
+
+        Finding finding = CreateFinding(
+            findingStart,
+            insideMarker.Length,
+            EntityCategory.Email);
         var detector = new FakeEntityDetector(finding);
         ServiceCollection services = CreateServices(detector);
         using ServiceProvider provider = CreateProvider(services);
@@ -336,20 +425,31 @@ public sealed class ScanTextPipelineTests
         var query = new ScanTextQuery(rawText);
 
         // Реальный конвейер получает исходный текст целиком и возвращает только координаты и категорию находки.
-        Result<ScannedTextDto, PipelineError> result = await pipeline.ExecuteAsync(query, CancellationToken.None);
+        Result<ScannedTextDto, PipelineError> result = await pipeline.ExecuteAsync(
+            query,
+            CancellationToken.None);
 
         SourceText received = Assert.IsType<SourceText>(detector.ReceivedText);
+
         Assert.Equal(1, detector.CallCount);
         Assert.Same(rawText, received.Value);
         Assert.Equal(rawText, received.Value);
         Assert.Equal(0L, received.Offset);
         Assert.Equal((long)rawText.Length, received.Length);
+
         ScannedTextDto dto = Assert.IsType<ScannedTextDto>(result.Value);
         FindingDto published = Assert.Single(dto.Findings);
-        Assert.Equal(new FindingDto(findingStart, insideMarker.Length, EntityCategory.Email), published);
+
+        Assert.Equal(
+            new FindingDto(
+                findingStart,
+                insideMarker.Length,
+                EntityCategory.Email),
+            published);
 
         // Ни запрос, ни результат, ни DTO, ни его элемент не печатают ни весь исходный текст, ни оба маркера.
         string?[] representations = [query.ToString(), result.ToString(), dto.ToString(), published.ToString()];
+
         foreach (string? representation in representations)
         {
             Assert.DoesNotContain(rawText, representation, StringComparison.Ordinal);
@@ -359,13 +459,18 @@ public sealed class ScanTextPipelineTests
 
         // Тестовая сериализация стандартным JSON также не должна раскрывать текст или значение найденного диапазона.
         string json = JsonSerializer.Serialize(dto);
+
         Assert.DoesNotContain(rawText, json, StringComparison.Ordinal);
         Assert.DoesNotContain(outsideMarker, json, StringComparison.Ordinal);
         Assert.DoesNotContain(insideMarker, json, StringComparison.Ordinal);
+
         using var document = JsonDocument.Parse(json);
         JsonElement findingsElement = document.RootElement.GetProperty("Findings");
+
         Assert.Equal(JsonValueKind.Array, findingsElement.ValueKind);
+
         JsonElement item = Assert.Single(findingsElement.EnumerateArray());
+
         Assert.Equal(findingStart, item.GetProperty("Start").GetInt64());
         Assert.Equal(insideMarker.Length, item.GetProperty("Length").GetInt64());
         Assert.Equal((int)EntityCategory.Email, item.GetProperty("Category").GetInt32());
@@ -381,12 +486,14 @@ public sealed class ScanTextPipelineTests
         // Модуль не владеет checker-ом и детекторами: их явно регистрирует тест.
         var services = new ServiceCollection();
         services.AddSingleton<IPermissionChecker>(new FakePermissionChecker { IsAuthenticated = true });
+
         foreach (IEntityDetector detector in detectors)
         {
             services.AddSingleton(detector);
         }
 
         services.AddAnonymizationModule();
+
         return services;
     }
 
@@ -420,10 +527,18 @@ public sealed class ScanTextPipelineTests
     /// <param name="length">Положительная длина диапазона.</param>
     /// <param name="category">Категория сущности.</param>
     /// <returns>Валидная находка, которую примет общий конвейер.</returns>
-    private static Finding CreateFinding(long start, long length, EntityCategory category)
+    private static Finding CreateFinding(
+        long start,
+        long length,
+        EntityCategory category)
     {
         // Фабрики диапазона и находки возвращают доменные Result; тест извлекает успешные значения.
-        TextRange range = Assert.IsType<TextRange>(TextRange.Create(start, length).Value);
-        return Assert.IsType<Finding>(Finding.Create(range, category).Value);
+        TextRange range = Assert.IsType<TextRange>(TextRange.Create(
+            start,
+            length).Value);
+
+        return Assert.IsType<Finding>(Finding.Create(
+            range,
+            category).Value);
     }
 }

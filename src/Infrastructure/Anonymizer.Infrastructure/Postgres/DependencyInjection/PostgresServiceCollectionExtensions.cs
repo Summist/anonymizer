@@ -24,7 +24,9 @@ public static class PostgresServiceCollectionExtensions
     /// Источник данных используется health-check хоста и будущими техническими адаптерами.<br/>
     /// Транзакции и <c>DbContext</c> принадлежат инфраструктуре модулей и здесь не регистрируются.
     /// </remarks>
-    public static IServiceCollection AddPostgresInfrastructure(this IServiceCollection services, string connectionString)
+    public static IServiceCollection AddPostgresInfrastructure(
+        this IServiceCollection services,
+        string connectionString)
     {
         // Проверяем аргументы до регистрации, чтобы не оставить контейнер в полусобранном состоянии.
         ArgumentNullException.ThrowIfNull(services);

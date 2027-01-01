@@ -18,7 +18,14 @@ namespace Anonymizer.Identity.Tests.Application.Features.Setup;
 /// </remarks>
 public sealed class SetupCommandHandlerTests
 {
-    private static readonly DateTimeOffset _createdAtUtc = new(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset _createdAtUtc = new(
+        2026,
+        12,
+        21,
+        12,
+        0,
+        0,
+        TimeSpan.Zero);
 
     private const string ValidEmail = "admin@example.test";
     private const string ValidUsername = "admin";
@@ -44,15 +51,18 @@ public sealed class SetupCommandHandlerTests
             "  correct-horse-battery  ",
             "  Иван  ",
             "  Иванов  ",
-            "  Иванович  ",
-            setupSecret: "  setup-value  ");
+            setupSecret: "  setup-value  ",
+            patronymic: "  Иванович  ");
         using var cancellation = new CancellationTokenSource();
 
         // Выполняем команду с отдельным токеном, чтобы проверить его передачу в сервис.
-        SetupResult result = await handler.HandleAsync(command, cancellation.Token);
+        SetupResult result = await handler.HandleAsync(
+            command,
+            cancellation.Token);
 
         // Проверяем успешный исход и поля снимка созданного администратора.
         UserDto dto = Assert.IsType<UserDto>(result.Value);
+
         Assert.Equal(administrator.Id, dto.Id);
         Assert.Equal(ValidEmail, dto.Email);
         Assert.Equal(ValidUsername, dto.Username);
@@ -85,7 +95,9 @@ public sealed class SetupCommandHandlerTests
         SetupCommandHandler handler = CreateHandler(setup);
 
         // Выполняем повторный setup.
-        SetupResult result = await handler.HandleAsync(CreateValidCommand(), CancellationToken.None);
+        SetupResult result = await handler.HandleAsync(
+            CreateValidCommand(),
+            CancellationToken.None);
 
         // Ожидаем соответствующий исход; откат транзакции выполняет сервис.
         Assert.IsType<SetupAlreadyInitialized>(result.Value);
@@ -106,10 +118,13 @@ public sealed class SetupCommandHandlerTests
         SetupCommandHandler handler = CreateHandler(setup);
 
         // Выполняем команду и проверяем, что причина отказа дошла до результата сценария.
-        SetupResult result = await handler.HandleAsync(CreateValidCommand(), CancellationToken.None);
+        SetupResult result = await handler.HandleAsync(
+            CreateValidCommand(),
+            CancellationToken.None);
 
         // Исключения нет, а причина отказа сохранена без изменений.
         InitialSetupFailed failed = Assert.IsType<InitialSetupFailed>(result.Value);
+
         Assert.Equal(InitialSetupFailureReason.RoleAssignmentFailed, failed.Reason);
         Assert.Equal(1, setup.CallCount);
     }
@@ -128,7 +143,9 @@ public sealed class SetupCommandHandlerTests
 
         // Ожидаем отмену без обращения к сервису setup.
         await Assert.ThrowsAsync<OperationCanceledException>(
-            () => handler.HandleAsync(CreateValidCommand(), cancellation.Token));
+            () => handler.HandleAsync(
+                CreateValidCommand(),
+                cancellation.Token));
 
         // Побочных эффектов быть не должно.
         Assert.Equal(0, setup.CallCount);
@@ -152,10 +169,13 @@ public sealed class SetupCommandHandlerTests
         SetupCommandHandler handler = CreateHandler(setup);
 
         // Ожидаем ожидаемый отказ до формирования DTO, без исключения.
-        SetupResult result = await handler.HandleAsync(CreateValidCommand(), CancellationToken.None);
+        SetupResult result = await handler.HandleAsync(
+            CreateValidCommand(),
+            CancellationToken.None);
 
         // Проверяем причину отказа и факт вызова сервиса.
         InitialSetupFailed failed = Assert.IsType<InitialSetupFailed>(result.Value);
+
         Assert.Equal(InitialSetupFailureReason.InvalidEmail, failed.Reason);
         Assert.Equal(1, setup.CallCount);
     }
@@ -178,10 +198,13 @@ public sealed class SetupCommandHandlerTests
         SetupCommandHandler handler = CreateHandler(setup);
 
         // Ожидаем ожидаемый отказ до формирования DTO, без исключения.
-        SetupResult result = await handler.HandleAsync(CreateValidCommand(), CancellationToken.None);
+        SetupResult result = await handler.HandleAsync(
+            CreateValidCommand(),
+            CancellationToken.None);
 
         // Проверяем причину отказа и факт вызова сервиса.
         InitialSetupFailed failed = Assert.IsType<InitialSetupFailed>(result.Value);
+
         Assert.Equal(InitialSetupFailureReason.InvalidUsername, failed.Reason);
         Assert.Equal(1, setup.CallCount);
     }
@@ -201,7 +224,9 @@ public sealed class SetupCommandHandlerTests
 
         // Исключение должно дойти до вызывающего кода без подмены ожидаемым исходом.
         InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => handler.HandleAsync(CreateValidCommand(), CancellationToken.None));
+            () => handler.HandleAsync(
+                CreateValidCommand(),
+                CancellationToken.None));
 
         // Проверяем исходное сообщение и факт вызова сервиса.
         Assert.Equal("Сбой создания администратора.", exception.Message);
@@ -221,7 +246,9 @@ public sealed class SetupCommandHandlerTests
 
         // Исключение отмены должно дойти до вызывающего кода без подмены результатом.
         OperationCanceledException exception = await Assert.ThrowsAsync<OperationCanceledException>(
-            () => handler.HandleAsync(CreateValidCommand(), CancellationToken.None));
+            () => handler.HandleAsync(
+                CreateValidCommand(),
+                CancellationToken.None));
 
         // Проверяем исходное исключение и факт вызова сервиса.
         Assert.Same(cancellation, exception);
@@ -270,7 +297,9 @@ public sealed class SetupCommandHandlerTests
 
         // Ожидаем ошибку контракта до валидации и вызова сервиса.
         ArgumentNullException exception = await Assert.ThrowsAsync<ArgumentNullException>(
-            () => handler.HandleAsync(null!, CancellationToken.None));
+            () => handler.HandleAsync(
+                null!,
+                CancellationToken.None));
 
         // Проверяем, что исключение указывает на конкретный параметр, и отсутствие вызова сервиса.
         Assert.Equal("command", exception.ParamName);
@@ -297,6 +326,29 @@ public sealed class SetupCommandHandlerTests
     }
 
     /// <summary>
+    /// Проверяет нормализацию отсутствующего секрета при прямом вызове обработчика.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_NullSecret_PassesEmptyStringToSetupService()
+    {
+        var setup = new FakeInitialSetupService();
+        SetupCommandHandler handler = CreateHandler(setup);
+        var command = new SetupCommand(
+            ValidEmail,
+            ValidUsername,
+            ValidPassword,
+            ValidFirstName,
+            ValidLastName,
+            null!);
+
+        await handler.HandleAsync(
+            command,
+            CancellationToken.None);
+
+        Assert.Equal(string.Empty, setup.RequestedSetupSecret);
+    }
+
+    /// <summary>
     /// Создаёт корректную команду первичной настройки с фиксированными значениями.
     /// </summary>
     /// <returns>Команда, проходящая валидацию.</returns>
@@ -309,7 +361,10 @@ public sealed class SetupCommandHandlerTests
             ValidPassword,
             ValidFirstName,
             ValidLastName,
-            ValidPatronymic);
+            setupSecret: new string(
+                'A',
+                64),
+            patronymic: ValidPatronymic);
     }
 
     /// <summary>
@@ -322,6 +377,8 @@ public sealed class SetupCommandHandlerTests
         // Время фиксируем, чтобы проверять передачу createdAtUtc без зависимости от системных часов.
         var timeProvider = new FakeTimeProvider(_createdAtUtc);
 
-        return new SetupCommandHandler(setup, timeProvider);
+        return new SetupCommandHandler(
+            setup,
+            timeProvider);
     }
 }

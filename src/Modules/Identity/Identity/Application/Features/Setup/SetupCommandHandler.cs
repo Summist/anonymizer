@@ -61,7 +61,9 @@ public sealed class SetupCommandHandler : ICommandHandler<SetupCommand, SetupRes
     /// <exception cref="OperationCanceledException">
     /// Операция отменена через <paramref name="cancellationToken"/>.
     /// </exception>
-    public async Task<SetupResult> HandleAsync(SetupCommand command, CancellationToken cancellationToken)
+    public async Task<SetupResult> HandleAsync(
+        SetupCommand command,
+        CancellationToken cancellationToken)
     {
         // Проверяем контракт вызова до любых обращений к БД.
         ArgumentNullException.ThrowIfNull(command);
@@ -104,7 +106,9 @@ public sealed class SetupCommandHandler : ICommandHandler<SetupCommand, SetupRes
     {
         // Единый маппер проверяет сохранённый профиль и возвращает DTO либо типизированное нарушение.
         Result<UserDto, UserProfileViolation> profileResult =
-            UserProfileMapper.MapCreated(administrator, UserRole.Admin);
+            UserProfileMapper.MapCreated(
+                administrator,
+                UserRole.Admin);
 
         // Переводим нарушение профиля в прежний бизнес-отказ setup без исключений для ожидаемых случаев.
         return profileResult switch

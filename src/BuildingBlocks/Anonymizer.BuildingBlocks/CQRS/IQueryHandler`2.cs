@@ -20,5 +20,7 @@ public interface IQueryHandler<in TQuery, TResult>
     /// <param name="cancellationToken">Токен для отмены операции.</param>
     /// <returns>Задача, содержащая результат выполнения запроса типа <typeparamref name="TResult"/>.</returns>
     /// <exception cref="OperationCanceledException">Операция отменена через <paramref name="cancellationToken"/>.</exception>
-    Task<TResult> HandleAsync(TQuery query, CancellationToken cancellationToken);
+    Task<TResult> HandleAsync(
+        TQuery query,
+        CancellationToken cancellationToken);
 }

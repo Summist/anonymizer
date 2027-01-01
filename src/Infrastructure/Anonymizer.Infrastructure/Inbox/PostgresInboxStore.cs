@@ -40,19 +40,26 @@ public sealed class PostgresInboxStore
     public PostgresInboxStore(string schema)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(schema);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(schema.Length, 63, nameof(schema));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            schema.Length,
+            63,
+            nameof(schema));
 
         // Идентификатор схемы нельзя передать параметром SQL; допускаем только безопасные ASCII-имена.
         if (!char.IsAsciiLetter(schema[0]) && schema[0] != '_')
         {
-            throw new ArgumentException("Имя схемы должно начинаться с латинской буквы или подчёркивания.", nameof(schema));
+            throw new ArgumentException(
+                "Имя схемы должно начинаться с латинской буквы или подчёркивания.",
+                nameof(schema));
         }
 
         foreach (char character in schema)
         {
             if (!char.IsAsciiLetterOrDigit(character) && character != '_')
             {
-                throw new ArgumentException("Имя схемы содержит недопустимые символы.", nameof(schema));
+                throw new ArgumentException(
+                    "Имя схемы содержит недопустимые символы.",
+                    nameof(schema));
             }
         }
 

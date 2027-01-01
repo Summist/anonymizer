@@ -44,6 +44,7 @@ public sealed class NotificationsDbContext : DbContext
     {
         // Явно подключаем только собственные таблицы модуля.
         ArgumentNullException.ThrowIfNull(modelBuilder);
+
         modelBuilder.HasDefaultSchema(Schema);
         modelBuilder.ApplyConfiguration(new InboxMessageConfiguration());
         modelBuilder.ApplyConfiguration(new EmailMessageConfiguration());

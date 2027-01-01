@@ -22,7 +22,9 @@ public interface IUserProfileReader
     /// <exception cref="OperationCanceledException">
     /// Операция отменена через <paramref name="cancellationToken"/>.
     /// </exception>
-    Task<UserProfile?> GetByIdAsync(Guid userId, CancellationToken cancellationToken);
+    Task<UserProfile?> GetByIdAsync(
+        Guid userId,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>

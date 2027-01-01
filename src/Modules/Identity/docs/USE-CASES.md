@@ -58,7 +58,7 @@
 
 **Входные данные.** `SetupCommand` (файл
 [SetupCommand.cs](../Identity/Application/Features/Setup/SetupCommand.cs)):
-`SetupCommand(string? email, string? username, string? password, string? firstName, string? lastName, string? patronymic = null, string? setupSecret = null)`.
+`SetupCommand(string email, string username, string password, string firstName, string lastName, string setupSecret, string? patronymic = null)`.
 Профиль нормализует `UserAccountInput`. Секрет передаётся без изменений,
 не входит в `ToString()` и требуется для успеха. Роль всегда `Admin`.
 
@@ -101,7 +101,7 @@ checker не требуется и не вызывается) →
    Отказ домена (`OperationError` с кодом профиля) переводится в
    `InitialSetupFailed` с причиной `InvalidEmail`, `InvalidUsername`,
    `InvalidFirstName`, `InvalidLastName` или `InvalidPatronymic`. Отметка откатывается.
-7. Для валидного `User` вызывается `UserAccountWriter.CreateAsync(user, password, UserRole.Admin, ct)`:
+7. Для валидного `User` вызывается `UserAccountCreator.CreateAsync(user, password, UserRole.Admin, ct)`:
    `UserManager<User>.CreateAsync(user, password)` хеширует пароль и назначает
    Identity-поля; затем читается роль по `normalized_name` канонического
    имени `Admin` с `FOR SHARE`, исходное `name` проверяется через
@@ -127,7 +127,7 @@ sequenceDiagram
     participant Validator as ValidationDecorator
     participant Handler as SetupCommandHandler
     participant Service as InitialSetupService
-    participant Writer as UserAccountWriter
+    participant Writer as UserAccountCreator
     participant Identity as UserManager
     participant DB as PostgreSQL
     Caller->>Pipeline: ExecuteAsync(SetupCommand, ct)
@@ -199,11 +199,11 @@ sequenceDiagram
 |---|---|
 | `UserDto` | администратор создан, роль `Admin` назначена и транзакция зафиксирована |
 | `SetupAlreadyInitialized` | после подтверждения секрета обнаружены пользователи или отметка завершения |
-| `InitialSetupFailed(InvalidSetupSecret)` | конфигурация или предъявленный секрет отсутствует, имеет неверный формат либо значения не совпадают |
+| `InitialSetupFailed(InvalidSetupSecret)` | сервис не подтвердил секрет: конфигурация отсутствует, секрет имеет неверный формат или значения не совпадают; при прямом вызове также отклоняется отсутствие секрета |
 | `InitialSetupFailed(InitialSetupFailureReason)` | `UserCreationFailed` — `UserManager.CreateAsync` вернул неуспешный `IdentityResult`; `RoleAssignmentFailed` — роль `Admin` отсутствует, её исходное имя не совпадает с `Admin` или `AddToRoleAsync` не сработал; `InvalidEmail`, `InvalidUsername`, `InvalidFirstName`, `InvalidLastName`, `InvalidPatronymic` — доменный отказ профиля или нарушение, найденное маппером после создания |
 
 **Ошибки валидации.** Валидатор — `SetupCommandValidator`, наследует все
-правила `UserCreationValidator<SetupCommand>`. Имена полей во внешнем
+правила `UserCreationValidator<SetupCommand>` и проверяет обязательность секрета. Имена полей во внешнем
 `ValidationFailed` — camelCase.
 
 | Поле | Правило | Сообщение |
@@ -224,6 +224,7 @@ sequenceDiagram
 | `lastName` | буквы Unicode, пробел, дефис, апостроф | «Фамилия может содержать только буквы, пробелы, дефис и апостроф.» |
 | `patronymic` | необязательно; если задано — не длиннее 100 символов | «Отчество не может быть длиннее 100 символов.» |
 | `patronymic` | необязательно; буквы Unicode, пробел, дефис, апостроф | «Отчество может содержать только буквы, пробелы, дефис и апостроф.» |
+| `setupSecret` | обязательно | «Укажите секрет первичной настройки.» |
 
 **Бизнес-отказы.** `SetupAlreadyInitialized` — повторный вызов или
 параллельный вызов после фиксации первого администратора;
@@ -232,7 +233,7 @@ sequenceDiagram
 
 **Транзакционная граница и изменяемые данные.** Границей владеет
 `InitialSetupService`: явная EF-транзакция, `LOCK TABLE identity.users IN EXCLUSIVE MODE`,
-условная вставка отметки, запись через `UserAccountWriter`, фиксация только после
+условная вставка отметки, запись через `UserAccountCreator`, фиксация только после
 успеха. В одной транзакции меняются `identity.setup_completion`, `identity.users` и
 `identity.user_roles` (назначение `Admin`); строка роли читается с
 `FOR SHARE`. `identity.sessions` не затрагивается. При выходе без commit
@@ -248,7 +249,7 @@ sequenceDiagram
   [SetupCommandValidator.cs](../Identity/Application/Features/Setup/SetupCommandValidator.cs),
   [IInitialSetupService.cs](../Identity/Application/Features/Setup/IInitialSetupService.cs),
   [InitialSetupService.cs](../Identity/Infrastructure/Setup/InitialSetupService.cs),
-  [UserAccountWriter.cs](../Identity/Infrastructure/Registration/UserAccountWriter.cs),
+  [UserAccountCreator.cs](../Identity/Infrastructure/Users/UserAccountCreator.cs),
   [UserProfileMapper.cs](../Identity/Application/Users/Profiles/UserProfileMapper.cs).
 - Unit-тесты: [SetupCommandTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Features/Setup/SetupCommandTests.cs),
   [SetupCommandValidatorTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Features/Setup/SetupCommandValidatorTests.cs),
@@ -307,7 +308,7 @@ sequenceDiagram
 5. Иначе вызывается общий `CreateAndCommitAsync` с ролью `User` и сервисом подтверждения, если он подключён.
    Доменная фабрика `User.Create` создаёт сущность (отказ после валидации —
    нарушение контракта, `InvalidOperationException`); затем
-   `UserAccountWriter.CreateAsync` создаёт пользователя через
+   `UserAccountCreator.CreateAsync` создаёт пользователя через
    `UserManager.CreateAsync` (хеширование пароля), читает роль `User` с
    `FOR SHARE` по `normalized_name`, проверяет точное исходное имя `User`,
    вызывает `AddToRoleAsync` и `SaveChangesAsync`.
@@ -342,7 +343,7 @@ sequenceDiagram
     participant Validator as ValidationDecorator
     participant Handler as RegisterCommandHandler
     participant Service as UserRegistrationService
-    participant Writer as UserAccountWriter
+    participant Writer as UserAccountCreator
     participant Identity as UserManager
     participant DB as PostgreSQL
     Caller->>Pipeline: ExecuteAsync(RegisterCommand, ct)
@@ -439,7 +440,7 @@ sequenceDiagram
   [RegisterCommandValidator.cs](../Identity/Application/Features/Register/RegisterCommandValidator.cs),
   [IUserRegistrationService.cs](../Identity/Application/Abstractions/Services/IUserRegistrationService.cs),
   [UserRegistrationService.cs](../Identity/Infrastructure/Registration/UserRegistrationService.cs),
-  [UserAccountWriter.cs](../Identity/Infrastructure/Registration/UserAccountWriter.cs).
+  [UserAccountCreator.cs](../Identity/Infrastructure/Users/UserAccountCreator.cs).
 - Unit-тесты: [RegisterCommandTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Features/Register/RegisterCommandTests.cs),
   [RegisterCommandHandlerTests.cs](../../../tests/Anonymizer.Identity.Tests/Application/Features/Register/RegisterCommandHandlerTests.cs),
   [RegistrationPipelineTests.cs](../../../tests/Anonymizer.Identity.Tests/Infrastructure/DependencyInjection/RegistrationPipelineTests.cs).
@@ -531,7 +532,7 @@ handler при роли `Admin` требует `Users.CreateAdmin`. Активн
    `UserRole.Admin`. Иначе — `Forbidden`. Блокировки удерживаются до конца
    транзакции.
 9. После успешной проверки вызывается тот же `CreateAndCommitAsync`, что и в
-   `Register`, но с запрошенной ролью: `User.Create`, `UserAccountWriter`
+   `Register`, но с запрошенной ролью: `User.Create`, `UserAccountCreator`
    (создание через `UserManager`, `FOR SHARE` на целевой роли, точная
    проверка её имени, `AddToRoleAsync`, `SaveChangesAsync`), разбор дублей и
    откатов. Commit — только при успешной записи.
@@ -551,7 +552,7 @@ sequenceDiagram
     participant Handler as CreateUserCommandHandler
     participant Current as ICurrentUser
     participant Service as UserRegistrationService
-    participant Writer as UserAccountWriter
+    participant Writer as UserAccountCreator
     participant DB as PostgreSQL
     Caller->>Pipeline: ExecuteAsync(CreateUserCommand, ct)
     Pipeline->>Auth: ExecuteAsync
@@ -665,7 +666,7 @@ sequenceDiagram
 `UserRegistrationService.CreateAsAdministratorAsync`. До конца транзакции
 удерживаются: `FOR UPDATE` на строке вызывающего в `identity.users`,
 `FOR SHARE OF ur, r` на его назначениях и строках ролей, `FOR SHARE` на
-строке целевой роли (в `UserAccountWriter`). Параллельные команды одного
+строке целевой роли (в `UserAccountCreator`). Параллельные команды одного
 администратора выполняются последовательно; разные администраторы не
 блокируют друг друга. Бизнес-`Forbidden` транзакционной проверки
 возвращается до записи и не требует очистки контекста; отказы конвейера и
@@ -682,7 +683,7 @@ sequenceDiagram
   [CreateUserCommandHandler.cs](../Identity/Application/Features/CreateUser/CreateUserCommandHandler.cs),
   [CreateUserCommandValidator.cs](../Identity/Application/Features/CreateUser/CreateUserCommandValidator.cs),
   [UserRegistrationService.cs](../Identity/Infrastructure/Registration/UserRegistrationService.cs),
-  [UserAccountWriter.cs](../Identity/Infrastructure/Registration/UserAccountWriter.cs),
+  [UserAccountCreator.cs](../Identity/Infrastructure/Users/UserAccountCreator.cs),
   [UserRoleExtensions.cs](../Identity/Domain/Roles/UserRoleExtensions.cs),
   [IdentityPermissions.cs](../Identity/Application/Authorization/IdentityPermissions.cs),
   [PermissionChecker.cs](../Identity/Infrastructure/Authorization/PermissionChecker.cs).
@@ -760,7 +761,9 @@ sequenceDiagram
    Нарушение (`UserProfileViolation`) превращается в `InvalidCredentials` с
    внутренним текстом: некорректный набор ролей, отсутствие email или
    username, отсутствие имени или фамилии, некорректное отчество.
-6. Для валидного `UserDto` вызывается `ISessionIssuer.IssueAsync(user, ct)`.
+6. Для валидного `UserDto` проверяется подтверждение email: роль `User` без
+   подтверждения получает `InvalidCredentials`, роль `Admin` не требует подтверждения.
+   Только после этого вызывается `ISessionIssuer.IssueAsync(user, ct)`.
    `SessionIssuer` проверяет аргумент и отмену, берёт момент времени из
    `TimeProvider`, генерирует токен и хеш через `ISessionTokenService`,
    создаёт `Session` доменной фабрикой с `SessionLifetime.Default` (12 часов).
@@ -1208,7 +1211,7 @@ sequenceDiagram
 [Команды](../Identity/Application/Features) используют
 [IEmailConfirmationService](../Identity/Application/Abstractions/Services/IEmailConfirmationService.cs) или
 [IPasswordResetService](../Identity/Application/Abstractions/Services/IPasswordResetService.cs). Их реализации — [EmailConfirmationService](../Identity/Infrastructure/Passwords/EmailConfirmationService.cs) и [PasswordResetService](../Identity/Infrastructure/Passwords/PasswordResetService.cs), использующие общий
-[механизм одноразовых ссылок](../Identity/Infrastructure/Passwords/EmailActionWorkflow.cs).
+[механизм одноразовых ссылок](../Identity/Infrastructure/Passwords/EmailActionService.cs).
 Проверка полей выполняется перед началом транзакции. Для корректного адреса
 ответ на запрос письма одинаков независимо от наличия и состояния владельца.
 Повтор в течение минуты для того же назначения не создаёт второе событие.
@@ -1222,7 +1225,11 @@ Identity использует предоставленный хостом мех
 ### RequestEmailConfirmation
 
 После [самостоятельной регистрации](#register--самостоятельная-регистрация)
-первое письмо запрашивается автоматически. Команда доступна и для повторной отправки.
+или административного создания учётной записи с ролью `User` первое письмо
+запрашивается автоматически при настроенной доставке. Команда доступна и для повторной отправки.
+Вход обычного пользователя разрешён только после подтверждения почты;
+администратор может войти сразу. Если доставка отключена, обычный пользователь
+сможет подтвердить адрес после её настройки и запроса письма.
 
 Для активного владельца с неподтверждённым адресом команда сохраняет
 время и отпечаток запроса в `identity.user_tokens` и публикует

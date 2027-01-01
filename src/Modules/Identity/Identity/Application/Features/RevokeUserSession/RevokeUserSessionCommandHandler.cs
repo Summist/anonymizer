@@ -33,10 +33,16 @@ internal sealed class RevokeUserSessionCommandHandler
     /// <param name="request">Входные данные сценария.</param>
     /// <param name="cancellationToken">Отмена операции.</param>
     /// <returns>Результат операции или безопасный отказ.</returns>
-    public Task<Result<Unit, OperationError>> HandleAsync(RevokeUserSessionCommand request, CancellationToken cancellationToken)
+    public Task<Result<Unit, OperationError>> HandleAsync(
+        RevokeUserSessionCommand request,
+        CancellationToken cancellationToken)
     {
         // Личность и принадлежность сессии устанавливает сервис внутри транзакции.
         ArgumentNullException.ThrowIfNull(request);
-        return _sessions.RevokeForUserAsync(request.UserId, request.SessionId, cancellationToken);
+
+        return _sessions.RevokeForUserAsync(
+            request.UserId,
+            request.SessionId,
+            cancellationToken);
     }
 }

@@ -49,15 +49,20 @@ public static class IntegrationEventServiceCollectionExtensions
     /// <exception cref="ArgumentOutOfRangeException">Имя длиннее двухсот символов.</exception>
     /// <exception cref="InvalidOperationException">Имя или тип уже заняты другой регистрацией.</exception>
     /// <remarks>Повтор той же пары имени и типа не меняет коллекцию.</remarks>
-    public static IServiceCollection AddIntegrationEvent<TEvent>(this IServiceCollection services, string name)
+    public static IServiceCollection AddIntegrationEvent<TEvent>(
+        this IServiceCollection services,
+        string name)
         where TEvent : IIntegrationEvent
     {
         // Проверяем имя по тем же правилам, что и при записи в очередь.
         ArgumentNullException.ThrowIfNull(services);
+
         OutboxMessage.ValidateCode(name);
 
         // Сравниваем только описания событий, не создавая сервисы из контейнера.
-        var registration = new IntegrationEventRegistration(name, typeof(TEvent));
+        var registration = new IntegrationEventRegistration(
+            name,
+            typeof(TEvent));
 
         IntegrationEventRegistration? existing = services
             .Select(descriptor => descriptor.ImplementationInstance)
@@ -84,5 +89,7 @@ public static class IntegrationEventServiceCollectionExtensions
     /// </summary>
     /// <param name="Name">Имя в исходящей очереди.</param>
     /// <param name="EventType">Тип события в приложении.</param>
-    private sealed record IntegrationEventRegistration(string Name, Type EventType);
+    private sealed record IntegrationEventRegistration(
+        string Name,
+        Type EventType);
 }

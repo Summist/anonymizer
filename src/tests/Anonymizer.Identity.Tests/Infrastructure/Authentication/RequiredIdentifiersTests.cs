@@ -43,7 +43,10 @@ public sealed class RequiredIdentifiersTests
         await using AsyncServiceScope scope = provider.CreateAsyncScope();
         IChangePasswordService service = scope.ServiceProvider.GetRequiredService<IChangePasswordService>();
 
-        Result<Unit, OperationError> result = await service.ChangeAsync("old-password", "new-password", CancellationToken.None);
+        Result<Unit, OperationError> result = await service.ChangeAsync(
+            "old-password",
+            "new-password",
+            CancellationToken.None);
 
         Assert.IsType<OperationError>(result.Value);
     }

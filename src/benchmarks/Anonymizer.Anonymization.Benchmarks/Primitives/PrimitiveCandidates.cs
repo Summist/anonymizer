@@ -52,7 +52,9 @@ internal static class PrimitiveCandidates
     /// <param name="start">Начало диапазона.</param>
     /// <param name="length">Длина диапазона.</param>
     /// <returns>Ноль для валидных координат либо код одного из трёх отказов.</returns>
-    private static byte ClassifyRangeCreation(long start, long length)
+    private static byte ClassifyRangeCreation(
+        long start,
+        long length)
     {
         // Порядок ветвей совпадает с порядком правил доменной фабрики диапазона.
         if (start < 0)
@@ -96,7 +98,10 @@ internal static class PrimitiveCandidates
             RangeFailureOverflow => new OperationError(
                 AnonymizationErrorCodes.InvalidRange,
                 "Конец диапазона текста выходит за допустимый предел координат."),
-            _ => throw new ArgumentOutOfRangeException(nameof(failure), failure, "Ожидался код отказа создания диапазона.")
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(failure),
+                failure,
+                "Ожидался код отказа создания диапазона.")
         };
     }
 
@@ -121,7 +126,10 @@ internal static class PrimitiveCandidates
             RangeFailureOverflow => new OperationError(
                 AnonymizationErrorCodes.InvalidRange,
                 "Конец диапазона текста выходит за допустимый предел координат."),
-            _ => throw new ArgumentOutOfRangeException(nameof(failure), failure, "Ожидался код отказа создания диапазона.")
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(failure),
+                failure,
+                "Ожидался код отказа создания диапазона.")
         };
     }
 
@@ -140,18 +148,25 @@ internal static class PrimitiveCandidates
         out OperationError? error)
     {
         // Классификация правил общая для всех способов возврата результата.
-        byte failure = ClassifyRangeCreation(start, length);
+        byte failure = ClassifyRangeCreation(
+            start,
+            length);
+
         if (failure != RangeFailureNone)
         {
             // На отказе создаётся та же безопасная ошибка, что и в публичной фабрике.
             value = default;
             error = CreateRangeError(failure);
+
             return false;
         }
 
         // На успехе ошибка отсутствует, а модель возвращается через out без упаковки.
-        value = RangeCandidate.FromValidatedCoordinates(start, length);
+        value = RangeCandidate.FromValidatedCoordinates(
+            start,
+            length);
         error = null;
+
         return true;
     }
 
@@ -170,15 +185,22 @@ internal static class PrimitiveCandidates
         out byte failure)
     {
         // Код отказа не требует создания объекта ошибки на промежуточном этапе.
-        failure = ClassifyRangeCreation(start, length);
+        failure = ClassifyRangeCreation(
+            start,
+            length);
+
         if (failure != RangeFailureNone)
         {
             value = default;
+
             return false;
         }
 
         // Успешный результат не выделяет память и не зависит от последующей материализации ошибки.
-        value = RangeCandidate.FromValidatedCoordinates(start, length);
+        value = RangeCandidate.FromValidatedCoordinates(
+            start,
+            length);
+
         return true;
     }
 
@@ -197,17 +219,24 @@ internal static class PrimitiveCandidates
         out OperationError? error)
     {
         // Правила остаются общими; меняется только место материализации ошибки отказа.
-        byte failure = ClassifyRangeCreation(start, length);
+        byte failure = ClassifyRangeCreation(
+            start,
+            length);
+
         if (failure != RangeFailureNone)
         {
             value = default;
             error = CreateRangeErrorCold(failure);
+
             return false;
         }
 
         // Горячий успешный путь не вызывает холодный метод материализации.
-        value = RangeCandidate.FromValidatedCoordinates(start, length);
+        value = RangeCandidate.FromValidatedCoordinates(
+            start,
+            length);
         error = null;
+
         return true;
     }
 
@@ -217,10 +246,15 @@ internal static class PrimitiveCandidates
     /// <param name="start">Начало диапазона.</param>
     /// <param name="length">Длина диапазона.</param>
     /// <returns>Успешный исход со значением либо исход с ошибкой.</returns>
-    internal static RangeOutcome CreateRangeOutcome(long start, long length)
+    internal static RangeOutcome CreateRangeOutcome(
+        long start,
+        long length)
     {
         // Классификация использует то же правило, что и Try-варианты.
-        byte failure = ClassifyRangeCreation(start, length);
+        byte failure = ClassifyRangeCreation(
+            start,
+            length);
+
         if (failure != RangeFailureNone)
         {
             // Отказ хранит ссылку на ошибку и явный признак неуспеха.
@@ -228,7 +262,9 @@ internal static class PrimitiveCandidates
         }
 
         // Успех возвращает модель по значению без упаковки в ссылочный объект.
-        return RangeOutcome.Success(RangeCandidate.FromValidatedCoordinates(start, length));
+        return RangeOutcome.Success(RangeCandidate.FromValidatedCoordinates(
+            start,
+            length));
     }
 
     /// <summary>
@@ -270,7 +306,10 @@ internal static class PrimitiveCandidates
             FindingFailureInvalidCategory => new OperationError(
                 AnonymizationErrorCodes.InvalidCategory,
                 "Категория находки не входит в поддерживаемый набор категорий."),
-            _ => throw new ArgumentOutOfRangeException(nameof(failure), failure, "Ожидался код отказа создания находки.")
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(failure),
+                failure,
+                "Ожидался код отказа создания находки.")
         };
     }
 
@@ -293,6 +332,7 @@ internal static class PrimitiveCandidates
         {
             value = default;
             error = CreateFindingError(FindingFailureInvalidRange);
+
             return false;
         }
 
@@ -301,12 +341,16 @@ internal static class PrimitiveCandidates
         {
             value = default;
             error = CreateFindingError(FindingFailureInvalidCategory);
+
             return false;
         }
 
         // На успехе обе структуры возвращаются по значению без ссылочной упаковки.
-        value = FindingCandidate.FromValidated(range, category);
+        value = FindingCandidate.FromValidated(
+            range,
+            category);
         error = null;
+
         return true;
     }
 
@@ -329,6 +373,7 @@ internal static class PrimitiveCandidates
         {
             value = default;
             error = CreateFindingError(FindingFailureInvalidRange);
+
             return false;
         }
 
@@ -337,12 +382,16 @@ internal static class PrimitiveCandidates
         {
             value = default;
             error = CreateFindingError(FindingFailureInvalidCategory);
+
             return false;
         }
 
         // Значения уже проверены и возвращаются без упаковки.
-        value = FindingCandidate.FromValidated(range, category);
+        value = FindingCandidate.FromValidated(
+            range,
+            category);
         error = null;
+
         return true;
     }
 
@@ -365,6 +414,7 @@ internal static class PrimitiveCandidates
         {
             value = default;
             failure = FindingFailureInvalidRange;
+
             return false;
         }
 
@@ -373,12 +423,16 @@ internal static class PrimitiveCandidates
         {
             value = default;
             failure = FindingFailureInvalidCategory;
+
             return false;
         }
 
         // Успех не выделяет память и сообщает об отсутствии нарушения нулевым кодом.
-        value = FindingCandidate.FromValidated(range, category);
+        value = FindingCandidate.FromValidated(
+            range,
+            category);
         failure = RangeFailureNone;
+
         return true;
     }
 
@@ -388,7 +442,9 @@ internal static class PrimitiveCandidates
     /// <param name="range">Проверяемый диапазон модели.</param>
     /// <param name="category">Проверяемая категория.</param>
     /// <returns>Успешный исход либо исход с безопасной ошибкой.</returns>
-    internal static FindingOutcome CreateFindingOutcome(RangeCandidate range, EntityCategory category)
+    internal static FindingOutcome CreateFindingOutcome(
+        RangeCandidate range,
+        EntityCategory category)
     {
         // Сначала проверяется диапазон, чтобы исход отказа имел правильный приоритет.
         if (!range.IsValid())
@@ -403,7 +459,9 @@ internal static class PrimitiveCandidates
         }
 
         // Успешная модель находится внутри структуры без упаковки в объект.
-        return FindingOutcome.Success(FindingCandidate.FromValidated(range, category));
+        return FindingOutcome.Success(FindingCandidate.FromValidated(
+            range,
+            category));
     }
 
     /// <summary>
@@ -412,7 +470,9 @@ internal static class PrimitiveCandidates
     /// <param name="value">Строка окна.</param>
     /// <param name="index">Локальная граница от 0 до длины строки включительно.</param>
     /// <returns><see langword="true"/>, если граница проходит между половинами пары.</returns>
-    private static bool IsInsideSurrogatePair(string value, int index)
+    private static bool IsInsideSurrogatePair(
+        string value,
+        int index)
     {
         // Края строки всегда являются допустимыми границами, включая пустую строку.
         if (index <= 0 || index >= value.Length)
@@ -421,7 +481,9 @@ internal static class PrimitiveCandidates
         }
 
         // Разрезом считается только соседство высокого и низкого суррогатов одной пары.
-        return char.IsSurrogatePair(value[index - 1], value[index]);
+        return char.IsSurrogatePair(
+            value[index - 1],
+            value[index]);
     }
 
     /// <summary>
@@ -445,15 +507,18 @@ internal static class PrimitiveCandidates
         {
             localStart = 0;
             localEnd = 0;
+
             return ValidationFailureInvalidRange;
         }
 
         // Конец безопасен после проверки переполнения и сравнивается с глобальным концом окна.
         long end = start + length;
+
         if (start < source.Offset || end > source.End)
         {
             localStart = 0;
             localEnd = 0;
+
             return ValidationFailureRangeOutOfBounds;
         }
 
@@ -461,16 +526,23 @@ internal static class PrimitiveCandidates
         int startIndex = checked((int)(start - source.Offset));
         int endIndex = checked((int)(end - source.Offset));
         string value = source.Value;
-        if (IsInsideSurrogatePair(value, startIndex) || IsInsideSurrogatePair(value, endIndex))
+
+        if (IsInsideSurrogatePair(
+            value,
+            startIndex) || IsInsideSurrogatePair(
+            value,
+            endIndex))
         {
             localStart = 0;
             localEnd = 0;
+
             return ValidationFailureSplitSurrogatePair;
         }
 
         // Успех отдаёт вычисленные границы, чтобы потребитель не повторял преобразование.
         localStart = startIndex;
         localEnd = endIndex;
+
         return ValidationSuccess;
     }
 
@@ -489,7 +561,12 @@ internal static class PrimitiveCandidates
         out int localEnd)
     {
         // Доменный диапазон передаёт координаты в общее числовое правило без дублирования проверок.
-        return ValidateRawCore(source, range.Start, range.Length, out localStart, out localEnd);
+        return ValidateRawCore(
+            source,
+            range.Start,
+            range.Length,
+            out localStart,
+            out localEnd);
     }
 
     /// <summary>
@@ -498,10 +575,18 @@ internal static class PrimitiveCandidates
     /// <param name="source">Окно текста.</param>
     /// <param name="range">Проверяемая модель диапазона.</param>
     /// <returns>Ошибка отказа либо <see langword="null"/> при успехе.</returns>
-    internal static OperationError? ValidateRangeCandidateCore(SourceText source, RangeCandidate range)
+    internal static OperationError? ValidateRangeCandidateCore(
+        SourceText source,
+        RangeCandidate range)
     {
         // Общее правило гарантирует одинаковые причины отказа для доменной и модельной структур.
-        byte failure = ValidateRawCore(source, range.Start, range.Length, out _, out _);
+        byte failure = ValidateRawCore(
+            source,
+            range.Start,
+            range.Length,
+            out _,
+            out _);
+
         return failure == ValidationSuccess ? null : MaterializeValidationError(failure);
     }
 
@@ -525,7 +610,10 @@ internal static class PrimitiveCandidates
             ValidationFailureSplitSurrogatePair => new OperationError(
                 AnonymizationErrorCodes.InvalidRange,
                 "Диапазон текста не может разрезать суррогатную пару."),
-            _ => throw new ArgumentOutOfRangeException(nameof(failure), failure, "Ожидался код отказа проверки диапазона.")
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(failure),
+                failure,
+                "Ожидался код отказа проверки диапазона.")
         };
     }
 
@@ -542,16 +630,23 @@ internal static class PrimitiveCandidates
         out OperationError? error)
     {
         // Общее правило вычисляет границы, которые здесь не нужны вызывающему.
-        byte failure = ValidateCore(source, in range, out _, out _);
+        byte failure = ValidateCore(
+            source,
+            in range,
+            out _,
+            out _);
+
         if (failure != ValidationSuccess)
         {
             // Материализация нужна только на редком отказе.
             error = MaterializeValidationError(failure);
+
             return false;
         }
 
         // Успешная проверка не создаёт ни значения, ни ошибки.
         error = null;
+
         return true;
     }
 
@@ -568,16 +663,23 @@ internal static class PrimitiveCandidates
         out OperationError? error)
     {
         // Общее правило принимает диапазон по ссылке и не меняет его.
-        byte failure = ValidateCore(source, in range, out _, out _);
+        byte failure = ValidateCore(
+            source,
+            in range,
+            out _,
+            out _);
+
         if (failure != ValidationSuccess)
         {
             // Полная ошибка создаётся только при нарушении правила.
             error = MaterializeValidationError(failure);
+
             return false;
         }
 
         // Успех не требует материализации значения или ошибки.
         error = null;
+
         return true;
     }
 
@@ -594,7 +696,12 @@ internal static class PrimitiveCandidates
         out byte failure)
     {
         // Код нарушения позволяет отказаться от создания ошибки, если потребителю достаточно признака отказа.
-        failure = ValidateCore(source, in range, out _, out _);
+        failure = ValidateCore(
+            source,
+            in range,
+            out _,
+            out _);
+
         return failure == ValidationSuccess;
     }
 
@@ -604,10 +711,17 @@ internal static class PrimitiveCandidates
     /// <param name="source">Окно текста.</param>
     /// <param name="range">Проверяемый диапазон.</param>
     /// <returns>Ошибка отказа либо <see langword="null"/> при успехе.</returns>
-    internal static OperationError? ValidateRangeCore(SourceText source, TextRange range)
+    internal static OperationError? ValidateRangeCore(
+        SourceText source,
+        TextRange range)
     {
         // Общая проверка не создаёт объект на успехе и материализует ошибку только в ветви отказа.
-        byte failure = ValidateCore(source, in range, out _, out _);
+        byte failure = ValidateCore(
+            source,
+            in range,
+            out _,
+            out _);
+
         return failure == ValidationSuccess ? null : MaterializeValidationError(failure);
     }
 
@@ -626,7 +740,12 @@ internal static class PrimitiveCandidates
         out int localEnd)
     {
         // Границы вычисляются один раз в общем правиле и возвращаются вызывающему без повторного преобразования.
-        byte failure = ValidateCore(source, in range, out localStart, out localEnd);
+        byte failure = ValidateCore(
+            source,
+            in range,
+            out localStart,
+            out localEnd);
+
         return failure == ValidationSuccess ? null : MaterializeValidationError(failure);
     }
 
@@ -641,7 +760,12 @@ internal static class PrimitiveCandidates
         TextRange range)
     {
         // Общее правило определяет исход, а контрольная обёртка возвращает модельную структуру через union.
-        byte failure = ValidateCore(source, in range, out _, out _);
+        byte failure = ValidateCore(
+            source,
+            in range,
+            out _,
+            out _);
+
         if (failure != ValidationSuccess)
         {
             return MaterializeValidationError(failure);
@@ -657,10 +781,17 @@ internal static class PrimitiveCandidates
     /// <param name="source">Окно текста.</param>
     /// <param name="range">Проверяемый диапазон.</param>
     /// <returns>Успешный исход с моделью диапазона либо исход с ошибкой.</returns>
-    internal static RangeOutcome ValidateRangeOutcome(SourceText source, TextRange range)
+    internal static RangeOutcome ValidateRangeOutcome(
+        SourceText source,
+        TextRange range)
     {
         // Общее правило вычисляет исход без дублирования проверки границ и суррогатов.
-        byte failure = ValidateCore(source, in range, out _, out _);
+        byte failure = ValidateCore(
+            source,
+            in range,
+            out _,
+            out _);
+
         if (failure != ValidationSuccess)
         {
             // Отказ сохраняет безопасную ошибку в специализированной структуре.
@@ -677,10 +808,15 @@ internal static class PrimitiveCandidates
     /// <param name="source">Окно текста.</param>
     /// <param name="range">Проверяемый диапазон.</param>
     /// <returns>Строка фрагмента либо безопасная ошибка.</returns>
-    internal static Result<string, OperationError> GetTextRecomputed(SourceText source, TextRange range)
+    internal static Result<string, OperationError> GetTextRecomputed(
+        SourceText source,
+        TextRange range)
     {
         // Сначала выполняется проверка, которая отдельно вычисляет локальные границы.
-        OperationError? failure = ValidateRangeCore(source, range);
+        OperationError? failure = ValidateRangeCore(
+            source,
+            range);
+
         if (failure is not null)
         {
             // Ошибка возвращается без создания строки.
@@ -690,7 +826,10 @@ internal static class PrimitiveCandidates
         // После проверки границы вычисляются повторно, как в текущем продуктовом GetText.
         int localStart = checked((int)(range.Start - source.Offset));
         int localEnd = checked((int)(range.End - source.Offset));
-        return source.Value.Substring(localStart, localEnd - localStart);
+
+        return source.Value.Substring(
+            localStart,
+            localEnd - localStart);
     }
 
     /// <summary>
@@ -699,10 +838,17 @@ internal static class PrimitiveCandidates
     /// <param name="source">Окно текста.</param>
     /// <param name="range">Проверяемый диапазон.</param>
     /// <returns>Строка фрагмента либо безопасная ошибка.</returns>
-    internal static Result<string, OperationError> GetTextSingleLocal(SourceText source, TextRange range)
+    internal static Result<string, OperationError> GetTextSingleLocal(
+        SourceText source,
+        TextRange range)
     {
         // Общая проверка возвращает локальные границы, поэтому вычитание и приведение не повторяются.
-        OperationError? failure = ValidateRangeCoreWithLocals(source, range, out int localStart, out int localEnd);
+        OperationError? failure = ValidateRangeCoreWithLocals(
+            source,
+            range,
+            out int localStart,
+            out int localEnd);
+
         if (failure is not null)
         {
             // На отказе строка не копируется.
@@ -710,7 +856,9 @@ internal static class PrimitiveCandidates
         }
 
         // Копируется ровно запрошенный фрагмент, как и в продуктовом методе.
-        return source.Value.Substring(localStart, localEnd - localStart);
+        return source.Value.Substring(
+            localStart,
+            localEnd - localStart);
     }
 
     /// <summary>

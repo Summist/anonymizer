@@ -33,10 +33,16 @@ internal sealed class ChangePasswordCommandHandler
     /// <param name="cancellationToken">Отмена операции.</param>
     /// <returns>Подтверждение смены или безопасный отказ.</returns>
     /// <exception cref="ArgumentNullException">Команда не передана.</exception>
-    public Task<Result<Unit, OperationError>> HandleAsync(ChangePasswordCommand request, CancellationToken cancellationToken)
+    public Task<Result<Unit, OperationError>> HandleAsync(
+        ChangePasswordCommand request,
+        CancellationToken cancellationToken)
     {
         // Личность и сессию сервис получает из доверенного контекста.
         ArgumentNullException.ThrowIfNull(request);
-        return _service.ChangeAsync(request.CurrentPassword, request.NewPassword, cancellationToken);
+
+        return _service.ChangeAsync(
+            request.CurrentPassword,
+            request.NewPassword,
+            cancellationToken);
     }
 }

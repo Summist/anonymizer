@@ -29,25 +29,35 @@ internal sealed class SessionRepository : ISessionRepository
     {
         // Сохранение выполняет модульная единица работы в том же контексте.
         ArgumentNullException.ThrowIfNull(dbContext);
+
         _dbContext = dbContext;
     }
 
     /// <inheritdoc />
-    public Task AddAsync(Session session, CancellationToken cancellationToken)
+    public Task AddAsync(
+        Session session,
+        CancellationToken cancellationToken)
     {
         // Проверяем отмену и контракт аргумента до изменения состояния контекста.
         ArgumentNullException.ThrowIfNull(session);
+
         cancellationToken.ThrowIfCancellationRequested();
 
         // Идентификатор уже создан доменом, для подготовки вставки обращение к базе не требуется.
         _dbContext.Sessions.Add(session);
+
         return Task.CompletedTask;
     }
 
     /// <inheritdoc />
-    public Task<Session?> FindByIdAsync(Guid sessionId, CancellationToken cancellationToken)
+    public Task<Session?> FindByIdAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken)
     {
         // Намеренно не используем AsNoTracking: вызывающий может изменить сессию доменным методом.
-        return _dbContext.Sessions.SingleOrDefaultAsync(item => item.Id == sessionId, cancellationToken);
+        return _dbContext.Sessions
+            .SingleOrDefaultAsync(
+                item => item.Id == sessionId,
+                cancellationToken);
     }
 }

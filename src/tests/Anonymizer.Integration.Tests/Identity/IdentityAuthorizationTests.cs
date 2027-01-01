@@ -63,6 +63,7 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
         LoginResult.Authenticated login = await LoginAsync();
         ValidatedSession session = await VerifySessionAsync(login.SessionToken);
         UseTrustedSession(session);
+
         try
         {
             // Проверяем, что реальные адаптеры читают одну доверенную личность и выдают административные права.
@@ -71,6 +72,7 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
                 IServiceProvider services = inspectionScope.ServiceProvider;
                 ICurrentUser currentUser = services.GetRequiredService<ICurrentUser>();
                 IPermissionChecker checker = services.GetRequiredService<IPermissionChecker>();
+
                 Assert.Equal(owner.Id, currentUser.UserId);
                 Assert.Equal(session.SessionId, currentUser.SessionId);
                 Assert.Equal(UserRole.Admin, currentUser.Role);
@@ -93,14 +95,20 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
                 "Тестов",
                 UserRole.Admin);
             Result<CreateUserResult, PipelineError> outer =
-                await pipeline.ExecuteAsync(command, TestToken);
+                await pipeline.ExecuteAsync(
+                    command,
+                    TestToken);
 
             // Проверяем бизнес-успех и сохранённую роль Admin без автоматической сессии.
             CreateUserResult business = Assert.IsType<CreateUserResult>(outer.Value);
             UserDto created = Assert.IsType<UserDto>(business.Value);
+
             Assert.Equal(SecondAdminEmail, created.Email);
             Assert.Equal(UserRole.Admin, created.Role);
-            await AssertStoredCountsAsync(users: 2, roleAssignments: 2);
+
+            await AssertStoredCountsAsync(
+                users: 2,
+                roleAssignments: 2);
         }
         finally
         {
@@ -119,28 +127,43 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
         // После setup регистрируем обычного пользователя анонимной командой и входим под ним.
         await SetupAsync();
         await RegisterMemberAsync();
-        LoginResult.Authenticated login = await LoginAsync(MemberEmail, MemberPassword);
+        LoginResult.Authenticated login = await LoginAsync(
+            MemberEmail,
+            MemberPassword);
         ValidatedSession session = await VerifySessionAsync(login.SessionToken);
         UseTrustedSession(session);
+
         try
         {
             // Проверяем роль и отсутствие административных разрешений у реального PermissionChecker.
             await using (AsyncServiceScope inspectionScope = Services.CreateAsyncScope())
             {
                 Assert.Equal(UserRole.User, session.Role);
+
                 IPermissionChecker checker =
                     inspectionScope.ServiceProvider.GetRequiredService<IPermissionChecker>();
+
                 Assert.True(checker.IsAuthenticated);
                 Assert.False(checker.HasPermission(IdentityPermissions.Users.Create));
                 Assert.False(checker.HasPermission(IdentityPermissions.Users.CreateAdmin));
             }
 
             // Обе запрещённые попытки должны завершиться PipelineError.Forbidden без записи.
-            PipelineError userRoleError = await CreateUserExpectingPipelineErrorAsync(login.User.Id, UserRole.User);
+            PipelineError userRoleError = await CreateUserExpectingPipelineErrorAsync(
+                login.User.Id,
+                UserRole.User);
+
             Assert.IsType<Anonymizer.BuildingBlocks.Results.Forbidden>(userRoleError.Value);
-            PipelineError adminRoleError = await CreateUserExpectingPipelineErrorAsync(login.User.Id, UserRole.Admin);
+
+            PipelineError adminRoleError = await CreateUserExpectingPipelineErrorAsync(
+                login.User.Id,
+                UserRole.Admin);
+
             Assert.IsType<Anonymizer.BuildingBlocks.Results.Forbidden>(adminRoleError.Value);
-            await AssertStoredCountsAsync(users: 2, roleAssignments: 2);
+
+            await AssertStoredCountsAsync(
+                users: 2,
+                roleAssignments: 2);
         }
         finally
         {
@@ -161,6 +184,7 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
         LoginResult.Authenticated ownerLogin = await LoginAsync();
         ValidatedSession ownerSession = await VerifySessionAsync(ownerLogin.SessionToken);
         UseTrustedSession(ownerSession);
+
         try
         {
             await using AsyncServiceScope creationScope = Services.CreateAsyncScope();
@@ -176,20 +200,27 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
                     "Тестов",
                     UserRole.Admin),
                 TestToken);
+
             Assert.Equal(
                 UserRole.Admin,
                 Assert.IsType<UserDto>(
                     Assert.IsType<CreateUserResult>(createdAdminOuter.Value).Value).Role);
 
             // Второй администратор входит и получает собственную сессию с актуальной ролью.
-            LoginResult.Authenticated secondLogin = await LoginAsync(SecondAdminEmail, SecondAdminPassword);
+            LoginResult.Authenticated secondLogin = await LoginAsync(
+                SecondAdminEmail,
+                SecondAdminPassword);
             ValidatedSession secondSession = await VerifySessionAsync(secondLogin.SessionToken);
+
             Assert.Equal(UserRole.Admin, secondSession.Role);
+
             UseTrustedSession(secondSession);
+
             await using (AsyncServiceScope checkerScope = Services.CreateAsyncScope())
             {
                 IPermissionChecker checker =
                     checkerScope.ServiceProvider.GetRequiredService<IPermissionChecker>();
+
                 Assert.True(checker.HasPermission(IdentityPermissions.Users.Create));
                 Assert.True(checker.HasPermission(IdentityPermissions.Users.CreateAdmin));
             }
@@ -208,6 +239,7 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
                     "Тестова",
                     UserRole.User),
                 TestToken);
+
             Assert.Equal(
                 UserRole.User,
                 Assert.IsType<UserDto>(
@@ -226,9 +258,13 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
                     "Тестов",
                     UserRole.Admin),
                 TestToken);
+
             Assert.IsType<UserDto>(
                 Assert.IsType<CreateUserResult>(adminOuter.Value).Value);
-            await AssertStoredCountsAsync(users: 4, roleAssignments: 4);
+
+            await AssertStoredCountsAsync(
+                users: 4,
+                roleAssignments: 4);
         }
         finally
         {
@@ -250,13 +286,18 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
 
         // Возвращённый профиль и последующий вход отражают только роль User.
         Assert.Equal(UserRole.User, member.Role);
-        LoginResult.Authenticated login = await LoginAsync(MemberEmail, MemberPassword);
+
+        LoginResult.Authenticated login = await LoginAsync(
+            MemberEmail,
+            MemberPassword);
         ValidatedSession session = await VerifySessionAsync(login.SessionToken);
         UseTrustedSession(session);
+
         try
         {
             await using AsyncServiceScope scope = Services.CreateAsyncScope();
             IPermissionChecker checker = scope.ServiceProvider.GetRequiredService<IPermissionChecker>();
+
             Assert.Equal(UserRole.User, session.Role);
             Assert.False(checker.HasPermission(IdentityPermissions.Users.Create));
             Assert.False(checker.HasPermission(IdentityPermissions.Users.CreateAdmin));
@@ -280,6 +321,7 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
         LoginResult.Authenticated login = await LoginAsync();
         ValidatedSession session = await VerifySessionAsync(login.SessionToken);
         UseTrustedSession(session);
+
         try
         {
             // Деактивируем владельца в другом контексте после успешного входа.
@@ -288,7 +330,9 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
                 IdentityDbContext dbContext =
                     mutationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
                 User user =
-                    await dbContext.Users.SingleAsync(item => item.Id == owner.Id, TestToken);
+                    await dbContext.Users.SingleAsync(
+                        item => item.Id == owner.Id,
+                        TestToken);
                 user.Deactivate();
                 await dbContext.SaveChangesAsync(TestToken);
             }
@@ -297,6 +341,7 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
             Result<ValidatedSession, OperationError> nextValidation =
                 await ValidateSessionAsync(login.SessionToken);
             OperationError error = Assert.IsType<OperationError>(nextValidation.Value);
+
             Assert.Equal(IdentityErrorCodes.InvalidSession, error.Code);
 
             // Даже устаревшая личность Admin не проходит транзакционную проверку при попытке записи.
@@ -313,9 +358,13 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
                     "Тестова",
                     UserRole.User),
                 TestToken);
+
             Assert.IsType<CreateUserResult.Forbidden>(
                 Assert.IsType<CreateUserResult>(outer.Value).Value);
-            await AssertStoredCountsAsync(users: 1, roleAssignments: 1);
+
+            await AssertStoredCountsAsync(
+                users: 1,
+                roleAssignments: 1);
         }
         finally
         {
@@ -336,22 +385,32 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
         LoginResult.Authenticated login = await LoginAsync();
         Result<ValidatedSession, OperationError> firstValidation =
             await ValidateSessionAsync(login.SessionToken);
+
         Assert.Equal(UserRole.Admin, Assert.IsType<ValidatedSession>(firstValidation.Value).Role);
 
+        // Подтверждаем почту до смены роли, чтобы проверить именно смену разрешений.
+        await ConfirmMemberEmailAsync(owner.Id);
+
         // В другом контексте меняем системную роль владельца с Admin на User.
-        await ReplaceRoleAsync(owner.Id, nameof(UserRole.User));
+        await ReplaceRoleAsync(
+            owner.Id,
+            nameof(UserRole.User));
 
         // Следующая проверка той же сессии обязана вернуть User и новые права.
         Result<ValidatedSession, OperationError> secondValidation =
             await ValidateSessionAsync(login.SessionToken);
         ValidatedSession updated = Assert.IsType<ValidatedSession>(secondValidation.Value);
+
         Assert.Equal(UserRole.User, updated.Role);
+
         UseTrustedSession(updated);
+
         try
         {
             await using AsyncServiceScope scope = Services.CreateAsyncScope();
             ICurrentUser currentUser = scope.ServiceProvider.GetRequiredService<ICurrentUser>();
             IPermissionChecker checker = scope.ServiceProvider.GetRequiredService<IPermissionChecker>();
+
             Assert.True(currentUser.IsAuthenticated);
             Assert.Equal(UserRole.User, currentUser.Role);
             Assert.True(checker.IsAuthenticated);
@@ -359,9 +418,15 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
             Assert.False(checker.HasPermission(IdentityPermissions.Users.CreateAdmin));
 
             // Реальный конвейер обязан отказать до вызова валидации и обработчика.
-            PipelineError error = await CreateUserExpectingPipelineErrorAsync(owner.Id, UserRole.Admin);
+            PipelineError error = await CreateUserExpectingPipelineErrorAsync(
+                owner.Id,
+                UserRole.Admin);
+
             Assert.IsType<Anonymizer.BuildingBlocks.Results.Forbidden>(error.Value);
-            await AssertStoredCountsAsync(users: 1, roleAssignments: 1);
+
+            await AssertStoredCountsAsync(
+                users: 1,
+                roleAssignments: 1);
         }
         finally
         {
@@ -381,15 +446,19 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
         UserDto owner = await SetupAsync();
         LoginResult.Authenticated login = await LoginAsync();
         ValidatedSession staleAdmin = await VerifySessionAsync(login.SessionToken);
+
         try
         {
             // Меняем роль в БД; в HTTP-контексте намеренно остаются прежние доверенные claims Admin.
-            await ReplaceRoleAsync(owner.Id, nameof(UserRole.User));
+            await ReplaceRoleAsync(
+                owner.Id,
+                nameof(UserRole.User));
             UseTrustedSession(staleAdmin);
 
             // Предварительный PermissionChecker видит Admin из claims и пропускает команду.
             await using AsyncServiceScope scope = Services.CreateAsyncScope();
             IPermissionChecker checker = scope.ServiceProvider.GetRequiredService<IPermissionChecker>();
+
             Assert.True(checker.HasPermission(IdentityPermissions.Users.Create));
             Assert.True(checker.HasPermission(IdentityPermissions.Users.CreateAdmin));
 
@@ -408,8 +477,12 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
                 TestToken);
 
             CreateUserResult business = Assert.IsType<CreateUserResult>(outer.Value);
+
             Assert.IsType<CreateUserResult.Forbidden>(business.Value);
-            await AssertStoredCountsAsync(users: 1, roleAssignments: 1);
+
+            await AssertStoredCountsAsync(
+                users: 1,
+                roleAssignments: 1);
         }
         finally
         {
@@ -428,9 +501,12 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
         // Готовим пользовательскую сессию и намеренно передаём полностью некорректные поля команды.
         await SetupAsync();
         await RegisterMemberAsync();
-        LoginResult.Authenticated login = await LoginAsync(MemberEmail, MemberPassword);
+        LoginResult.Authenticated login = await LoginAsync(
+            MemberEmail,
+            MemberPassword);
         ValidatedSession session = await VerifySessionAsync(login.SessionToken);
         UseTrustedSession(session);
+
         try
         {
             await using AsyncServiceScope scope = Services.CreateAsyncScope();
@@ -446,11 +522,17 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
                 (UserRole)99,
                 "2");
             Result<CreateUserResult, PipelineError> outer =
-                await pipeline.ExecuteAsync(invalid, TestToken);
+                await pipeline.ExecuteAsync(
+                    invalid,
+                    TestToken);
 
             PipelineError error = Assert.IsType<PipelineError>(outer.Value);
+
             Assert.IsType<Anonymizer.BuildingBlocks.Results.Forbidden>(error.Value);
-            await AssertStoredCountsAsync(users: 2, roleAssignments: 2);
+
+            await AssertStoredCountsAsync(
+                users: 2,
+                roleAssignments: 2);
         }
         finally
         {
@@ -471,6 +553,7 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
         LoginResult.Authenticated login = await LoginAsync();
         ValidatedSession session = await VerifySessionAsync(login.SessionToken);
         UseTrustedSession(session);
+
         try
         {
             await using AsyncServiceScope scope = Services.CreateAsyncScope();
@@ -486,13 +569,19 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
                 (UserRole)99,
                 "2");
             Result<CreateUserResult, PipelineError> outer =
-                await pipeline.ExecuteAsync(invalid, TestToken);
+                await pipeline.ExecuteAsync(
+                    invalid,
+                    TestToken);
 
             PipelineError error = Assert.IsType<PipelineError>(outer.Value);
             ValidationFailed failed = Assert.IsType<ValidationFailed>(error.Value);
+
             Assert.Contains(failed.Errors, item => item.Field == "role");
             Assert.All(failed.Errors, item => Assert.False(string.IsNullOrWhiteSpace(item.Message)));
-            await AssertStoredCountsAsync(users: 1, roleAssignments: 1);
+
+            await AssertStoredCountsAsync(
+                users: 1,
+                roleAssignments: 1);
         }
         finally
         {
@@ -521,7 +610,10 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
                 "Тестова"),
             TestToken);
         RegisterResult business = Assert.IsType<RegisterResult>(outer.Value);
-        return Assert.IsType<UserDto>(business.Value);
+        UserDto member = Assert.IsType<UserDto>(business.Value);
+        await ConfirmMemberEmailAsync(member.Id);
+
+        return member;
     }
 
     /// <summary>
@@ -533,6 +625,7 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
     {
         // Возвращаем только то, что вернул реальный SessionValidator; HttpContext задаёт вызывающий тест.
         Result<ValidatedSession, OperationError> result = await ValidateSessionAsync(token);
+
         return Assert.IsType<ValidatedSession>(result.Value);
     }
 
@@ -546,7 +639,10 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
         // Каждое обращение получает независимый scoped-валидатор и не отслеживает сущности.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
-        return await validator.ValidateAsync(token, TestToken);
+
+        return await validator.ValidateAsync(
+            token,
+            TestToken);
     }
 
     /// <summary>
@@ -556,11 +652,20 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
     private void UseTrustedSession(ValidatedSession session)
     {
         // Будущий AuthenticationHandler сформирует ровно такие claims только после проверки сессии.
-        Assert.True(UserRoleExtensions.TryGetRoleName(session.Role, out string roleName));
+        Assert.True(UserRoleExtensions.TryGetRoleName(
+            session.Role,
+            out string roleName));
+
         var identity = new ClaimsIdentity(authenticationType: "TestSession");
-        identity.AddClaim(new Claim(IdentityClaimTypes.UserId, session.UserId.ToString()));
-        identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, session.SessionId.ToString()));
-        identity.AddClaim(new Claim(IdentityClaimTypes.Role, roleName));
+        identity.AddClaim(new Claim(
+            IdentityClaimTypes.UserId,
+            session.UserId.ToString()));
+        identity.AddClaim(new Claim(
+            IdentityClaimTypes.SessionId,
+            session.SessionId.ToString()));
+        identity.AddClaim(new Claim(
+            IdentityClaimTypes.Role,
+            roleName));
         IHttpContextAccessor accessor = Services.GetRequiredService<IHttpContextAccessor>();
         accessor.HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(identity) };
     }
@@ -580,13 +685,18 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
     /// <param name="callerId">Идентификатор пользователя в утверждённом тестом контексте.</param>
     /// <param name="role">Запрошенная роль нового пользователя.</param>
     /// <returns><see cref="PipelineError"/>, содержащий ожидаемый отказ.</returns>
-    private async Task<PipelineError> CreateUserExpectingPipelineErrorAsync(Guid callerId, UserRole role)
+    private async Task<PipelineError> CreateUserExpectingPipelineErrorAsync(
+        Guid callerId,
+        UserRole role)
     {
         // Получаем scoped-зависимости текущего запроса в отдельной области.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IHttpContextAccessor accessor = scope.ServiceProvider.GetRequiredService<IHttpContextAccessor>();
+
         Assert.NotNull(accessor.HttpContext);
+
         ICurrentUser currentUser = scope.ServiceProvider.GetRequiredService<ICurrentUser>();
+
         Assert.Equal(callerId, currentUser.UserId);
 
         // Запускаем реальный конвейер: отказ авторизации обязан произойти до валидации и обработчика.
@@ -601,7 +711,10 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
             "Тестов",
             role);
         Result<CreateUserResult, PipelineError> outer =
-            await pipeline.ExecuteAsync(command, TestToken);
+            await pipeline.ExecuteAsync(
+                command,
+                TestToken);
+
         return Assert.IsType<PipelineError>(outer.Value);
     }
 
@@ -611,7 +724,9 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
     /// <param name="userId">Идентификатор пользователя.</param>
     /// <param name="roleName">Точное каноническое имя новой роли.</param>
     /// <returns>Задача изменения назначений ролей.</returns>
-    private async Task ReplaceRoleAsync(Guid userId, string roleName)
+    private async Task ReplaceRoleAsync(
+        Guid userId,
+        string roleName)
     {
         // Меняем только назначение роли, оставляя действующую серверную сессию для следующей проверки.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
@@ -631,11 +746,14 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
     /// <param name="users">Ожидаемое число пользователей.</param>
     /// <param name="roleAssignments">Ожидаемое число назначений ролей.</param>
     /// <returns>Задача проверки состояния PostgreSQL.</returns>
-    private async Task AssertStoredCountsAsync(int users, int roleAssignments)
+    private async Task AssertStoredCountsAsync(
+        int users,
+        int roleAssignments)
     {
         // Новый контекст читает только зафиксированное состояние базы.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+
         Assert.Equal(users, await dbContext.Users.AsNoTracking().CountAsync(TestToken));
         Assert.Equal(
             roleAssignments,

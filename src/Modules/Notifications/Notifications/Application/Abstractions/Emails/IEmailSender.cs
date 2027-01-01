@@ -24,7 +24,9 @@ public interface IEmailSender
     /// <exception cref="OperationCanceledException">
     /// Операция отменена через <paramref name="cancellationToken"/>.
     /// </exception>
-    Task<EmailSendResult> SendAsync(EmailDeliveryRequest request, CancellationToken cancellationToken);
+    Task<EmailSendResult> SendAsync(
+        EmailDeliveryRequest request,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>

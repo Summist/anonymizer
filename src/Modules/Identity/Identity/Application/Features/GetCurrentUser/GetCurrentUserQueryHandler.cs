@@ -36,7 +36,9 @@ public sealed class GetCurrentUserQueryHandler : IQueryHandler<GetCurrentUserQue
     /// <exception cref="ArgumentNullException">
     /// <paramref name="currentUser"/> или <paramref name="profiles"/> равен <see langword="null"/>.
     /// </exception>
-    public GetCurrentUserQueryHandler(ICurrentUser currentUser, IUserProfileReader profiles)
+    public GetCurrentUserQueryHandler(
+        ICurrentUser currentUser,
+        IUserProfileReader profiles)
     {
         // Проверяем зависимости до сохранения, чтобы ошибка конфигурации была явной.
         ArgumentNullException.ThrowIfNull(currentUser);
@@ -72,6 +74,7 @@ public sealed class GetCurrentUserQueryHandler : IQueryHandler<GetCurrentUserQue
     {
         // Проверяем контракт вызова: обработчик не должен молча игнорировать отсутствие запроса.
         ArgumentNullException.ThrowIfNull(query);
+
         cancellationToken.ThrowIfCancellationRequested();
 
         // Без аутентифицированного пользователя не обращаемся к БД и возвращаем ожидаемый исход.
@@ -81,7 +84,12 @@ public sealed class GetCurrentUserQueryHandler : IQueryHandler<GetCurrentUserQue
         }
 
         // Одним запросом получаем актуальные данные: деактивация могла произойти после аутентификации.
-        UserProfile? profile = await _profiles.GetByIdAsync(userId, cancellationToken).ConfigureAwait(false);
+        UserProfile? profile = await _profiles
+            .GetByIdAsync(
+                userId,
+                cancellationToken)
+            .ConfigureAwait(false);
+
         if (profile is null)
         {
             // Текст причины предназначен для внутреннего лога; клиент не должен узнать, что пользователя нет.

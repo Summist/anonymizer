@@ -33,24 +33,32 @@ public sealed class ScanTextQueryHandlerTests
     public async Task HandleAsync_ValidTextWithDetector_ReturnsScannedTextDto()
     {
         // Готовим одну синтетическую находку телефона и фейковый детектор с ней.
-        Finding phone = CreateFinding(6L, 16L, EntityCategory.Phone);
+        Finding phone = CreateFinding(
+            6L,
+            16L,
+            EntityCategory.Phone);
         var detector = new FakeEntityDetector(phone);
         ScanTextQueryHandler handler = CreateHandler(detector);
         using var cancellation = new CancellationTokenSource();
 
         // Выполняем сценарий с отдельным токеном отмены, чтобы проверить его передачу в порт.
-        ScannedTextDto result = await handler.HandleAsync(new ScanTextQuery(SampleText), cancellation.Token);
+        ScannedTextDto result = await handler.HandleAsync(
+            new ScanTextQuery(SampleText),
+            cancellation.Token);
 
         // Проверяем бизнес-результат и координаты находки в DTO; внешний Result формирует адаптер конвейера.
         ScannedTextDto dto = result;
         FindingDto finding = Assert.Single(dto.Findings);
+
         Assert.Equal(6L, finding.Start);
         Assert.Equal(16L, finding.Length);
         Assert.Equal(EntityCategory.Phone, finding.Category);
 
         // Детектор должен получить исходный текст как окно с нулевым смещением и тот же токен отмены.
         Assert.Equal(1, detector.CallCount);
+
         SourceText receivedText = Assert.IsType<SourceText>(detector.ReceivedText);
+
         Assert.Equal(SampleText, receivedText.Value);
         Assert.Equal(0L, receivedText.Offset);
         Assert.Equal((long)SampleText.Length, receivedText.Length);
@@ -72,12 +80,17 @@ public sealed class ScanTextQueryHandlerTests
         ScanTextQueryHandler handler = CreateHandler(detector);
 
         // Пустой список находок — допустимый успешный результат детектора.
-        ScannedTextDto result = await handler.HandleAsync(new ScanTextQuery(text), CancellationToken.None);
+        ScannedTextDto result = await handler.HandleAsync(
+            new ScanTextQuery(text),
+            CancellationToken.None);
 
         // Проверяем успех и точное совпадение переданного окна с исходной строкой.
         ScannedTextDto dto = result;
+
         Assert.Empty(dto.Findings);
+
         SourceText receivedText = Assert.IsType<SourceText>(detector.ReceivedText);
+
         Assert.Equal(text, receivedText.Value);
         Assert.Equal(0L, receivedText.Offset);
         Assert.Equal((long)text.Length, receivedText.Length);
@@ -91,26 +104,60 @@ public sealed class ScanTextQueryHandlerTests
     public async Task HandleAsync_MultipleDetectors_DeduplicatesKeepsOverlapsAndSorts()
     {
         // Первый детектор возвращает находки не по порядку; второй повторяет телефон и добавляет другую категорию на тот же диапазон.
-        Finding email = CreateFinding(31L, 19L, EntityCategory.Email);
-        Finding phone = CreateFinding(6L, 16L, EntityCategory.Phone);
-        Finding overlap = CreateFinding(10L, 10L, EntityCategory.Inn);
-        Finding sameRangeOtherCategory = CreateFinding(6L, 16L, EntityCategory.Inn);
-        var first = new FakeEntityDetector(email, overlap, phone);
-        var second = new FakeEntityDetector(phone, sameRangeOtherCategory);
-        ScanTextQueryHandler handler = CreateHandler(first, second);
+        Finding email = CreateFinding(
+            31L,
+            19L,
+            EntityCategory.Email);
+        Finding phone = CreateFinding(
+            6L,
+            16L,
+            EntityCategory.Phone);
+        Finding overlap = CreateFinding(
+            10L,
+            10L,
+            EntityCategory.Inn);
+        Finding sameRangeOtherCategory = CreateFinding(
+            6L,
+            16L,
+            EntityCategory.Inn);
+        var first = new FakeEntityDetector(
+            email,
+            overlap,
+            phone);
+        var second = new FakeEntityDetector(
+            phone,
+            sameRangeOtherCategory);
+        ScanTextQueryHandler handler = CreateHandler(
+            first,
+            second);
 
         // Выполняем сценарий с двумя детекторами.
-        ScannedTextDto result = await handler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None);
+        ScannedTextDto result = await handler.HandleAsync(
+            new ScanTextQuery(SampleText),
+            CancellationToken.None);
 
         // Точный дубликат телефона должен исчезнуть; пересечение и вторая категория того же диапазона остаются.
         ScannedTextDto dto = result;
+
         Assert.Equal(
             new[]
             {
-                new FindingDto(6L, 16L, EntityCategory.Phone),
-                new FindingDto(6L, 16L, EntityCategory.Inn),
-                new FindingDto(10L, 10L, EntityCategory.Inn),
-                new FindingDto(31L, 19L, EntityCategory.Email),
+                new FindingDto(
+                    6L,
+                    16L,
+                    EntityCategory.Phone),
+                new FindingDto(
+                    6L,
+                    16L,
+                    EntityCategory.Inn),
+                new FindingDto(
+                    10L,
+                    10L,
+                    EntityCategory.Inn),
+                new FindingDto(
+                    31L,
+                    19L,
+                    EntityCategory.Email),
             },
             dto.Findings.ToArray());
     }
@@ -123,12 +170,19 @@ public sealed class ScanTextQueryHandlerTests
     {
         // Первый детектор нарушает контракт, второй не должен быть вызван после отказа.
         var first = new FakeEntityDetector { Findings = null };
-        var second = new FakeEntityDetector(CreateFinding(6L, 16L, EntityCategory.Phone));
-        ScanTextQueryHandler handler = CreateHandler(first, second);
+        var second = new FakeEntityDetector(CreateFinding(
+            6L,
+            16L,
+            EntityCategory.Phone));
+        ScanTextQueryHandler handler = CreateHandler(
+            first,
+            second);
 
         // Ожидаем исключение о нарушении контракта, а не успешный частичный результат.
         InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => handler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None));
+            () => handler.HandleAsync(
+                new ScanTextQuery(SampleText),
+                CancellationToken.None));
 
         // Текст документа не должен попадать в точное безопасное сообщение, а второй детектор не должен вызываться.
         Assert.Equal("Детектор вернул отсутствующий список находок.", exception.Message);
@@ -145,14 +199,22 @@ public sealed class ScanTextQueryHandlerTests
     {
         // Второй детектор падает после успешного первого; третий не должен быть вызван.
         var expected = new InvalidOperationException("Сбой синтетического детектора.");
-        var first = new FakeEntityDetector(CreateFinding(6L, 16L, EntityCategory.Phone));
+        var first = new FakeEntityDetector(CreateFinding(
+            6L,
+            16L,
+            EntityCategory.Phone));
         var second = new FakeEntityDetector { ExceptionToThrow = expected };
         var third = new FakeEntityDetector();
-        ScanTextQueryHandler handler = CreateHandler(first, second, third);
+        ScanTextQueryHandler handler = CreateHandler(
+            first,
+            second,
+            third);
 
         // Ожидаем исходное исключение, а не его подмену или частичный успех.
         InvalidOperationException actual = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => handler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None));
+            () => handler.HandleAsync(
+                new ScanTextQuery(SampleText),
+                CancellationToken.None));
 
         // Убеждаемся, что ошибка не замаскирована и выполнение остановилось на сбойном детекторе.
         Assert.Same(expected, actual);
@@ -168,12 +230,17 @@ public sealed class ScanTextQueryHandlerTests
     public async Task HandleAsync_FindingOutsideText_ThrowsTechnicalFailure()
     {
         // Диапазон [60, 70) выходит за конец синтетической строки длиной 67 UTF-16-единиц.
-        var detector = new FakeEntityDetector(CreateFinding(60L, 10L, EntityCategory.Phone));
+        var detector = new FakeEntityDetector(CreateFinding(
+            60L,
+            10L,
+            EntityCategory.Phone));
         ScanTextQueryHandler handler = CreateHandler(detector);
 
         // Ожидаем отказ до формирования DTO: некорректная находка не должна молча отбрасываться.
         InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => handler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None));
+            () => handler.HandleAsync(
+                new ScanTextQuery(SampleText),
+                CancellationToken.None));
 
         Assert.Equal(
             "Детектор вернул некорректный диапазон находки: anonymization.range_out_of_bounds.",
@@ -188,12 +255,17 @@ public sealed class ScanTextQueryHandlerTests
     {
         // В тексте "😀a" диапазон [0, 1) разрезает высокий и низкий суррогаты одной пары.
         const string text = "😀a";
-        var detector = new FakeEntityDetector(CreateFinding(0L, 1L, EntityCategory.Phone));
+        var detector = new FakeEntityDetector(CreateFinding(
+            0L,
+            1L,
+            EntityCategory.Phone));
         ScanTextQueryHandler handler = CreateHandler(detector);
 
         // Ожидаем отказ fail-closed, а не обрезание или пропуск некорректного диапазона.
         InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => handler.HandleAsync(new ScanTextQuery(text), CancellationToken.None));
+            () => handler.HandleAsync(
+                new ScanTextQuery(text),
+                CancellationToken.None));
 
         Assert.Equal(
             "Детектор вернул некорректный диапазон находки: anonymization.invalid_range.",
@@ -212,7 +284,9 @@ public sealed class ScanTextQueryHandlerTests
 
         // Ожидаем техническую ошибку невалидного диапазона, а не частичный результат.
         InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => handler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None));
+            () => handler.HandleAsync(
+                new ScanTextQuery(SampleText),
+                CancellationToken.None));
 
         Assert.Equal(
             "Детектор вернул некорректный диапазон находки: anonymization.invalid_range.",
@@ -268,7 +342,9 @@ public sealed class ScanTextQueryHandlerTests
         ScanTextQueryHandler handler = CreateHandler(new FakeEntityDetector());
 
         ArgumentNullException exception = await Assert.ThrowsAsync<ArgumentNullException>(
-            () => handler.HandleAsync(null!, CancellationToken.None));
+            () => handler.HandleAsync(
+                null!,
+                CancellationToken.None));
 
         Assert.Equal("query", exception.ParamName);
     }
@@ -286,7 +362,9 @@ public sealed class ScanTextQueryHandlerTests
         cancellation.Cancel();
 
         await Assert.ThrowsAsync<OperationCanceledException>(
-            () => handler.HandleAsync(new ScanTextQuery("   "), cancellation.Token));
+            () => handler.HandleAsync(
+                new ScanTextQuery("   "),
+                cancellation.Token));
 
         // Отмена не должна доходить до детектора и не должна давать успешный результат.
         Assert.Equal(0, detector.CallCount);
@@ -300,15 +378,22 @@ public sealed class ScanTextQueryHandlerTests
     {
         // Первый детектор отменяет токен и возвращает находку; обработчик обязан проверить отмену после await.
         using var cancellation = new CancellationTokenSource();
-        var first = new FakeEntityDetector(CreateFinding(6L, 16L, EntityCategory.Phone))
+        var first = new FakeEntityDetector(CreateFinding(
+            6L,
+            16L,
+            EntityCategory.Phone))
         {
             OnDetect = cancellation.Cancel,
         };
         var second = new FakeEntityDetector();
-        ScanTextQueryHandler handler = CreateHandler(first, second);
+        ScanTextQueryHandler handler = CreateHandler(
+            first,
+            second);
 
         await Assert.ThrowsAsync<OperationCanceledException>(
-            () => handler.HandleAsync(new ScanTextQuery(SampleText), cancellation.Token));
+            () => handler.HandleAsync(
+                new ScanTextQuery(SampleText),
+                cancellation.Token));
 
         // Второй детектор не должен получить управление после отмены.
         Assert.Equal(1, first.CallCount);
@@ -323,14 +408,24 @@ public sealed class ScanTextQueryHandlerTests
     {
         // Детектор уже вернул список, когда чтение первого элемента запрашивает отмену.
         using var cancellation = new CancellationTokenSource();
-        var findings = new CancelingFindings(CreateFinding(6L, 16L, EntityCategory.Phone), cancellation.Cancel);
+        var findings = new CancelingFindings(
+            CreateFinding(
+                6L,
+                16L,
+                EntityCategory.Phone),
+            cancellation.Cancel);
         var first = new FakeEntityDetector { Findings = findings };
         var second = new FakeEntityDetector();
-        ScanTextQueryHandler handler = CreateHandler(first, second);
+        ScanTextQueryHandler handler = CreateHandler(
+            first,
+            second);
 
         // Проверяем момент остановки, чтобы запоздалая отмена после второго детектора не прошла тест.
         OperationCanceledException exception = await Assert.ThrowsAsync<OperationCanceledException>(
-            () => handler.HandleAsync(new ScanTextQuery(SampleText), cancellation.Token));
+            () => handler.HandleAsync(
+                new ScanTextQuery(SampleText),
+                cancellation.Token));
+
         Assert.Equal(cancellation.Token, exception.CancellationToken);
         Assert.Equal(1, findings.ReadCount);
         Assert.Equal(0, second.CallCount);
@@ -343,18 +438,32 @@ public sealed class ScanTextQueryHandlerTests
     public async Task HandleAsync_EmptyAndNonEmptyDetectors_ReturnsFindingsFromNonEmptyDetector()
     {
         // Ставим пустые списки до и после детектора с находкой, чтобы проверить смешанный набор.
-        Finding phone = CreateFinding(6L, 16L, EntityCategory.Phone);
+        Finding phone = CreateFinding(
+            6L,
+            16L,
+            EntityCategory.Phone);
         var emptyBefore = new FakeEntityDetector();
         var nonEmpty = new FakeEntityDetector(phone);
         var emptyAfter = new FakeEntityDetector();
-        ScanTextQueryHandler handler = CreateHandler(emptyBefore, nonEmpty, emptyAfter);
+        ScanTextQueryHandler handler = CreateHandler(
+            emptyBefore,
+            nonEmpty,
+            emptyAfter);
 
         // Выполняем сценарий с тремя детекторами: пустой, непустой и снова пустой.
-        ScannedTextDto result = await handler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None);
+        ScannedTextDto result = await handler.HandleAsync(
+            new ScanTextQuery(SampleText),
+            CancellationToken.None);
 
         // Пустые списки не добавляют DTO, а единственная находка непустого детектора сохраняется.
         ScannedTextDto dto = result;
-        Assert.Equal(new[] { new FindingDto(6L, 16L, EntityCategory.Phone) }, dto.Findings.ToArray());
+
+        Assert.Equal(
+            new[] { new FindingDto(
+                6L,
+                16L,
+                EntityCategory.Phone) },
+            dto.Findings.ToArray());
         Assert.Equal(1, emptyBefore.CallCount);
         Assert.Equal(1, nonEmpty.CallCount);
         Assert.Equal(1, emptyAfter.CallCount);
@@ -367,21 +476,40 @@ public sealed class ScanTextQueryHandlerTests
     public async Task HandleAsync_DuplicateFindingsWithinOneDetector_KeepsOnlyFirstOccurrence()
     {
         // Один детектор возвращает телефон трижды и email между повторами.
-        Finding phone = CreateFinding(6L, 16L, EntityCategory.Phone);
-        Finding email = CreateFinding(31L, 19L, EntityCategory.Email);
-        var detector = new FakeEntityDetector(phone, email, phone, phone);
+        Finding phone = CreateFinding(
+            6L,
+            16L,
+            EntityCategory.Phone);
+        Finding email = CreateFinding(
+            31L,
+            19L,
+            EntityCategory.Email);
+        var detector = new FakeEntityDetector(
+            phone,
+            email,
+            phone,
+            phone);
         ScanTextQueryHandler handler = CreateHandler(detector);
 
         // Сценарий должен дедуплицировать находки внутри одного списка, а не только между детекторами.
-        ScannedTextDto result = await handler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None);
+        ScannedTextDto result = await handler.HandleAsync(
+            new ScanTextQuery(SampleText),
+            CancellationToken.None);
 
         // Телефон сохраняется один раз, email остаётся, итоговый порядок задаёт сортировка.
         ScannedTextDto dto = result;
+
         Assert.Equal(
             new[]
             {
-                new FindingDto(6L, 16L, EntityCategory.Phone),
-                new FindingDto(31L, 19L, EntityCategory.Email),
+                new FindingDto(
+                    6L,
+                    16L,
+                    EntityCategory.Phone),
+                new FindingDto(
+                    31L,
+                    19L,
+                    EntityCategory.Email),
             },
             dto.Findings.ToArray());
         Assert.Equal(1, detector.CallCount);
@@ -394,23 +522,47 @@ public sealed class ScanTextQueryHandlerTests
     public async Task HandleAsync_FindingsWithSameStartDifferentLengths_SortsShorterFirst()
     {
         // Три находки начинаются в позиции 6, но имеют разную длину; входной порядок намеренно перемешан.
-        Finding longInn = CreateFinding(6L, 16L, EntityCategory.Inn);
-        Finding shortEmail = CreateFinding(6L, 2L, EntityCategory.Email);
-        Finding mediumPhone = CreateFinding(6L, 5L, EntityCategory.Phone);
-        var detector = new FakeEntityDetector(longInn, mediumPhone, shortEmail);
+        Finding longInn = CreateFinding(
+            6L,
+            16L,
+            EntityCategory.Inn);
+        Finding shortEmail = CreateFinding(
+            6L,
+            2L,
+            EntityCategory.Email);
+        Finding mediumPhone = CreateFinding(
+            6L,
+            5L,
+            EntityCategory.Phone);
+        var detector = new FakeEntityDetector(
+            longInn,
+            mediumPhone,
+            shortEmail);
         ScanTextQueryHandler handler = CreateHandler(detector);
 
         // При равном начале более короткий диапазон должен идти раньше независимо от категории.
-        ScannedTextDto result = await handler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None);
+        ScannedTextDto result = await handler.HandleAsync(
+            new ScanTextQuery(SampleText),
+            CancellationToken.None);
 
         // Сверяем полный ожидаемый порядок DTO по длине: 2, 5, 16.
         ScannedTextDto dto = result;
+
         Assert.Equal(
             new[]
             {
-                new FindingDto(6L, 2L, EntityCategory.Email),
-                new FindingDto(6L, 5L, EntityCategory.Phone),
-                new FindingDto(6L, 16L, EntityCategory.Inn),
+                new FindingDto(
+                    6L,
+                    2L,
+                    EntityCategory.Email),
+                new FindingDto(
+                    6L,
+                    5L,
+                    EntityCategory.Phone),
+                new FindingDto(
+                    6L,
+                    16L,
+                    EntityCategory.Inn),
             },
             dto.Findings.ToArray());
     }
@@ -422,23 +574,47 @@ public sealed class ScanTextQueryHandlerTests
     public async Task HandleAsync_AllCategoriesOnSameRange_SortsByCategoryValue()
     {
         // На одном диапазоне [6, 22) встречаются все три категории; вход подан в обратном порядке значений enum.
-        Finding inn = CreateFinding(6L, 16L, EntityCategory.Inn);
-        Finding email = CreateFinding(6L, 16L, EntityCategory.Email);
-        Finding phone = CreateFinding(6L, 16L, EntityCategory.Phone);
-        var detector = new FakeEntityDetector(inn, email, phone);
+        Finding inn = CreateFinding(
+            6L,
+            16L,
+            EntityCategory.Inn);
+        Finding email = CreateFinding(
+            6L,
+            16L,
+            EntityCategory.Email);
+        Finding phone = CreateFinding(
+            6L,
+            16L,
+            EntityCategory.Phone);
+        var detector = new FakeEntityDetector(
+            inn,
+            email,
+            phone);
         ScanTextQueryHandler handler = CreateHandler(detector);
 
         // Совпадение диапазона не считается дубликатом, если различается категория.
-        ScannedTextDto result = await handler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None);
+        ScannedTextDto result = await handler.HandleAsync(
+            new ScanTextQuery(SampleText),
+            CancellationToken.None);
 
         // Ожидаем все три DTO в порядке Phone = 1, Email = 2, Inn = 3.
         ScannedTextDto dto = result;
+
         Assert.Equal(
             new[]
             {
-                new FindingDto(6L, 16L, EntityCategory.Phone),
-                new FindingDto(6L, 16L, EntityCategory.Email),
-                new FindingDto(6L, 16L, EntityCategory.Inn),
+                new FindingDto(
+                    6L,
+                    16L,
+                    EntityCategory.Phone),
+                new FindingDto(
+                    6L,
+                    16L,
+                    EntityCategory.Email),
+                new FindingDto(
+                    6L,
+                    16L,
+                    EntityCategory.Inn),
             },
             dto.Findings.ToArray());
     }
@@ -450,29 +626,66 @@ public sealed class ScanTextQueryHandlerTests
     public async Task HandleAsync_ReversedInputOrder_ReturnsSameSortedResult()
     {
         // Готовим два набора входов: прямой и полностью обратный по порядку находок и детекторов.
-        Finding phone = CreateFinding(6L, 16L, EntityCategory.Phone);
-        Finding inn = CreateFinding(10L, 10L, EntityCategory.Inn);
-        Finding lateEmail = CreateFinding(31L, 19L, EntityCategory.Email);
-        Finding shortEmail = CreateFinding(6L, 5L, EntityCategory.Email);
+        Finding phone = CreateFinding(
+            6L,
+            16L,
+            EntityCategory.Phone);
+        Finding inn = CreateFinding(
+            10L,
+            10L,
+            EntityCategory.Inn);
+        Finding lateEmail = CreateFinding(
+            31L,
+            19L,
+            EntityCategory.Email);
+        Finding shortEmail = CreateFinding(
+            6L,
+            5L,
+            EntityCategory.Email);
         ScanTextQueryHandler forwardHandler = CreateHandler(
-            new FakeEntityDetector(phone, inn),
-            new FakeEntityDetector(lateEmail, shortEmail));
+            new FakeEntityDetector(
+                phone,
+                inn),
+            new FakeEntityDetector(
+                lateEmail,
+                shortEmail));
         ScanTextQueryHandler reversedHandler = CreateHandler(
-            new FakeEntityDetector(shortEmail, lateEmail),
-            new FakeEntityDetector(inn, phone));
+            new FakeEntityDetector(
+                shortEmail,
+                lateEmail),
+            new FakeEntityDetector(
+                inn,
+                phone));
 
         // Выполняем оба сценария на одном и том же синтетическом тексте.
-        ScannedTextDto forward = await forwardHandler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None);
-        ScannedTextDto reversed = await reversedHandler.HandleAsync(new ScanTextQuery(SampleText), CancellationToken.None);
+        ScannedTextDto forward = await forwardHandler.HandleAsync(
+            new ScanTextQuery(SampleText),
+            CancellationToken.None);
+        ScannedTextDto reversed = await reversedHandler.HandleAsync(
+            new ScanTextQuery(SampleText),
+            CancellationToken.None);
 
         // Ожидаемый порядок задан началом и длиной; оба входа обязаны дать одинаковый массив.
         FindingDto[] expected =
         [
-            new FindingDto(6L, 5L, EntityCategory.Email),
-            new FindingDto(6L, 16L, EntityCategory.Phone),
-            new FindingDto(10L, 10L, EntityCategory.Inn),
-            new FindingDto(31L, 19L, EntityCategory.Email),
+            new FindingDto(
+                6L,
+                5L,
+                EntityCategory.Email),
+            new FindingDto(
+                6L,
+                16L,
+                EntityCategory.Phone),
+            new FindingDto(
+                10L,
+                10L,
+                EntityCategory.Inn),
+            new FindingDto(
+                31L,
+                19L,
+                EntityCategory.Email),
         ];
+
         Assert.Equal(expected, forward.Findings.ToArray());
         Assert.Equal(expected, reversed.Findings.ToArray());
     }
@@ -486,20 +699,33 @@ public sealed class ScanTextQueryHandlerTests
         // Строка содержит суррогатную пару, CRLF и комбинируемую последовательность; снимок хранит исходное значение отдельно.
         string original = "😀\r\nе\u0301Тел.";
         string snapshot = new string(original.ToCharArray());
-        Finding emoji = CreateFinding(0L, 2L, EntityCategory.Phone);
-        Finding combining = CreateFinding(4L, 2L, EntityCategory.Email);
-        var detector = new FakeEntityDetector(emoji, combining);
+        Finding emoji = CreateFinding(
+            0L,
+            2L,
+            EntityCategory.Phone);
+        Finding combining = CreateFinding(
+            4L,
+            2L,
+            EntityCategory.Email);
+        var detector = new FakeEntityDetector(
+            emoji,
+            combining);
         ScanTextQueryHandler handler = CreateHandler(detector);
         var query = new ScanTextQuery(original);
 
         // Выполняем сценарий и сохраняем входную строку нетронутой для последующих проверок.
-        ScannedTextDto result = await handler.HandleAsync(query, CancellationToken.None);
+        ScannedTextDto result = await handler.HandleAsync(
+            query,
+            CancellationToken.None);
 
         // Проверяем неизменность значения и ссылки строки, переданной запросом и окном детектора.
         ScannedTextDto dto = result;
+
         Assert.Equal(snapshot, original);
         Assert.Equal(snapshot, query.Text);
+
         SourceText receivedText = Assert.IsType<SourceText>(detector.ReceivedText);
+
         Assert.Equal(snapshot, receivedText.Value);
         Assert.Same(original, receivedText.Value);
         Assert.Equal(0L, receivedText.Offset);
@@ -509,8 +735,14 @@ public sealed class ScanTextQueryHandlerTests
         Assert.Equal(
             new[]
             {
-                new FindingDto(0L, 2L, EntityCategory.Phone),
-                new FindingDto(4L, 2L, EntityCategory.Email),
+                new FindingDto(
+                    0L,
+                    2L,
+                    EntityCategory.Phone),
+                new FindingDto(
+                    4L,
+                    2L,
+                    EntityCategory.Email),
             },
             dto.Findings.ToArray());
         Assert.DoesNotContain(original, result.ToString());
@@ -523,15 +755,22 @@ public sealed class ScanTextQueryHandlerTests
     public async Task HandleAsync_NullTextWithoutPipeline_ThrowsInvalidOperationExceptionWithoutCallingDetectors()
     {
         // Null-текст недопустим для уже проверенного запроса; handler защищает внутренний контракт от прямого вызова.
-        var detector = new FakeEntityDetector(CreateFinding(6L, 16L, EntityCategory.Phone));
+        var detector = new FakeEntityDetector(CreateFinding(
+            6L,
+            16L,
+            EntityCategory.Phone));
         ScanTextQueryHandler handler = CreateHandler(detector);
 
         // Ожидаем техническое исключение, а не бизнес-результат: штатная валидация находится во внешнем декораторе.
         InvalidOperationException exception = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => handler.HandleAsync(new ScanTextQuery(null), CancellationToken.None));
+            () => handler.HandleAsync(
+                new ScanTextQuery(null),
+                CancellationToken.None));
 
         // Проверяем точное безопасное сообщение и отсутствие вызова детектора.
-        Assert.Equal("Обработчик получил запрос без текста после успешной валидации.", exception.Message);
+        Assert.Equal(
+            "Обработчик получил запрос без текста после успешной валидации.",
+            exception.Message);
         Assert.Equal(0, detector.CallCount);
     }
 
@@ -552,16 +791,28 @@ public sealed class ScanTextQueryHandlerTests
         IReadOnlyList<Finding>? findings = violation switch
         {
             "null_list" => null,
-            "out_of_bounds" => new[] { CreateFinding(2L, 2L, EntityCategory.Phone) },
-            _ => new[] { CreateFinding(0L, 1L, EntityCategory.Phone) },
+            "out_of_bounds" => new[] { CreateFinding(
+                2L,
+                2L,
+                EntityCategory.Phone) },
+            _ => new[] { CreateFinding(
+                0L,
+                1L,
+                EntityCategory.Phone) },
         };
-        var first = new AsyncCancelingDetector(findings, cancellation);
+        var first = new AsyncCancelingDetector(
+            findings,
+            cancellation);
         var second = new FakeEntityDetector();
-        ScanTextQueryHandler handler = CreateHandler(first, second);
+        ScanTextQueryHandler handler = CreateHandler(
+            first,
+            second);
 
         // Отмена после await обязана победить проверку null-списка и валидацию диапазона находки.
         OperationCanceledException exception = await Assert.ThrowsAsync<OperationCanceledException>(
-            () => handler.HandleAsync(new ScanTextQuery(text), cancellation.Token));
+            () => handler.HandleAsync(
+                new ScanTextQuery(text),
+                cancellation.Token));
 
         // Проверяем токен, факт вызова первого детектора и отсутствие вызова следующего.
         Assert.Equal(cancellation.Token, exception.CancellationToken);
@@ -577,16 +828,28 @@ public sealed class ScanTextQueryHandlerTests
     {
         // Первый детектор возвращает два элемента, а чтение последнего запрашивает отмену.
         using var cancellation = new CancellationTokenSource();
-        Finding phone = CreateFinding(6L, 16L, EntityCategory.Phone);
-        Finding email = CreateFinding(31L, 19L, EntityCategory.Email);
-        var findings = new CancelOnLastReadFindings(new[] { phone, email }, cancellation.Cancel);
+        Finding phone = CreateFinding(
+            6L,
+            16L,
+            EntityCategory.Phone);
+        Finding email = CreateFinding(
+            31L,
+            19L,
+            EntityCategory.Email);
+        var findings = new CancelOnLastReadFindings(
+            new[] { phone, email },
+            cancellation.Cancel);
         var first = new FakeEntityDetector { Findings = findings };
         var second = new FakeEntityDetector();
-        ScanTextQueryHandler handler = CreateHandler(first, second);
+        ScanTextQueryHandler handler = CreateHandler(
+            first,
+            second);
 
         // Ожидаем отмену: обработчик не должен вернуть частичный результат после прочитанных элементов.
         OperationCanceledException exception = await Assert.ThrowsAsync<OperationCanceledException>(
-            () => handler.HandleAsync(new ScanTextQuery(SampleText), cancellation.Token));
+            () => handler.HandleAsync(
+                new ScanTextQuery(SampleText),
+                cancellation.Token));
 
         // Список дочитан до конца, первый детектор вызван один раз, а второй не получил управления.
         Assert.Equal(cancellation.Token, exception.CancellationToken);
@@ -639,7 +902,10 @@ public sealed class ScanTextQueryHandlerTests
             {
                 // Учитываем чтение и через индекс, и через перечислитель.
                 ArgumentOutOfRangeException.ThrowIfNegative(index);
-                ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, Count);
+                ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(
+                    index,
+                    Count);
+
                 if (++ReadCount == 1)
                 {
                     _cancel();
@@ -682,7 +948,9 @@ public sealed class ScanTextQueryHandlerTests
         /// </summary>
         /// <param name="findings">Список находок или <see langword="null"/> для имитации нарушения контракта.</param>
         /// <param name="cancellation">Источник токена, который нужно отменить после await.</param>
-        public AsyncCancelingDetector(IReadOnlyList<Finding>? findings, CancellationTokenSource cancellation)
+        public AsyncCancelingDetector(
+            IReadOnlyList<Finding>? findings,
+            CancellationTokenSource cancellation)
         {
             // Сохраняем результат как есть, включая null, чтобы обработчик сам проверил нарушение контракта.
             _findings = findings;
@@ -700,7 +968,9 @@ public sealed class ScanTextQueryHandlerTests
         /// <param name="text">Окно текста, переданное обработчиком.</param>
         /// <param name="cancellationToken">Токен отмены операции, переданный обработчиком.</param>
         /// <returns>Заданный список находок; <see langword="null"/> имитирует нарушение контракта после отмены.</returns>
-        public async Task<IReadOnlyList<Finding>> DetectAsync(SourceText text, CancellationToken cancellationToken)
+        public async Task<IReadOnlyList<Finding>> DetectAsync(
+            SourceText text,
+            CancellationToken cancellationToken)
         {
             // Фиксируем вызов до настоящего асинхронного переключения, чтобы тест видел вход в детектор.
             CallCount++;
@@ -710,6 +980,7 @@ public sealed class ScanTextQueryHandlerTests
 
             // Отменяем токен после await и возвращаем результат как есть, включая null.
             _cancellation.Cancel();
+
             return _findings!;
         }
     }
@@ -727,7 +998,9 @@ public sealed class ScanTextQueryHandlerTests
         /// </summary>
         /// <param name="findings">Непустой список находок детектора.</param>
         /// <param name="cancel">Действие, запрашивающее отмену при чтении последнего элемента.</param>
-        public CancelOnLastReadFindings(Finding[] findings, Action cancel)
+        public CancelOnLastReadFindings(
+            Finding[] findings,
+            Action cancel)
         {
             // Сохраняем переданный массив и действие отмены без изменения их поведения.
             _findings = findings;
@@ -755,7 +1028,9 @@ public sealed class ScanTextQueryHandlerTests
             {
                 // Проверяем границы так же строго, как реальный список, и учитываем каждое чтение.
                 ArgumentOutOfRangeException.ThrowIfNegative(index);
-                ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, Count);
+                ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(
+                    index,
+                    Count);
                 Finding finding = _findings[index];
                 ReadCount++;
 
@@ -811,14 +1086,22 @@ public sealed class ScanTextQueryHandlerTests
     /// <param name="length">Положительная длина диапазона.</param>
     /// <param name="category">Категория сущности.</param>
     /// <returns>Валидная находка, которую можно передать фейковому детектору.</returns>
-    private static Finding CreateFinding(long start, long length, EntityCategory category)
+    private static Finding CreateFinding(
+        long start,
+        long length,
+        EntityCategory category)
     {
         // Сначала создаём валидный диапазон; в тестах используются только корректные координаты.
-        Result<TextRange, OperationError> rangeResult = TextRange.Create(start, length);
+        Result<TextRange, OperationError> rangeResult = TextRange.Create(
+            start,
+            length);
         TextRange range = Assert.IsType<TextRange>(rangeResult.Value);
 
         // Затем создаём находку через доменную фабрику и убеждаемся, что она не вернула отказ.
-        Result<Finding, OperationError> findingResult = Finding.Create(range, category);
+        Result<Finding, OperationError> findingResult = Finding.Create(
+            range,
+            category);
+
         return Assert.IsType<Finding>(findingResult.Value);
     }
 }

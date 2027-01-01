@@ -9,7 +9,10 @@ namespace Anonymizer.BuildingBlocks.Authorization;
 /// такая комбинация является ошибкой конфигурации и отклоняется <see cref="AuthorizationPolicyResolver"/>.<br/>
 /// Если на типе нет атрибута авторизации, доступ запрещается по умолчанию.
 /// </remarks>
-[AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
+[AttributeUsage(
+    AttributeTargets.Class,
+    Inherited = false,
+    AllowMultiple = false)]
 public sealed class AllowAnonymousAttribute : Attribute
 {
 }

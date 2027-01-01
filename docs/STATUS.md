@@ -1,7 +1,16 @@
 # Статус
 
-**Обновлено:** 2026-12-31
-**Ветка:** `feat/T-0017-notifications` от `main`.
+**Обновлено:** 2027-01-01
+**Ветка:** `refactor/T-0019-code-review` от `main`.
+
+**T-0019. Ревью кодовой базы и единый стиль.**
+Упрощены политика авторизации и проверка прав, общий компонент создания
+учётной записи вынесен в `Infrastructure/Users`, в Setup проверяется
+обязательность секрета, а обычному пользователю для входа нужен подтверждённый
+email. Администратор может входить сразу. Сервис одноразовых ссылок
+переименован в `EmailActionService`. Конвенции отступов, аргументов и именования
+контекстов и источников времени закреплены в [CONVENTIONS.md](CONVENTIONS.md).
+T-0018 (HTTP API) остаётся отдельной веткой; её изменения здесь не используются.
 
 **T-0017. Уведомления, подтверждение почты и сброс пароля.**
 В [Notifications](../src/Modules/Notifications/README.md) реализованы создание
@@ -443,8 +452,7 @@ T-0010 сохранил оконный путь: строки длиннее 250
 - `Authorization/`: `IPermissionChecker` (`IsAuthenticated`,
   `HasPermission(string)`), `AllowAnonymousAttribute`,
   `RequireAuthenticationAttribute`, `RequirePermissionAttribute`,
-  `AuthorizationPolicy` (`Anonymous`, `Authenticated`,
-  `RequirePermissions`), `AuthorizationPolicyResolver`
+  `AuthorizationPolicy` (признак аутентификации и обязательные разрешения), `AuthorizationPolicyResolver`
   (`Resolve<TRequest>()`/`Resolve(Type)`, собственные атрибуты
   `inherit: false`, запрет по умолчанию, ошибки конфликтов/пустых имён,
   общий статический кеш только метаданных `Type → AuthorizationPolicy`).
@@ -485,7 +493,7 @@ T-0010 сохранил оконный путь: строки длиннее 250
   [README бенчмарков](../src/benchmarks/Anonymizer.Identity.Benchmarks/README.md).
 - `UserRoleExtensions.TryGetRoleName`/`TryParseRoleName` используются также
   в `CurrentUser`, `SessionValidator`, `RolePermissions`/`PermissionChecker`
-  и `UserAccountWriter`; сравнение имён ролей и разрешений — точное.
+  и `UserAccountCreator`; сравнение имён ролей и разрешений — точное.
 
 ### Identity: Application и системные разрешения
 
@@ -500,7 +508,7 @@ T-0010 сохранил оконный путь: строки длиннее 250
     условно `Users.CreateAdmin`, а также оба права сессий. Остальные четыре зарезервированы и не
     проверяются.
   - `RolePermissions` — неизменяемая карта
-    `FrozenDictionary<UserRole, FrozenSet<string>>` с ordinal-сравнением:
+    на приватном `FrozenSet<string>` с ordinal-сравнением и публичным `HasPermission`:
     `Admin` получает все известные разрешения, `User` — пустое множество;
     неизвестная роль, неизвестное/пустое/пробельное/неверного регистра
     разрешение дают `false` никому, включая `Admin`.
@@ -607,7 +615,7 @@ T-0010 сохранил оконный путь: строки длиннее 250
   r`; требуются активность и ровно одна роль с точным именем `Admin`, иначе
   бизнес-`Forbidden` без записи.
 - `Infrastructure/Setup/InitialSetupService` проверяет секрет до транзакции.
-  Под блокировкой `identity.users` он ставит отметку и вызывает `UserAccountWriter`.
+  Под блокировкой `identity.users` он ставит отметку и вызывает `UserAccountCreator`.
 - `Infrastructure/DependencyInjection/AddIdentityModule`:
   - прежние регистрации `IdentityDbContext`, `AddIdentityCore<User>` с
     `PasswordPolicy`/`UsernameRules`, роли и EF stores, порты, hosted-сервисы
@@ -753,7 +761,7 @@ T-0010 сохранил оконный путь: строки длиннее 250
 - Реализовать реальные оконные детекторы телефонов, адресов почты и ИНН и проверить их на синтетическом корпусе. Сам оконный путь, порог 250 000, стыки, суррогаты, отмена и fallback уже покрыты тестами с управляемыми двойниками; реальных продуктовых оконных детекторов по-прежнему нет.
 - После запуска долгих бенчмарков T-0011 внести новые числа производительности; сейчас измерений T-0011 нет.
 
-1. Провести ревью T-0013. Проверки обоих порядков входа и смены пароля,
+1. Завершить ревью T-0019. Проверки обоих порядков входа и смены пароля,
    двух одновременных смен и отката описаны в [тестах Identity](../src/Modules/Identity/docs/TESTING.md#смена-собственного-пароля).
 2. Спроектировать и согласовать HTTP-контракты Identity, затем реализовать
    `SessionAuthenticationHandler` (по `ISessionValidator`, `ValidatedSession`
@@ -762,8 +770,8 @@ T-0010 сохранил оконный путь: строки длиннее 250
    Identity для HTTP в `Web.Api`, маппинг `PipelineError`
    (`Unauthenticated → 401`, `Forbidden → 403`, `ValidationFailed → 400`) и
    бизнес-отказов/конфликтов в `ProblemDetails` без PII. До публикации
-   самостоятельной регистрации по HTTP добавить rate limiting, подтверждение
-   email и аудит.
+   самостоятельной регистрации по HTTP добавить rate limiting и аудит;
+   подтверждение email для роли `User` уже реализовано.
 3. Подключить управление сессиями к HTTP и предусмотреть фоновую очистку
    истёкших и отозванных записей с согласованным сроком хранения.
 4. Отдельно согласовать и реализовать сценарии для зарезервированных
@@ -853,3 +861,10 @@ Presentation/HTTP-слоя, `SessionAuthenticationHandler`, cookie/CSRF и
   архитектурные сигнатуры и correctness benchmark-профилей; продуктовые
   Domain/Application/Infrastructure не менялись. См.
   [ADR-0006](decisions/ADR-0006-anonymization-application-pipeline.md).
+
+### T-0019: подтверждение электронной почты
+
+- Обычный пользователь (`User`) получает и использует сессию только после
+  подтверждения email. Для `Admin` подтверждение не требуется.
+- При настроенной доставке регистрация и административное создание обычного
+  пользователя запрашивают письмо в транзакции создания учётной записи.

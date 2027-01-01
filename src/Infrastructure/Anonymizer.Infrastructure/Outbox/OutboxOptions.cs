@@ -71,7 +71,9 @@ public sealed class OutboxOptions
             throw new ArgumentOutOfRangeException(nameof(processingTimeout));
         }
 
-        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(retryBaseDelay, TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(
+            retryBaseDelay,
+            TimeSpan.Zero);
 
         if (retryMaxDelay < retryBaseDelay || retryMaxDelay > timerLimit)
         {

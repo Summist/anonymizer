@@ -97,12 +97,31 @@ internal static class PersonNameSamples
             UnicodeLetters => ("Ægir Þór", "Ægir Þór"),
             InternalTab => ("Иван\tПетрович", "Иван\tПетрович"),
             NearHundredChars => (
-                string.Join(" ", Enumerable.Repeat("Анна-Мария", 9)),
-                string.Join(" ", Enumerable.Repeat("Анна-Мария", 9))),
+                string.Join(
+                    " ",
+                    Enumerable.Repeat(
+                        "Анна-Мария",
+                        9)),
+                string.Join(
+                    " ",
+                    Enumerable.Repeat(
+                        "Анна-Мария",
+                        9))),
             OverHundredChars => (
-                "  " + string.Join("   ", Enumerable.Repeat("Александр", 12)) + "  ",
-                string.Join(" ", Enumerable.Repeat("Александр", 12))),
-            _ => throw new ArgumentOutOfRangeException(nameof(name), name, "Неизвестный набор входных данных."),
+                "  " + string.Join(
+                    "   ",
+                    Enumerable.Repeat(
+                        "Александр",
+                        12)) + "  ",
+                string.Join(
+                    " ",
+                    Enumerable.Repeat(
+                        "Александр",
+                        12))),
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(name),
+                name,
+                "Неизвестный набор входных данных."),
         };
     }
 }

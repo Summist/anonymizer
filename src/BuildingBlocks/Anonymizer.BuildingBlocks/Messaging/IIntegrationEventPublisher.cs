@@ -17,5 +17,7 @@ public interface IIntegrationEventPublisher
     /// <param name="cancellationToken">Токен для отмены операции.</param>
     /// <returns>Задача, завершающаяся после подготовки события к сохранению.</returns>
     /// <exception cref="OperationCanceledException">Операция отменена через <paramref name="cancellationToken"/>.</exception>
-    Task PublishAsync(IIntegrationEvent integrationEvent, CancellationToken cancellationToken);
+    Task PublishAsync(
+        IIntegrationEvent integrationEvent,
+        CancellationToken cancellationToken);
 }

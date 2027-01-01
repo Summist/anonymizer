@@ -12,7 +12,14 @@ namespace Anonymizer.Identity.Tests.Domain;
 /// </summary>
 public sealed class SessionTests
 {
-    private static readonly DateTimeOffset _createdAtUtc = new(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset _createdAtUtc = new(
+        2026,
+        12,
+        21,
+        12,
+        0,
+        0,
+        TimeSpan.Zero);
 
     private const string ValidTokenHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -21,10 +28,17 @@ public sealed class SessionTests
     public void Create_UntrustedClientDescription_DiscardsInvalidData()
     {
         // Управляющие символы и слишком длинные строки нельзя сохранять.
-        foreach (string value in new[] { "Test\r\nInvalid", new string('a', 513) })
+        foreach (string value in new[] { "Test\r\nInvalid", new string(
+            'a',
+            513) })
         {
             Result<Session, OperationError> result = Session.Create(
-                Guid.NewGuid(), ValidTokenHash, _createdAtUtc, TimeSpan.FromHours(1), userAgent: value);
+                Guid.NewGuid(),
+                ValidTokenHash,
+                _createdAtUtc,
+                TimeSpan.FromHours(1),
+                userAgent: value);
+
             Assert.Null(Assert.IsType<Session>(result.Value).UserAgent);
         }
     }
@@ -35,8 +49,14 @@ public sealed class SessionTests
     {
         // Явная причина должна сопровождаться инициатором.
         Session session = CreateSession();
-        Result<Session, OperationError> result = session.Revoke(_createdAtUtc, null, SessionRevocationReason.Administrator);
-        Assert.Equal(IdentityErrorCodes.InvalidRevocation, Assert.IsType<OperationError>(result.Value).Code);
+        Result<Session, OperationError> result = session.Revoke(
+            _createdAtUtc,
+            null,
+            SessionRevocationReason.Administrator);
+
+        Assert.Equal(
+            IdentityErrorCodes.InvalidRevocation,
+            Assert.IsType<OperationError>(result.Value).Code);
         Assert.True(session.IsActiveAt(_createdAtUtc));
     }
 
@@ -48,8 +68,19 @@ public sealed class SessionTests
         Session session = CreateSession();
         var administrator = Guid.NewGuid();
         DateTimeOffset first = _createdAtUtc.AddHours(1);
-        Assert.Same(session, session.Revoke(first, administrator, SessionRevocationReason.Administrator).Value);
-        Assert.Same(session, session.Revoke(first.AddHours(1), session.UserId, SessionRevocationReason.Logout).Value);
+
+        Assert.Same(
+            session,
+            session.Revoke(
+                first,
+                administrator,
+                SessionRevocationReason.Administrator).Value);
+        Assert.Same(
+            session,
+            session.Revoke(
+                first.AddHours(1),
+                session.UserId,
+                SessionRevocationReason.Logout).Value);
 
         // Должны сохраниться все три исходных значения.
         Assert.Equal(first, session.RevokedAtUtc);
@@ -154,8 +185,11 @@ public sealed class SessionTests
         Result<Session, OperationError> result = session.Revoke(_createdAtUtc.AddSeconds(-1));
 
         OperationError failure = Assert.IsType<OperationError>(result.Value);
+
         Assert.Equal(IdentityErrorCodes.InvalidRevocationTime, failure.Code);
-        Assert.Equal("Момент отзыва сессии не может быть раньше момента её создания.", failure.Message);
+        Assert.Equal(
+            "Момент отзыва сессии не может быть раньше момента её создания.",
+            failure.Message);
         Assert.Null(session.RevokedAtUtc);
         Assert.True(session.IsActiveAt(_createdAtUtc));
     }

@@ -32,12 +32,17 @@ internal sealed class EmailMessageRepository : IEmailMessageRepository
     /// <returns>Завершённая задача после добавления письма.</returns>
     /// <exception cref="ArgumentNullException">Письмо не передано.</exception>
     /// <exception cref="OperationCanceledException">Добавление отменено.</exception>
-    public Task AddAsync(EmailMessage message, CancellationToken cancellationToken)
+    public Task AddAsync(
+        EmailMessage message,
+        CancellationToken cancellationToken)
     {
         // Идентификатор уже назначен доменом, обращение к базе здесь не требуется.
         ArgumentNullException.ThrowIfNull(message);
+
         cancellationToken.ThrowIfCancellationRequested();
+
         _dbContext.EmailMessages.Add(message);
+
         return Task.CompletedTask;
     }
 }

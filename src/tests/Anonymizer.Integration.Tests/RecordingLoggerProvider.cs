@@ -24,7 +24,9 @@ internal sealed class RecordingLoggerProvider : ILoggerProvider
     public ILogger CreateLogger(string categoryName)
     {
         // Каждая категория получает отдельный лёгкий логгер, пишущий в общую потокобезопасную очередь.
-        return new RecordingLogger(categoryName, _entries);
+        return new RecordingLogger(
+            categoryName,
+            _entries);
     }
 
     /// <summary>
@@ -63,7 +65,9 @@ internal sealed class RecordingLoggerProvider : ILoggerProvider
         /// </summary>
         /// <param name="categoryName">Имя категории логгера.</param>
         /// <param name="entries">Очередь, в которую сохраняются записи.</param>
-        public RecordingLogger(string categoryName, ConcurrentQueue<RecordedLogEntry> entries)
+        public RecordingLogger(
+            string categoryName,
+            ConcurrentQueue<RecordedLogEntry> entries)
         {
             // Сохраняем категорию и очередь, чтобы различать записи разных компонентов.
             _categoryName = categoryName;
@@ -99,10 +103,18 @@ internal sealed class RecordingLoggerProvider : ILoggerProvider
         {
             // Проверяем аргумент и форматируем состояние так же, как это делает стандартный логгер.
             ArgumentNullException.ThrowIfNull(formatter);
-            string message = formatter(state, exception);
+
+            string message = formatter(
+                state,
+                exception);
 
             // Полный текст исключения сохраняем отдельно: именно его не должно быть в логах готовности.
-            _entries.Enqueue(new RecordedLogEntry(_categoryName, logLevel, eventId, message, exception?.ToString()));
+            _entries.Enqueue(new RecordedLogEntry(
+                _categoryName,
+                logLevel,
+                eventId,
+                message,
+                exception?.ToString()));
         }
 
         /// <summary>

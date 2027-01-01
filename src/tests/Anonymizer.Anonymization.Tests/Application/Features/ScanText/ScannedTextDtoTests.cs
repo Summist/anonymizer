@@ -24,14 +24,24 @@ public sealed class ScannedTextDtoTests
     {
         // Проверяем фактические типы и имена публичных свойств, чтобы заметить лишние данные или смену контракта.
         PropertyInfo dtoProperty = Assert.Single(GetPublicInstanceProperties(typeof(ScannedTextDto)));
+
         Assert.Equal("Findings", dtoProperty.Name);
         Assert.Equal(typeof(IReadOnlyList<FindingDto>), dtoProperty.PropertyType);
 
         PropertyInfo[] findingProperties = GetPublicInstanceProperties(typeof(FindingDto));
-        Assert.Equal(["Category", "Length", "Start"], findingProperties.Select(property => property.Name));
-        Assert.Equal(typeof(EntityCategory), findingProperties.Single(property => property.Name == "Category").PropertyType);
-        Assert.Equal(typeof(long), findingProperties.Single(property => property.Name == "Length").PropertyType);
-        Assert.Equal(typeof(long), findingProperties.Single(property => property.Name == "Start").PropertyType);
+
+        Assert.Equal(
+            ["Category", "Length", "Start"],
+            findingProperties.Select(property => property.Name));
+        Assert.Equal(
+            typeof(EntityCategory),
+            findingProperties.Single(property => property.Name == "Category").PropertyType);
+        Assert.Equal(
+            typeof(long),
+            findingProperties.Single(property => property.Name == "Length").PropertyType);
+        Assert.Equal(
+            typeof(long),
+            findingProperties.Single(property => property.Name == "Start").PropertyType);
     }
 
     /// <summary>
@@ -43,7 +53,9 @@ public sealed class ScannedTextDtoTests
     {
         // Свойства экземпляра отражают фактический контракт данных и их типы, доступные потребителю.
         return type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .OrderBy(property => property.Name, StringComparer.Ordinal)
+            .OrderBy(
+                property => property.Name,
+                StringComparer.Ordinal)
             .ToArray();
     }
 }

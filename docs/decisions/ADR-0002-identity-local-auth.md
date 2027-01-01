@@ -116,15 +116,15 @@ HTTP-сценарием. Формы результатов и валидация
   роли через `TryGetRoleName` и вызывает общее ядро `MapCore`. Для чтения
   сохранённого профиля по-прежнему используется
   `Map(User, IReadOnlyList<string>)`.
-- `UserAccountWriter` (`Infrastructure/Registration`, `internal`) — общий
+- `UserAccountCreator` (`Infrastructure/Registration`, `internal`) — общий
   writer создания учётной записи: `UserManager.CreateAsync` (хеширование
   пароля), поиск роли по `NormalizedName`, точная проверка исходного `Name`
   через `TryParseRoleName` против канонического имени,
   `AddToRoleAsync(canonical)` и `SaveChangesAsync`. Writer не владеет
   транзакцией: не открывает, не фиксирует и не откатывает её, не очищает
   `ChangeTracker`, не перехватывает исключения и возвращает внутренний
-  `UserAccountWriteResult(User, CreationRejected, RoleUnavailable)`.
-- `InitialSetupService` переведён на `UserAccountWriter`, но сохранил прежнюю
+  `UserAccountCreationResult(User, CreationRejected, RoleUnavailable)`.
+- `InitialSetupService` переведён на `UserAccountCreator`, но сохранил прежнюю
   границу: явная EF-транзакция, `LOCK TABLE identity.users IN EXCLUSIVE MODE`,
   проверку пустоты таблицы, приоритет доменной ошибки профиля, откат с
   очисткой контекста и прежние варианты `InitialSetupFailureReason`.
@@ -155,7 +155,7 @@ HTTP-сценарием. Формы результатов и валидация
   отказы `IdentityResult` дают откат и `InvalidOperationException`, в тексте
   которой только коды Identity. Прочие `DbUpdateException`, технические
   исключения, отмена и сбои commit не маскируются бизнес-исходом.
-- `UserAccountWriter` читает целевую роль с `FOR SHARE`, чтобы проверенное имя
+- `UserAccountCreator` читает целевую роль с `FOR SHARE`, чтобы проверенное имя
   не изменилось до назначения. Этим же способом пользуется первичная настройка.
 - Только успешная запись пользователя вместе с ролью допускает фиксацию.
   Выход из области незавершённой транзакции приводит к откату. При отказе,
@@ -826,7 +826,7 @@ Commit 4–5. Где исторические разделы выше проти
 - **Раздел 10 «Роли и permissions»: «permissions не проектируются и не
   реализуются» заменено.** В Identity реализованы семь констант
   `IdentityPermissions`, неизменяемая `RolePermissions`
-  (`FrozenDictionary<UserRole, FrozenSet<string>>`, ordinal) и scoped
+  (приватный `FrozenSet<string>`, ordinal) и scoped
   `PermissionChecker : IPermissionChecker`. `Admin` получает все известные
   разрешения, `User` — пустое множество; используются `Users.Create`
   (обязательное для `CreateUser`) и `Users.CreateAdmin` (условное в
@@ -969,3 +969,12 @@ Commit 4–5. Где исторические разделы выше проти
 по почте необходим подтверждённый адрес. Анонимные команды погашения
 проверяют ссылку в транзакции владельца и не создают новую сессию.
 Доставка и защита ссылки описаны в [ADR-0007](ADR-0007-transactional-messaging.md#одноразовые-ссылки-в-t-0017).
+
+### Уточнение T-0019: обязательное подтверждение для User
+
+Роль `Admin` может входить сразу после создания. Роль `User` допускается
+к входу и проверке действующей сессии только с подтверждённым email.
+При настроенной доставке оба способа создания обычного пользователя публикуют
+запрос подтверждения в транзакции учётной записи. Анонимные команды запроса
+и погашения ссылки остаются доступными до входа. Это не меняет механизм
+первичной настройки администратора.

@@ -22,6 +22,7 @@ public sealed class SetupCommandTests
             "  correct horse battery  ",
             "  Анна-Мария   О'Нил  ",
             "  Иванова  ",
+            "  setup-secret  ",
             "  Петровна  ");
 
         // Email и username обрезаются, ФИО схлопывает пробелы, пароль остаётся ровно таким, как введён.
@@ -40,7 +41,13 @@ public sealed class SetupCommandTests
     public void Constructor_NullValues_ReplacedWithEmptyStringsAndNullPatronymic()
     {
         // Null может прийти из JSON или прямого вызова до валидации.
-        var command = new SetupCommand(null, null, null, null, null, null);
+        var command = new SetupCommand(
+            null!,
+            null!,
+            null!,
+            null!,
+            null!,
+            null!);
 
         // Обязательные строки остаются пригодными для валидатора, необязательное отчество становится null.
         Assert.Equal(string.Empty, command.Email);
@@ -58,7 +65,14 @@ public sealed class SetupCommandTests
     public void Constructor_WhitespaceFields_BecomeEmptyStringsAndNullPatronymic()
     {
         // Пробелы и табуляция не являются значимыми значениями полей профиля.
-        var command = new SetupCommand("   \t ", "   ", "correct-horse-battery", " \t ", "   ", " \t ");
+        var command = new SetupCommand(
+            "   \t ",
+            "   ",
+            "correct-horse-battery",
+            " \t ",
+            "   ",
+            string.Empty,
+            " \t ");
 
         // После нормализации не остаётся содержимого; пароль не обрезается.
         Assert.Equal(string.Empty, command.Email);
@@ -82,8 +96,8 @@ public sealed class SetupCommandTests
             "super-secret-password",
             "Иван",
             "Иванов",
-            "Иванович",
-            setupSecret: "private-setup-value");
+            setupSecret: "private-setup-value",
+            patronymic: "Иванович");
 
         // Получаем строку, которая может попасть в лог или сообщение об ошибке.
         string text = command.ToString();

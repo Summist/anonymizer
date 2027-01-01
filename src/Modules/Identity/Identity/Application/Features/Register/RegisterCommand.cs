@@ -34,7 +34,13 @@ public sealed record RegisterCommand : UserAccountInput, ICommand<RegisterResult
         string? firstName,
         string? lastName,
         string? patronymic = null)
-        : base(email, username, password, firstName, lastName, patronymic)
+        : base(
+            email,
+            username,
+            password,
+            firstName,
+            lastName,
+            patronymic)
     {
         // Конструктор намеренно не принимает роль: самостоятельная регистрация всегда создаёт User.
     }

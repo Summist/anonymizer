@@ -35,7 +35,9 @@ public sealed class IntegrationEventDispatcher : IIntegrationEventDispatcher
     }
 
     /// <inheritdoc />
-    public Task DispatchAsync(IIntegrationEvent integrationEvent, CancellationToken cancellationToken)
+    public Task DispatchAsync(
+        IIntegrationEvent integrationEvent,
+        CancellationToken cancellationToken)
     {
         // На горячем пути используем кешированный делегат для точного CLR-типа.
         ArgumentNullException.ThrowIfNull(integrationEvent);

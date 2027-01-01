@@ -21,7 +21,7 @@ internal sealed class EmailDeliveryStore : IEmailDeliveryStore
     /// <summary>
     /// Источник времени захвата и завершения аренды.
     /// </summary>
-    private readonly TimeProvider _clock;
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>
     /// Признак поддержки формирования одноразовых ссылок в хосте.
@@ -32,18 +32,18 @@ internal sealed class EmailDeliveryStore : IEmailDeliveryStore
     /// Создаёт экземпляр с переданными зависимостями.
     /// </summary>
     /// <param name="factory">Фабрика контекста одной операции.</param>
-    /// <param name="clock">Источник времени захвата и завершения.</param>
+    /// <param name="timeProvider">Источник времени захвата и завершения.</param>
     /// <param name="actionsEnabled">Можно ли формировать ссылки в этом хосте.</param>
     public EmailDeliveryStore(
         IDbContextFactory<NotificationsDbContext> factory,
-        TimeProvider clock,
+        TimeProvider timeProvider,
         bool actionsEnabled = false)
     {
         ArgumentNullException.ThrowIfNull(factory);
-        ArgumentNullException.ThrowIfNull(clock);
+        ArgumentNullException.ThrowIfNull(timeProvider);
 
         _factory = factory;
-        _clock = clock;
+        _timeProvider = timeProvider;
         _actionsEnabled = actionsEnabled;
     }
 
@@ -55,10 +55,13 @@ internal sealed class EmailDeliveryStore : IEmailDeliveryStore
     public async Task<EmailQueueSnapshot> ReadQueueAsync(CancellationToken cancellationToken)
     {
         // Готовность проверяем по тем же условиям, что и при захвате аренды.
-        await using NotificationsDbContext db = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        DateTimeOffset now = _clock.GetUtcNow();
+        await using NotificationsDbContext dbContext = await _factory
+            .CreateDbContextAsync(cancellationToken)
+            .ConfigureAwait(false);
 
-        EmailQueueSnapshot? snapshot = await db.EmailMessages
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+
+        EmailQueueSnapshot? snapshot = await dbContext.EmailMessages
             .AsNoTracking()
             .Where(mail => mail.Status == EmailMessageStatus.Pending)
             .GroupBy(_ => 1)
@@ -73,7 +76,11 @@ internal sealed class EmailDeliveryStore : IEmailDeliveryStore
             .SingleOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        return snapshot ?? new EmailQueueSnapshot(0, 0, 0, null);
+        return snapshot ?? new EmailQueueSnapshot(
+            0,
+            0,
+            0,
+            null);
     }
 
     /// <summary>
@@ -84,17 +91,25 @@ internal sealed class EmailDeliveryStore : IEmailDeliveryStore
     public async Task<EmailDeliveryLease?> TryAcquireAsync(CancellationToken cancellationToken)
     {
         // Блокировка сохраняется только до записи ключа и срока аренды.
-        await using NotificationsDbContext db = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        DateTimeOffset now = _clock.GetUtcNow();
-        List<EmailMessage> rows = await db.EmailMessages.FromSql($"""
+        await using NotificationsDbContext dbContext = await _factory
+            .CreateDbContextAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        await using IDbContextTransaction transaction = await dbContext.Database
+            .BeginTransactionAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+
+        List<EmailMessage> rows = await dbContext.EmailMessages.FromSql($"""
             SELECT * FROM notifications.email_messages
             WHERE status = 'Pending' AND next_attempt_at_utc <= {now}
               AND (action_user_id IS NULL OR {_actionsEnabled})
               AND (lease_expires_at_utc IS NULL OR lease_expires_at_utc <= {now})
             ORDER BY next_attempt_at_utc, id
             LIMIT 1 FOR UPDATE SKIP LOCKED
-            """).ToListAsync(cancellationToken).ConfigureAwait(false);
+            """).ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
 
         if (rows.Count == 0)
         {
@@ -104,13 +119,32 @@ internal sealed class EmailDeliveryStore : IEmailDeliveryStore
         // Для каждой попытки создаём новый ключ, сохраняя исходный идентификатор письма.
         EmailMessage mail = rows[0];
         var key = Guid.CreateVersion7();
-        DateTimeOffset expires = _clock.GetUtcNow().AddMinutes(1);
-        mail.AcquireLease(key, expires);
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        DateTimeOffset expires = _timeProvider.GetUtcNow().AddMinutes(1);
 
-        var request = new EmailDeliveryRequest(mail.Id, mail.Recipient, mail.Subject, mail.TextBody, mail.HtmlBody);
-        return new EmailDeliveryLease(key, expires, request, mail.ActionUserId);
+        mail.AcquireLease(
+            key,
+            expires);
+
+        await dbContext
+            .SaveChangesAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        await transaction
+            .CommitAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var request = new EmailDeliveryRequest(
+            mail.Id,
+            mail.Recipient,
+            mail.Subject,
+            mail.TextBody,
+            mail.HtmlBody);
+
+        return new EmailDeliveryLease(
+            key,
+            expires,
+            request,
+            mail.ActionUserId);
     }
 
     /// <summary>
@@ -127,29 +161,45 @@ internal sealed class EmailDeliveryStore : IEmailDeliveryStore
         CancellationToken cancellationToken)
     {
         // Проверяем срок после ожидания блокировки и только по данным базы.
-        await using NotificationsDbContext db = await _factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        List<EmailMessage> rows = await db.EmailMessages.FromSql($"""
+        await using NotificationsDbContext dbContext = await _factory
+            .CreateDbContextAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        await using IDbContextTransaction transaction = await dbContext.Database
+            .BeginTransactionAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        List<EmailMessage> rows = await dbContext.EmailMessages.FromSql($"""
             SELECT * FROM notifications.email_messages
             WHERE id = {lease.Request.MessageId} AND lease_id = {lease.LeaseId}
             FOR UPDATE
-            """).ToListAsync(cancellationToken).ConfigureAwait(false);
+            """).ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
 
-        DateTimeOffset now = _clock.GetUtcNow();
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+
         if (rows.Count == 0 || rows[0].LeaseExpiresAtUtc <= now)
         {
             return null;
         }
 
         // При нарушении инварианта транзакция откатится без изменения записи.
-        _ = recordAttempt(rows[0], now) switch
+        _ = recordAttempt(
+            rows[0],
+            now) switch
         {
             OperationError error => throw new InvalidOperationException($"Не удалось учесть отправку. Код {error.Code}."),
             EmailMessage message => message
         };
 
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        await dbContext
+            .SaveChangesAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        await transaction
+            .CommitAsync(cancellationToken)
+            .ConfigureAwait(false);
+
         return rows[0].Status;
     }
 }

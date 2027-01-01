@@ -35,7 +35,9 @@ internal sealed class DummyPasswordHash
         // Хешер может учитывать данные пользователя, поэтому сохраняем оба значения вместе.
         Subject = CreatePlaceholderSubject();
         string dummySecret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-        Value = hasher.HashPassword(Subject, dummySecret);
+        Value = hasher.HashPassword(
+            Subject,
+            dummySecret);
     }
 
     /// <summary>

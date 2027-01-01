@@ -55,7 +55,11 @@ internal sealed class ScenarioContext
     /// <param name="api">Клиент приложения.</param>
     /// <param name="mailpit">Клиент почтового ящика.</param>
     /// <param name="token">Общий срок выполнения этапа.</param>
-    internal ScenarioContext(IServiceProvider services, HttpClient api, HttpClient mailpit, CancellationToken token)
+    internal ScenarioContext(
+        IServiceProvider services,
+        HttpClient api,
+        HttpClient mailpit,
+        CancellationToken token)
     {
         // Контексты используются для проверки сохранённого состояния между запросами.
         ArgumentNullException.ThrowIfNull(services);
@@ -92,12 +96,15 @@ internal sealed class ScenarioContext
     /// <param name="condition">Условие успешной проверки.</param>
     /// <param name="message">Описание без значений из запроса и письма.</param>
     /// <exception cref="InvalidOperationException">Условие не выполнено.</exception>
-    internal static void Require(bool condition, string message)
+    internal static void Require(
+        bool condition,
+        string message)
     {
         // Не выводим тела ответов и исключения внешних служб.
         if (!condition)
         {
             Console.Error.WriteLine(message);
+
             throw new InvalidOperationException(message);
         }
     }
@@ -118,7 +125,10 @@ internal sealed class ScenarioContext
         IPipeline<TCommand, Result<TResult, PipelineError>> pipeline =
             scope.ServiceProvider.GetRequiredService<IPipeline<TCommand, Result<TResult, PipelineError>>>();
 
-        Result<TResult, PipelineError> result = await pipeline.ExecuteAsync(command, Token);
+        Result<TResult, PipelineError> result = await pipeline.ExecuteAsync(
+            command,
+            Token);
+
         return result.Value is TResult value ? value : throw new InvalidOperationException("Команда отклонена.");
     }
 
@@ -130,11 +140,18 @@ internal sealed class ScenarioContext
     /// <param name="body">Данные формы.</param>
     /// <param name="expected">Ожидаемый код ответа.</param>
     /// <returns>Задача проверки ответа.</returns>
-    internal async Task PostAsync<T>(string path, T body, HttpStatusCode expected)
+    internal async Task PostAsync<T>(
+        string path,
+        T body,
+        HttpStatusCode expected)
     {
         // Секреты передаём только в теле запроса.
-        using HttpResponseMessage response = await _api.PostAsJsonAsync(path, body, Token);
-        Require(response.StatusCode == expected,
+        using HttpResponseMessage response = await _api.PostAsJsonAsync(
+            path,
+            body,
+            Token);
+        Require(
+            response.StatusCode == expected,
             $"Для {path} ожидался код {(int)expected}, получен {(int)response.StatusCode}.");
     }
 
@@ -148,7 +165,9 @@ internal sealed class ScenarioContext
         // Задержку повтора выбирает приложение, тест не меняет часы и сроки.
         while (!await condition())
         {
-            await Task.Delay(TimeSpan.FromSeconds(1), Token);
+            await Task.Delay(
+                TimeSpan.FromSeconds(1),
+                Token);
         }
     }
 
@@ -158,21 +177,33 @@ internal sealed class ScenarioContext
     /// <param name="count">Ожидаемое число писем.</param>
     /// <param name="subject">Ожидаемая тема.</param>
     /// <returns>Письмо из тестового ящика.</returns>
-    internal async Task<JsonElement> ReadEmailAsync(int count, string subject)
+    internal async Task<JsonElement> ReadEmailAsync(
+        int count,
+        string subject)
     {
         // Старые письма для проверки очистки не входят в число доставленных.
         DateTimeOffset since = DateTimeOffset.UtcNow.AddDays(-1);
         await WaitAsync(async () => await Notifications.EmailMessages.CountAsync(
-            mail => mail.CreatedAtUtc > since && mail.Status == EmailMessageStatus.Sent, Token) >= count);
+            mail => mail.CreatedAtUtc > since && mail.Status == EmailMessageStatus.Sent,
+            Token) >= count);
 
-        JsonElement list = await _mailpit.GetFromJsonAsync<JsonElement>("api/v1/messages", Token);
-        Require(list.GetProperty("total").GetInt32() == count, "Неверное количество доставленных писем.");
+        JsonElement list = await _mailpit.GetFromJsonAsync<JsonElement>(
+            "api/v1/messages",
+            Token);
+        Require(
+            list.GetProperty("total").GetInt32() == count,
+            "Неверное количество доставленных писем.");
 
-        JsonElement message = await _mailpit.GetFromJsonAsync<JsonElement>("api/v1/message/latest", Token);
+        JsonElement message = await _mailpit.GetFromJsonAsync<JsonElement>(
+            "api/v1/message/latest",
+            Token);
         JsonElement recipients = message.GetProperty("To");
-        Require(recipients.GetArrayLength() == 1 && recipients[0].GetProperty("Address").GetString() == Email,
+        Require(
+            recipients.GetArrayLength() == 1 && recipients[0].GetProperty("Address").GetString() == Email,
             "Неверный получатель письма.");
-        Require(message.GetProperty("Subject").GetString() == subject, "Неожиданная тема письма.");
+        Require(
+            message.GetProperty("Subject").GetString() == subject,
+            "Неожиданная тема письма.");
 
         return message;
     }
@@ -184,21 +215,35 @@ internal sealed class ScenarioContext
     /// <param name="subject">Тема письма.</param>
     /// <param name="path">Ожидаемый путь страницы.</param>
     /// <returns>Токен из фрагмента ссылки.</returns>
-    internal async Task<string> ReadLinkAsync(int count, string subject, string path)
+    internal async Task<string> ReadLinkAsync(
+        int count,
+        string subject,
+        string path)
     {
         // Читаем ссылку только с ожидаемым адресом приложения.
-        JsonElement message = await ReadEmailAsync(count, subject);
+        JsonElement message = await ReadEmailAsync(
+            count,
+            subject);
         string prefix = $"https://api:8443{path}#token=";
         string text = message.GetProperty("Text").GetString()!;
         string html = message.GetProperty("HTML").GetString()!;
-        string link = text.Split('\n').Single(line => line.StartsWith(prefix, StringComparison.Ordinal)).Trim();
+        string link = text.Split('\n').Single(line => line.StartsWith(
+            prefix,
+            StringComparison.Ordinal)).Trim();
 
-        Require(link.Length > prefix.Length && html.Contains(link, StringComparison.Ordinal),
+        Require(
+            link.Length > prefix.Length && html.Contains(
+                link,
+                StringComparison.Ordinal),
             "Ссылки в двух версиях письма не совпадают.");
 
         // Фрагмент ссылки остаётся на клиенте до отправки формы.
-        using HttpResponseMessage page = await _api.GetAsync(path, Token);
-        Require(page.StatusCode == HttpStatusCode.OK, "Страница действия недоступна.");
+        using HttpResponseMessage page = await _api.GetAsync(
+            path,
+            Token);
+        Require(
+            page.StatusCode == HttpStatusCode.OK,
+            "Страница действия недоступна.");
 
         return link[prefix.Length..];
     }
@@ -210,14 +255,21 @@ internal sealed class ScenarioContext
     internal async Task<List<JsonElement>> ReadMailboxAsync()
     {
         // Получаем полные тексты по идентификаторам почтового сервера.
-        JsonElement list = await _mailpit.GetFromJsonAsync<JsonElement>("api/v1/messages", Token);
-        Require(list.GetProperty("total").GetInt32() == 3, "Обнаружена потеря или повторная доставка письма.");
+        JsonElement list = await _mailpit.GetFromJsonAsync<JsonElement>(
+            "api/v1/messages",
+            Token);
+        Require(
+            list.GetProperty("total").GetInt32() == 3,
+            "Обнаружена потеря или повторная доставка письма.");
 
         var messages = new List<JsonElement>();
+
         foreach (JsonElement item in list.GetProperty("messages").EnumerateArray())
         {
             string id = item.GetProperty("ID").GetString()!;
-            messages.Add(await _mailpit.GetFromJsonAsync<JsonElement>($"api/v1/message/{id}", Token));
+            messages.Add(await _mailpit.GetFromJsonAsync<JsonElement>(
+                $"api/v1/message/{id}",
+                Token));
         }
 
         return messages;

@@ -40,15 +40,20 @@ public class FindingBufferPoolingBenchmarks
         // Каждая операция выделяет новый массив; при Count >= 3543 он попадает в LOH и собирается только в Gen2.
         var findings = new Finding[Count];
         long checksum = 0;
+
         for (int i = 0; i < Count; i++)
         {
-            TextRange range = TextRange.Create(i * 8L, 16L) switch
+            TextRange range = TextRange.Create(
+                i * 8L,
+                16L) switch
             {
                 TextRange value => value,
                 OperationError error => throw new InvalidOperationException(
                     $"Невозможный отказ TextRange.Create на синтетических данных: {error.Code}.")
             };
-            Finding finding = Finding.Create(range, EntityCategory.Phone) switch
+            Finding finding = Finding.Create(
+                range,
+                EntityCategory.Phone) switch
             {
                 Finding value => value,
                 OperationError error => throw new InvalidOperationException(
@@ -70,19 +75,25 @@ public class FindingBufferPoolingBenchmarks
     {
         // Берём буфер из общего пула; возвращённый массив может быть длиннее Count, поэтому работаем только с первыми Count элементами.
         Finding[] findings = ArrayPool<Finding>.Shared.Rent(Count);
+
         try
         {
             // Заполнение ничем не отличается от обычного массива: структура хранится прямо в буфере пула.
             long checksum = 0;
+
             for (int i = 0; i < Count; i++)
             {
-                TextRange range = TextRange.Create(i * 8L, 16L) switch
+                TextRange range = TextRange.Create(
+                    i * 8L,
+                    16L) switch
                 {
                     TextRange value => value,
                     OperationError error => throw new InvalidOperationException(
                         $"Невозможный отказ TextRange.Create на синтетических данных: {error.Code}.")
                 };
-                Finding finding = Finding.Create(range, EntityCategory.Phone) switch
+                Finding finding = Finding.Create(
+                    range,
+                    EntityCategory.Phone) switch
                 {
                     Finding value => value,
                     OperationError error => throw new InvalidOperationException(
@@ -110,20 +121,26 @@ public class FindingBufferPoolingBenchmarks
     {
         // Арена резервирует один буфер на операцию; сама операция получает непрерывный участок под весь массив находок.
         var arena = BenchmarkArena<Finding>.Rent(Count);
+
         try
         {
             // Заполняем срез буфера арены; отдельного объекта массива на операцию не создаётся.
             Span<Finding> findings = arena.Allocate(Count);
             long checksum = 0;
+
             for (int i = 0; i < findings.Length; i++)
             {
-                TextRange range = TextRange.Create(i * 8L, 16L) switch
+                TextRange range = TextRange.Create(
+                    i * 8L,
+                    16L) switch
                 {
                     TextRange value => value,
                     OperationError error => throw new InvalidOperationException(
                         $"Невозможный отказ TextRange.Create на синтетических данных: {error.Code}.")
                 };
-                Finding finding = Finding.Create(range, EntityCategory.Phone) switch
+                Finding finding = Finding.Create(
+                    range,
+                    EntityCategory.Phone) switch
                 {
                     Finding value => value,
                     OperationError error => throw new InvalidOperationException(

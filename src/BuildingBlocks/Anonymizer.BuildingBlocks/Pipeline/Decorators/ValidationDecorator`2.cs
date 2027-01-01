@@ -52,6 +52,7 @@ public sealed class ValidationDecorator<TRequest, TResult>
 
         // Материализуем перечисление один раз: набор валидаторов фиксируется на время жизни декоратора.
         IValidator<TRequest>[] validatorList = validators.ToArray();
+
         if (validatorList.Length == 0)
         {
             // Отсутствие валидатора у валидируемой операции считаем ошибкой сборки графа зависимостей.
@@ -89,6 +90,7 @@ public sealed class ValidationDecorator<TRequest, TResult>
 
         // Накапливаем ошибки всех валидаторов: ранний выход потерял бы часть диагностики.
         var failures = new List<ValidationFailure>();
+
         foreach (IValidator<TRequest> validator in _validators)
         {
             // Предыдущий валидатор мог отменить токен, даже вернув успешный результат.
@@ -96,7 +98,9 @@ public sealed class ValidationDecorator<TRequest, TResult>
 
             // Передаём тот же запрос и токен; исключения и отмена распространяются наружу.
             ValidationResult validationResult = await validator
-                .ValidateAsync(request, cancellationToken)
+                .ValidateAsync(
+                    request,
+                    cancellationToken)
                 .ConfigureAwait(false);
 
             // Сохраняем ошибки невалидного валидатора в детерминированном порядке.
@@ -113,12 +117,15 @@ public sealed class ValidationDecorator<TRequest, TResult>
         if (failures.Count > 0)
         {
             PipelineError error = failures.ToValidationFailed();
+
             return error;
         }
 
         // Все проверки успешны: результат следующего этапа возвращается без изменений.
         return await _next
-            .ExecuteAsync(request, cancellationToken)
+            .ExecuteAsync(
+                request,
+                cancellationToken)
             .ConfigureAwait(false);
     }
 }

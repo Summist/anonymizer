@@ -28,11 +28,14 @@ public sealed class AdaptersAndValidationDecoratorTests
         var adapter = new CommandHandlerAdapter<SampleCommand, SampleResult>(handler);
 
         // Выполняем команду через адаптер с отдельным токеном отмены.
-        Result<SampleResult, PipelineError> result = await adapter.ExecuteAsync(request, cancellation.Token);
+        Result<SampleResult, PipelineError> result = await adapter.ExecuteAsync(
+            request,
+            cancellation.Token);
 
         // Адаптер передаёт аргументы без изменений и помещает тот же бизнес-объект в успешный внешний вариант.
         SampleResult business = Assert.IsType<SampleResult>(result.Value);
         SampleResult.Accepted accepted = Assert.IsType<SampleResult.Accepted>(business.Value);
+
         Assert.Equal(businessResult, accepted);
         Assert.Equal("готово", accepted.Value);
         Assert.Equal(1, handler.CallCount);
@@ -54,7 +57,9 @@ public sealed class AdaptersAndValidationDecoratorTests
 
         // Бизнес-отказ должен находиться во внутреннем union успешного внешнего результата.
         Result<SampleResult, PipelineError> result =
-            await adapter.ExecuteAsync(new SampleCommand("значение"), CancellationToken.None);
+            await adapter.ExecuteAsync(
+                new SampleCommand("значение"),
+                CancellationToken.None);
         SampleResult business = Assert.IsType<SampleResult>(result.Value);
         SampleResult.Rejected rejected = Assert.IsType<SampleResult.Rejected>(business.Value);
 
@@ -77,7 +82,10 @@ public sealed class AdaptersAndValidationDecoratorTests
 
         // Адаптер не перехватывает технические сбои и не превращает их в PipelineError.
         InvalidOperationException thrown = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => adapter.ExecuteAsync(new SampleCommand("значение"), CancellationToken.None));
+            () => adapter.ExecuteAsync(
+                new SampleCommand("значение"),
+                CancellationToken.None));
+
         Assert.Same(exception, thrown);
         Assert.Equal(1, handler.CallCount);
     }
@@ -95,7 +103,10 @@ public sealed class AdaptersAndValidationDecoratorTests
 
         // Ожидаем ArgumentNullException до любых обращений к обработчику.
         ArgumentNullException exception = await Assert.ThrowsAsync<ArgumentNullException>(
-            () => adapter.ExecuteAsync(null!, CancellationToken.None));
+            () => adapter.ExecuteAsync(
+                null!,
+                CancellationToken.None));
+
         Assert.Equal("request", exception.ParamName);
         Assert.Equal(0, handler.CallCount);
     }
@@ -114,7 +125,9 @@ public sealed class AdaptersAndValidationDecoratorTests
         var adapter = new QueryHandlerAdapter<SampleQuery, string>(handler);
 
         // Выполняем запрос через адаптер.
-        Result<string, PipelineError> result = await adapter.ExecuteAsync(query, cancellation.Token);
+        Result<string, PipelineError> result = await adapter.ExecuteAsync(
+            query,
+            cancellation.Token);
 
         // Строка находится в успешном варианте внешнего Result, а аргументы вызова сохранены.
         Assert.Equal("бизнес-ответ", Assert.IsType<string>(result.Value));
@@ -137,7 +150,10 @@ public sealed class AdaptersAndValidationDecoratorTests
 
         // Адаптер не перехватывает исключение и не превращает его в ошибку конвейера.
         InvalidOperationException thrown = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => adapter.ExecuteAsync(new SampleQuery("значение"), CancellationToken.None));
+            () => adapter.ExecuteAsync(
+                new SampleQuery("значение"),
+                CancellationToken.None));
+
         Assert.Same(exception, thrown);
         Assert.Equal(1, handler.CallCount);
     }
@@ -155,7 +171,10 @@ public sealed class AdaptersAndValidationDecoratorTests
 
         // Ожидаем ArgumentNullException до любых обращений к обработчику.
         ArgumentNullException exception = await Assert.ThrowsAsync<ArgumentNullException>(
-            () => adapter.ExecuteAsync(null!, CancellationToken.None));
+            () => adapter.ExecuteAsync(
+                null!,
+                CancellationToken.None));
+
         Assert.Equal("request", exception.ParamName);
         Assert.Equal(0, handler.CallCount);
     }
@@ -181,11 +200,14 @@ public sealed class AdaptersAndValidationDecoratorTests
 
         // Выполняем команду с отдельным токеном, чтобы проверить его передачу на всех этапах.
         Result<SampleResult, PipelineError> outer =
-            await decorator.ExecuteAsync(request, cancellation.Token);
+            await decorator.ExecuteAsync(
+                request,
+                cancellation.Token);
 
         // Декоратор сохраняет бизнес-результат и передаёт следующий элемент ровно один раз.
         SampleResult business = Assert.IsType<SampleResult>(outer.Value);
         SampleResult.Accepted accepted = Assert.IsType<SampleResult.Accepted>(business.Value);
+
         Assert.Equal(businessResult, accepted);
         Assert.Equal("принято", accepted.Value);
         Assert.Equal(1, secondValidator.CallCount);
@@ -208,13 +230,18 @@ public sealed class AdaptersAndValidationDecoratorTests
         Result<SampleResult, PipelineError> expected = expectedError;
         var next = new RecordingPipeline<SampleCommand, Result<SampleResult, PipelineError>>(
             (_, _) => Task.FromResult(expected));
-        var decorator = new ValidationDecorator<SampleCommand, SampleResult>(next, [validator]);
+        var decorator = new ValidationDecorator<SampleCommand, SampleResult>(
+            next,
+            [validator]);
 
         // Декоратор не перехватывает и не пересобирает результат следующего этапа.
         Result<SampleResult, PipelineError> outer =
-            await decorator.ExecuteAsync(new SampleCommand("валидное значение"), CancellationToken.None);
+            await decorator.ExecuteAsync(
+                new SampleCommand("валидное значение"),
+                CancellationToken.None);
         PipelineError error = Assert.IsType<PipelineError>(outer.Value);
         Forbidden forbidden = Assert.IsType<Forbidden>(error.Value);
+
         Assert.NotNull(forbidden);
         Assert.Equal(1, next.CallCount);
     }
@@ -229,16 +256,21 @@ public sealed class AdaptersAndValidationDecoratorTests
         var validator = new RequiredSampleCommandValidator();
         var next = new RecordingPipeline<SampleCommand, Result<SampleResult, PipelineError>>(
             (_, _) => throw new Xunit.Sdk.XunitException("Следующий элемент не должен вызываться."));
-        var decorator = new ValidationDecorator<SampleCommand, SampleResult>(next, [validator]);
+        var decorator = new ValidationDecorator<SampleCommand, SampleResult>(
+            next,
+            [validator]);
 
         // Выполняем невалидную команду.
         Result<SampleResult, PipelineError> outer =
-            await decorator.ExecuteAsync(new SampleCommand(null), CancellationToken.None);
+            await decorator.ExecuteAsync(
+                new SampleCommand(null),
+                CancellationToken.None);
 
         // Ошибка находится во внешнем Result как PipelineError с вариантом ValidationFailed; следующий элемент не вызван.
         PipelineError error = Assert.IsType<PipelineError>(outer.Value);
         ValidationFailed failed = Assert.IsType<ValidationFailed>(error.Value);
         FieldError fieldError = Assert.Single(failed.Errors);
+
         Assert.Equal("value", fieldError.Field);
         Assert.Equal("Укажите значение.", fieldError.Message);
         Assert.Equal(0, next.CallCount);
@@ -254,13 +286,19 @@ public sealed class AdaptersAndValidationDecoratorTests
         var firstValidator = new DelegateValidator<SampleCommand>(
             (_, _) => Task.FromResult<IEnumerable<ValidationFailure>>(
             [
-                TestFailures.Create("Value", "Первая ошибка."),
-                TestFailures.Create("OtherValue", "Вторая ошибка.")
+                TestFailures.Create(
+                    "Value",
+                    "Первая ошибка."),
+                TestFailures.Create(
+                    "OtherValue",
+                    "Вторая ошибка.")
             ]));
         var secondValidator = new DelegateValidator<SampleCommand>(
             (_, _) => Task.FromResult<IEnumerable<ValidationFailure>>(
             [
-                TestFailures.Create("Value", "Третья ошибка.")
+                TestFailures.Create(
+                    "Value",
+                    "Третья ошибка.")
             ]));
         var next = new RecordingPipeline<SampleCommand, Result<SampleResult, PipelineError>>(
             (_, _) => throw new Xunit.Sdk.XunitException("Следующий элемент не должен вызываться."));
@@ -270,11 +308,14 @@ public sealed class AdaptersAndValidationDecoratorTests
 
         // Выполняем команду: оба валидатора должны быть вызваны ровно по одному разу.
         Result<SampleResult, PipelineError> outer =
-            await decorator.ExecuteAsync(new SampleCommand("значение"), CancellationToken.None);
+            await decorator.ExecuteAsync(
+                new SampleCommand("значение"),
+                CancellationToken.None);
 
         // Извлекаем ValidationFailed из PipelineError и проверяем порядок ошибок, camelCase и сообщения без потерь.
         PipelineError error = Assert.IsType<PipelineError>(outer.Value);
         ValidationFailed failed = Assert.IsType<ValidationFailed>(error.Value);
+
         Assert.Collection(
             failed.Errors,
             failure =>
@@ -309,7 +350,10 @@ public sealed class AdaptersAndValidationDecoratorTests
 
         // Декоратор не должен молча пропускать валидируемую операцию без проверок.
         InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
-            () => new ValidationDecorator<SampleCommand, SampleResult>(next, []));
+            () => new ValidationDecorator<SampleCommand, SampleResult>(
+                next,
+                []));
+
         Assert.Contains(nameof(SampleCommand), exception.Message, StringComparison.Ordinal);
     }
 
@@ -324,13 +368,17 @@ public sealed class AdaptersAndValidationDecoratorTests
             (_, _) => Task.FromResult<IEnumerable<ValidationFailure>>([]));
         var next = new RecordingPipeline<SampleCommand, Result<SampleResult, PipelineError>>(
             (_, _) => Task.FromResult(AcceptedOuter("не должен использоваться")));
-        var decorator = new ValidationDecorator<SampleCommand, SampleResult>(next, [validator]);
+        var decorator = new ValidationDecorator<SampleCommand, SampleResult>(
+            next,
+            [validator]);
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
 
         // Отменённый вызов должен завершиться штатным OperationCanceledException.
         OperationCanceledException exception = await Assert.ThrowsAsync<OperationCanceledException>(
-            () => decorator.ExecuteAsync(new SampleCommand("значение"), cancellation.Token));
+            () => decorator.ExecuteAsync(
+                new SampleCommand("значение"),
+                cancellation.Token));
 
         // Ни один участник цепочки не должен быть вызван.
         Assert.Equal(cancellation.Token, exception.CancellationToken);
@@ -350,11 +398,16 @@ public sealed class AdaptersAndValidationDecoratorTests
             (_, _) => Task.FromException<IEnumerable<ValidationFailure>>(exception));
         var next = new RecordingPipeline<SampleCommand, Result<SampleResult, PipelineError>>(
             (_, _) => throw new Xunit.Sdk.XunitException("Следующий элемент не должен вызываться."));
-        var decorator = new ValidationDecorator<SampleCommand, SampleResult>(next, [validator]);
+        var decorator = new ValidationDecorator<SampleCommand, SampleResult>(
+            next,
+            [validator]);
 
         // Исключение должно выйти наружу без подмены PipelineError.
         InvalidOperationException thrown = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => decorator.ExecuteAsync(new SampleCommand("значение"), CancellationToken.None));
+            () => decorator.ExecuteAsync(
+                new SampleCommand("значение"),
+                CancellationToken.None));
+
         Assert.Same(exception, thrown);
         Assert.Equal(1, validator.CallCount);
         Assert.Equal(0, next.CallCount);
@@ -371,11 +424,16 @@ public sealed class AdaptersAndValidationDecoratorTests
         var validator = new RequiredSampleCommandValidator();
         var next = new RecordingPipeline<SampleCommand, Result<SampleResult, PipelineError>>(
             (_, _) => Task.FromException<Result<SampleResult, PipelineError>>(exception));
-        var decorator = new ValidationDecorator<SampleCommand, SampleResult>(next, [validator]);
+        var decorator = new ValidationDecorator<SampleCommand, SampleResult>(
+            next,
+            [validator]);
 
         // Декоратор не перехватывает исключения следующего элемента.
         InvalidOperationException thrown = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => decorator.ExecuteAsync(new SampleCommand("валидное значение"), CancellationToken.None));
+            () => decorator.ExecuteAsync(
+                new SampleCommand("валидное значение"),
+                CancellationToken.None));
+
         Assert.Same(exception, thrown);
         Assert.Equal(1, next.CallCount);
     }
@@ -391,11 +449,16 @@ public sealed class AdaptersAndValidationDecoratorTests
             (_, _) => Task.FromResult<IEnumerable<ValidationFailure>>([]));
         var next = new RecordingPipeline<SampleCommand, Result<SampleResult, PipelineError>>(
             (_, _) => Task.FromResult(AcceptedOuter("не должен использоваться")));
-        var decorator = new ValidationDecorator<SampleCommand, SampleResult>(next, [validator]);
+        var decorator = new ValidationDecorator<SampleCommand, SampleResult>(
+            next,
+            [validator]);
 
         // Ожидаем ArgumentNullException до любых обращений к участникам.
         ArgumentNullException exception = await Assert.ThrowsAsync<ArgumentNullException>(
-            () => decorator.ExecuteAsync(null!, CancellationToken.None));
+            () => decorator.ExecuteAsync(
+                null!,
+                CancellationToken.None));
+
         Assert.Equal("request", exception.ParamName);
         Assert.Equal(0, validator.CallCount);
         Assert.Equal(0, next.CallCount);
@@ -413,9 +476,14 @@ public sealed class AdaptersAndValidationDecoratorTests
 
         // Обе зависимости обязательны и проверяются отдельно.
         ArgumentNullException missingNext = Assert.Throws<ArgumentNullException>(
-            () => new ValidationDecorator<SampleCommand, SampleResult>(null!, [new RequiredSampleCommandValidator()]));
+            () => new ValidationDecorator<SampleCommand, SampleResult>(
+                null!,
+                [new RequiredSampleCommandValidator()]));
         ArgumentNullException missingValidators = Assert.Throws<ArgumentNullException>(
-            () => new ValidationDecorator<SampleCommand, SampleResult>(next, null!));
+            () => new ValidationDecorator<SampleCommand, SampleResult>(
+                next,
+                null!));
+
         Assert.Equal("next", missingNext.ParamName);
         Assert.Equal("validators", missingValidators.ParamName);
     }
@@ -430,12 +498,16 @@ public sealed class AdaptersAndValidationDecoratorTests
         var validator = new RequiredSampleQueryValidator();
         var next = new RecordingPipeline<SampleQuery, Result<string, PipelineError>>(
             (_, _) => Task.FromResult<Result<string, PipelineError>>("ответ"));
-        var decorator = new ValidationDecorator<SampleQuery, string>(next, [validator]);
+        var decorator = new ValidationDecorator<SampleQuery, string>(
+            next,
+            [validator]);
         var query = new SampleQuery("значение запроса");
         using var cancellation = new CancellationTokenSource();
 
         // Выполняем запрос через тот же класс декоратора.
-        Result<string, PipelineError> outer = await decorator.ExecuteAsync(query, cancellation.Token);
+        Result<string, PipelineError> outer = await decorator.ExecuteAsync(
+            query,
+            cancellation.Token);
 
         // Успешный внешний Result содержит строку, а следующий элемент получает исходный запрос и токен.
         Assert.Equal("ответ", Assert.IsType<string>(outer.Value));
@@ -459,10 +531,13 @@ public sealed class AdaptersAndValidationDecoratorTests
 
         // Ожидаем внешний PipelineError с вложенным ValidationFailed и именем поля в camelCase.
         Result<string, PipelineError> outer =
-            await decorator.ExecuteAsync(new SampleQuery(null), CancellationToken.None);
+            await decorator.ExecuteAsync(
+                new SampleQuery(null),
+                CancellationToken.None);
         PipelineError error = Assert.IsType<PipelineError>(outer.Value);
         ValidationFailed failed = Assert.IsType<ValidationFailed>(error.Value);
         FieldError fieldError = Assert.Single(failed.Errors);
+
         Assert.Equal("value", fieldError.Field);
         Assert.Equal("Укажите значение запроса.", fieldError.Message);
         Assert.Equal(0, next.CallCount);
@@ -480,11 +555,16 @@ public sealed class AdaptersAndValidationDecoratorTests
             (_, _) => Task.FromException<IEnumerable<ValidationFailure>>(cancellation));
         var next = new RecordingPipeline<SampleQuery, Result<string, PipelineError>>(
             (_, _) => throw new Xunit.Sdk.XunitException("Следующий элемент не должен вызываться."));
-        var decorator = new ValidationDecorator<SampleQuery, string>(next, [validator]);
+        var decorator = new ValidationDecorator<SampleQuery, string>(
+            next,
+            [validator]);
 
         // Отмена не считается ошибкой валидации и выходит тем же исключением.
         OperationCanceledException thrown = await Assert.ThrowsAsync<OperationCanceledException>(
-            () => decorator.ExecuteAsync(new SampleQuery("значение"), CancellationToken.None));
+            () => decorator.ExecuteAsync(
+                new SampleQuery("значение"),
+                CancellationToken.None));
+
         Assert.Same(cancellation, thrown);
         Assert.Equal(1, validator.CallCount);
         Assert.Equal(0, next.CallCount);
@@ -505,16 +585,24 @@ public sealed class AdaptersAndValidationDecoratorTests
         var validator = new DelegateValidator<SampleCommand>((_, _) =>
         {
             cancellation.Cancel();
+
             return Task.FromResult<IEnumerable<ValidationFailure>>(
-                hasError ? [TestFailures.Create("Value", "Некорректное значение.")] : []);
+                hasError ? [TestFailures.Create(
+                    "Value",
+                    "Некорректное значение.")] : []);
         });
         var next = new RecordingPipeline<SampleCommand, Result<SampleResult, PipelineError>>(
             (_, _) => throw new Xunit.Sdk.XunitException("Следующий элемент не должен вызываться."));
-        var decorator = new ValidationDecorator<SampleCommand, SampleResult>(next, [validator]);
+        var decorator = new ValidationDecorator<SampleCommand, SampleResult>(
+            next,
+            [validator]);
 
         // Декоратор обязан проверить отмену после валидации и не пропустить запрос в бизнес-обработчик.
         OperationCanceledException exception = await Assert.ThrowsAsync<OperationCanceledException>(
-            () => decorator.ExecuteAsync(new SampleCommand("значение"), cancellation.Token));
+            () => decorator.ExecuteAsync(
+                new SampleCommand("значение"),
+                cancellation.Token));
+
         Assert.Equal(cancellation.Token, exception.CancellationToken);
         Assert.Equal(1, validator.CallCount);
         Assert.Equal(0, next.CallCount);
@@ -531,6 +619,7 @@ public sealed class AdaptersAndValidationDecoratorTests
         var firstValidator = new DelegateValidator<SampleCommand>((_, _) =>
         {
             cancellation.Cancel();
+
             return Task.FromResult<IEnumerable<ValidationFailure>>([]);
         });
         var secondValidator = new DelegateValidator<SampleCommand>(
@@ -543,7 +632,10 @@ public sealed class AdaptersAndValidationDecoratorTests
 
         // Перед следующим валидатором проверяется актуальное состояние токена отмены.
         OperationCanceledException exception = await Assert.ThrowsAsync<OperationCanceledException>(
-            () => decorator.ExecuteAsync(new SampleCommand("значение"), cancellation.Token));
+            () => decorator.ExecuteAsync(
+                new SampleCommand("значение"),
+                cancellation.Token));
+
         Assert.Equal(cancellation.Token, exception.CancellationToken);
         Assert.Equal(1, firstValidator.CallCount);
         Assert.Equal(0, secondValidator.CallCount);
@@ -559,6 +651,7 @@ public sealed class AdaptersAndValidationDecoratorTests
     {
         // Сначала получаем бизнес-union, затем штатным неявным преобразованием помещаем его в успешный внешний вариант.
         SampleResult businessResult = new SampleResult.Accepted(value);
+
         return businessResult;
     }
 }

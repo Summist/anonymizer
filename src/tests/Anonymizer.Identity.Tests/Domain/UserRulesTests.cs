@@ -18,10 +18,13 @@ public sealed class UserRulesTests
     [InlineData("first.last@sub.example.test", "first.last@sub.example.test")]
     [InlineData("a@b.c", "a@b.c")]
     [InlineData("o'brien@example.test", "o'brien@example.test")]
-    public void EmailRules_NormalizeAndValidFormat_AcceptsSupportedAddresses(string source, string expected)
+    public void EmailRules_NormalizeAndValidFormat_AcceptsSupportedAddresses(
+        string source,
+        string expected)
     {
         // Нормализация удаляет только краевые пробелы и сохраняет регистр и допустимые символы.
         string normalized = EmailRules.Normalize(source);
+
         Assert.Equal(expected, normalized);
         Assert.True(EmailRules.IsValidFormat(normalized));
     }
@@ -58,7 +61,12 @@ public sealed class UserRulesTests
     public void EmailRules_MaxLength_MatchesBoundary()
     {
         // Ровно 320 символов допустимо по длине, 321 символ уже превышает предел.
-        string atMax = string.Concat(new string('a', 307), "@example.test");
+        string atMax = string.Concat(
+            new string(
+                'a',
+                307),
+            "@example.test");
+
         Assert.Equal(EmailRules.MaxLength, atMax.Length);
         Assert.Equal(320, EmailRules.MaxLength);
         Assert.True(atMax.Length <= EmailRules.MaxLength);
@@ -84,11 +92,14 @@ public sealed class UserRulesTests
     {
         // Сначала проверяем нормализацию, затем общее правило длины и латинского набора.
         string normalized = UsernameRules.Normalize(source);
+
         Assert.Equal(expected, normalized);
         Assert.Equal(isValid, UsernameRules.IsValid(normalized));
         Assert.Equal(3, UsernameRules.MinLength);
         Assert.Equal(50, UsernameRules.MaxLength);
-        Assert.Equal("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-", UsernameRules.AllowedCharacters);
+        Assert.Equal(
+            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-",
+            UsernameRules.AllowedCharacters);
     }
 
     /// <summary>
@@ -98,8 +109,12 @@ public sealed class UserRulesTests
     public void UsernameRules_MaxLength_IsInclusive()
     {
         // Проверяем обе стороны верхней границы без пробелов и посторонних символов.
-        Assert.True(UsernameRules.IsValid(new string('a', UsernameRules.MaxLength)));
-        Assert.False(UsernameRules.IsValid(new string('a', UsernameRules.MaxLength + 1)));
+        Assert.True(UsernameRules.IsValid(new string(
+            'a',
+            UsernameRules.MaxLength)));
+        Assert.False(UsernameRules.IsValid(new string(
+            'a',
+            UsernameRules.MaxLength + 1)));
     }
 
     /// <summary>
@@ -128,13 +143,19 @@ public sealed class UserRulesTests
         Assert.False(PersonNameRules.IsValidRequired("Иван_Петров"));
         Assert.False(PersonNameRules.IsValidRequired("Иван\tПетров"));
         Assert.False(PersonNameRules.IsValidRequired("   "));
-        Assert.True(PersonNameRules.IsValidRequired(new string('а', PersonNameRules.MaxLength)));
-        Assert.False(PersonNameRules.IsValidRequired(new string('а', PersonNameRules.MaxLength + 1)));
+        Assert.True(PersonNameRules.IsValidRequired(new string(
+            'а',
+            PersonNameRules.MaxLength)));
+        Assert.False(PersonNameRules.IsValidRequired(new string(
+            'а',
+            PersonNameRules.MaxLength + 1)));
         Assert.True(PersonNameRules.IsValidOptional(null));
         Assert.True(PersonNameRules.IsValidOptional("   "));
         Assert.True(PersonNameRules.IsValidOptional("Петрович"));
         Assert.False(PersonNameRules.IsValidOptional("Петрович2"));
-        Assert.False(PersonNameRules.IsValidOptional(new string('а', PersonNameRules.MaxLength + 1)));
+        Assert.False(PersonNameRules.IsValidOptional(new string(
+            'а',
+            PersonNameRules.MaxLength + 1)));
     }
 
     /// <summary>
@@ -148,14 +169,24 @@ public sealed class UserRulesTests
         Assert.Equal(128, PasswordPolicy.MaxLength);
         Assert.True(PasswordPolicy.IsValidCreation("123456789012"));
         Assert.True(PasswordPolicy.IsValidCreation("парольпароль"));
-        Assert.False(PasswordPolicy.IsValidCreation(new string('a', PasswordPolicy.MinLength - 1)));
-        Assert.False(PasswordPolicy.IsValidCreation(new string('a', PasswordPolicy.MaxLength + 1)));
+        Assert.False(PasswordPolicy.IsValidCreation(new string(
+            'a',
+            PasswordPolicy.MinLength - 1)));
+        Assert.False(PasswordPolicy.IsValidCreation(new string(
+            'a',
+            PasswordPolicy.MaxLength + 1)));
         Assert.False(PasswordPolicy.IsValidCreation("            "));
-        Assert.True(PasswordPolicy.IsValidCreation(new string('a', PasswordPolicy.MaxLength)));
+        Assert.True(PasswordPolicy.IsValidCreation(new string(
+            'a',
+            PasswordPolicy.MaxLength)));
         Assert.True(PasswordPolicy.IsValidLogin("x"));
-        Assert.True(PasswordPolicy.IsValidLogin("x".PadRight(PasswordPolicy.MaxLength, 'a')));
+        Assert.True(PasswordPolicy.IsValidLogin("x".PadRight(
+            PasswordPolicy.MaxLength,
+            'a')));
         Assert.False(PasswordPolicy.IsValidLogin(""));
         Assert.False(PasswordPolicy.IsValidLogin("   "));
-        Assert.False(PasswordPolicy.IsValidLogin(new string('a', PasswordPolicy.MaxLength + 1)));
+        Assert.False(PasswordPolicy.IsValidLogin(new string(
+            'a',
+            PasswordPolicy.MaxLength + 1)));
     }
 }
