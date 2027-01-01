@@ -563,6 +563,7 @@ internal sealed class WorkflowProcessor
         var additionalFindings = new List<WorkflowSelection>();
         bool hasUnexpectedCandidates = false;
         int processed = 0;
+        int candidateCount = 0;
         var scanResults = new Dictionary<string, ScannedTextDto>(StringComparer.Ordinal);
 
         foreach (DocumentTextSegment segment in outputSegments)
@@ -590,6 +591,14 @@ internal sealed class WorkflowProcessor
                 text,
                 scanResults,
                 cancellationToken).ConfigureAwait(false);
+
+            candidateCount += candidates.Count;
+
+            // Учитываем и подтверждённые отказы, и новые находки.
+            if (candidateCount > WorkflowInput.MaxFindings * 2)
+            {
+                return WorkflowErrors.Input("anonymization.too_many_findings");
+            }
 
             int rangeIndex = 0;
             int shift = 0;
