@@ -1,6 +1,6 @@
 # Docker: локальная разработка
 
-Текущий dev-стенд запускает `Web.Api`, PostgreSQL 18 и Mailpit.
+Текущий dev-стенд запускает `Web.Api` с WebUI, PostgreSQL 18 и Mailpit.
 Production-развёртывание, TLS, отдельные Worker и Migrator, MinIO и ClamAV
 пока не реализованы. Mailpit перехватывает тестовые письма; реальные адресаты
 не получают эти сообщения.
@@ -14,15 +14,18 @@ docker compose -f deploy/docker-compose.dev.yml up -d --build --wait
 docker compose -f deploy/docker-compose.dev.yml ps
 ```
 
-[Dockerfile](../Dockerfile) собирает API на SDK .NET 11, затем переносит только
-результат публикации в ASP.NET Core runtime. API запускается не от root.
+[Dockerfile](../Dockerfile) собирает WebUI на Node.js 22 и API на SDK .NET 11,
+затем переносит статические файлы в `wwwroot` вместе с результатом публикации
+в ASP.NET Core runtime. Node.js в конечном образе отсутствует. API запускается не от root.
+WebUI обслуживается независимо от `ASPNETCORE_ENVIRONMENT`, поэтому этот же
+образ подходит для будущего production-стенда.
 Версии образов и digest зафиксированы для воспроизводимости.
 Первый запуск может занять несколько минут из-за скачивания базовых образов
 и восстановления пакетов.
 
 | Сервис | Адрес на компьютере | Внутри сети Compose |
 |---|---|---|
-| Web.Api | http://localhost:5080 | `api:8080` |
+| WebUI и Web.Api | http://localhost:5080 | `api:8080` |
 | PostgreSQL | Не опубликован | `postgres:5432` |
 | Mailpit SMTP | Не опубликован | `mailpit:1025` |
 | Mailpit WebUI | Не опубликован | `mailpit:8025` |
@@ -43,8 +46,10 @@ Mailpit — только в сети `mail`; обе сети internal и не и
 Скрипт ждёт готовности сервисов до 120 секунд и выводит фактический порт API,
 в том числе при `API_HOST_PORT=0` (свободный порт выбирает Docker).
 
-Проверьте `GET /health/live`, `GET /health/ready` и `GET /openapi/v1.json`.
-Модули и миграции приложения в текущем хосте ещё не подключены.
+Откройте `http://localhost:5080/` для WebUI. Проверьте `GET /health/live`,
+`GET /health/ready` и `GET /openapi/v1.json` (только Development).
+Identity HTTP API доступен; миграции применяются отдельно.
+Формы прототипа пока не отправляют запросы в API.
 
 ## Настройки
 
@@ -109,7 +114,7 @@ docker compose -f deploy/docker-compose.dev.yml down
 
 Smoke-тест использует отдельный случайно именованный проект Compose и
 динамический локальный порт API. Проверяет приватные сети, отсутствие
-опубликованных портов зависимостей, API, readiness, OpenAPI, non-root,
+опубликованных портов зависимостей, WebUI и его статических файлов, API, readiness, OpenAPI, non-root,
 переходы состояния API `healthy → unhealthy → healthy` при остановке и запуске
 PostgreSQL, SMTP-доставку внутри сети, сохранение данных при пересоздании контейнеров
 и при down/up. Для хранилища ключей проверяются подключение тома, владелец,

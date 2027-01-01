@@ -15,7 +15,17 @@ _Пока нет runtime-зависимостей NuGet._
 
 ### npm
 
-_Пока нет runtime-зависимостей npm._
+Для автономного прототипа WebUI (версии зафиксированы в [package-lock.json](frontend/package-lock.json)):
+
+| Компонент | Версия | Лицензия |
+|---|---|---|
+| [React](https://github.com/facebook/react) и React DOM | 19.3.1 | MIT |
+| [Three.js](https://github.com/mrdoob/three.js) | 0.188.0 | MIT |
+| [GSAP](https://gsap.com/) | 3.15.1 | [GSAP Standard License](https://gsap.com/standard-license/) |
+
+В прототипе и витрине используются локальные шрифты. Тексты лицензий SIL OFL
+1.1: [WebUI](frontend/public/fonts/FONT-LICENSES.txt) и
+[витрина](design/fonts/FONT-LICENSES.txt).
 
 ### Образы контейнеров и инструменты
 
@@ -32,7 +42,15 @@ _Пока нет dev-зависимостей NuGet._
 
 ### npm
 
-_Пока нет dev-зависимостей npm._
+| Компонент | Версия | Лицензия |
+|---|---|---|
+| [Vite](https://github.com/vitejs/vite) | 8.4.6 | MIT |
+| [TypeScript](https://github.com/microsoft/TypeScript) | 6.0.3 | Apache-2.0 |
+| [DefinitelyTyped](https://github.com/DefinitelyTyped/DefinitelyTyped) (React, React DOM, Three.js) | 19.3.4 / 19.3.0 / 0.188.0 | MIT |
+
+Локальный дизайн-скилл [Impeccable](https://github.com/pbakaus/impeccable)
+распространяется с [LICENSE](.agents/skills/impeccable/LICENSE) и
+[NOTICE](.agents/skills/impeccable/NOTICE.md). Он используется только при разработке.
 
 ## Как обновлять файл
 
