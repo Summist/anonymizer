@@ -190,11 +190,11 @@ public static class IdentityServiceCollectionExtensions
     {
         // Секрет ссылки выдаётся только при подготовке письма.
         services.AddDataProtection();
-        services.AddScoped<EmailActionWorkflow>();
+        services.AddScoped<EmailActionService>();
         services.AddScoped<EmailConfirmationService>();
         services.AddScoped<IEmailConfirmationService>(provider => provider.GetRequiredService<EmailConfirmationService>());
         services.AddScoped<IPasswordResetService, PasswordResetService>();
-        services.AddScoped<IEmailActionReader>(provider => provider.GetRequiredService<EmailActionWorkflow>());
+        services.AddScoped<IEmailActionService>(provider => provider.GetRequiredService<EmailActionService>());
 
         services.AddValidatedCommandPipeline<
             RequestEmailConfirmationCommand, Result<Unit, OperationError>,

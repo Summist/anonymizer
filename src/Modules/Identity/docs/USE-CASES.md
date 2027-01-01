@@ -1211,7 +1211,7 @@ sequenceDiagram
 [Команды](../Identity/Application/Features) используют
 [IEmailConfirmationService](../Identity/Application/Abstractions/Services/IEmailConfirmationService.cs) или
 [IPasswordResetService](../Identity/Application/Abstractions/Services/IPasswordResetService.cs). Их реализации — [EmailConfirmationService](../Identity/Infrastructure/Passwords/EmailConfirmationService.cs) и [PasswordResetService](../Identity/Infrastructure/Passwords/PasswordResetService.cs), использующие общий
-[механизм одноразовых ссылок](../Identity/Infrastructure/Passwords/EmailActionWorkflow.cs).
+[механизм одноразовых ссылок](../Identity/Infrastructure/Passwords/EmailActionService.cs).
 Проверка полей выполняется перед началом транзакции. Для корректного адреса
 ответ на запрос письма одинаков независимо от наличия и состояния владельца.
 Повтор в течение минуты для того же назначения не создаёт второе событие.

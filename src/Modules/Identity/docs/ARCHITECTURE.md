@@ -679,7 +679,7 @@ sequenceDiagram
     I->>I: Запрос и событие в одной транзакции
     I-->>N: EmailConfirmationRequested или PasswordResetRequested через Outbox и Inbox
     N->>N: Сохранение задания без адреса и ссылки
-    N->>I: IEmailActionReader.GetAsync перед SMTP
+    N->>I: IEmailActionService.GetAsync перед SMTP
     I-->>N: Действующая ссылка и получатель либо отказ
     H->>I: Подтверждение или сброс по ссылке
     I->>I: Проверка и погашение под блокировкой владельца

@@ -16,7 +16,7 @@ internal sealed class EmailActionRenderer
     /// <summary>
     /// Источник действующих одноразовых ссылок.
     /// </summary>
-    private readonly IEmailActionReader _actions;
+    private readonly IEmailActionService _actions;
 
     /// <summary>
     /// Шаблон письма подтверждения адреса.
@@ -41,7 +41,7 @@ internal sealed class EmailActionRenderer
     /// <param name="reset">Шаблон сброса пароля.</param>
     /// <param name="clock">Время создания письма.</param>
     public EmailActionRenderer(
-        IEmailActionReader actions,
+        IEmailActionService actions,
         IEmailTemplateRenderer<EmailConfirmationEmailModel> confirmation,
         IEmailTemplateRenderer<PasswordResetEmailModel> reset,
         TimeProvider clock)

@@ -288,8 +288,8 @@ Lifetime проверяются unit-тестом
   обработчики и валидаторы; порты — [IEmailConfirmationService](../Identity/Application/Abstractions/Services/IEmailConfirmationService.cs) и [IPasswordResetService](../Identity/Application/Abstractions/Services/IPasswordResetService.cs).
 - [EmailConfirmationService](../Identity/Infrastructure/Passwords/EmailConfirmationService.cs) подтверждает адрес;
   [PasswordResetService](../Identity/Infrastructure/Passwords/PasswordResetService.cs) восстанавливает пароль.
-  [EmailActionWorkflow](../Identity/Infrastructure/Passwords/EmailActionWorkflow.cs) выполняет общие транзакции,
-  выдаёт и проверяет ссылки и реализует [IEmailActionReader](../Contracts/Users/IEmailActionReader.cs).
+  [EmailActionService](../Identity/Infrastructure/Passwords/EmailActionService.cs) выполняет общие транзакции,
+  выдаёт и проверяет ссылки и реализует [IEmailActionService](../Contracts/Users/IEmailActionService.cs).
   Метод `EmailConfirmationService.RequestConfirmationAsync` принимает контекст регистрации для записи первого запроса.
 - [EmailConfirmationRequested](../Contracts/Events/EmailConfirmationRequested.cs) и
   [PasswordResetRequested](../Contracts/Events/PasswordResetRequested.cs) передают

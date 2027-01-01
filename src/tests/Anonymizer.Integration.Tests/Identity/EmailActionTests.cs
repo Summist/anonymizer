@@ -72,7 +72,7 @@ public sealed class EmailActionTests : IdentityDatabaseTestBase
         Assert.Equal(member.Id, (await dbContext.UserTokens.AsNoTracking().SingleAsync(TestToken)).UserId);
         Assert.False(await dbContext.Users.AnyAsync(user => user.EmailConfirmed, TestToken));
 
-        IEmailActionReader reader = scope.ServiceProvider.GetRequiredService<IEmailActionReader>();
+        IEmailActionService reader = scope.ServiceProvider.GetRequiredService<IEmailActionService>();
         EmailAction? action = await reader.GetAsync(member.Id, message.Id, TestToken);
         Assert.NotNull(action);
         Assert.Equal(register.Email, action.Email);
@@ -178,7 +178,7 @@ public sealed class EmailActionTests : IdentityDatabaseTestBase
         UserDto user = await SetupAsync();
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        IEmailActionReader reader = scope.ServiceProvider.GetRequiredService<IEmailActionReader>();
+        IEmailActionService reader = scope.ServiceProvider.GetRequiredService<IEmailActionService>();
 
         Assert.IsType<Unit>((await ExecuteAsync(new RequestEmailConfirmationCommand("missing@example.test"))).Value);
         Assert.IsType<Unit>((await ExecuteAsync(new RequestPasswordResetCommand(OwnerEmail))).Value);
@@ -237,7 +237,7 @@ public sealed class EmailActionTests : IdentityDatabaseTestBase
         UserDto user = await SetupAsync();
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        IEmailActionReader reader = scope.ServiceProvider.GetRequiredService<IEmailActionReader>();
+        IEmailActionService reader = scope.ServiceProvider.GetRequiredService<IEmailActionService>();
         TestClock clock = Assert.IsType<TestClock>(Services.GetRequiredService<TimeProvider>());
 
         await ExecuteAsync(new RequestEmailConfirmationCommand(OwnerEmail));
@@ -275,7 +275,7 @@ public sealed class EmailActionTests : IdentityDatabaseTestBase
         UserDto user = await SetupAsync();
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        IEmailActionReader reader = scope.ServiceProvider.GetRequiredService<IEmailActionReader>();
+        IEmailActionService reader = scope.ServiceProvider.GetRequiredService<IEmailActionService>();
         await dbContext.Database.ExecuteSqlAsync($"UPDATE identity.users SET email_confirmed = true WHERE id = {user.Id}", TestToken);
         await LoginAsync();
 

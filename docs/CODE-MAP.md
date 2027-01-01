@@ -85,7 +85,7 @@ src/
 │       │                                 AUTHORIZATION.md, DATA-MODEL.md, CLASS-MAP.md, TESTING.md
 │       ├── Contracts/                    Anonymizer.Identity.Contracts.csproj
 │       │   ├── Events/                   PasswordChanged, EmailConfirmationRequested, PasswordResetRequested
-│       │   └── Users/                    IUserEmailRecipientReader, EmailRecipient, IEmailActionReader, EmailAction
+│       │   └── Users/                    IUserEmailRecipientReader, EmailRecipient, IEmailActionService, EmailAction
 │       └── Identity/                     Anonymizer.Identity.csproj
 │           ├── Domain/
 │           │   ├── Users/                User
@@ -119,7 +119,7 @@ src/
 │               ├── Authorization/        PermissionChecker
 │               ├── Sessions/             SessionIssuer, SessionValidator, SessionTokenService,
 │               │                     SessionReader, SessionRevocationService, SessionAccessGuard
-│               ├── Passwords/            PasswordVerifier, DummyPasswordHash, DummyPasswordHashCache, ChangePasswordService, EmailConfirmationService, PasswordResetService, EmailActionWorkflow
+│               ├── Passwords/            PasswordVerifier, DummyPasswordHash, DummyPasswordHashCache, ChangePasswordService, EmailConfirmationService, PasswordResetService, EmailActionService
 │               ├── Outbox/               IdentityIntegrationEventPublisher, IdentityOutboxStore
 │               ├── Persistence/          IdentityDbContext, IdentityDbContextFactory, конфигурации, миграции,
 │               │   │                     IdentityUnitOfWork

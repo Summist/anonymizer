@@ -3,7 +3,7 @@ namespace Anonymizer.Identity.Contracts.Users;
 /// <summary>
 /// Выдаёт данные действующей ссылки только для отправки письма.
 /// </summary>
-public interface IEmailActionReader
+public interface IEmailActionService
 {
     /// <summary>
     /// Проверяет актуальность запроса и подготавливает одноразовую ссылку.
@@ -12,7 +12,10 @@ public interface IEmailActionReader
     /// <param name="requestId">Идентификатор события запроса.</param>
     /// <param name="cancellationToken">Отмена чтения.</param>
     /// <returns>Данные для шаблона или отсутствие действующего запроса.</returns>
-    Task<EmailAction?> GetAsync(Guid userId, Guid requestId, CancellationToken cancellationToken);
+    Task<EmailAction?> GetAsync(
+        Guid userId,
+        Guid requestId,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
