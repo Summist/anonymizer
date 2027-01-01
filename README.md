@@ -58,17 +58,24 @@ Anonymizer и принцип замены выбранных значений м
 
 ![Главная страница: интерактивная 3D-демонстрация обезличивания](docs/screenshots/frontend-home.png)
 
-[Демонстрация обработки](docs/screenshots/frontend-demo.png) ·
-[Витрина 15 дизайн-концепций и пяти логотипов](design/README.md).
+[Демонстрация обработки](docs/screenshots/frontend-demo.png).
 
 ### Вход и регистрация
 
 Существующие HTTP-сценарии Identity пока не подключены к этим формам:
 проверка полей выполняется локально, учётная запись не создаётся.
 
-| Вход | Регистрация |
-|---|---|
-| ![Экран входа](docs/screenshots/frontend-login.png) | ![Экран регистрации](docs/screenshots/frontend-register.png) |
+<table>
+  <thead>
+    <tr><th>Вход</th><th>Регистрация</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td align="center"><img src="docs/screenshots/frontend-login.png" alt="Экран входа" width="420" /></td>
+      <td align="center"><img src="docs/screenshots/frontend-register.png" alt="Экран регистрации" width="420" /></td>
+    </tr>
+  </tbody>
+</table>
 
 [Мобильный экран регистрации](docs/screenshots/frontend-register-mobile.png).
 
@@ -77,9 +84,18 @@ Anonymizer и принцип замены выбранных значений м
 Для трёх писем Identity обновлён общий HTML-макет Razor в модуле Notifications.
 Показаны синтетические браузерные превью, а не письма из реального почтового ящика.
 
-| Подтверждение почты | Сброс пароля | Пароль изменён |
-|---|---|---|
-| ![Подтверждение почты](docs/screenshots/email-confirmation.png) | ![Сброс пароля](docs/screenshots/email-password-reset.png) | ![Пароль изменён](docs/screenshots/email-password-changed.png) |
+<table>
+  <thead>
+    <tr><th>Подтверждение почты</th><th>Сброс пароля</th><th>Пароль изменён</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td align="center"><img src="docs/screenshots/email-confirmation.png" alt="Подтверждение почты" width="260" /></td>
+      <td align="center"><img src="docs/screenshots/email-password-reset.png" alt="Сброс пароля" width="260" /></td>
+      <td align="center"><img src="docs/screenshots/email-password-changed.png" alt="Пароль изменён" width="260" /></td>
+    </tr>
+  </tbody>
+</table>
 
 Запуск прототипа:
 

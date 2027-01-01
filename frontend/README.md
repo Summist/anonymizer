@@ -30,8 +30,7 @@ http://127.0.0.1:4187/.
   `/emails/password-changed.html` — статические образцы писем для просмотра.
   Продакшен-шаблоны находятся в [Notifications](../src/Modules/Notifications/docs/ARCHITECTURE.md#шаблоны-razor).
 
-[Скриншоты интерфейса](../README.md#интерфейс) ·
-[архив дизайн-концепций](../design/README.md).
+[Скриншоты интерфейса](../README.md#интерфейс).
 
 ## Проверка
 
