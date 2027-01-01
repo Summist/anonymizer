@@ -1,3 +1,14 @@
+FROM node:22-alpine@sha256:0e1754758c2df4cfa3e68d59e2e1b7374bb7fd9ea6328eaaacf15cc934af8202 AS frontend-build
+WORKDIR /web
+
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+
+COPY frontend/index.html frontend/tsconfig.json ./
+COPY frontend/src/ src/
+COPY frontend/public/ public/
+RUN npm run build
+
 FROM mcr.microsoft.com/dotnet/sdk:11.0.101@sha256:d50f6bd1a60bcc7a16eb0ea542e5663a7ddba5308a35f106c53e5c4465873831 AS build
 WORKDIR /src
 
@@ -21,6 +32,7 @@ WORKDIR /app
 ENV ASPNETCORE_HTTP_PORTS=8080
 EXPOSE 8080
 COPY --from=build /app/publish .
+COPY --from=frontend-build /web/dist/ ./wwwroot/
 RUN mkdir -p /var/lib/anonymizer/keys \
     && chown "$APP_UID" /var/lib/anonymizer/keys \
     && chmod 700 /var/lib/anonymizer/keys

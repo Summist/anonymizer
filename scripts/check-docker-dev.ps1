@@ -1,4 +1,4 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 <#
 .SYNOPSIS
     Проверяет изолированное Docker-окружение разработки.
@@ -171,6 +171,12 @@ try {
     $ready = Wait-Http "$api/health/ready" | Select-Object -ExpandProperty Content | ConvertFrom-Json
     Assert-True ($live.status -eq 'ok' -and $ready.status -eq 'ok') 'Health-check вернул неожиданный статус.'
     $null = Wait-Http "$api/openapi/v1.json"
+    $webUi = Wait-Http "$api/"
+    Assert-True ($webUi.Content -match 'id="root"') 'Главная страница WebUI не найдена.'
+    $entryScript = [regex]::Match($webUi.Content, 'src="(/assets/[^"]+\.js)"')
+    Assert-True $entryScript.Success 'Главная страница не содержит собранный JavaScript WebUI.'
+    $null = Wait-Http "$api$($entryScript.Groups[1].Value)"
+    $null = Wait-Http "$api/emails/confirmation.html"
     Wait-ApiHealth 'healthy'
     $uid = (Invoke-Compose exec -T api id -u | Select-Object -First 1).Trim()
     Assert-True ($uid -match '^\d+$' -and [int]$uid -ne 0) 'API запущен с правами root.'
