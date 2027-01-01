@@ -1032,6 +1032,100 @@ public sealed class DocumentAdapterTests
     }
 
 
+    /// <summary>
+    /// Лист не может скрыть таблицу вне tableParts или использовать связь с неверным типом.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "table")]
+    [InlineData(false, "styles")]
+    public void Read_XlsxTable_RejectsOrphanOrWrongRelationship(
+        bool orphan,
+        string relationshipType)
+    {
+        string links = orphan ? string.Empty : "<tableParts count=\"1\"><tablePart r:id=\"rId1\"/></tableParts>";
+
+        string sheet = $"""
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+                       xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+              <sheetData>
+                <row r="1"><c r="A1" t="inlineStr"><is><t>Header</t></is></c></row>
+              </sheetData>
+              {links}
+            </worksheet>
+            """;
+
+        const string table = """
+            <table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="1"
+                   name="Table" displayName="Table" ref="A1:A1">
+              <tableColumns count="1"><tableColumn id="1" name="Header"/></tableColumns>
+            </table>
+            """;
+
+        var adapter = new DocumentAdapter();
+
+        Assert.IsType<OperationError>(adapter.Read(
+            TableFile(
+                sheet,
+                table,
+                relationshipType),
+            ".xlsx",
+            CancellationToken.None).Value);
+    }
+
+    /// <summary>
+    /// Неиспользуемые пользовательские имена стилей таблиц удаляются из метаданных XLSX.
+    /// </summary>
+    [Fact]
+    public void Rewrite_XlsxTable_RemovesUnusedCustomStyleNames()
+    {
+        const string sheet = """
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+                       xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+              <sheetData>
+                <row r="1"><c r="A1" t="inlineStr"><is><t>Header</t></is></c></row>
+              </sheetData>
+              <tableParts count="1"><tablePart r:id="rId1"/></tableParts>
+            </worksheet>
+            """;
+
+        const string table = """
+            <table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="1"
+                   name="Table" displayName="Table" ref="A1:A1">
+              <tableColumns count="1"><tableColumn id="1" name="Header"/></tableColumns>
+              <tableStyleInfo name="TableStyleMedium2"/>
+            </table>
+            """;
+
+        const string styles = """
+            <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+              <tableStyles count="1" defaultTableStyle="TableStyleMedium2" defaultPivotStyle="private-style">
+                <tableStyle name="private-style" count="0"/>
+              </tableStyles>
+            </styleSheet>
+            """;
+
+        var adapter = new DocumentAdapter();
+
+        byte[] source = TableFile(
+            sheet,
+            table,
+            styles: styles);
+
+        byte[] output = Assert.IsType<byte[]>(adapter.Rewrite(
+            source,
+            ".xlsx",
+            [],
+            CancellationToken.None).Value);
+
+        string resultStyles = GetEntry(
+            output,
+            "xl/styles.xml");
+
+        Assert.Contains("TableStyleMedium2", resultStyles);
+        Assert.DoesNotContain("private-style", resultStyles);
+    }
+
+
     private static string ColumnName(int column)
     {
         if (column < 26)
@@ -1044,7 +1138,9 @@ public sealed class DocumentAdapterTests
 
     private static byte[] TableFile(
         string sheet,
-        string table)
+        string table,
+        string relationshipType = "table",
+        string? styles = null)
     {
         return Zip([
             ("[Content_Types].xml", """
@@ -1075,15 +1171,16 @@ public sealed class DocumentAdapterTests
                 </Relationships>
                 """),
             ("xl/worksheets/sheet1.xml", sheet),
-            ("xl/worksheets/_rels/sheet1.xml.rels", """
+            ("xl/worksheets/_rels/sheet1.xml.rels", $"""
                 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-                  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/table" Target="../tables/table1.xml"/>
+                  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/{relationshipType}" Target="../tables/table1.xml"/>
                 </Relationships>
                 """),
             ("xl/tables/table1.xml", table),
             ("xl/sharedStrings.xml", """
                <sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>synthetic-shared-cell-value</t></si></sst>
-               """)
+               """),
+            .. (styles is null ? Array.Empty<(string Name, string Content)>() : new[] { ("xl/styles.xml", styles) })
         ]);
     }
 
