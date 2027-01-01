@@ -84,7 +84,7 @@ internal sealed class WorkflowProgress : IDisposable
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (phase is not ("malware" or "scan" or "prepare" or "write" or "verify" or "restore") ||
+        if (phase is not ("malware" or "count" or "scan" or "prepare" or "write" or "verify" or "restore") ||
             processed < 0 || total < 0 || total is long known && processed > known)
         {
             throw new ArgumentOutOfRangeException(nameof(processed));
@@ -92,7 +92,7 @@ internal sealed class WorkflowProgress : IDisposable
 
         long now = Stopwatch.GetTimestamp();
 
-        bool force = ShouldPublishImmediately(phase, processed, total);
+        bool force = ShouldPublishImmediately(progress, phase, processed, total);
 
         if (!force && Stopwatch.GetElapsedTime(_lastTelemetryTimestamp, now) < TimeSpan.FromSeconds(2))
         {
@@ -103,7 +103,7 @@ internal sealed class WorkflowProgress : IDisposable
 
         try
         {
-            force = ShouldPublishImmediately(phase, processed, total);
+            force = ShouldPublishImmediately(progress, phase, processed, total);
 
             if (!force && Stopwatch.GetElapsedTime(_lastTelemetryTimestamp, now) < TimeSpan.FromSeconds(2))
             {
@@ -133,12 +133,12 @@ internal sealed class WorkflowProgress : IDisposable
     /// <summary>
     /// Не задерживает смену фазы, появление общего объёма или завершение измеренной работы.
     /// </summary>
-    private bool ShouldPublishImmediately(string phase, long processed, long? total)
+    private bool ShouldPublishImmediately(int progress, string phase, long processed, long? total)
     {
         WorkflowProgressMetrics? metrics = _metrics;
 
         return metrics?.Phase != phase ||
-               total is long known && (metrics.Total != known || processed == known && metrics.Processed < known);
+               total is long known && (metrics.Total != known || processed == known && (metrics.Processed < known || progress > Job.Progress));
     }
 
     /// <summary>

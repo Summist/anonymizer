@@ -118,10 +118,10 @@ public sealed class LargeWorkflowScannerTests
     }
 
     /// <summary>
-    /// Проверяет счётчик Office без ложной оценки по смещению внутри ZIP.
+    /// Проверяет предварительный подсчёт XLSX и точный процент обработки по измеренному числу сегментов.
     /// </summary>
     [Fact]
-    public async Task ScanAsync_OfficeDocument_ReportsMeasuredSegmentsAndUnknownTotalUntilCompleted()
+    public async Task ScanAsync_Spreadsheet_ReportsMeasuredTotalAndAdvancingPercentage()
     {
         const int segmentCount = 3;
 
@@ -134,11 +134,25 @@ public sealed class LargeWorkflowScannerTests
         Result<LargeWorkflowOutcome, OperationError> result = await scenario.ScanAsync();
 
         Assert.IsType<LargeWorkflowOutcome>(result.Value);
+        Assert.Equal(2, scenario.Adapter.CallCount);
+        Assert.Equal(1, scenario.MalwareScanner.CallCount);
+        // Поиск кандидатов и проверка остаточного текста выполняются только для прохода анализа.
+        Assert.Equal(2, scenario.Detector.CallCount);
 
         Assert.Contains(
             scenario.Publisher.Updates,
             update => update.Progress == 10 &&
-                update.Metrics is { Phase: "scan", Processed: 1, Total: null });
+                update.Metrics is { Phase: "count", Processed: 1, Total: null });
+
+        Assert.Contains(
+            scenario.Publisher.Updates,
+            update => update.Progress == 10 &&
+                update.Metrics is { Phase: "scan", Processed: 0, Total: segmentCount });
+
+        Assert.Contains(
+            scenario.Publisher.Updates,
+            update => update.Progress == 36 &&
+                update.Metrics is { Phase: "scan", Processed: 1, Total: segmentCount });
 
         WorkflowJobSummary complete = scenario.Publisher.Updates[^1];
 
@@ -147,8 +161,58 @@ public sealed class LargeWorkflowScannerTests
         Assert.Equal(segmentCount, complete.Metrics?.Total);
 
         Assert.All(
-            scenario.Publisher.Updates.Skip(1).SkipLast(1),
-            update => Assert.Equal(10, update.Progress));
+            scenario.Publisher.Updates.Where(update => update.Metrics?.Phase == "count"),
+            update => Assert.Null(update.Metrics?.Total));
+
+        Assert.All(
+            scenario.Publisher.Updates.Where(update => update.Metrics?.Phase == "scan"),
+            update => Assert.Equal(segmentCount, update.Metrics?.Total));
+    }
+
+    /// <summary>
+    /// Проверяет отказ при некорректном XLSX до запуска детекторов и записи сегментов.
+    /// </summary>
+    [Fact]
+    public async Task ScanAsync_SpreadsheetCountFails_DoesNotStartAnalysis()
+    {
+        using var scenario = new TestScenario(
+            segmentCount: 3,
+            extension: ".xlsx");
+
+        scenario.Adapter.RejectAtEnd = true;
+
+        Result<LargeWorkflowOutcome, OperationError> result = await scenario.ScanAsync();
+
+        OperationError error = Assert.IsType<OperationError>(result.Value);
+
+        Assert.Equal("anonymization.invalid_document", error.Code);
+        Assert.Equal(1, scenario.Adapter.CallCount);
+        Assert.Equal(0, scenario.Detector.CallCount);
+        Assert.Empty(scenario.Batches.Appends);
+        Assert.Null(scenario.Manifest.AnalysisSetId);
+    }
+
+    /// <summary>
+    /// Проверяет отказ, если при анализе число сегментов отличается от предварительного подсчёта.
+    /// </summary>
+    [Theory]
+    [InlineData(2)]
+    [InlineData(4)]
+    public async Task ScanAsync_SpreadsheetSegmentCountChanges_DoesNotPublishManifest(int measuredSegmentCount)
+    {
+        using var scenario = new TestScenario(
+            segmentCount: 3,
+            extension: ".xlsx");
+
+        scenario.Adapter.SecondPassSegmentCount = measuredSegmentCount;
+
+        Result<LargeWorkflowOutcome, OperationError> result = await scenario.ScanAsync();
+
+        OperationError error = Assert.IsType<OperationError>(result.Value);
+
+        Assert.Equal("anonymization.invalid_document", error.Code);
+        Assert.Equal(2, scenario.Adapter.CallCount);
+        Assert.Null(scenario.Manifest.AnalysisSetId);
     }
 
     /// <summary>
@@ -470,6 +534,7 @@ public sealed class LargeWorkflowScannerTests
         }
         internal bool RejectAtEnd { get; set; }
         internal TimeSpan DelayBeforeFirstSegment { get; set; }
+        internal int? SecondPassSegmentCount { get; set; }
         internal int CallCount { get; private set; }
         internal int EmittedSegments { get; private set; }
 
@@ -487,11 +552,18 @@ public sealed class LargeWorkflowScannerTests
                 DelayBeforeFirstSegment,
                 cancellationToken);
 
-            for (int index = 0; index < _segmentCount; index++)
+            int segmentCount = _segmentCount;
+
+            if (CallCount == 2 && SecondPassSegmentCount is int alternateCount)
+            {
+                segmentCount = alternateCount;
+            }
+
+            for (int index = 0; index < segmentCount; index++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                source.Position = source.Length * (index + 1) / _segmentCount;
+                source.Position = source.Length * (index + 1) / segmentCount;
 
                 await onSegment(
                     new DocumentTextSegment(index, TestScenario.SegmentText),
@@ -508,8 +580,8 @@ public sealed class LargeWorkflowScannerTests
             }
 
             return new DocumentReadSummary(
-                _segmentCount,
-                (long)_segmentCount * TestScenario.SegmentText.Length);
+                segmentCount,
+                (long)segmentCount * TestScenario.SegmentText.Length);
         }
 
         public Task<Result<DocumentWriteSummary, OperationError>> RewriteAsync(
