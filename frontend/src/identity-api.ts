@@ -90,7 +90,7 @@ function requireHttps(): void {
     if (globalThis.location?.protocol !== "https:") {
         throw new ApiProblem(
             0,
-            "Для действий с учётной записью требуется защищённое подключение HTTPS.",
+            "Для этого действия требуется защищённое подключение HTTPS.",
             "client.https_required",
         )
     }
@@ -183,13 +183,14 @@ async function problem(response: Response): Promise<ApiProblem> {
 async function send(
     path: string,
     method: HttpMethod,
-    body?: JsonObject,
+    body?: JsonObject | FormData,
     token?: string,
+    signal?: AbortSignal,
 ): Promise<Response> {
     requireHttps()
 
     const headers = new Headers({ Accept: "application/json, application/problem+json" })
-    if (body !== undefined) {
+    if (body !== undefined && !(body instanceof FormData)) {
         headers.set("Content-Type", "application/json")
     }
 
@@ -202,11 +203,12 @@ async function send(
         response = await fetch(path, {
             method,
             headers,
-            body: body === undefined ? undefined : JSON.stringify(body),
+            body: body === undefined || body instanceof FormData ? body : JSON.stringify(body),
             credentials: "same-origin",
             mode: "same-origin",
             cache: "no-store",
             redirect: "error",
+            signal,
         })
     } catch {
         // Не повторяем запрос: при обрыве связи операция уже могла быть выполнена.
@@ -252,7 +254,7 @@ async function csrfToken(): Promise<string> {
 async function mutate(
     path: string,
     method: "POST" | "DELETE",
-    body?: JsonObject,
+    body?: JsonObject | FormData,
 ): Promise<Response> {
     // Токен привязан к текущей личности. Запрашиваем свежий перед каждым изменением.
     const token = await csrfToken()
@@ -467,4 +469,13 @@ export const identityApi = {
 
         expectStatus(response, 204)
     },
+}
+
+
+/** Общий HTTPS-транспорт для защищённых модулей WebUI. */
+export const apiTransport = {
+    send,
+    mutate,
+    csrfToken,
+    json: responseJson,
 }

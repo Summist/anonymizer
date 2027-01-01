@@ -4,6 +4,7 @@ export type Route =
     | "register"
     | "setup"
     | "account"
+    | "anonymization"
     | "forgot-password"
     | "request-confirmation"
     | "not-found"
@@ -26,6 +27,8 @@ export function resolveRoute(pathname: string, hash: string): Route {
             return "setup"
         case "#/account":
             return "account"
+        case "#/anonymization":
+            return "anonymization"
         case "#/forgot-password":
             return "forgot-password"
         case "#/request-confirmation":
@@ -36,7 +39,7 @@ export function resolveRoute(pathname: string, hash: string): Route {
 }
 
 export function visualRoute(route: Route): "home" | "login" | "register" | "setup" | null {
-    if (route === "account" || route === "not-found") {
+    if (route === "account" || route === "anonymization" || route === "not-found") {
         return null
     }
 

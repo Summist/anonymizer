@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type PointerEvent } from "react"
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type PointerEvent } from "react"
 import { gsap } from "gsap"
 import { ScrollToPlugin } from "gsap/ScrollToPlugin"
 import { allFields, emailField, nameField, markerLines, outputValues, passage, progress, records, settled } from "./records"
@@ -7,6 +7,9 @@ import { identityApi, ApiProblem, type UserProfile, type UserAccountInput } from
 import { resolveRoute, visualRoute } from "./routes"
 import NotFound from "./NotFound"
 import Account from "./Account"
+import "./anonymization.css"
+
+const Anonymization = lazy(() => import("./Anonymization"))
 
 gsap.registerPlugin(ScrollToPlugin)
 const prefersStill = matchMedia("(prefers-reduced-motion: reduce)")
@@ -480,7 +483,7 @@ function useInstallation() {
     const state=pose.current
     const work=page==="home"
     state.view=visualRoute(page) ?? "login"
-    document.title=({home:"Обезличивание данных",login:"Вход",register:"Регистрация",setup:"Первичная настройка",account:"Мой аккаунт","forgot-password":"Восстановление пароля","request-confirmation":"Подтверждение почты","not-found":"Страница не найдена"})[page]+" — Anonymizer"
+    document.title=({home:"Обезличивание данных",login:"Вход",register:"Регистрация",setup:"Первичная настройка",account:"Мой аккаунт",anonymization:"Обезличивание","forgot-password":"Восстановление пароля","request-confirmation":"Подтверждение почты","not-found":"Страница не найдена"})[page]+" — Anonymizer"
     update()
     const context=gsap.context(()=>{
       if (!work) {
@@ -594,9 +597,9 @@ function Preview({workspace:w}:{workspace:Workspace}) {
   const {detail,done,reading,selection,running,still}=w
   const {row,count}=reading
   const hint = selection ? "Выберите столбцы для замены значений маркерами." : "Отметьте хотя бы один столбец для обработки."
-  const title = done ? "Результат" : "Обезличивание"
+  const title = done ? "Результат примера" : "Обезличивание"
   const repeat = done && still
-  let label = "Запустить обработку"
+  let label = "Запустить пример"
   let symbol:keyof typeof paths = "play"
   if (done) {
     label=repeat?"Сначала":"Повторить"
@@ -617,6 +620,9 @@ function Preview({workspace:w}:{workspace:Workspace}) {
       {done?"В строках 01 и 05 совпадают маркеры.":detail?
         "Обработано "+count+" из "+length+" строк. "+(selection===allFields?"Заменяем имя и почту.":selection===emailField?"Заменяем почту.":"Заменяем имя."):hint}
     </p>
+    <div className="home-entry">
+        <a className="primary" href="#/anonymization">Обработать свой документ<Icon name="arrow"/></a>
+    </div>
     <div className={detail?"sheet processing":"sheet"}>
       <table aria-label="Шесть вымышленных записей">
         <thead><tr>
@@ -639,14 +645,14 @@ function Preview({workspace:w}:{workspace:Workspace}) {
       </table>
     </div>
     <div className="actions">
-      <button className="primary" disabled={!selection} onClick={w.control}>
+      <button className="anon-outline" disabled={!selection} onClick={w.control}>
         <Icon name={symbol}/>{label}
       </button>
       {detail && <button className="reset" onClick={w.reset}>К настройкам</button>}
       {done && <button className="export" onClick={()=>saveExample(selection)} aria-label="Скачать пример в CSV" title="Скачать пример в CSV"><Icon name="save" size={18}/><span>CSV</span></button>}
       {detail && !done && !still && <button className="speed" onClick={()=>w.setSpeed(w.speed===1 ? .5 : w.speed===.5 ? 2 : 1)}
         aria-label={"Скорость показа "+w.speed+". Изменить скорость"}>{String(w.speed).replace(".",",")}×</button>}
-      {!detail && <span className="sample">Пример данных</span>}
+      <span className="sample">Пример данных</span>
     </div>
   </section>
 }
@@ -743,7 +749,11 @@ export default function App() {
                         <a href="#/login" className="login-link">Войти</a>
                         <a href="#/register" className="register-link">Регистрация</a>
                     </>
-                    : <a className="back" href={mainHref}><Icon name="back" size={18}/>На главную</a>}
+                    : <>
+                        {w.page === "account" && profile && <a className="workspace-nav-label" href="#/anonymization">Обезличивание</a>}
+                        {w.page === "anonymization" && profile && <a className="workspace-nav-label" href="#/account">Мой аккаунт</a>}
+                        <a className="back" href={mainHref}><Icon name="back" size={18}/>На главную</a>
+                    </>}
             </nav>
         </header>
         <main>
@@ -751,6 +761,9 @@ export default function App() {
                 {w.page === "home" ? <Preview workspace={w}/>
                     : w.page === "not-found" ? <NotFound/>
                     : w.page === "account" ? <Account profile={profile} loading={loadingProfile} onSignedOut={signedOut}/>
+                    : w.page === "anonymization" ? <Suspense fallback={<section className="anon-state"><h1>Обезличивание<span>.</span></h1><p role="status">Загружаем рабочую область…</p></section>}>
+                        <Anonymization profile={profile} loading={loadingProfile} onSessionExpired={signedOut}/>
+                    </Suspense>
                     : <Auth key={w.page} mode={w.page} onSignedIn={signedIn}/>}
             </div>
             {visual && w.model}
