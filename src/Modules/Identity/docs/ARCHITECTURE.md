@@ -16,7 +16,9 @@
 Основная реализация находится в `Anonymizer.Identity.csproj`. Публичные
 события вынесены в [Anonymizer.Identity.Contracts](../Contracts/Anonymizer.Identity.Contracts.csproj).
 Это позволяет получателю подключить контракты без реализации Identity.
-`Web.Api` подключает модуль при включении доставки и публикует [операции по почте](USE-CASES.md#одноразовые-ссылки) при настроенном публичном адресе.
+`Web.Api` всегда регистрирует Identity и сериализатор событий. Для
+[операций по почте](USE-CASES.md#одноразовые-ссылки) нужны включённая
+доставка и настроенный публичный адрес.
 
 ## Слои и зависимости
 
@@ -25,9 +27,11 @@
 | Домен | `Domain/` | сущности `User`, `Role`, `Session`, правила email, username, ФИО и пароля, коды ошибок | `Anonymizer.BuildingBlocks.Results`; для `User` и `Role` — базовые типы ASP.NET Core Identity (`IdentityUser<Guid>`, `IdentityRole<Guid>`) | EF Core, `DbContext`, FluentValidation, HTTP, `UserManager`, `Application` |
 | Приложение | `Application/` | команды и запросы, бизнес-обработчики, валидаторы, порты, DTO, маппер профиля, константы сессий, системные permissions и карта ролей | `Domain`, `BuildingBlocks` (`ICommand`, `IQuery`, `IPipeline`, `Result`, `OperationError`, `ValidationFailed`, `PipelineError`, `IPermissionChecker`, атрибуты доступа), FluentValidation | EF Core, Npgsql, `Infrastructure`, `HttpContext`, `ClaimsPrincipal`, `UserManager`, `IPasswordHasher` |
 | Инфраструктура | `Infrastructure/` | реализация портов средствами EF Core, Npgsql и ASP.NET Core Identity, конфигурации EF, миграции, DI, адаптер `CurrentUser` и `PermissionChecker`, исходящая очередь Outbox | `Application`, `Domain`, `BuildingBlocks`, `Anonymizer.Infrastructure`, ASP.NET Core Identity, EF Core, Npgsql, `IHttpContextAccessor` только в `Authentication` | — |
+| Представление | `Presentation/` | первичная настройка, вход, профиль, выход, выдача cookie, почтовые формы, лимиты запросов, HTTP-ответы | `Application`, `IPipeline`, `BuildingBlocks.AspNetCore`, Minimal API, `SessionCookie` | EF Core, хранилища и реализации служб Notifications |
 
-Направление зависимостей: `Infrastructure → Application → Domain`;
-`Application` и `Domain` ничего не знают об `Infrastructure`.
+Направление зависимостей — `Infrastructure → Application → Domain`
+и `Presentation → Application`. Слои `Application` и `Domain` не зависят
+от `Infrastructure` и `Presentation`.
 `Domain` не зависит от `Application`. Единственное исключение для домена —
 осознанное наследование `User` и `Role` от типов ASP.NET Core Identity:
 оно нужно, чтобы штатные `UserManager<User>`, `RoleManager<Role>` и
@@ -45,6 +49,9 @@ flowchart BT
     DATA["EF Core, Npgsql, PostgreSQL"]
     COMMON_INFRA["Anonymizer.Infrastructure<br/>Outbox"]
     HTTP["ASP.NET Core HTTP<br/>IHttpContextAccessor, ClaimsPrincipal"]
+    PRESENTATION["Presentation<br/>Настройка, сессия, профиль и почтовые формы"] --> APP
+    PRESENTATION --> HTTP
+    PRESENTATION --> HTTPBLOCKS["BuildingBlocks.AspNetCore"] --> BB
     DOMAIN --> BB
     DOMAIN --> IDENTITY
     APP --> DOMAIN
@@ -103,27 +110,21 @@ flowchart BT
 - **Ожидаемые отказы — значения, а не исключения.** Исключения остаются для
   технических сбоев, отмены и ошибок контракта.
 
-### Будущий HTTP-слой
+### Аутентификация HTTP-запроса
 
-Целевая цепочка: HTTP-обработчик аутентификации (например, будущий
-`SessionAuthenticationHandler`) читает cookie, вызывает `ISessionValidator`,
-формирует `ClaimsPrincipal` с доверенными claims `UserId`, `session_id`,
-`Role` (`IdentityClaimTypes`) и помещает его в
-`HttpContext.User`; `CurrentUser` читает этот principal и отдаёт
-идентификаторы и роль через `ICurrentUser`; `PermissionChecker` и
-`AuthorizationDecorator` выполняют системную авторизацию, а обработчики и
-запросы `Application` работают только с `ICurrentUser` и общими
-контрактами. Ни `AuthenticationHandler`, ни cookie, ни
-middleware аутентификации, ни эндпоинты входа, ни JWT/Bearer в текущем коде не реализованы.
-Подробности — в [AUTHENTICATION.md](AUTHENTICATION.md#целевая-интеграция-с-http).
+`SessionAuthenticationHandler` проверяет cookie через `ISessionValidator`
+и формирует `ClaimsPrincipal` с идентификаторами пользователя и сессии
+и текущей системной ролью. ASP.NET Core устанавливает `HttpContext.User`.
+Адаптер `CurrentUser` передаёт эти данные через `ICurrentUser`.
+За доступ к сценарию отвечают `PermissionChecker` и `AuthorizationDecorator`.
+Подробности — в [описании аутентификации](AUTHENTICATION.md#аутентификация-http-запроса).
 
 ### Общая схема модуля
 
 ```mermaid
 flowchart TB
-    subgraph Presentation["Web.Api и планируемая аутентификация"]
-        HTTP["Действия по почте<br/>остальные маршруты в плане"]
-        AUTHH["SessionAuthenticationHandler<br/>будущий этап"]
+    subgraph Presentation["Identity.Presentation"]
+        HTTP["Настройка, вход, профиль, выход и четыре команды почтовых форм"]
     end
     subgraph Application["Application"]
         PIPE["IPipeline: Setup, Register,<br/>CreateUser, Login, GetCurrentUser,<br/>ChangePassword, EmailActions, управление сессиями<br/>+ AuthorizationDecorator / ValidationDecorator"]
@@ -137,7 +138,8 @@ flowchart TB
         RULES["EmailRules, UsernameRules,<br/>PersonNameRules, PasswordPolicy,<br/>UserRoleExtensions"]
     end
     subgraph Infrastructure["Infrastructure — реализовано"]
-        DI["AddIdentityModule"]
+        DI["AddIdentityModule, AddIdentityAuthentication"]
+        AUTHH["SessionAuthenticationHandler, SessionCookie"]
         REG["InitialSetupService,<br/>UserRegistrationService,<br/>UserAccountCreator"]
         SESS["SessionIssuer, SessionValidator,<br/>SessionTokenService, SessionReader,<br/>SessionRevocationService, SessionAccessGuard"]
         CHANGE["ChangePasswordService"]
@@ -149,7 +151,9 @@ flowchart TB
     end
     DB[("PostgreSQL, схема identity")]
     HTTP --> PIPE
-    AUTHH -.-> SESS
+    AUTHH --> SESS
+    AUTHH -->|"Личность запроса"| ADAPTER
+    DI -.->|"регистрирует"| AUTHH
     PIPE --> PORTS
     PORTS -.->|"реализуют"| REG
     PORTS -.->|"реализуют"| SESS
@@ -186,10 +190,52 @@ flowchart TB
     DI -.->|"регистрирует"| CHECKER
 ```
 
-Подграф `Presentation` помечен как нереализованный, а пунктирные связи
-показывают будущее использование или регистрацию. Остальные сплошные узлы
-реализованы в модуле. `AddIdentityModule` регистрирует только реализованные
-компоненты; `Presentation` в коде отсутствует.
+[Первичная настройка](AUTHENTICATION.md#первичная-настройка-по-http),
+[вход](AUTHENTICATION.md#вход-по-http) и почтовые команды доступны без сессии.
+Настройка, вход и проверка сессии не зависят от доставки писем.
+`SetupEndpoint` переводит `SetupRequest` в `SetupCommand`. Секрет проверяет
+`InitialSetupService`. После фиксации администратор получает `UserProfileResponse`
+без cookie сессии. Для первичной настройки действует отдельный лимит запросов.
+
+`LoginEndpoint` вызывает конвейер `LoginCommand` и передаёт токен в
+`SessionCookie.Write` из `Infrastructure/Authentication`. Выдача и удаление
+cookie используют общие параметры. Для входа действует отдельный лимит запросов.
+
+Для [профиля и выхода](AUTHENTICATION.md#профиль-и-выход) маршруты создают
+`GetCurrentUserQuery` и `LogoutCommand` без клиентских параметров.
+Проверку доступа по `[RequireAuthentication]` выполняет `AuthorizationDecorator`.
+Профиль и вход используют общий `UserProfileResponse`. При выходе
+`SessionCookie.Delete` удаляет cookie после отзыва сессии.
+`SessionProblems` сохраняет единый код `identity.unauthenticated`
+для отказов конвейера и прикладных сценариев без действующей сессии.
+
+Все реализованные сценарии Identity доступны через HTTP: регистрация,
+административное создание, смена пароля, управление своими и чужими
+сессиями используют те же `IPipeline`, что и внутренний вызов.
+Presentation не обращается к хранилищу и не повторяет бизнес-проверки.
+[Таблица маршрутов и ответов](AUTHENTICATION.md#регистрация-и-управление-учётными-записями).
+Для списков сессий HTTP-слой возвращает `SessionResponse`, не включающий
+токены или хеши; для отказов используются безопасные `ProblemDetails`.
+
+## Почтовые формы
+
+1. [AddIdentityPresentation](../Identity/Presentation/DependencyInjection/IdentityPresentationExtensions.cs)
+   настраивает [защиту от CSRF](AUTHENTICATION.md#защита-от-csrf) и общую политику
+   для четырёх команд. Лимит составляет 15 запросов
+   в минуту с одного сетевого адреса.
+2. При включённой доставке и настроенном публичном адресе хост вызывает
+   `AddIdentityEmailActions` для регистрации конвейеров и передаёт адреса
+   страниц в Notifications. Пути берутся из [EmailActionRoutes](../Identity/Presentation/Endpoints/EmailActionRoutes.cs).
+3. [MapIdentityEndpoints](../Identity/Presentation/DependencyInjection/IdentityEndpointExtensions.cs)
+   всегда регистрирует `GET /api/auth/csrf`. При настроенных ссылках он подключает
+   четыре маршрута POST с фильтром `CsrfFilter`. При отказе фильтр возвращает
+   `403` до вызова команды. Хост отдельно отдаёт две HTML-страницы. Получение
+   токена и открытие страницы не расходуют лимит команд.
+4. [EmailActionEndpoint](../Identity/Presentation/Endpoints/EmailActionEndpoint.cs)
+   передаёт команду и отмену запроса в `IPipeline`. Запрос письма возвращает
+   `202`, применение ссылки — `204`. Ошибки полей и бизнес-отказы сохраняют
+   прежний пустой ответ `400`. Для отказов авторизации используется
+   `PipelineError.ToProblem()`. Все четыре команды объявлены анонимными.
 
 ## CQRS и конвейер IPipeline
 
@@ -202,8 +248,8 @@ flowchart TB
   `Task<TResult>`; `CancellationToken` обязателен.
 - Публичный контракт сценария — `IPipeline<TRequest, TResponse>` с методом
   `Task<TResponse> ExecuteAsync(TRequest request, CancellationToken cancellationToken)`.
-  Потребитель (будущий HTTP-слой или тест) получает из DI только конвейер.
-  Для **всех** четырнадцати сценариев `TResponse` —
+  Потребитель (HTTP-слой или тест) получает из DI только конвейер.
+  Для **всех** восемнадцати сценариев `TResponse` —
   `Result<TResult, PipelineError>`; `PipelineError` объединяет
   `ValidationFailed`, `Unauthenticated` и `Forbidden`.
 
@@ -374,7 +420,7 @@ return result switch
 | `GetCurrentUserResult` | `UserDto`, `GetCurrentUserResult.Unauthenticated`, `GetCurrentUserResult.ProfileUnavailable(Message)` |
 
 `InvalidCredentials.Message` и `ProfileUnavailable.Message` — внутренние
-причины для лога на будущей границе Presentation; клиенту они не отдаются.
+причины для журнала. Их скрывают от клиента `LoginEndpoint` и `GetCurrentUserEndpoint`.
 Тексты не содержат email, пароля, ФИО или токена.
 
 ## Репозитории и единица работы
@@ -539,9 +585,8 @@ sequenceDiagram
   проверяет версию, активность, роль и текущую сессию, сохраняет через
   `IdentityUnitOfWork` изменения пользователя и отзыв сессий.
   [Последовательность и конкуренция со входом](USE-CASES.md#changepassword).
-- Технические сбои и отмена не маскируются бизнес-результатом. Исключения
-  фиксируются логгером на границе Presentation в будущем; в текущем модуле
-  логгера нет.
+- Технические сбои и отмена передаются вызывающему коду.
+  При отказе во входе `LoginEndpoint` записывает только причину без полей команды.
 
 ## Обработка ошибок и безопасность
 

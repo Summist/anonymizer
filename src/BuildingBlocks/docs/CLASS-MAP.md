@@ -5,6 +5,13 @@
 использования библиотеки, а эта карта помогает изучать исходный код.
 Имена типов ведут к соответствующим файлам.
 
+## Anonymizer.BuildingBlocks.AspNetCore
+
+[`PipelineErrorExtensions`](../Anonymizer.BuildingBlocks.AspNetCore/Errors/PipelineErrorExtensions.cs)
+преобразует `PipelineError` в `IResult` методом `ToProblem()`.
+[Тесты](../../tests/Anonymizer.BuildingBlocks.Tests/AspNetCore/Errors/PipelineErrorExtensionsTests.cs)
+проверяют статус, тип содержимого и тело ответа после выполнения результата.
+
 ## Extensions
 
 | Тип | Назначение | Почему нужен и где используется |

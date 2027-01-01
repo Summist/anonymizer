@@ -1,17 +1,12 @@
 # Аутентификация и серверные сессии Identity
 
-Документ описывает, как модуль создаёт и проверяет пароли, выпускает и
-проверяет непрозрачные серверные сессии, читает личность и роль текущего
-пользователя из доверенных claims и как в будущем с этим должен работать
-HTTP-слой. Фактическое состояние: пароли, выпуск сессии, проверка сессии с
-актуальной ролью и адаптер `CurrentUser` (`UserId?`, `SessionId?`, `Role?`,
-`IsAuthenticated`) реализованы в `Domain`, `Application` и `Infrastructure`;
-системная авторизация конвейера и `PermissionChecker` описаны в
-[AUTHORIZATION.md](AUTHORIZATION.md) и общей
-[docs/AUTHORIZATION.md](../../../../docs/AUTHORIZATION.md).
-HTTP-обработчик аутентификации, cookie, middleware и эндпоинты
-**не реализованы**. Все пароли, токены и идентификаторы ниже — синтетические
-плейсхолдеры.
+Identity выпускает непрозрачный токен при входе и проверяет его по
+актуальному состоянию серверной сессии. В HTTP-запросе [обработчик сессии](../Identity/Infrastructure/Authentication/SessionAuthenticationHandler.cs)
+устанавливает личность, а `CurrentUser` передаёт её прикладным сценариям.
+Системные разрешения описаны в [AUTHORIZATION.md](AUTHORIZATION.md).
+
+Хост выдаёт cookie при входе, проверяет её при следующих запросах и удаляет
+недействительную cookie. Профиль и выход доступны для текущей сессии.
 
 
 Вход и действительность серверной сессии обычного пользователя (`User`) требуют
@@ -388,7 +383,7 @@ cookie и не вызывает `SaveChanges`. Поскольку чтение �
 
 ```mermaid
 sequenceDiagram
-    participant Caller as Будущий HTTP-обработчик или вызывающий код
+    participant Caller as SessionAuthenticationHandler или вызывающий код
     participant Validator as SessionValidator
     participant Tokens as ISessionTokenService
     participant DB as PostgreSQL
@@ -446,9 +441,8 @@ sequenceDiagram
   проверяет оба nullable GUID через `TryGetNonEmpty` и роль через
   `TryGetKnownRole`; пустой GUID и неизвестная роль не подтверждают личность;
 - не обращается к БД, не читает токены и cookie, не проверяет сессию, не
-  вызывает `SessionValidator`. Доверенную личность должен сформировать
-  только будущий обработчик аутентификации после успешной проверки
-  `ISessionValidator`; до этого и при повреждённых claims значения пусты.
+  вызывает `SessionValidator`. Личность формирует обработчик аутентификации
+  после успешного вызова `ISessionValidator`. Без неё значения пусты.
 
 `Role` и `IsAuthenticated` нужны для системной авторизации:
 `PermissionChecker` требует полный доверенный контекст и берёт разрешения
@@ -550,86 +544,215 @@ T-0013. Сервис проверяет текущий пароль и вычи�
 В дополнение к моделям на SQL тесты `ChangePasswordTests` проверяют оба
 порядка через реальные конвейеры входа и смены пароля.
 
-## Целевая интеграция с HTTP
+## Аутентификация HTTP-запроса
 
-> **Целевая архитектура, не реализовано.** В модуле нет
-> `SessionAuthenticationHandler`, cookie-аутентификации, middleware,
-> `UseAuthentication`/`UseAuthorization`, HTTP-входа, antiforgery/CSRF и
-> JWT/Bearer. Готовы только контракты и адаптеры: `ISessionValidator` /
-> `SessionValidator`, `ICurrentUser` / `CurrentUser`, `IdentityClaimTypes`,
-> а также `ISessionIssuer`, возвращающий сырой токен и срок для будущей
-> cookie. Системная авторизация конвейера (`AuthorizationDecorator`,
-> `PermissionChecker`, атрибуты сценариев) реализована отдельно; HTTP-
-> маппинг `PipelineError` в статусы — план.
+В [Web.Api](../../../Hosts/Anonymizer.Web.Api/Program.cs) вызов
+`AddIdentityAuthentication()` регистрирует схему `Session` по умолчанию.
+После ограничения частоты запросов `UseAuthentication()` вызывает
+[SessionAuthenticationHandler](../Identity/Infrastructure/Authentication/SessionAuthenticationHandler.cs).
 
-Целевая цепочка:
-
-```text
-Браузер (cookie) → будущий SessionAuthenticationHandler
-  → ISessionValidator.ValidateAsync(rawToken)
-      → ValidatedSession(UserId, SessionId, Role)
-  → ClaimsPrincipal: ClaimTypes.NameIdentifier = UserId, "session_id" = SessionId, ClaimTypes.Role = каноническое имя роли
-  → HttpContext.User = principal
-  → CurrentUser (IHttpContextAccessor) → ICurrentUser (UserId?, SessionId?, Role?, IsAuthenticated)
-  → PermissionChecker (IPermissionChecker: полный контекст + RolePermissions)
-  → AuthorizationDecorator проверяет политику сценария
-  → ValidationDecorator (если есть) → адаптер → бизнес-обработчик
-       (LoginCommandHandler / CreateUserCommandHandler / GetCurrentUserQueryHandler)
-```
-
-Предполагаемые элементы HTTP-слоя (план из ADR-0002, в коде отсутствуют):
-
-- cookie `__Host-anonymizer.session` с флагами `HttpOnly`, `Secure`,
-  `SameSite=Strict`, `Path=/`, без `Domain`; `Expires`/`MaxAge` совпадают с
-  `ExpiresAtUtc` сессии (абсолютный срок 12 часов, без скользящего
-  продления);
-- обработчик аутентификации на каждом запросе читает cookie, вызывает
-  `ISessionValidator` и при успехе формирует `ClaimsPrincipal` с claims
-  `IdentityClaimTypes.UserId`, `IdentityClaimTypes.SessionId` и
-  `IdentityClaimTypes.Role` (каноническое имя роли из `ValidatedSession`); при
-  отказе запрос остаётся анонимным, а недействительная cookie удаляется;
-- будущий HTTP-эндпоинт входа получает `LoginResult.Authenticated` с
-  `SessionToken` и `ExpiresAtUtc` и устанавливает cookie; сам
-  `LoginCommandHandler` cookie не трогает;
-- после успешного `Logout` или `LogoutAll` будущий обработчик удаляет cookie текущей сессии, если она отозвана.
-- CSRF-защита изменяющих запросов (Antiforgery) и rate limiting в модуле не
-  реализованы.
+1. Маршруты с явной пометкой ASP.NET Core `AllowAnonymous()` пропускают
+   проверку сессии. Так отмечены `/health/live` и `/health/ready`.
+   Атрибуты доступа команд и запросов действуют отдельно в конвейере.
+2. [SessionCookie](../Identity/Infrastructure/Authentication/SessionCookie.cs)
+   ищет точное имя `__Host-anonymizer.session` в типизированных заголовках.
+   По обычному HTTP обработчик возвращает `NoResult` до чтения cookie,
+   не меняя её и не обращаясь к хранилищу. По HTTPS при отсутствии cookie
+   он возвращает `NoResult` без вызова
+   валидатора. Пустое или повторное значение считается недействительным.
+3. `ISessionValidator.ValidateAsync` получает токен и `RequestAborted`.
+   По результату `ValidatedSession` обработчик создаёт одну личность
+   с тремя значениями из `IdentityClaimTypes`. Это идентификатор владельца,
+   идентификатор сессии и каноническое имя роли. Токен и профиль в личность
+   не входят. Срок сессии не продлевается.
+4. При отказе обработчик возвращает `Fail` и удаляет cookie с параметрами
+   `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`, без `Domain`.
+   Публичные маршруты остаются доступны. На защищённом сценарии решение
+   принимает `AuthorizationDecorator`. При отмене запроса или ошибке
+   хранилища исключение передаётся дальше, cookie сохраняется.
 
 ```mermaid
 sequenceDiagram
     actor Browser as Браузер
-    participant Handler as SessionAuthenticationHandler, не реализовано
-    participant Validator as ISessionValidator, реализовано
+    participant Web as Web.Api
+    participant Handler as SessionAuthenticationHandler
+    participant Validator as ISessionValidator
     participant DB as PostgreSQL
-    participant Principal as ClaimsPrincipal, не реализовано
-    participant Current as CurrentUser, реализовано
-    participant App as IPipeline Identity, реализовано
-    Browser->>Handler: HTTP-запрос с cookie сессии
-    Handler->>Handler: извлечь сырой токен из cookie
-    Handler->>Validator: ValidateAsync(rawToken, ct)
-    Validator->>DB: один запрос: сессия, активность владельца и роли (LEFT JOIN), AsNoTracking
-    alt сессия недействительна
-        DB-->>Validator: нет действующей сессии
-        Validator-->>Handler: OperationError identity.invalid_session
-        Handler-->>Browser: анонимный запрос, cookie удаляется
-    else сессия действует
-        DB-->>Validator: ровно одна строка с известной точной ролью и активным владельцем
-        Validator-->>Handler: ValidatedSession(UserId, SessionId, Role)
-        Handler->>Principal: claims NameIdentifier, session_id, ClaimTypes.Role
-        Handler->>Handler: HttpContext.User = principal
-        Handler->>App: вызов сценария через IPipeline&lt;TRequest, Result&lt;TResult, PipelineError&gt;&gt;
-        App->>Current: UserId, SessionId, Role, IsAuthenticated из HttpContext.User
-        Current-->>App: значения или null/false
-        App->>App: AuthorizationDecorator → PermissionChecker → ValidationDecorator → handler
-        App-->>Handler: Result&lt;TResult, PipelineError&gt; (бизнес-результат или ошибка конвейера)
-        Handler-->>Browser: HTTP-ответ без деталей внутренних причин
+    Browser->>Web: Запрос с токеном сессии
+    Web->>Handler: Проверить личность
+    Handler->>Validator: ValidateAsync(token, RequestAborted)
+    Validator->>DB: Прочитать состояние сессии, владельца и роль
+    alt Сессия действует
+        Validator-->>Handler: ValidatedSession
+        Handler-->>Web: Успех, ClaimsPrincipal
+        Web->>Web: Установить HttpContext.User
+    else Сессия недействительна
+        Validator-->>Handler: OperationError
+        Handler-->>Web: Отказ и удаление cookie
     end
+    Web->>Web: Выполнить маршрут с учётом правил доступа
+    Web-->>Browser: Ответ маршрута
 ```
 
-В этой диаграмме `ISessionValidator`, `CurrentUser`, `PermissionChecker`,
-`AuthorizationDecorator`, `ValidationDecorator` и `IPipeline`
-соответствуют реализованным компонентам; обработчик аутентификации, чтение
-cookie, заполнение `ClaimsPrincipal` в реальном запросе, HTTP-маппинг и
-HTTP-ответы — целевая архитектура, которой в коде нет. JWT, Bearer-токены и
-подписанные самостоятельные токены не используются: сессия — случайный
-непрозрачный токен, проверяемый по БД.
+### Первичная настройка по HTTP
+
+1. Для пустой базы задайте [одноразовый секрет](../README.md#одноразовый-секрет-первичной-настройки)
+   в конфигурации Web.Api. Передайте его будущему администратору по защищённому каналу.
+2. Получите [токен CSRF](#защита-от-csrf). Отправьте по HTTPS `POST /api/auth/setup`
+   с cookie CSRF и заголовком `X-CSRF-TOKEN`. Тело JSON содержит `email`,
+   `username`, `password`, `firstName`, `lastName`, необязательное `patronymic`
+   и `setupSecret`. Секрет передаётся только в теле. Роль назначает сервер.
+3. При успехе ответ `201` содержит только `id`, `email`, `role` со значением
+   `Admin`. Сессия не создаётся. Удалите секрет из конфигурации всех экземпляров
+   и выполните [вход](#вход-по-http) отдельно.
+
+| Ответ | Причина |
+|---|---|
+| `400 pipeline.validation_failed` | Ошибки полей учётной записи, отсутствующий или пустой секрет |
+| `403 identity.csrf_rejected` | Проверка CSRF не пройдена или соединение без HTTPS |
+| `403 identity.invalid_setup_secret` | Непустой секрет имеет неверный формат, не совпадает или конфигурация сервера отсутствует |
+| `409 identity.setup_already_completed` | Верный секрет, но первичная настройка уже закрыта |
+| `429` | Превышены 15 запросов с IP-адреса за минуту на экземпляр API. У входа отдельный лимит |
+| `500 identity.setup_failed` | Служба не смогла создать администратора или назначить роль. Причина остаётся в журнале |
+
+После удаления секрета повторный запрос с прежним значением даёт `403`.
+Проверка секрета выполняется до чтения состояния настройки.
+
+### Вход по HTTP
+
+1. Получите [токен CSRF](#защита-от-csrf) и отправьте по HTTPS `POST /api/auth/login`
+   с полями `email` и `password` в JSON. Маршрут доступен без сессии и независимо от настройки почты. Для роли `User` нужен подтверждённый email, для `Admin` подтверждение необязательно.
+   При повторном входе токен запроса должен соответствовать текущей личности.
+2. [LoginEndpoint](../Identity/Presentation/Endpoints/Authentication/LoginEndpoint.cs)
+   передаёт `LoginCommand` в существующий конвейер. Ошибки полей дают `400`.
+   Для всех причин отказа в учётных данных клиент получает одинаковый
+   `401 identity.invalid_credentials`. В журнал попадает только внутренняя причина.
+3. После фиксации сессии ответ `200` содержит только `id`, `email`, `role`.
+   Роль определяет сервер. Ответ запрещено кешировать. Токен передаётся только в
+   cookie `__Host-anonymizer.session` с `Secure`, `HttpOnly`, `SameSite=Strict`,
+   `Path=/` и без `Domain`. Значение `Expires` берётся из `LoginResult.Authenticated`,
+   а `Max-Age` соответствует оставшемуся времени до истечения сессии.
+   Срок в 12 часов не продлевается при запросах.
+4. После входа заново получите токен CSRF перед следующей изменяющей операцией.
+   При повторном входе браузер получает новую сессию. Ранее созданные сессии
+   сохраняются до истечения срока или явного отзыва.
+
+Лимит входа на один экземпляр API составляет 15 запросов с IP-адреса за минуту.
+При превышении сервер отвечает `429` до запуска конвейера. Почтовые формы
+используют отдельный счётчик.
+
+### Профиль и выход
+
+`GET /api/auth/me` возвращает `200` с полями `id`, `email` и `role`.
+Запрос не принимает идентификатор пользователя. Обработчик сессии определяет
+владельца, а [GetCurrentUser](USE-CASES.md#getcurrentuser--профиль-текущего-пользователя)
+заново читает профиль. Для чтения достаточно cookie сессии.
+Ответы маршрутов профиля и выхода запрещено кешировать.
+
+Если сессия отсутствует или профиль недоступен, клиент получает одинаковый
+`401 identity.unauthenticated`. Причина недоступности профиля попадает только
+в журнал. При недействительной cookie обработчик сессии удаляет её.
+
+Для выхода из текущей сессии выполните следующие действия.
+
+1. Получите свежий токен через `GET /api/auth/csrf` после входа.
+2. Отправьте по HTTPS `POST /api/auth/logout` без тела с cookie браузера
+   и заголовком `X-CSRF-TOKEN`. Без корректной пары токенов фильтр вернёт
+   `403 identity.csrf_rejected` до вызова команды.
+3. После [отзыва сессии](USE-CASES.md#управление-сессиями) сервер удалит её
+   cookie и вернёт `204`. Сессии на других устройствах продолжат действовать.
+   Перед следующим входом запросите токен CSRF для анонимного пользователя.
+
+При корректной проверке CSRF и отсутствии сессии выход возвращает `401`.
+Если сессия стала недоступной во время отзыва, сервер также удаляет её cookie.
+Если время отзыва оказалось раньше создания сессии, клиент получает `409`.
+Cookie сохраняется, чтобы выход можно было повторить.
+
+### Регистрация и управление учётными записями
+
+| Метод и путь | Доступ | Успех |
+|---|---|---|
+| `POST /api/auth/register` | анонимный | `201`, профиль созданного пользователя |
+| `POST /api/auth/users` | `Users.Create`, а для роли Admin также `Users.CreateAdmin` | `201`, профиль созданного пользователя |
+| `POST /api/auth/change-password` | действующая сессия | `204`, отзыв всех сессий и удаление cookie |
+
+В теле регистрации передаются `email`, `username`, `password`, `firstName`,
+`lastName` и необязательное `patronymic`. Роль при самостоятельной регистрации
+задаёт сервер (`User`). Административное создание дополнительно принимает
+`role` с каноническим именем `Admin` или `User`. Ответ обоих сценариев
+не выдаёт сессию и содержит только `id`, `email`, `role`.
+Для обычного пользователя необходим подтверждённый адрес до входа.
+При настроенной доставке запрос письма записывается вместе с учётной записью.
+Если доставка отключена, вход под обычной ролью недоступен до подтверждения.
+
+Отсутствие первичной настройки и конфликт уникальности возвращаются как
+`409 identity.setup_required` и `409 identity.registration_conflict`.
+Недоступность системной роли при записи даёт безопасный
+`500 identity.registration_failed`, без внутренней причины.
+Ошибки полей — `400`; ошибка доступа — `401` или `403`.
+
+Смена пароля принимает `currentPassword` и `newPassword` в теле JSON.
+При отказе `403 identity.password_change_denied` сессия и cookie сохраняются.
+При успехе запись хеша, отзыв сессий и событие в Outbox атомарны;
+cookie удаляется только после фиксации. После отзыва нужно войти заново.
+
+Для регистрации и смены пароля действуют отдельные лимиты: 15 запросов
+в минуту с IP на экземпляр API. Все изменяющие операции требуют HTTPS и CSRF.
+
+### Управление сессиями по HTTP
+
+| Метод и путь | Доступ |
+|---|---|
+| `GET /api/auth/sessions` | действующая сессия; список своих сессий |
+| `DELETE /api/auth/sessions/{sessionId}` | действующая сессия; отзыв выбранной своей сессии |
+| `POST /api/auth/logout-other-sessions` | действующая сессия; отзыв остальных своих сессий |
+| `POST /api/auth/logout-all` | действующая сессия; отзыв всех своих сессий |
+| `GET /api/auth/users/{userId}/sessions` | `Sessions.ReadOthers` |
+| `DELETE /api/auth/users/{userId}/sessions/{sessionId}` | `Sessions.RevokeOthers` |
+| `DELETE /api/auth/users/{userId}/sessions` | `Sessions.RevokeOthers` |
+
+GET возвращает `200` и массив с полями `sessionId`, `isCurrent`,
+`createdAtUtc`, `expiresAtUtc`, `lastActivityAtUtc`, `ipAddress`, `userAgent`.
+Сырые токены, хеши, пароли и данные профиля не выдаются. Поле `userAgent`
+является недоверенным текстом. Все ответы с данными сессий не кешируются.
+
+Изменяющие операции требуют HTTPS и CSRF. После успешного отзыва ответ
+`204` без тела. Cookie удаляется при отзыве текущей сессии или всех своих
+сессий, но сохраняется при отзыве другой сессии. Административный отзыв
+собственных сессий отклоняется прикладным слоем; используются обычные
+маршруты владельца. Административная операция не удаляет cookie вызывающего.
+
+Отсутствие действующей личности даёт `401 identity.unauthenticated`,
+недостаточные разрешения — `403`, ошибки идентификаторов — `400`.
+Недоступная выбранная цель возвращает общий `404 identity.session_unavailable`;
+ответ не раскрывает принадлежность или наличие чужой сессии.
+Конфликт операции отзыва даёт общий `409 identity.session_conflict`.
+Проверки владельца, роли и активной сессии выполняются конвейером и
+прикладными сервисами внутри их транзакционных границ.
+
+## Защита от CSRF
+
+1. Перед отправкой формы браузер вызывает `GET /api/auth/csrf` по HTTPS.
+   [CsrfEndpoint](../Identity/Presentation/Endpoints/Authentication/CsrfEndpoint.cs)
+   доступен без входа и независимо от настройки почты. При наличии действующей
+   сессии в проверке участвует текущая личность. Поэтому маршрут не помечен
+   вызовом `AllowAnonymous()`, который в этом хосте отключает чтение сессии.
+2. ASP.NET Core Antiforgery при необходимости устанавливает cookie
+   `__Host-anonymizer.csrf` с атрибутами `Secure`, `HttpOnly`, `SameSite=Strict`,
+   `Path=/` и без `Domain`. Ответ `200` содержит только поле `token`.
+   Кеширование запрещено. Эта cookie не подтверждает вход пользователя.
+3. Браузер отправляет cookie вместе с запросом, а значение `token` передаёт
+   в заголовке `X-CSRF-TOKEN`. Токен из письма остаётся в теле команды.
+   Перед следующей отправкой страница запрашивает свежий токен на случай
+   входа или выхода в другой вкладке.
+4. [CsrfFilter](../Identity/Presentation/Filters/CsrfFilter.cs) вызывает
+   `IAntiforgery.ValidateRequestAsync` до передачи команды в `IPipeline`.
+   При отсутствии пары, её повреждении или несовпадении личности возвращается
+   `403` с кодом `identity.csrf_rejected` в `ProblemDetails`.
+   Обычный HTTP отклоняется тем же способом. Одноразовая ссылка остаётся действующей.
+
+Фильтр подключён ко всем изменяющим маршрутам Identity, включая настройку,
+регистрацию, вход, смену пароля, отзыв сессий и почтовые команды. При добавлении новых
+изменяющих маршрутов с cookie подключайте его к соответствующей группе
+и проверяйте отказ без заголовка. В домен и прикладные команды токены
+защиты от CSRF не передаются.

@@ -329,9 +329,28 @@ services.AddCommandValidator<LoginCommand, LoginCommandPolicyValidator>();
 `IsSuccess` и extension-методов распаковки нет.
 
 
+## Ошибки конвейера в HTTP
+
+[Anonymizer.BuildingBlocks.AspNetCore](Anonymizer.BuildingBlocks.AspNetCore/Anonymizer.BuildingBlocks.AspNetCore.csproj)
+содержит одно расширение [`PipelineError.ToProblem()`](Anonymizer.BuildingBlocks.AspNetCore/Errors/PipelineErrorExtensions.cs).
+В ветке `PipelineError error` внешнего результата эндпоинт может вернуть
+`error.ToProblem()`. Регистрация в DI не требуется.
+
+| Вариант | HTTP | Поле `code` в ProblemDetails |
+|---|---|---|
+| `ValidationFailed` | 400 | `pipeline.validation_failed` |
+| `Unauthenticated` | 401 | `pipeline.unauthenticated` |
+| `Forbidden` | 403 | `pipeline.forbidden` |
+
+В ответе `400` поле `errors` содержит массив сообщений для каждого имени
+поля. Имена и порядок сообщений берутся из `ValidationFailed`. Валидатор
+передаёт только безопасные сообщения без введённых значений. Ответы `401`
+и `403` не раскрывают причину отказа, роль и требуемые разрешения.
+Бизнес-ошибки и коды конкретного модуля обрабатывает его слой Presentation.
+
 ## Границы
 
-В проекте запрещены доменные типы и правила, константы и карты permissions
+В `Anonymizer.BuildingBlocks` запрещены доменные типы и правила, константы и карты permissions
 модулей, `DbContext`, SQL, миграции, репозитории, базовые сущности, HTTP,
 middleware, адаптеры хранилищ и сканеров, настройки наблюдаемости,
 бизнес-логика проектов и документов. `FluentValidation` уже подключён для
@@ -353,5 +372,5 @@ middleware, адаптеры хранилищ и сканеров, настро�
 
 ```bash
 dotnet build src/Anonymizer.slnx -c Debug --nologo -v:m
-dotnet test src/tests/Anonymizer.BuildingBlocks.Tests/Anonymizer.BuildingBlocks.Tests.csproj --nologo -v:q
+dotnet test src/tests/Anonymizer.BuildingBlocks.Tests/Anonymizer.BuildingBlocks.Tests.csproj --no-build --nologo -v:q
 ```

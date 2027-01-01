@@ -172,7 +172,13 @@ dotnet run --project src/benchmarks/Anonymizer.Anonymization.Benchmarks -c Relea
 ## Тесты Pipeline, авторизации и BuildingBlocks
 
 `Anonymizer.BuildingBlocks.Tests` не ссылается на Identity и не требует
-PostgreSQL. После T-0006 в нём проверяются:
+PostgreSQL. В T-0018 добавлены [проверки HTTP-ответов](../src/tests/Anonymizer.BuildingBlocks.Tests/AspNetCore/Errors/PipelineErrorExtensionsTests.cs).
+Тесты выполняют `IResult` в `DefaultHttpContext` и читают JSON из потока
+ответа. Проверяются статусы 400, 401 и 403, тип содержимого, коды и заголовки
+ошибок, группировка сообщений по полям и отсутствие подробностей отказа
+в доступе. Сетевой сервер для этого не нужен.
+
+В основном проекте проверяются:
 
 - `CQRS`: контракты `ICommand`/`IQuery`/handler-ов не менялись; два адаптера
   (`CommandHandlerAdapter`, `QueryHandlerAdapter`) помещают бизнес-результат
@@ -509,6 +515,11 @@ Microsoft.AspNetCore.App` только ради DI-контейнера; product
 `WebApplicationFactory<Program>` (`WebApiTestFactory`), а PostgreSQL для
 readiness и DI поднимается той же фикстурой `PostgresDatabaseFixture`:
 
+- [EmailDeliveryWorkerTests](../src/tests/Anonymizer.Integration.Tests/Notifications/EmailDeliveryWorkerTests.cs)
+  проверяют доступность служб Identity без доставки, условия подключения
+  почтовых форм, отсутствие дубликатов маршрутов и описание ответов в OpenAPI.
+  После исчерпания общего лимита отправки форм проверяется доступность
+  страницы сброса пароля и `/health/live`.
 - `HealthEndpointsTests`: `GET /health/live` отвечает `200` и
   `{"status":"ok"}` при заведомо недоступной БД (закрытый loopback-порт);
   `GET /health/ready` отвечает `200` при доступном контейнере и `503` с телом
@@ -529,16 +540,27 @@ readiness и DI поднимается той же фикстурой `PostgresD
 xUnit-коллекцию `PostgresWebApiCollectionDefinition` и делят один контейнер.
 Для проверки отсутствия утечек в логи используется `RecordingLoggerProvider`.
 
+[Проверки CSRF](../src/Modules/Identity/docs/TESTING.md#защита-от-csrf)
+охватывают выдачу токена и привязку к браузеру и текущей личности.
+[Первичная настройка по HTTP](../src/Modules/Identity/docs/TESTING.md#одноразовая-настройка)
+проверяется на PostgreSQL через тестовый хост Web.Api.
+[Вход через Web.Api](../src/Modules/Identity/docs/TESTING.md#вход-по-http)
+проверяется с PostgreSQL. В Docker этот маршрут вызывается до и после сброса пароля.
+[Профиль и выход](../src/Modules/Identity/docs/TESTING.md#профиль-и-выход)
+проверяются с двумя независимыми HTTP-клиентами в интеграционных тестах.
+В Docker после входа с новым паролем проверяются чтение профиля, выход
+и отказ повторного чтения.
+
 ### Что не покрыто
 
-- HTTP-эндпоинты входа, выхода, `/me`, регистрации и CSRF;
-  `SessionAuthenticationHandler`, cookie-слой и `Presentation` не реализованы,
-  поэтому сквозные HTTP-сценарии с cookie не проверяются.
+- HTTP-эндпоинты регистрации и административного создания. Для проверки
+  [аутентификации по cookie](../src/Modules/Identity/docs/TESTING.md#аутентификация-http-запроса)
+  тесты получают токен через прикладную команду входа.
   `IdentityAuthenticationTests` и `IdentityAuthorizationTests` проверяют
   вход/чтение профиля/создание пользователя/авторизацию на уровне реальных
-  адаптеров, конвейеров, `PermissionChecker`, PostgreSQL и доверенных claims,
-  а не через HTTP-конвейер. HTTP-маппинг `PipelineError` не тестируется,
-  потому что его нет.
+  адаптеров, конвейеров, `PermissionChecker`, PostgreSQL и доверенных claims.
+  [Преобразование PipelineError](../src/tests/Anonymizer.BuildingBlocks.Tests/AspNetCore/Errors/PipelineErrorExtensionsTests.cs)
+  проверяется отдельно от маршрутов Identity.
 - Производственный сценарий смены роли (`ChangeRole`) не реализован; в
   `IdentityAuthorizationTests` роль меняется прямым SQL. Зарезервированные
   permissions (`Users.Read`, `Deactivate`, `Activate`, `ChangeRole`) не проверяются сценариями.

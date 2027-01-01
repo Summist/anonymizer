@@ -51,7 +51,8 @@
 
 Хост подключает [общий сериализатор](Anonymizer.Infrastructure/DependencyInjection/IntegrationEventServiceCollectionExtensions.cs)
 один раз. Каждый модуль добавляет свои события. Пример для точки сборки
-с Identity приведён ниже. Хост подключает Identity при включении уведомлений.
+с Identity приведён ниже. Хост регистрирует Identity и сериализатор
+независимо от того, включена ли доставка уведомлений.
 
 ```csharp
 services.AddIntegrationEvents();

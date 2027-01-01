@@ -24,8 +24,10 @@ public static partial class HealthEndpoints
         // Проверяем аргумент до регистрации маршрутов, чтобы ошибка конфигурации была явной.
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        // Группа отделяет health-маршруты от будущих бизнес-групп и их политик ограничения частоты.
-        RouteGroupBuilder health = endpoints.MapGroup("/health").WithTags("Health");
+        // Диагностика не должна зависеть от наличия и состояния сессии в браузере.
+        RouteGroupBuilder health = endpoints.MapGroup("/health")
+            .WithTags("Health")
+            .AllowAnonymous();
 
         // Liveness отвечает без обращения к БД и сообщает только состояние процесса.
         health.MapGet(

@@ -2,6 +2,7 @@
   <Folder Name="/BuildingBlocks/">
     <File Path="BuildingBlocks/README.md" />
     <Project Path="BuildingBlocks/Anonymizer.BuildingBlocks/Anonymizer.BuildingBlocks.csproj" />
+    <Project Path="BuildingBlocks/Anonymizer.BuildingBlocks.AspNetCore/Anonymizer.BuildingBlocks.AspNetCore.csproj" />
   </Folder>
   <Folder Name="/BuildingBlocks/docs/">
     <File Path="BuildingBlocks/docs/CLASS-MAP.md" />

@@ -48,10 +48,11 @@
 
 Модуль не реализует `IPermissionChecker` и не регистрирует его. Для защищённой
 политики потребитель обязан предоставить реализацию; без неё разрешение
-конвейера даёт `InvalidOperationException`. В production-композиции это
-будущая задача хоста/Identity; в тестах Anonymization используется
+конвейера даёт `InvalidOperationException`. Хост `Web.Api` регистрирует
+реализацию через Identity. Сам модуль Anonymization к хосту пока
+не подключён. В тестах Anonymization используется
 `FakePermissionChecker` с ручной настройкой `IsAuthenticated` и счётчиками
-вызовов. `Web.Api` пока не подключает ни Identity, ни Anonymization.
+вызовов.
 
 `Anonymization` не содержит `IdentityPermissions`, `RolePermissions`, карты
 ролей или собственных строковых permissions. Системная роль `Admin` не даёт

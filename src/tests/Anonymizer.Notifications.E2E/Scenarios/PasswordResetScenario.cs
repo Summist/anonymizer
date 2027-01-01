@@ -1,6 +1,5 @@
 using System.Net;
 
-using Anonymizer.Identity.Application.Features.Login;
 using Anonymizer.Identity.Contracts.Events;
 using Anonymizer.Notifications.Domain.Emails;
 
@@ -19,25 +18,30 @@ internal static class PasswordResetScenario
     private const string Path = "/account/reset-password";
 
     /// <summary>
+    /// Адрес входа через браузер.
+    /// </summary>
+    private const string LoginPath = "/api/auth/login";
+
+    /// <summary>
     /// Открывает сессию и запрашивает сброс при остановленном почтовом сервере.
     /// </summary>
     /// <param name="context">Окружение проверки.</param>
     /// <returns>Задача ожидания первой неудачной попытки.</returns>
     internal static async Task RequestAsync(ScenarioContext context)
     {
-        // До сброса должно быть что отзывать.
-        var login = new LoginCommand(
-            ScenarioContext.Email,
-            ScenarioContext.Password);
-        LoginResult result = await context.SendAsync<LoginCommand, LoginResult>(login);
-        ScenarioContext.Require(
-            result.Value is LoginResult.Authenticated,
-            "Вход до сброса отклонён.");
+        // После этапа подтверждения адреса получаем сессию через приложение.
+        var login = new { email = ScenarioContext.Email, password = ScenarioContext.Password };
+
+        await context.PostAsync(
+            LoginPath,
+            login,
+            HttpStatusCode.OK);
 
         await context.PostAsync(
             Path + "/request",
             new { email = ScenarioContext.Email },
             HttpStatusCode.Accepted);
+
         Guid id = await context.Identity.OutboxMessages
             .Where(item => item.EventType == PasswordResetRequested.EventType)
             .Select(item => item.Id)
@@ -62,12 +66,14 @@ internal static class PasswordResetScenario
             2,
             "Сброс пароля",
             Path);
+
         Guid sessionId = await context.Identity.Sessions
             .Where(session => session.RevokedAtUtc == null)
             .Select(session => session.Id)
             .SingleAsync(context.Token);
 
         var request = new { token, newPassword = ScenarioContext.NewPassword };
+
         await context.PostAsync(
             Path,
             request,
@@ -84,21 +90,36 @@ internal static class PasswordResetScenario
             revoked,
             "Старая сессия осталась активной.");
 
-        // Оба входа проходят через обычную проверку пароля.
-        var previous = new LoginCommand(
-            ScenarioContext.Email,
-            ScenarioContext.Password);
-        LoginResult rejected = await context.SendAsync<LoginCommand, LoginResult>(previous);
-        ScenarioContext.Require(
-            rejected.Value is LoginResult.InvalidCredentials,
-            "Старый пароль не отклонён.");
+        // Старый пароль отклоняется. Только новый пароль открывает действующую сессию.
+        var previous = new { email = ScenarioContext.Email, password = ScenarioContext.Password };
+        var current = new { email = ScenarioContext.Email, password = ScenarioContext.NewPassword };
 
-        var current = new LoginCommand(
-            ScenarioContext.Email,
-            ScenarioContext.NewPassword);
-        LoginResult accepted = await context.SendAsync<LoginCommand, LoginResult>(current);
+        await context.PostAsync(
+            LoginPath,
+            previous,
+            HttpStatusCode.Unauthorized);
+        await context.PostAsync(
+            LoginPath,
+            current,
+            HttpStatusCode.OK);
+
+        int active = await context.Identity.Sessions.CountAsync(
+            session => session.RevokedAtUtc == null,
+            context.Token);
         ScenarioContext.Require(
-            accepted.Value is LoginResult.Authenticated,
-            "Не удалось войти с новым паролем.");
+            active == 1,
+            "После повторного входа ожидалась одна активная сессия.");
+
+        // Новая cookie открывает профиль только до выхода из текущей сессии.
+        await context.GetAsync(
+            "/api/auth/me",
+            HttpStatusCode.OK);
+        await context.PostAsync<object?>(
+            "/api/auth/logout",
+            null,
+            HttpStatusCode.NoContent);
+        await context.GetAsync(
+            "/api/auth/me",
+            HttpStatusCode.Unauthorized);
     }
 }

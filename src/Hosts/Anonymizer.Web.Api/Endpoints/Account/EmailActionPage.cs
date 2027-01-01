@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 
 using Anonymizer.Identity.Domain.Users.Rules;
+using Anonymizer.Identity.Presentation.Endpoints.Authentication;
 
 namespace Anonymizer.Web.Api.Endpoints.Account;
 
@@ -97,9 +98,20 @@ internal static class EmailActionPage
                   if (!password.disabled) data.newPassword = password.value;
 
                   try {
+                    // Сессия могла измениться после открытия страницы.
+                    const csrf = await fetch('{{CsrfEndpoint.Path}}', { cache: 'no-store' });
+                    if (!csrf.ok) {
+                      status.textContent = 'Не удалось подготовить форму. Проверьте подключение по HTTPS.';
+                      return;
+                    }
+
+                    const { token: csrfToken } = await csrf.json();
                     const response = await fetch(path, {
                       method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
+                      headers: {
+                        'Content-Type': 'application/json',
+                        '{{CsrfEndpoint.HeaderName}}': csrfToken
+                      },
                       body: JSON.stringify(data)
                     });
 
@@ -107,6 +119,8 @@ internal static class EmailActionPage
                       form.reset();
                       form.hidden = true;
                       status.textContent = token ? '{{done}}' : 'Если запрос доступен, письмо придёт на указанный адрес.';
+                    } else if (response.status === 403) {
+                      status.textContent = 'Не удалось подтвердить запрос. Разрешите cookie и повторите попытку.';
                     } else if (response.status === 429) {
                       status.textContent = 'Слишком много попыток. Повторите через минуту.';
                     } else {

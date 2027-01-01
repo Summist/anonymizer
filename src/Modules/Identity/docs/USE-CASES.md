@@ -51,6 +51,10 @@
 
 ### Setup — первичная настройка первого администратора
 
+[Маршрут `POST /api/auth/setup`](AUTHENTICATION.md#первичная-настройка-по-http)
+принимает секрет вместе с данными первого администратора. После ответа
+`201` для получения сессии требуется отдельный вход.
+
 **Назначение.** Однократно создать первого администратора с ролью `Admin`
 по [секрету настройки](../README.md#одноразовый-секрет-первичной-настройки). Сценарий является
 единственным способом создать первую учётную запись; `Register` до его
@@ -708,8 +712,8 @@ sequenceDiagram
 **Назначение.** Проверить email и пароль, убедиться в активности учётной
 записи и согласованности её ролей и профиля, затем выпустить новую
 непрозрачную серверную сессию. Сырой токен возвращается вызывающему коду в
-`LoginResult.Authenticated`; установка cookie и HTTP-ответ — задача будущего
-слоя Presentation, которого сейчас нет.
+`LoginResult.Authenticated`. [Маршрут входа](AUTHENTICATION.md#вход-по-http)
+устанавливает cookie и возвращает идентификатор, адрес и роль.
 
 **Входные данные.** `LoginCommand` (файл
 [LoginCommand.cs](../Identity/Application/Features/Login/LoginCommand.cs)):
@@ -852,8 +856,8 @@ sequenceDiagram
 
 | Вариант | Данные и когда возвращается |
 |---|---|
-| `LoginResult.Authenticated(UserDto User, string SessionToken, DateTimeOffset ExpiresAtUtc)` | пароль верен, запись активна, профиль согласован, сессия зафиксирована. `SessionToken` — сырой токен для будущей cookie; в БД хранится только хеш. `ToString()` не выводит токен, email, username и ФИО |
-| `LoginResult.InvalidCredentials(string Message)` | неизвестный email, неверный пароль, деактивированная запись, нарушение профиля или ролей, `CredentialsChanged`. `Message` — внутренняя причина без email, пароля и ФИО; будущий HTTP-слой показывает всем причинам одинаковый ответ `401 identity.invalid_credentials` без cookie |
+| `LoginResult.Authenticated(UserDto User, string SessionToken, DateTimeOffset ExpiresAtUtc)` | пароль верен, запись активна, профиль согласован, сессия зафиксирована. `SessionToken` — сырой токен для cookie; в БД хранится только хеш. `ToString()` не выводит токен, email, username и ФИО |
+| `LoginResult.InvalidCredentials(string Message)` | неизвестный email, неверный пароль, деактивированная запись, нарушение профиля или ролей, `CredentialsChanged`. `Message` — внутренняя причина без email, пароля и ФИО; HTTP-слой для всех причин возвращает `401 identity.invalid_credentials` без выдачи сессии |
 
 **Ошибки валидации.** Валидатор — `LoginCommandValidator`.
 
@@ -922,7 +926,7 @@ sequenceDiagram
 claims. Запрос не принимает параметров: идентификатор нельзя подменить
 извне. Профиль читается из БД заново, поэтому деактивация или повреждение
 данных после аутентификации видны сразу. Сессия здесь не проверяется — это
-делает будущий HTTP-обработчик через `ISessionValidator` до формирования
+делает `SessionAuthenticationHandler` через `ISessionValidator` до формирования
 `ClaimsPrincipal`.
 
 **Входные данные.** `GetCurrentUserQuery` (файл
@@ -1045,11 +1049,10 @@ sequenceDiagram
 `ValidationFailed` не формируется. Отказ `AuthorizationDecorator` —
 `PipelineError.Unauthenticated` в ветке ошибки внешнего `Result`.
 
-**Бизнес-отказы.** `Unauthenticated` и `ProfileUnavailable`. Будущий
-HTTP-слой должен логировать `ProfileUnavailable.Message` без персональных
-данных и отдавать клиенту тот же общий ответ `401 identity.unauthenticated`,
-что и для `Unauthenticated`, чтобы не раскрывать существование и состояние
-пользователя. В текущем коде HTTP-слоя и логирования нет.
+**Бизнес-отказы.** [GetCurrentUserEndpoint](../Identity/Presentation/Endpoints/Authentication/GetCurrentUserEndpoint.cs)
+записывает `ProfileUnavailable.Message` в журнал без персональных данных.
+Для обоих отказов и отсутствия аутентификации на входе в конвейер
+`GET /api/auth/me` возвращает `401 identity.unauthenticated`.
 
 **Транзакционная граница и изменяемые данные.** Только чтение
 `AsNoTracking`; транзакция не открывается, `ChangeTracker` остаётся пустым,
@@ -1121,8 +1124,9 @@ HTTP-слой должен логировать `ProfileUnavailable.Message` б�
 Вход, взявший `FOR SHARE` первым, завершает выпуск до массового отзыва, и новая
 сессия попадает в выборку. Если первым блокировку получил отзыв, следующий вход
 допустим после фиксации. Отзыв не блокирует учётную запись и не меняет пароль.
-Отозванный токен отклоняется при следующей проверке. Удаление cookie остаётся
-за будущим HTTP-слоем, который должен учитывать завершение текущей сессии.
+При следующей проверке отозванного токена `SessionAuthenticationHandler`
+удаляет cookie. При [выходе по HTTP](AUTHENTICATION.md#профиль-и-выход)
+`LogoutEndpoint` удаляет её сразу после отзыва текущей сессии и возвращает `204`.
 
 ## ChangePassword
 

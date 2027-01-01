@@ -19,8 +19,8 @@
 > `SessionIssuer`/`SessionValidator`, добавлены `CurrentUser`,
 > `PasswordVerifier`, `DummyPasswordHash`/`DummyPasswordHashCache`,
 > репозитории и тонкая `IdentityUnitOfWork`, бенчмарки `PersonNameRules` и
-> документация модуля. HTTP-эндпоинты, `SessionAuthenticationHandler`,
-> cookie/CSRF не реализованы. Смена пароля добавлена в T-0013. Сводный раздел —
+> документация модуля. В T-0018 реализована проверка сессии из cookie.
+> Настройка, почтовые формы, вход и выход защищены от CSRF. Сводный раздел —
 > в конце документа; [ADR-0002](ADR-0002-identity-local-auth.md) и
 > [ADR-0004](ADR-0004-cqrs-validation-pipeline.md) дополнены отдельными
 > актуализациями. Исторические решения ниже сохранены.
@@ -559,9 +559,9 @@ extension-методов преобразования ошибок. `IJobQueue` 
   транзакциями:
   - `Infrastructure/Authentication`: `CurrentUser` (`internal`, scoped) над
     `IHttpContextAccessor` и `IdentityClaimTypes` (`UserId =
-    ClaimTypes.NameIdentifier`, `SessionId = "session_id"`). Это единственное
-    место модуля, работающее с `IHttpContextAccessor`/`ClaimsPrincipal`;
-    будущий `SessionAuthenticationHandler` относится сюда же;
+    ClaimTypes.NameIdentifier`, `SessionId = "session_id"`, `Role = ClaimTypes.Role`).
+    `SessionAuthenticationHandler` использует `SessionCookie` и `ISessionValidator`
+    и формирует доверенную личность текущего запроса.
   - `Infrastructure/Sessions`: `SessionIssuer`, `SessionValidator`,
     `SessionTokenService`;
   - `Infrastructure/Passwords`: `PasswordVerifier`, `DummyPasswordHash`,
@@ -573,10 +573,17 @@ extension-методов преобразования ошибок. `IJobQueue` 
     `Infrastructure/Registration`: `UserRegistrationService`;
     `Infrastructure/Users`: `UserAccountCreator`, `UserAccountCreationResult`;
   - `Infrastructure/DependencyInjection`: `AddIdentityModule`.
-- `Identity.Contracts` содержит событие смены пароля и контракт получателя письма.
-  Слой `Presentation`, HTTP-эндпоинты,
-  `SessionAuthenticationHandler`, cookie-слой и CSRF не реализованы.
-  `Web.Api` подключает Identity и Notifications при `Notifications:Enabled=true`.
+- `Identity.Contracts` содержит события и контракты чтения данных для писем.
+  Хост всегда регистрирует Identity и сериализатор событий.
+  [Слой Presentation](../../src/Modules/Identity/docs/ARCHITECTURE.md#почтовые-формы)
+  подключает команды форм при включённой доставке и настроенном публичном адресе.
+  Проверка серверной сессии включена независимо от доставки.
+  Защита от CSRF включена на четырёх почтовых командах, при настройке, входе и выходе.
+  `POST /api/auth/setup` создаёт первого администратора без сессии.
+  `POST /api/auth/login` выдаёт cookie сессии. Для настройки, входа и почтовых форм
+  действуют [отдельные лимиты](../../src/Modules/Identity/docs/AUTHENTICATION.md#вход-по-http).
+  [Профиль и выход](../../src/Modules/Identity/docs/AUTHENTICATION.md#профиль-и-выход)
+  используют текущую сессию. После успешного выхода сервер удаляет её cookie.
 
 ### Контракты, обработчики и результаты
 
@@ -663,7 +670,7 @@ extension-методов преобразования ошибок. `IJobQueue` 
   `Guid.TryParse` и `!= Guid.Empty`; без контекста, claim или при
   повреждении возвращает `null`. Без БД, токенов, cookie, кеша, публичных
   setter-ов и инициализации. `ISessionAuthenticator` удалён.
-  `SessionAuthenticationHandler` — только цель будущего HTTP-этапа.
+  В T-0018 подключён `SessionAuthenticationHandler`.
 - `PasswordVerifier` (`Infrastructure/Passwords`, `internal`, scoped) зависит
   от `IPasswordHasher<User>` (регистрируется Identity) и
   `DummyPasswordHashCache`. Для отсутствующего пользователя или пустого `PasswordHash`
@@ -740,7 +747,7 @@ extension-методов преобразования ошибок. `IJobQueue` 
   `CODE-MAP.md`, `STATUS.md`, `src/tests/README.md`) актуализированы под
   новую структуру; README модуля и его `docs/` ведутся как источник
   подробностей по Identity.
-- Вне рамок и не реализовано: `SessionAuthenticationHandler`, HTTP-эндпоинты
+- Вне рамок описанного этапа оставались HTTP-эндпоинты
   и `Presentation`, cookie, CSRF, JWT/Bearer, восстановление пароля,
   `Logout`/`LogoutAll`, подтверждение email и SMTP, аудит, rate limiting/
   lockout, очистка сессий, защита последнего администратора, внешние
@@ -844,7 +851,7 @@ extension-методов преобразования ошибок. `IJobQueue` 
 В Identity реализованы шесть команд завершения сессий и два запроса списка.
 Действуют четыре из восьми системных прав. Миграция `AddSessionManagement`
 добавляет сведения об устройстве, активности и первом отзыве.
-HTTP-обработчики, аудит и фоновая очистка пока не реализованы.
+В T-0018 по HTTP доступен выход из текущей сессии. Остальные маршруты управления сессиями, аудит и фоновая очистка остаются в плане.
 [Принятое решение](ADR-0002-identity-local-auth.md#дополнение-t-0012-от-2026-12-28-управление-серверными-сессиями).
 
 ## Дополнение T-0013. Смена собственного пароля

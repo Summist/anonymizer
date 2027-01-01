@@ -1,8 +1,8 @@
 # Системная авторизация в модуле Identity
 
 Базовая регистрация даёт четырнадцать конвейеров. С `AddIdentityEmailActions`
-доступны все восемнадцать. HTTP-обработчик сессии, проектные роли
-и доступ к отдельным документам пока не реализованы. Описание будущих прав
+доступны все восемнадцать. HTTP-обработчик сессии подключён.
+Проектные роли и доступ к отдельным документам пока не реализованы. Описание будущих прав
 на ресурсы находится в [общей модели](../../../../docs/AUTHORIZATION.md).
 Назначение классов и ссылки на исходники собраны в [карте модуля](CLASS-MAP.md).
 
@@ -61,8 +61,11 @@
 
 ```mermaid
 flowchart TB
-    subgraph Implemented["Реализовано в T-0006"]
+    subgraph Implemented["Проверка сессии и системных разрешений"]
         direction TB
+        HTTP["HTTP-запрос"]
+        SAH["SessionAuthenticationHandler<br/>cookie → claims"]
+        CP["ClaimsPrincipal в HttpContext.User<br/>UserId, session_id, Role"]
         SV["ISessionValidator / SessionValidator<br/>проверка токена по БД"]
         VS["ValidatedSession(UserId, SessionId, Role)"]
         CU["CurrentUser : ICurrentUser<br/>доверенные claims"]
@@ -74,17 +77,14 @@ flowchart TB
     end
     subgraph Planned["План — не реализовано"]
         direction TB
-        HTTP["Будущий HTTP-запрос"]
-        SAH["SessionAuthenticationHandler<br/>cookie → claims"]
-        CP["ClaimsPrincipal в HttpContext.User<br/>UserId, session_id, Role"]
         RES(["Будущая ресурсная проверка<br/>Projects / Documents"])
     end
-    HTTP -.-> SAH
-    SAH -.->|"сырой токен"| SV
+    HTTP --> SAH
+    SAH -->|"токен сессии"| SV
     SV -->|"Чтение без отслеживания и условная отметка активности"| DB[("PostgreSQL<br/>identity.sessions, users, user_roles, roles")]
     SV --> VS
-    VS -.->|"будущий обработчик"| CP
-    CP -.-> CU
+    VS -->|"проверенная сессия"| CP
+    CP --> CU
     CU --> PC
     PC --> AD
     AD -->|"разрешено"| VD
@@ -96,8 +96,8 @@ flowchart TB
     INFRA -.->|"если действие ресурсное — будущий владелец"| RES
     classDef implemented fill:#e6f4ea,stroke:#2e7d32,color:#1b5e20;
     classDef planned fill:#fff8e1,stroke:#b26a00,stroke-dasharray:5 5,color:#5d4037;
-    class SV,VS,CU,PC,AD,VD,HD,INFRA implemented;
-    class HTTP,SAH,CP,RES planned;
+    class HTTP,SAH,CP,SV,VS,CU,PC,AD,VD,HD,INFRA implemented;
+    class RES planned;
 ```
 
 1. [SessionValidator](../Identity/Infrastructure/Sessions/SessionValidator.cs) после
@@ -106,9 +106,8 @@ flowchart TB
    сохраняют строку при отсутствии назначения или роли. `Take(2)` позволяет
    обнаружить неоднозначность без чтения остальных назначений. Нужна ровно
    одна строка с известной ролью, активным владельцем и действующей сессией.
-2. Будущий обработчик HTTP сформирует основную аутентифицированную
-   `ClaimsIdentity` из `ValidatedSession`. Сейчас в интеграционных тестах
-   эту границу заменяет тестовая подготовка. Подробности в
+2. `SessionAuthenticationHandler` формирует основную аутентифицированную
+   `ClaimsIdentity` из `ValidatedSession`. Подробности в
    [описании аутентификации](AUTHENTICATION.md).
 3. [CurrentUser](../Identity/Infrastructure/Authentication/CurrentUser.cs) за один
    проход по утверждениям основной личности собирает
@@ -231,13 +230,14 @@ sequenceDiagram
 
 ### Изменение роли при действующей сессии
 
-При следующей проверке той же сессии роль читается заново. Здесь показано
-будущее подключение HTTP. В тесте назначение роли меняется напрямую в БД.
+При следующей проверке той же сессии роль читается заново. В тесте
+назначение меняется в БД. Публикация команды создания пользователя по HTTP
+остаётся в плане.
 
 ```mermaid
 sequenceDiagram
     actor U as Пользователь
-    participant HTTP as Будущий HTTP + SessionAuthenticationHandler
+    participant HTTP as Web.Api и SessionAuthenticationHandler
     participant V as ISessionValidator / SessionValidator
     participant DB as PostgreSQL
     participant PC as PermissionChecker
@@ -281,8 +281,9 @@ sequenceDiagram
 | Вызывающий не активен, отсутствует, имеет несколько ролей либо его единственная роль не совпадает с `Admin` в БД | Успешная ветка внешнего `Result`, `CreateUserResult.Forbidden` из порта; запись не создаётся |
 | Дубль адреса или имени пользователя, недоступная целевая роль | `RegistrationConflict` или `RegistrationRoleUnavailable` в успешной ветке, транзакция отменяется |
 
-Для будущего HTTP-слоя предполагаются коды 401 при отсутствии личности,
-403 при недостатке прав, 400 при ошибках полей и 409 при конфликте состояния.
+Общее преобразование `PipelineError` возвращает 401 при отсутствии личности,
+403 при недостатке прав и 400 при ошибках полей. Код 409 при конфликте
+остаётся частью плана для создания пользователя по HTTP.
 Ошибки конфигурации и отмена обрабатываются отдельно.
 
 ## Добавление сценария

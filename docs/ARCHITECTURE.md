@@ -75,7 +75,7 @@ flowchart LR
 | Бенчмарки | `Anonymizer.Anonymization.Benchmarks` | 1 |
 
 Целевой набор — 25 проектов (15 production, 9 тестовых и 1 бенчмарк).
-Фактически в решении 15 проектов. Семь основных библиотек и хостов,
+Фактически в решении 16 проектов. Восемь основных библиотек и хостов,
 пять проектов с тестами xUnit, [консольная проверка почты в Docker](../src/Modules/Notifications/docs/TESTING.md#сквозная-проверка-в-docker)
 и два стенда замеров показаны на
 [схеме](../README.md#архитектура). Отдельный стенд
@@ -242,6 +242,11 @@ IL-анализатор не реализован. Стендовые профи
 [ADR-0005](decisions/ADR-0005-authorization-and-permissions.md),
 [AUTHORIZATION.md](AUTHORIZATION.md) и `src/BuildingBlocks/README.md`.
 
+Проект [Anonymizer.BuildingBlocks.AspNetCore](../src/BuildingBlocks/README.md#ошибки-конвейера-в-http)
+зависит от `Anonymizer.BuildingBlocks` и общей платформы `Microsoft.AspNetCore.App`.
+Он преобразует ошибки общего конвейера в HTTP-ответы. Базовые контракты
+остаются независимыми от ASP.NET Core.
+
 Общего UnitOfWork в `BuildingBlocks` нет. Транзакциями и сохранением управляют
 средства доступа к данным в инфраструктуре конкретного модуля. Для основного
 стека это EF Core: `DbContext` уже является Unit of Work, `SaveChangesAsync`
@@ -306,9 +311,13 @@ Identity владеет исходящей таблицей, миграциям�
 административное создание пользователя, вход с выпуском серверной сессии,
 проверка сессии с актуальной ролью, системная авторизация сценариев и чтение
 текущего профиля. Production-адаптеры портов входа, сессий, проверки пароля,
-`ICurrentUser` и `IPermissionChecker` находятся в `Infrastructure`;
-HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CSRF в ветке
-нет. Подробности по слоям, сценариям, модели данных и классам — в
+`ICurrentUser` и `IPermissionChecker` находятся в `Infrastructure`.
+Слой `Presentation` обслуживает [первичную настройку](../src/Modules/Identity/docs/AUTHENTICATION.md#первичная-настройка-по-http),
+[вход по HTTP](../src/Modules/Identity/docs/AUTHENTICATION.md#вход-по-http),
+[профиль и выход](../src/Modules/Identity/docs/AUTHENTICATION.md#профиль-и-выход),
+подтверждение почты и сброс пароля. Изменяющие запросы [защищены от CSRF](../src/Modules/Identity/docs/AUTHENTICATION.md#защита-от-csrf).
+При входе сервер выдаёт cookie, а при следующих запросах [проверяет сессию](../src/Modules/Identity/docs/AUTHENTICATION.md#аутентификация-http-запроса).
+Подробности по слоям, сценариям, модели данных и классам — в
 документации модуля:
 [README](../src/Modules/Identity/README.md),
 [ARCHITECTURE](../src/Modules/Identity/docs/ARCHITECTURE.md),
@@ -375,8 +384,8 @@ HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CS
     полном корректном контексте); без БД, setter-ов и кеша. Это единственное
     место модуля, где читается `ClaimsIdentity`; `SessionIssuer` использует
     `IHttpContextAccessor` только для IP-адреса и User-Agent;
-    будущий `SessionAuthenticationHandler` также относится к этому слою и
-    будет вызывать `ISessionValidator` и формировать claims, включая `Role`;
+    `SessionAuthenticationHandler` читает токен через `SessionCookie`,
+    вызывает `ISessionValidator` и формирует личность с актуальной ролью.
   - `Infrastructure/Authorization`: `PermissionChecker` (`internal`, scoped)
     — реализация `IPermissionChecker` поверх `ICurrentUser` и
     `RolePermissions`, без БД, `HttpContext`, `UserManager` и кеша;
@@ -396,7 +405,9 @@ HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CS
     и [IUserEmailRecipientReader](../src/Modules/Identity/Contracts/Users/IUserEmailRecipientReader.cs)
     и ссылается только на `BuildingBlocks`. Identity подключает проект контрактов
     и [объявляет события](../src/Infrastructure/README.md#регистрация-событий)
-    при регистрации модуля. Слой `Presentation` пока отсутствует.
+    при регистрации модуля.
+  - [Presentation](../src/Modules/Identity/docs/ARCHITECTURE.md#почтовые-формы)
+    связывает почтовые формы с конвейерами команд и ограничивает частоту запросов.
 
 ### Порты, адаптеры и результаты
 
@@ -566,15 +577,13 @@ HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CS
   Setup/Register/CreateUser/Login/GetCurrentUser через общие расширения
   `BuildingBlocks.DependencyInjection`; внутренние обработчики скрыты
   keyed-регистрацией. Регистрация без подмен проходит `ValidateOnBuild` и
-  `ValidateScopes`; тестовая подмена портов работает. `Web.Api` подключает модуль при включении уведомлений.
+  `ValidateScopes`. Хост подключает модуль независимо от включения уведомлений.
 - Регистрация не создаёт сессий, cookie и автовхода; пароль обрабатывает
   `UserManager` при создании записи, а вход проверяет пароль через
   `IPasswordVerifier`. Схема БД и миграции не менялись; в `BuildingBlocks` и
-  Identity добавлена описанная выше системная авторизация. До подключения к
-  HTTP остаются
-  `SessionAuthenticationHandler`, cookie/CSRF, ограничение частоты запросов,
-  аудит и HTTP-маппинг `PipelineError` для входа. Защита
-  последнего администратора пока отсутствует; проектная модель владельцев —
+  Identity добавлена описанная выше системная авторизация. Для входа по HTTP
+  действуют отдельный лимит запросов и единый ответ при отказе. Аудит и защита
+  последнего администратора пока отсутствуют. Проектная модель владельцев —
   только план в [AUTHORIZATION.md](AUTHORIZATION.md).
 
 ### `PersonNameRules` и бенчмарки
@@ -594,9 +603,13 @@ HTTP-эндпоинтов, `SessionAuthenticationHandler`, cookie-слоя и CS
 
 `Anonymizer.Web.Api` — минимальный запускаемый HTTP-хост и композиционный
 корень. Он поддерживает проверки состояния, регистрацию
-PostgreSQL-инфраструктуры и отдачу OpenAPI-документа в Development. При `Notifications:Enabled=true` хост
-подключает Identity и Notifications, обработку Outbox и отправку почты.
-При наличии `Notifications:PublicOrigin` доступны [маршруты по почте](../src/Hosts/Anonymizer.Web.Api/README.md#одноразовые-ссылки)
+PostgreSQL-инфраструктуры и отдачу OpenAPI-документа в Development.
+Хост всегда подключает Identity, проверку сессий и сериализатор событий.
+После ограничения частоты запросов `UseAuthentication` устанавливает личность
+текущего запроса. Для диагностики хоста сессия не проверяется.
+При `Notifications:Enabled=true`
+он добавляет Notifications, обработку Outbox и отправку почты.
+Если при этом задан `Notifications:PublicOrigin`, доступны [маршруты по почте](../src/Hosts/Anonymizer.Web.Api/README.md#одноразовые-ссылки)
 с ограничением частоты запросов. Anonymization, MVC-контроллеры,
 Carter/FastEndpoints и Scalar/Swagger UI не подключены. `AddAnonymizationModule`
 существует в модуле и проверяется тестами композиции, но не вызывается из
@@ -604,7 +617,7 @@ Carter/FastEndpoints и Scalar/Swagger UI не подключены. `AddAnonymi
 
 - `Program.cs` содержит только композицию: чтение `ConnectionStrings:Postgres`,
   `AddPostgresInfrastructure`, условную регистрацию доставки и `AddOpenApi()`/`MapOpenApi()` в
-  Development, `MapHealthEndpoints`, условный вызов `MapEmailActionEndpoints` и запуск.
+  Development, `MapHealthEndpoints`, `MapIdentityEndpoints`, условный вызов `MapEmailActionPages` и запуск.
 - Строка подключения обязательна. При её отсутствии или пробельном значении
   хост падает на старте с `InvalidOperationException`, которая называет ключ и
   способы настройки, но не печатает значение. Секретов в репозитории нет:
@@ -923,4 +936,4 @@ sequenceDiagram
   документных permissions, правила владения и делегирования, связь
   `EditFindings` с исходными значениями, судьба `Restore__Scope`
   (`company` действует исторически, `own_projects` не согласован).
-- HTTP-маппинг `PipelineError` и аудит отказов (HTTP-слой не реализован).
+- HTTP-аутентификация по серверной сессии и аудит отказов.

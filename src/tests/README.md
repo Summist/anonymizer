@@ -13,7 +13,7 @@
 |---|---|---|
 | [Anonymizer.Notifications.Tests](../Modules/Notifications/docs/TESTING.md) | Обработчик смены пароля, создание письма, сроки повторов, текст и HTML трёх шаблонов Razor, данные отправителя и результаты отправки | Без БД, Docker и почтового сервера |
 | `Anonymizer.Anonymization.Tests` | Доменные тесты `Anonymization`, контракт и DTO `ScanText`, архитектурные проверки, DI-композиция и реальный общий конвейер с фейковыми `IEntityDetector`/`IPermissionChecker` | Без Docker; входят в `check.ps1 -Quick`; `FrameworkReference Microsoft.AspNetCore.App` только для тестового DI |
-| `Anonymizer.BuildingBlocks.Tests` | Быстрые тесты `IPipeline`, двух адаптеров, `AuthorizationPolicy`/`AuthorizationPolicyResolver` и атрибутов, `AuthorizationDecorator`, `ValidationDecorator`, `PipelineError`, DI-расширений и порядка декораторов | Быстрый, без БД и Docker |
+| `Anonymizer.BuildingBlocks.Tests` | Конвейер, адаптеры, политики доступа, декораторы, регистрация в DI и [HTTP-ответы для ошибок конвейера](Anonymizer.BuildingBlocks.Tests/AspNetCore/Errors/PipelineErrorExtensionsTests.cs) | Без БД и Docker |
 | `Anonymizer.Identity.Tests` | Быстрые тесты домена и правил Identity (`PersonNameRules`, `PasswordPolicy`, `TryGetRoleName`, `IsKnown`, `TryGetKnownRole`, `TryGetSingleRole`), `UserProfileMapper`, общих компонентов и валидаторов создания учётной записи, бизнес-обработчиков Setup/Register/CreateUser/Login/GetCurrentUser, `CurrentUser`, `PermissionChecker`, `IdentityPermissions`/`RolePermissions`, `PasswordVerifier`, `SessionTokenService`, форматов и результатов сессий, реальных конвейеров авторизации/валидации и DI модуля без PostgreSQL | Быстрый, без БД и Docker; production-порты зарегистрированы, фейки используются для управляемых ответов |
 | `Anonymizer.Integration.Tests` | Интеграционные тесты PostgreSQL и `Web.Api`: health-check, DI, запуск хоста, миграции и первичная настройка Identity, публичный `IPipeline` Setup, самостоятельная регистрация и административное создание, вход, выпуск и проверка сессий с ролью, репозитории и единица работы, системная авторизация (`IdentityAuthorizationTests`), транзакционные проверки и гонки, Outbox/Inbox и повторная доставка | Нужен Docker Desktop; PostgreSQL 18 поднимается через Testcontainers |
 | `Anonymizer.Notifications.E2E` | Регистрация, подтверждение, сброс, повтор доставки, очистка и сверка очередей | Отдельный запуск через [скрипт Docker](../../scripts/check-docker-notifications.ps1) |
@@ -433,21 +433,27 @@ span-профили — в `BufferLease<char>` до буфера/`Normalize`; д
   `SessionValidator`, репозитории и единицу работы, а также системную
   авторизацию: реальную цепочку «сессия → роль → `PermissionChecker` →
   конвейер», смену и деактивацию роли, устаревшие claims против
-  транзакционной проверки `LockAndCheckAdministratorAsync`. `Web.Api`
-  по-прежнему не подключает ни Identity, ни Anonymization
-  (`AddAnonymizationModule` существует только в модуле и тестах композиции);
-  HTTP-эндпоинтов и HTTP-маппинга `PipelineError` нет.
-- Чего нет и что не покрыто: HTTP-эндпоинтов (включая вход, выход, `/me`,
-  регистрацию), cookie-слоя, CSRF, `SessionAuthenticationHandler`, смены и
-  восстановления пароля, подтверждения email и реальной отправки писем по
-  SMTP, аудита, rate limiting/lockout, защиты последнего администратора,
-  фоновой очистки сессий и внешних декораторов. Производственного сценария
+  транзакционной проверки `LockAndCheckAdministratorAsync`.
+- [Проверки Web.Api](Anonymizer.Integration.Tests/Notifications/EmailDeliveryWorkerTests.cs)
+  охватывают регистрацию Identity без SMTP, условия публикации почтовых
+  форм, OpenAPI, ограничение частоты запросов, подтверждение адреса
+  и сброс пароля с доставкой писем в Mailpit.
+- [Проверки сессии](../Modules/Identity/docs/TESTING.md#аутентификация-http-запроса)
+  охватывают проверку cookie, текущую роль, изменение прав и отзыв сессии.
+- [Тесты первичной настройки](Anonymizer.Integration.Tests/Identity/SetupEndpointTests.cs)
+  проверяют создание одного администратора, секрет, CSRF, откат и лимит.
+- [Тесты входа](Anonymizer.Integration.Tests/Identity/LoginEndpointTests.cs) проверяют
+  выдачу cookie, защиту от CSRF, роль, единый отказ и лимит запросов.
+- [Тесты текущей сессии](Anonymizer.Integration.Tests/Identity/SessionEndpointTests.cs)
+  проверяют чтение профиля, выход, защиту от CSRF и сохранение других сессий.
+- В плане остаются регистрация по HTTP,
+  аудит, защита последнего администратора,
+  фоновая очистка сессий и внешние декораторы. Производственного сценария
   смены роли (`ChangeRole`) нет: роль в `IdentityAuthorizationTests` меняется
   прямым SQL; пять зарезервированных permissions не проверяются сценариями.
   Ресурсная модель (проектные и документные permissions, будущие контракты,
   Worker-проверки) не реализована и не тестируется. Конкурентная ротация
-  `SecurityStamp` в `SessionIssuerTests` моделируется вручную, поскольку
-  production-сценария смены пароля ещё нет.
+  `SecurityStamp` в `SessionIssuerTests` моделируется вручную.
 - `Anonymizer.Integration.Tests` требует запущенного Docker Desktop и образа
   `postgres:18`; `Anonymizer.BuildingBlocks.Tests` и
   `Anonymizer.Identity.Tests` работают без Docker и PostgreSQL. Документ не

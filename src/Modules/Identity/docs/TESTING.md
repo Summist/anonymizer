@@ -160,6 +160,12 @@ Identity-эндпоинты (их нет) и не описаны здесь по
 
 ## Одноразовая настройка
 
+- [SetupEndpointTests](../../../tests/Anonymizer.Integration.Tests/Identity/SetupEndpointTests.cs)
+  проверяют два одновременных запроса к Web.Api, отсутствие автовхода,
+  защиту CSRF, валидацию и одинаковый отказ по секрету до и после настройки.
+  Отдельно проверены откат при отсутствии роли, журнал, OpenAPI и вход
+  после исчерпания лимита настройки.
+
 - `IdentityServiceCollectionExtensionsTests.SetupPipeline_UnverifiedSecret_RejectsBeforeDatabaseAccess`
   проверяет отсутствие конфигурации, пустые, неверные и несовпадающие значения,
   регистр и пробелы. Пустой секрет в конвейере даёт `ValidationFailed`; непустой, но неверный секрет и прямой вызов порта дают `InvalidSetupSecret` до соединения с БД.
@@ -470,15 +476,52 @@ dotnet run -c Release --project src/benchmarks/Anonymizer.Identity.Benchmarks/An
 Матрица описывает состав проверок, а не процент покрытия; утверждение о
 100% покрытии не делается.
 
+## Аутентификация HTTP-запроса
+
+[SessionAuthenticationHandlerTests](../../../tests/Anonymizer.Integration.Tests/Identity/SessionAuthenticationHandlerTests.cs)
+проверяют схему по умолчанию, отсутствие токена, пустую, повреждённую
+и повторную cookie, параметры удаления, отмену и недоступность хранилища.
+Оба маршрута `/health` проверяются с cookie и недоступным валидатором.
+
+[SessionAuthenticationTests](../../../tests/Anonymizer.Integration.Tests/Identity/SessionAuthenticationTests.cs)
+получают токен через `LoginCommand` и отправляют запросы в `Web.Api`.
+При смене роли меняются личность и разрешения на следующем запросе.
+После смены пароля прежняя cookie удаляется, публичный маршрут остаётся
+доступен. Тесты сверяют состав личности и отсутствие токена в журналах.
+
+## Защита от CSRF
+
+[CsrfTests](../../../tests/Anonymizer.Integration.Tests/Identity/CsrfTests.cs)
+проверяют получение токена без сессии и почты, параметры cookie, запрет
+кеширования, отсутствие токенов в журнале и отказ по обычному HTTP.
+
+[EmailDeliveryWorkerTests](../../../tests/Anonymizer.Integration.Tests/Notifications/EmailDeliveryWorkerTests.cs)
+проверяют все четыре маршрута без токенов, отсутствие одной части пары,
+повреждённый заголовок, подмену браузера, вход и отзыв сессии. Отказ не
+создаёт одноразового токена, события в Outbox или письма. Уже выданная
+ссылка после отказа по CSRF по-прежнему применима.
+
+## Вход по HTTP
+
+[LoginEndpointTests](../../../tests/Anonymizer.Integration.Tests/Identity/LoginEndpointTests.cs)
+проверяют вход через Web.Api с PostgreSQL, поля ответа, параметры cookie и её срок,
+смену личности для CSRF и повторный вход. Роль из тела и заголовка игнорируется.
+Тесты сравнивают ответы для разных причин отказа, проверяют журнал, ошибки полей,
+лимит и OpenAPI. В `EmailDeliveryWorkerTests` вход остаётся доступным после
+исчерпания лимита почтовых форм.
+
+## Профиль и выход
+
+[SessionEndpointTests](../../../tests/Anonymizer.Integration.Tests/Identity/SessionEndpointTests.cs)
+проверяют два HTTP-клиента одного пользователя, состав профиля, запрет кеширования,
+отзыв одной сессии в PostgreSQL, параметры удаления cookie и OpenAPI.
+Отдельно проверены недействительная cookie, единый ответ без сессии и при
+повреждении профиля, отсутствие заголовка CSRF и токен до входа.
+При конфликте времени отзыва клиент сохраняет сессию и получает `409`.
+
 ## Что не покрыто
 
-- Нет HTTP-эндпоинтов, `AuthenticationHandler`, cookie, CSRF и middleware,
-  поэтому нет интеграционных тестов HTTP-входа, выхода, `/me` и установки
-  cookie. `IdentityAuthenticationTests` проверяет адаптер `CurrentUser` с
-  синтетическим `DefaultHttpContext`, а не реальный HTTP-конвейер.
-- HTTP-маппинг `PipelineError` (`Unauthenticated → 401`, `Forbidden → 403`,
-  `ValidationFailed → 400`) не реализован и не тестируется; сквозные
-  HTTP-сценарии авторизации отсутствуют.
+- HTTP-сценарии с проверкой системных разрешений.
 - Производственного сценария смены системной роли (`ChangeRole`) нет: в
   `IdentityAuthorizationTests` роль меняется прямым SQL. Четыре
   зарезервированных permissions (`Users.Read`, `Users.Deactivate`,
@@ -541,6 +584,12 @@ dotnet test src/Anonymizer.slnx --no-build -v:q --filter FullyQualifiedName~Chan
 
 ## Одноразовые ссылки
 
+В [EmailDeliveryWorkerTests](../../../tests/Anonymizer.Integration.Tests/Notifications/EmailDeliveryWorkerTests.cs)
+проверяются регистрация Identity без доставки, отсутствие почтовых маршрутов
+без доставки или публичного адреса, состав маршрутов и документ OpenAPI.
+При включённых формах проверяются пустые ответы, общий лимит четырёх команд
+и доступность страниц и проверки состояния после исчерпания лимита.
+
 [EmailActionTests](../../../tests/Anonymizer.Integration.Tests/Identity/EmailActionTests.cs)
 проверяют неизвестный адрес, ограничения выдачи, подмену назначения,
 формат, срок действия, замену запроса, одновременное погашение,
@@ -550,3 +599,17 @@ dotnet test src/Anonymizer.slnx --no-build -v:q --filter FullyQualifiedName~Chan
 при ошибке записи события и повторная попытка в том же контексте.
 [IdentityRegistrationTests](../../../tests/Anonymizer.Integration.Tests/Identity/IdentityRegistrationTests.cs)
 проверяют, что без подключения ссылок регистрация не создаёт запрос и событие.
+## HTTP-покрытие Identity
+
+- [RegistrationEndpointTests](../../../tests/Anonymizer.Integration.Tests/Identity/RegistrationEndpointTests.cs):
+  регистрация, создание пользователя администратором, CSRF, ограничения,
+  конфликты, системная роль и отсутствие выдачи cookie.
+- [ChangePasswordEndpointTests](../../../tests/Anonymizer.Integration.Tests/Identity/ChangePasswordEndpointTests.cs):
+  проверки текущего пароля, авторизации, ошибок полей и CSRF, сохранение
+  сессии при отказе, атомарный отзыв при успехе и удаление cookie.
+- [OwnSessionEndpointTests](../../../tests/Anonymizer.Integration.Tests/Identity/OwnSessionEndpointTests.cs):
+  изоляция владельца, перечень сессий, отзыв выбранной, остальных и всех,
+  состояние cookie и отсутствие раскрытия токена.
+- [AdminSessionEndpointTests](../../../tests/Anonymizer.Integration.Tests/Identity/AdminSessionEndpointTests.cs):
+  разрешения, проверка принадлежности цели, CSRF, выборочный и массовый
+  отзыв, безопасные ошибки и состав ответа.
