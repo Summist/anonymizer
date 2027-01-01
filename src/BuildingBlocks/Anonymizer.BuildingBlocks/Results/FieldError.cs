@@ -9,4 +9,6 @@ namespace Anonymizer.BuildingBlocks.Results;
 /// Техническая запись отделяет результат валидации от конкретной библиотеки проверки и позволяет<br/>
 /// HTTP-границе преобразовать ошибки в <c>ProblemDetails</c> без ссылки на библиотеку валидации.
 /// </remarks>
-public sealed record FieldError(string Field, string Message);
+public sealed record FieldError(
+    string Field,
+    string Message);

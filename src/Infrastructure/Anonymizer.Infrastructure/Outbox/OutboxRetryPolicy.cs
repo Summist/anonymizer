@@ -13,7 +13,9 @@ public static class OutboxRetryPolicy
     /// <param name="attemptNumber">Номер неудачной попытки.</param>
     /// <param name="options">Проверенные настройки повторов.</param>
     /// <returns>Задержка до следующей попытки.</returns>
-    public static TimeSpan GetDelay(int attemptNumber, OutboxOptions options)
+    public static TimeSpan GetDelay(
+        int attemptNumber,
+        OutboxOptions options)
     {
         // Параметры и внешний контракт исходящей очереди остаются прежними.
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(attemptNumber);

@@ -24,5 +24,7 @@ public interface IPipeline<in TRequest, TResponse>
     /// <exception cref="OperationCanceledException">
     /// Операция отменена через <paramref name="cancellationToken"/>.
     /// </exception>
-    Task<TResponse> ExecuteAsync(TRequest request, CancellationToken cancellationToken);
+    Task<TResponse> ExecuteAsync(
+        TRequest request,
+        CancellationToken cancellationToken);
 }

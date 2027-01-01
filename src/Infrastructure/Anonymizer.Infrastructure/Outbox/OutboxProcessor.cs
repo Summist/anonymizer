@@ -71,7 +71,9 @@ public sealed class OutboxProcessor
     public Task<bool> ProcessNextAsync(CancellationToken cancellationToken)
     {
         // Ручная обработка сохраняет исходный контракт и не создаёт инструменты воркера.
-        return ProcessNextAsync(null, cancellationToken);
+        return ProcessNextAsync(
+            null,
+            cancellationToken);
     }
 
     /// <summary>
@@ -80,7 +82,9 @@ public sealed class OutboxProcessor
     /// <param name="metrics">Инструменты запущенного воркера, если он участвует в обработке.</param>
     /// <param name="cancellationToken">Токен отмены всей операции.</param>
     /// <returns>Признак обработки доступной записи.</returns>
-    internal async Task<bool> ProcessNextAsync(OutboxMetrics? metrics, CancellationToken cancellationToken)
+    internal async Task<bool> ProcessNextAsync(
+        OutboxMetrics? metrics,
+        CancellationToken cancellationToken)
     {
         // Состояние ограничено одним вызовом, даже если процессор используется конкурентно.
         cancellationToken.ThrowIfCancellationRequested();
@@ -91,10 +95,15 @@ public sealed class OutboxProcessor
 
         bool processed = await _store.ProcessNextAsync(
             _timeProvider.GetUtcNow(),
-            async (message, token) =>
+            async (
+                message,
+                token) =>
             {
                 attempted = message;
-                exceptionType = await ProcessAsync(message, token);
+
+                exceptionType = await ProcessAsync(
+                    message,
+                    token);
             },
             cancellationToken);
 
@@ -116,7 +125,9 @@ public sealed class OutboxProcessor
     /// <param name="message">Захваченное сообщение.</param>
     /// <param name="cancellationToken">Токен отмены транзакции.</param>
     /// <returns>Имя типа исключения или отсутствие исключения.</returns>
-    private async Task<string?> ProcessAsync(OutboxMessage message, CancellationToken cancellationToken)
+    private async Task<string?> ProcessAsync(
+        OutboxMessage message,
+        CancellationToken cancellationToken)
     {
         // Повреждённое или неизвестное событие не передаём обработчикам.
         IIntegrationEvent integrationEvent;
@@ -142,7 +153,9 @@ public sealed class OutboxProcessor
             // При поэтапном обновлении приложения издатель может опередить воркер.
             cancellationToken.ThrowIfCancellationRequested();
 
-            RegisterFailure(message, "outbox.unknown_event_type");
+            RegisterFailure(
+                message,
+                "outbox.unknown_event_type");
 
             return exception.GetType().Name;
         }
@@ -163,7 +176,9 @@ public sealed class OutboxProcessor
             // Сбой преобразователя не должен удерживать начало очереди. Отмена хоста по-прежнему откатывает попытку.
             cancellationToken.ThrowIfCancellationRequested();
 
-            RegisterFailure(message, "outbox.deserialization_failed");
+            RegisterFailure(
+                message,
+                "outbox.deserialization_failed");
 
             return exception.GetType().Name;
         }
@@ -179,14 +194,18 @@ public sealed class OutboxProcessor
 
         try
         {
-            await _dispatcher.DispatchAsync(integrationEvent, delivery.Token);
+            await _dispatcher.DispatchAsync(
+                integrationEvent,
+                delivery.Token);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             // Отмена хоста требует отката, а таймаут доставки или ошибка требуют повтора.
             cancellationToken.ThrowIfCancellationRequested();
 
-            RegisterFailure(message, "outbox.dispatch_failed");
+            RegisterFailure(
+                message,
+                "outbox.dispatch_failed");
 
             return exception.GetType().Name;
         }
@@ -204,16 +223,28 @@ public sealed class OutboxProcessor
     /// </summary>
     /// <param name="message">Захваченное сообщение.</param>
     /// <param name="errorCode">Безопасный код причины отказа.</param>
-    private void RegisterFailure(OutboxMessage message, string errorCode)
+    private void RegisterFailure(
+        OutboxMessage message,
+        string errorCode)
     {
         // Считаем задержку от конца попытки, чтобы время обработки её не сокращало.
         DateTimeOffset failedAtUtc = _timeProvider.GetUtcNow();
         int attempt = message.AttemptCount + 1;
 
-        DateTimeOffset? nextAttemptAtUtc = attempt >= _options.MaxAttempts
-            ? null
-            : failedAtUtc.Add(OutboxRetryPolicy.GetDelay(attempt, _options));
+        DateTimeOffset? nextAttemptAtUtc = null;
 
-        message.RegisterFailure(errorCode, failedAtUtc, nextAttemptAtUtc);
+        if (attempt < _options.MaxAttempts)
+        {
+            TimeSpan delay = OutboxRetryPolicy.GetDelay(
+                attempt,
+                _options);
+
+            nextAttemptAtUtc = failedAtUtc.Add(delay);
+        }
+
+        message.RegisterFailure(
+            errorCode,
+            failedAtUtc,
+            nextAttemptAtUtc);
     }
 }

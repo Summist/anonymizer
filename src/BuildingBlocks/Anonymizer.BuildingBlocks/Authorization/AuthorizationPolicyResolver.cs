@@ -48,7 +48,9 @@ public static class AuthorizationPolicyResolver
         ArgumentNullException.ThrowIfNull(requestType);
 
         // Для всех регистраций одного типа используем одну опубликованную политику.
-        return _policies.GetOrAdd(requestType, BuildPolicy);
+        return _policies.GetOrAdd(
+            requestType,
+            BuildPolicy);
     }
 
     /// <summary>
@@ -99,15 +101,21 @@ public static class AuthorizationPolicyResolver
                 conflicts.Add("[RequirePermission]");
             }
 
+            string conflictNames = string.Join(
+                ", ",
+                conflicts);
+
             throw new InvalidOperationException(
-                $"Тип '{requestType.FullName}' не может одновременно использовать [AllowAnonymous] и {string.Join(", ", conflicts)}. " +
+                $"Тип '{requestType.FullName}' не может одновременно использовать [AllowAnonymous] и {conflictNames}. " +
                 "Укажите только один вид политики доступа.");
         }
 
         // Явно разрешённый анонимный доступ без ограничений даёт анонимную политику.
         if (allowAnonymous)
         {
-            return new AuthorizationPolicy(requiresAuthentication: false, []);
+            return new AuthorizationPolicy(
+                requiresAuthentication: false,
+                []);
         }
 
         // Пустое или пробельное имя разрешения делает конфигурацию невалидной и никогда не открывает доступ.
@@ -124,13 +132,17 @@ public static class AuthorizationPolicyResolver
         // Несколько атрибутов [RequirePermission] задают логическое И: обязательны все перечисленные разрешения.
         if (permissions.Count > 0)
         {
-            return new AuthorizationPolicy(requiresAuthentication: true, permissions);
+            return new AuthorizationPolicy(
+                requiresAuthentication: true,
+                permissions);
         }
 
         // Атрибут [RequireAuthentication] без разрешений требует только подтверждённую личность.
         if (requireAuthentication)
         {
-            return new AuthorizationPolicy(requiresAuthentication: true, []);
+            return new AuthorizationPolicy(
+                requiresAuthentication: true,
+                []);
         }
 
         // Отсутствие правила запрещает доступ по умолчанию; сообщение объясняет, как объявить политику явно.

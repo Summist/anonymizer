@@ -26,5 +26,10 @@ internal interface IWindowDetector : IEntityDetector
     /// <param name="final">Правая граница совпадает с концом документа.</param>
     /// <param name="output">Приёмник локальных находок для текущего детектора.</param>
     /// <param name="token">Сигнал отмены.</param>
-    void DetectWindow(ReadOnlySpan<char> text, long offset, bool final, ref WindowFindings output, CancellationToken token);
+    void DetectWindow(
+        ReadOnlySpan<char> text,
+        long offset,
+        bool final,
+        ref WindowFindings output,
+        CancellationToken token);
 }

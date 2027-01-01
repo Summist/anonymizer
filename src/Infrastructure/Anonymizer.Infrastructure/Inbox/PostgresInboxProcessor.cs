@@ -29,7 +29,9 @@ public sealed class PostgresInboxProcessor
     /// </summary>
     /// <param name="store">Хранилище квитанций.</param>
     /// <param name="timeProvider">Источник текущего времени.</param>
-    public PostgresInboxProcessor(PostgresInboxStore store, TimeProvider timeProvider)
+    public PostgresInboxProcessor(
+        PostgresInboxStore store,
+        TimeProvider timeProvider)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(timeProvider);
@@ -74,7 +76,10 @@ public sealed class PostgresInboxProcessor
                 cancellationToken);
 
         // Уникальная вставка захватывает ключ до вызова бизнес-обработчика.
-        if (!await _store.TryAddAsync(transaction, receipt, cancellationToken))
+        if (!await _store.TryAddAsync(
+            transaction,
+            receipt,
+            cancellationToken))
         {
             await transaction.CommitAsync(cancellationToken);
 
@@ -82,7 +87,9 @@ public sealed class PostgresInboxProcessor
         }
 
         // При исключении или отмене освобождение незавершённой транзакции откатит обе операции.
-        await process(transaction, cancellationToken);
+        await process(
+            transaction,
+            cancellationToken);
 
         cancellationToken.ThrowIfCancellationRequested();
 

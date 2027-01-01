@@ -40,7 +40,11 @@ internal ref struct WindowFindings
     /// <param name="end">Исключительный конец основного участка.</param>
     /// <param name="maxLength">Максимальная длина находки.</param>
     /// <param name="windowLength">Полная длина окна.</param>
-    internal WindowFindings(int first, int end, int maxLength, int windowLength)
+    internal WindowFindings(
+        int first,
+        int end,
+        int maxLength,
+        int windowLength)
     {
         _first = first;
         _end = end;
@@ -49,7 +53,10 @@ internal ref struct WindowFindings
     }
 
     /// <summary>Заполненная часть массива без неиспользованного хвоста.</summary>
-    internal readonly ArraySegment<Finding> Values => new(_items ?? [], 0, _count);
+    internal readonly ArraySegment<Finding> Values => new(
+        _items ?? [],
+        0,
+        _count);
 
     /// <summary>Отбрасывает начала в контексте и сохраняет локальную находку до нормализации.</summary>
     internal void Add(Finding finding)
@@ -79,11 +86,30 @@ internal ref struct WindowFindings
     private void Grow()
     {
         // Первичный размер ограничен. Пустая выдача вовсе не арендует память.
-        Finding[] next = ArrayPool<Finding>.Shared.Rent(_items is null ? Math.Min(_windowLength, InitialCapacity) : checked(_count + 1));
+        int capacity;
+
+        if (_items is null)
+        {
+            capacity = Math.Min(
+                _windowLength,
+                InitialCapacity);
+        }
+        else
+        {
+            capacity = checked(_count + 1);
+        }
+
+        Finding[] next = ArrayPool<Finding>.Shared.Rent(capacity);
+
         if (_items is not null)
         {
-            _items.AsSpan(0, _count).CopyTo(next);
-            ArrayPool<Finding>.Shared.Return(_items, clearArray: true);
+            _items.AsSpan(
+                0,
+                _count).CopyTo(next);
+
+            ArrayPool<Finding>.Shared.Return(
+                _items,
+                clearArray: true);
         }
 
         _items = next;
@@ -95,7 +121,10 @@ internal ref struct WindowFindings
         // Возвращаем ровно ту аренду, которой владеет эта порция.
         if (_items is not null)
         {
-            _items.AsSpan(0, _count).Clear();
+            _items.AsSpan(
+                0,
+                _count).Clear();
+
             ArrayPool<Finding>.Shared.Return(_items);
             _items = null;
             _count = 0;

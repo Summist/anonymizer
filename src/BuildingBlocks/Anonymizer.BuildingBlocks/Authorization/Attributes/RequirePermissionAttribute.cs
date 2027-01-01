@@ -11,7 +11,10 @@ namespace Anonymizer.BuildingBlocks.Authorization;
 /// является ошибкой конфигурации и не открывает доступ. Сочетание с <see cref="AllowAnonymousAttribute"/><br/>
 /// также отклоняется.
 /// </remarks>
-[AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = true)]
+[AttributeUsage(
+    AttributeTargets.Class,
+    Inherited = false,
+    AllowMultiple = true)]
 public sealed class RequirePermissionAttribute : Attribute
 {
     /// <summary>

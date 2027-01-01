@@ -43,7 +43,9 @@ public readonly record struct TextRange
     /// </summary>
     /// <param name="start">Проверенное неотрицательное начало диапазона.</param>
     /// <param name="length">Проверенная положительная длина диапазона.</param>
-    private TextRange(long start, long length)
+    private TextRange(
+        long start,
+        long length)
     {
         // Конструктор закрыт: снаружи валидный диапазон создаётся только фабричным методом, проверяющим инварианты.
         Start = start;
@@ -64,10 +66,16 @@ public readonly record struct TextRange
     /// ожидаемым отказом <see cref="OperationError"/>, а не исключением. Проверка переполнения выполняется до сложения.<br/>
     /// Сообщение отказа безопасно и не содержит переданных координат.
     /// </remarks>
-    public static Result<TextRange, OperationError> Create(long start, long length)
+    public static Result<TextRange, OperationError> Create(
+        long start,
+        long length)
     {
         // Обе точки входа используют одни правила. Только публичный метод упаковывает успех.
-        if (TryCreate(start, length, out TextRange value, out OperationError? error))
+        if (TryCreate(
+            start,
+            length,
+            out TextRange value,
+            out OperationError? error))
         {
             return value;
         }
@@ -77,16 +85,21 @@ public readonly record struct TextRange
 
     /// <summary>Проверяет вход и возвращает значение без упаковки для массового создания.</summary>
     /// <returns>При успехе заполнено значение, иначе возвращается причина отказа.</returns>
-    internal static bool TryCreate(long start, long length,
-        out TextRange value, [NotNullWhen(false)] out OperationError? error)
+    internal static bool TryCreate(
+        long start,
+        long length,
+        out TextRange value,
+        [NotNullWhen(false)] out OperationError? error)
     {
         // Отрицательное начало не может указывать на позицию в тексте документа.
         if (start < 0)
         {
             value = default;
+
             error = new OperationError(
                 AnonymizationErrorCodes.InvalidRange,
                 "Начало диапазона текста не может быть отрицательным.");
+
             return false;
         }
 
@@ -94,9 +107,11 @@ public readonly record struct TextRange
         if (length <= 0)
         {
             value = default;
+
             error = new OperationError(
                 AnonymizationErrorCodes.InvalidRange,
                 "Длина диапазона текста должна быть положительной.");
+
             return false;
         }
 
@@ -104,15 +119,21 @@ public readonly record struct TextRange
         if (length > long.MaxValue - start)
         {
             value = default;
+
             error = new OperationError(
                 AnonymizationErrorCodes.InvalidRange,
                 "Конец диапазона текста выходит за допустимый предел координат.");
+
             return false;
         }
 
         // Возвращаем значение, для которого все числовые инварианты уже выполнены.
         error = null;
-        value = new TextRange(start, length);
+
+        value = new TextRange(
+            start,
+            length);
+
         return true;
     }
 

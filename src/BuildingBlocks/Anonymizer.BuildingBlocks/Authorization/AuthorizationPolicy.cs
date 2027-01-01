@@ -12,7 +12,9 @@ public sealed class AuthorizationPolicy
     /// <param name="permissions">Имена обязательных системных разрешений.</param>
     /// <exception cref="ArgumentNullException">Коллекция разрешений отсутствует.</exception>
     /// <exception cref="ArgumentException">Анонимная политика содержит разрешения либо имя разрешения недопустимо.</exception>
-    public AuthorizationPolicy(bool requiresAuthentication, IEnumerable<string> permissions)
+    public AuthorizationPolicy(
+        bool requiresAuthentication,
+        IEnumerable<string> permissions)
     {
         ArgumentNullException.ThrowIfNull(permissions);
 
@@ -21,7 +23,9 @@ public sealed class AuthorizationPolicy
 
         if (!requiresAuthentication && copy.Length > 0)
         {
-            throw new ArgumentException("Анонимная политика не может требовать разрешения.", nameof(permissions));
+            throw new ArgumentException(
+                "Анонимная политика не может требовать разрешения.",
+                nameof(permissions));
         }
 
         foreach (string permission in copy)

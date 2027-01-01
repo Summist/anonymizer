@@ -68,15 +68,26 @@ public static class PipelineServiceCollectionExtensions
         {
             // Получаем keyed-обработчик, не выставляя его как обычную зависимость контейнера.
             THandler handler = provider.GetRequiredKeyedService<THandler>(handlerKey);
+
             IPipeline<TCommand, Result<TResult, PipelineError>> adapter =
                 new CommandHandlerAdapter<TCommand, TResult>(handler);
 
             // Авторизация оборачивает адаптер и получает checker только для неанонимной политики.
             IPipeline<TCommand, Result<TResult, PipelineError>> authorization =
-                Authorize(provider, adapter, policy);
+                Authorize(
+                    provider,
+                    adapter,
+                    policy);
 
             // Внешний decorate применяется последним и потому выполняется первым.
-            return decorate is null ? authorization : decorate(provider, authorization);
+            if (decorate is null)
+            {
+                return authorization;
+            }
+
+            return decorate(
+                provider,
+                authorization);
         });
 
         // Возвращаем коллекцию для цепочки дальнейших регистраций.
@@ -127,15 +138,26 @@ public static class PipelineServiceCollectionExtensions
         {
             // Получаем keyed-обработчик, не выставляя его как обычную зависимость контейнера.
             THandler handler = provider.GetRequiredKeyedService<THandler>(handlerKey);
+
             IPipeline<TQuery, Result<TResult, PipelineError>> adapter =
                 new QueryHandlerAdapter<TQuery, TResult>(handler);
 
             // Авторизация оборачивает адаптер и получает checker только для неанонимной политики.
             IPipeline<TQuery, Result<TResult, PipelineError>> authorization =
-                Authorize(provider, adapter, policy);
+                Authorize(
+                    provider,
+                    adapter,
+                    policy);
 
             // Внешний decorate применяется последним и потому выполняется первым.
-            return decorate is null ? authorization : decorate(provider, authorization);
+            if (decorate is null)
+            {
+                return authorization;
+            }
+
+            return decorate(
+                provider,
+                authorization);
         });
 
         // Возвращаем коллекцию для цепочки дальнейших регистраций.
@@ -193,8 +215,10 @@ public static class PipelineServiceCollectionExtensions
         {
             // Получаем keyed-обработчик, не выставляя его как обычную зависимость контейнера.
             THandler handler = provider.GetRequiredKeyedService<THandler>(handlerKey);
+
             IPipeline<TCommand, Result<TResult, PipelineError>> adapter =
                 new CommandHandlerAdapter<TCommand, TResult>(handler);
+
             IPipeline<TCommand, Result<TResult, PipelineError>> validation =
                 new ValidationDecorator<TCommand, TResult>(
                     adapter,
@@ -202,10 +226,20 @@ public static class PipelineServiceCollectionExtensions
 
             // Авторизация находится снаружи валидации и получает checker только для неанонимной политики.
             IPipeline<TCommand, Result<TResult, PipelineError>> authorization =
-                Authorize(provider, validation, policy);
+                Authorize(
+                    provider,
+                    validation,
+                    policy);
 
             // Внешний decorate применяется последним и потому выполняется первым.
-            return decorate is null ? authorization : decorate(provider, authorization);
+            if (decorate is null)
+            {
+                return authorization;
+            }
+
+            return decorate(
+                provider,
+                authorization);
         });
 
         // Возвращаем коллекцию для цепочки дальнейших регистраций.
@@ -263,8 +297,10 @@ public static class PipelineServiceCollectionExtensions
         {
             // Получаем keyed-обработчик, не выставляя его как обычную зависимость контейнера.
             THandler handler = provider.GetRequiredKeyedService<THandler>(handlerKey);
+
             IPipeline<TQuery, Result<TResult, PipelineError>> adapter =
                 new QueryHandlerAdapter<TQuery, TResult>(handler);
+
             IPipeline<TQuery, Result<TResult, PipelineError>> validation =
                 new ValidationDecorator<TQuery, TResult>(
                     adapter,
@@ -272,10 +308,20 @@ public static class PipelineServiceCollectionExtensions
 
             // Авторизация находится снаружи валидации и получает checker только для неанонимной политики.
             IPipeline<TQuery, Result<TResult, PipelineError>> authorization =
-                Authorize(provider, validation, policy);
+                Authorize(
+                    provider,
+                    validation,
+                    policy);
 
             // Внешний decorate применяется последним и потому выполняется первым.
-            return decorate is null ? authorization : decorate(provider, authorization);
+            if (decorate is null)
+            {
+                return authorization;
+            }
+
+            return decorate(
+                provider,
+                authorization);
         });
 
         // Возвращаем коллекцию для цепочки дальнейших регистраций.
@@ -349,7 +395,10 @@ public static class PipelineServiceCollectionExtensions
             : provider.GetService<IPermissionChecker>();
 
         // Конструктор декоратора отклоняет отсутствующий checker для защищённой политики понятной ошибкой конфигурации.
-        return new AuthorizationDecorator<TRequest, TResult>(next, permissionChecker, policy);
+        return new AuthorizationDecorator<TRequest, TResult>(
+            next,
+            permissionChecker,
+            policy);
     }
 
     /// <summary>
@@ -380,18 +429,27 @@ public static class PipelineServiceCollectionExtensions
     /// <returns>Ключ для получения обработчика внутри фабрики конвейера.</returns>
     /// <exception cref="ArgumentNullException">Коллекция сервисов не задана.</exception>
     /// <exception cref="InvalidOperationException">Сценарий или обработчик уже зарегистрирован.</exception>
-    private static object RegisterHandler<TRequest, TResult, THandler>(IServiceCollection services, Type contractType)
+    private static object RegisterHandler<TRequest, TResult, THandler>(
+        IServiceCollection services,
+        Type contractType)
         where THandler : class
     {
         // При конфликте коллекция должна остаться в исходном состоянии.
         ArgumentNullException.ThrowIfNull(services);
+
         EnsurePipelineNotRegistered<TRequest, TResult>(services);
-        EnsureHandlerContractNotRegistered(services, contractType, typeof(TRequest));
+
+        EnsureHandlerContractNotRegistered(
+            services,
+            contractType,
+            typeof(TRequest));
+
         EnsureHandlerNotRegistered<THandler>(services);
 
         // Обычное разрешение зависимостей должно предоставлять только собранный конвейер.
         object handlerKey = HandlerKey<TRequest, TResult>.Value;
         services.AddKeyedScoped<THandler>(handlerKey);
+
         return handlerKey;
     }
 
@@ -411,6 +469,7 @@ public static class PipelineServiceCollectionExtensions
             descriptor.ServiceType == typeof(IPipeline<TRequest, Result<TResult, PipelineError>>)
             || descriptor.ServiceType == typeof(IPipeline<TRequest, Result<TResult, ValidationFailed>>)
             || descriptor.ServiceType == typeof(IPipeline<TRequest, TResult>));
+
         if (alreadyRegistered)
         {
             // Явно сообщаем о конфликте вместо молчаливого выбора последней регистрации.
@@ -436,8 +495,10 @@ public static class PipelineServiceCollectionExtensions
             Type? implementationType = descriptor.IsKeyedService
                 ? descriptor.KeyedImplementationType
                 : descriptor.ImplementationType;
+
             return descriptor.ServiceType == typeof(THandler) || implementationType == typeof(THandler);
         });
+
         if (handlerAlreadyRegistered)
         {
             // Сообщаем о конфликте до изменения коллекции сервисов.

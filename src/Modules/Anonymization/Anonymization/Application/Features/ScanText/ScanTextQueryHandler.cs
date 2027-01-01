@@ -43,13 +43,17 @@ public sealed class ScanTextQueryHandler : IQueryHandler<ScanTextQuery, ScannedT
         // Пустой набор означал бы успешное сканирование без проверок, поэтому это ошибка конфигурации.
         if (_detectors.Length == 0)
         {
-            throw new ArgumentException("Нужен хотя бы один детектор сущностей.", nameof(detectors));
+            throw new ArgumentException(
+                "Нужен хотя бы один детектор сущностей.",
+                nameof(detectors));
         }
 
         // null-элемент привёл бы к сбою во время сканирования; отклоняем его при создании обработчика.
         if (_detectors.Any(static detector => detector is null))
         {
-            throw new ArgumentException("Набор детекторов не должен содержать null.", nameof(detectors));
+            throw new ArgumentException(
+                "Набор детекторов не должен содержать null.",
+                nameof(detectors));
         }
 
         // При неограниченном контексте хотя бы одного детектора сохраняем исходный сценарий целиком.
@@ -82,7 +86,9 @@ public sealed class ScanTextQueryHandler : IQueryHandler<ScanTextQuery, ScannedT
     /// Доменные операции возвращают union-результаты; их отказы после успешной валидации означают<br/>
     /// нарушение внутреннего контракта и приводят к <see cref="InvalidOperationException"/> без исходного текста.
     /// </remarks>
-    public async Task<ScannedTextDto> HandleAsync(ScanTextQuery query, CancellationToken cancellationToken)
+    public async Task<ScannedTextDto> HandleAsync(
+        ScanTextQuery query,
+        CancellationToken cancellationToken)
     {
         // Проверяем контракт вызова до любых обращений к детекторам.
         ArgumentNullException.ThrowIfNull(query);
@@ -92,6 +98,7 @@ public sealed class ScanTextQueryHandler : IQueryHandler<ScanTextQuery, ScannedT
 
         // Валидатор конвейера гарантирует непустой текст; null здесь возможен только при прямом обходе конвейера.
         string? text = query.Text;
+
         if (text is null)
         {
             throw new InvalidOperationException("Обработчик получил запрос без текста после успешной валидации.");
@@ -101,7 +108,9 @@ public sealed class ScanTextQueryHandler : IQueryHandler<ScanTextQuery, ScannedT
         // Делим только длинную строку. Малые запросы сохраняют полный путь обработки.
         if (_scanner is not null && text.Length > WindowScanner.Step)
         {
-            return _scanner.Scan(text, cancellationToken);
+            return _scanner.Scan(
+                text,
+                cancellationToken);
         }
 
         // Создаём окно над исходной строкой и явно разбираем оба варианта общего результата.
@@ -116,6 +125,7 @@ public sealed class ScanTextQueryHandler : IQueryHandler<ScanTextQuery, ScannedT
 
         // Один накопитель отслеживает порядок и удаляет повторы на границах детекторов.
         var normalizer = new FindingNormalizer();
+
         foreach (IEntityDetector detector in _detectors)
         {
             // Не запускаем следующую проверку после отмены при обходе предыдущего списка.
@@ -123,7 +133,9 @@ public sealed class ScanTextQueryHandler : IQueryHandler<ScanTextQuery, ScannedT
 
             // Передаём детектору окно и токен отмены; возвращённый список не должен быть null.
             IReadOnlyList<Finding>? findings = await detector
-                .DetectAsync(sourceText, cancellationToken)
+                .DetectAsync(
+                    sourceText,
+                    cancellationToken)
                 .ConfigureAwait(false);
 
             // Отмена, запрошенная во время работы детектора, важнее обработки его результата.
@@ -136,7 +148,10 @@ public sealed class ScanTextQueryHandler : IQueryHandler<ScanTextQuery, ScannedT
             }
 
             // Все координаты запроса локальны для исходной строки.
-            normalizer.Append(text, findings, cancellationToken);
+            normalizer.Append(
+                text,
+                findings,
+                cancellationToken);
         }
 
         return normalizer.Finish(cancellationToken);

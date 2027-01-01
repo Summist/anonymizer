@@ -74,12 +74,18 @@ public sealed class OutboxMessage
     /// <exception cref="ArgumentException">Некорректный идентификатор, тип или содержимое события.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Имя события длиннее двухсот символов.</exception>
     /// <returns>Новое исходящее сообщение.</returns>
-    public static OutboxMessage Create(Guid id, string eventType, string payload, DateTimeOffset occurredAtUtc)
+    public static OutboxMessage Create(
+        Guid id,
+        string eventType,
+        string payload,
+        DateTimeOffset occurredAtUtc)
     {
         // Проверяем обязательные данные, необходимые для повторной доставки.
         if (id == Guid.Empty)
         {
-            throw new ArgumentException("Идентификатор события не может быть пустым.", nameof(id));
+            throw new ArgumentException(
+                "Идентификатор события не может быть пустым.",
+                nameof(id));
         }
 
         ValidateCode(eventType);
@@ -124,7 +130,10 @@ public sealed class OutboxMessage
     /// <exception cref="InvalidOperationException">Сообщение уже завершено.</exception>
     /// <exception cref="ArgumentException">Пустой код ошибки или повтор назначен раньше завершения попытки.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Код ошибки длиннее двухсот символов.</exception>
-    public void RegisterFailure(string errorCode, DateTimeOffset failedAtUtc, DateTimeOffset? nextAttemptAtUtc)
+    public void RegisterFailure(
+        string errorCode,
+        DateTimeOffset failedAtUtc,
+        DateTimeOffset? nextAttemptAtUtc)
     {
         // Проверяем состояние и параметры до изменения сообщения.
         EnsurePending();
@@ -132,7 +141,9 @@ public sealed class OutboxMessage
 
         if (nextAttemptAtUtc < failedAtUtc)
         {
-            throw new ArgumentException("Повтор не может предшествовать завершению попытки.", nameof(nextAttemptAtUtc));
+            throw new ArgumentException(
+                "Повтор не может предшествовать завершению попытки.",
+                nameof(nextAttemptAtUtc));
         }
 
         // Неудачная попытка учитывается и при повторе, и при окончательном отказе.
@@ -166,14 +177,22 @@ public sealed class OutboxMessage
     /// <param name="parameterName">Имя проверяемого аргумента.</param>
     /// <exception cref="ArgumentException">Значение отсутствует или состоит из пробелов.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Значение длиннее двухсот символов.</exception>
-    internal static void ValidateCode(string value, [CallerArgumentExpression(nameof(value))] string? parameterName = null)
+    internal static void ValidateCode(
+        string value,
+        [CallerArgumentExpression(nameof(value))] string? parameterName = null)
     {
         // В хранилище длина считается в символах, включая дополнительные плоскости Юникода.
-        ArgumentException.ThrowIfNullOrWhiteSpace(value, parameterName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(
+            value,
+            parameterName);
+
         const int maxLength = 200;
+
         if (value.Length > maxLength && value.EnumerateRunes().Skip(maxLength).Any())
         {
-            throw new ArgumentOutOfRangeException(parameterName, "Допускается не более 200 символов.");
+            throw new ArgumentOutOfRangeException(
+                parameterName,
+                "Допускается не более 200 символов.");
         }
     }
 }
