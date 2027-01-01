@@ -446,7 +446,9 @@ SessionAuthenticationHandler (Infrastructure/Authentication)
 [первичная настройка](../src/Modules/Identity/Identity/Presentation/Endpoints/Authentication/SetupEndpoint.cs),
 [вход](../src/Modules/Identity/Identity/Presentation/Endpoints/Authentication/LoginEndpoint.cs),
 [профиль](../src/Modules/Identity/Identity/Presentation/Endpoints/Authentication/GetCurrentUserEndpoint.cs)
-и [выход](../src/Modules/Identity/Identity/Presentation/Endpoints/Authentication/LogoutEndpoint.cs).
+и [выход](../src/Modules/Identity/Identity/Presentation/Endpoints/Authentication/LogoutEndpoint.cs),
+[регистрация и управление учётными записями](../src/Modules/Identity/docs/AUTHENTICATION.md#регистрация-и-управление-учётными-записями),
+[все операции управления сессиями](../src/Modules/Identity/docs/AUTHENTICATION.md#управление-сессиями-по-http).
 Проектные/документные проверки, таблицы `projects.*` и будущие контракты —
 только план в [AUTHORIZATION.md](AUTHORIZATION.md). Подробности — в
 документации модуля.

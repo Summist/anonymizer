@@ -209,6 +209,14 @@ cookie используют общие параметры. Для входа д�
 `SessionProblems` сохраняет единый код `identity.unauthenticated`
 для отказов конвейера и прикладных сценариев без действующей сессии.
 
+Все реализованные сценарии Identity доступны через HTTP: регистрация,
+административное создание, смена пароля, управление своими и чужими
+сессиями используют те же `IPipeline`, что и внутренний вызов.
+Presentation не обращается к хранилищу и не повторяет бизнес-проверки.
+[Таблица маршрутов и ответов](AUTHENTICATION.md#регистрация-и-управление-учётными-записями).
+Для списков сессий HTTP-слой возвращает `SessionResponse`, не включающий
+токены или хеши; для отказов используются безопасные `ProblemDetails`.
+
 ## Почтовые формы
 
 1. [AddIdentityPresentation](../Identity/Presentation/DependencyInjection/IdentityPresentationExtensions.cs)
@@ -241,7 +249,7 @@ cookie используют общие параметры. Для входа д�
 - Публичный контракт сценария — `IPipeline<TRequest, TResponse>` с методом
   `Task<TResponse> ExecuteAsync(TRequest request, CancellationToken cancellationToken)`.
   Потребитель (HTTP-слой или тест) получает из DI только конвейер.
-  Для **всех** четырнадцати сценариев `TResponse` —
+  Для **всех** восемнадцати сценариев `TResponse` —
   `Result<TResult, PipelineError>`; `PipelineError` объединяет
   `ValidationFailed`, `Unauthenticated` и `Forbidden`.
 

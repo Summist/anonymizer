@@ -286,13 +286,24 @@ Lifetime проверяются unit-тестом
 | Тип | Назначение |
 |---|---|
 | [IdentityPresentationExtensions](../Identity/Presentation/DependencyInjection/IdentityPresentationExtensions.cs) | Настраивает защиту от CSRF и ограничение частоты запросов. |
-| [IdentityEndpointExtensions](../Identity/Presentation/DependencyInjection/IdentityEndpointExtensions.cs) | Подключает получение токена, настройку, вход, профиль, выход и защищённую группу почтовых команд. |
+| [IdentityEndpointExtensions](../Identity/Presentation/DependencyInjection/IdentityEndpointExtensions.cs) | Подключает получение токена CSRF, все основные маршруты и условную группу почтовых команд. |
 | [SetupEndpoint и SetupRequest](../Identity/Presentation/Endpoints/Authentication/SetupEndpoint.cs) | Принимают данные для первичной настройки и возвращают профиль первого администратора без выдачи сессии. |
 | [LoginEndpoint](../Identity/Presentation/Endpoints/Authentication/LoginEndpoint.cs) | Выполняет вход через конвейер и устанавливает cookie. |
 | [GetCurrentUserEndpoint](../Identity/Presentation/Endpoints/Authentication/GetCurrentUserEndpoint.cs) | Читает текущий профиль и скрывает причину его недоступности. |
-| [UserProfileResponse](../Identity/Presentation/Endpoints/Authentication/UserProfileResponse.cs) | Ограничивает ответы входа и профиля тремя полями. |
+| [UserProfileResponse](../Identity/Presentation/Endpoints/Authentication/UserProfileResponse.cs) | Ограничивает ответы создания учётной записи, входа и профиля тремя полями. |
 | [LogoutEndpoint](../Identity/Presentation/Endpoints/Authentication/LogoutEndpoint.cs) | Завершает текущую сессию и удаляет её cookie. |
-| [SessionProblems](../Identity/Presentation/Endpoints/Authentication/SessionProblems.cs) | Возвращает единый отказ при отсутствии сессии или профиля. |
+| [RegisterEndpoint, RegisterRequest, RegistrationProblems](../Identity/Presentation/Endpoints/Authentication/RegisterEndpoint.cs) | Самостоятельная регистрация без выбора роли, общий ответ на конфликт или недоступность роли. |
+| [CreateUserEndpoint и CreateUserRequest](../Identity/Presentation/Endpoints/Users/CreateUserEndpoint.cs) | Административное создание с выбором канонической роли; права проверяются конвейером. |
+| [ChangePasswordEndpoint](../Identity/Presentation/Endpoints/Passwords/ChangePasswordEndpoint.cs) | Смена пароля, отзыв всех сессий и удаление cookie после успешной записи. |
+| [GetMySessionsEndpoint](../Identity/Presentation/Endpoints/Sessions/GetMySessionsEndpoint.cs) | Читает действующие сессии владельца. |
+| [RevokeSessionEndpoint](../Identity/Presentation/Endpoints/Sessions/RevokeSessionEndpoint.cs) | Отзывает выбранную свою сессию; при отзыве текущей удаляет cookie. |
+| [LogoutOtherSessionsEndpoint](../Identity/Presentation/Endpoints/Sessions/LogoutOtherSessionsEndpoint.cs) | Отзывает остальные сессии владельца. |
+| [LogoutAllEndpoint](../Identity/Presentation/Endpoints/Sessions/LogoutAllEndpoint.cs) | Отзывает все свои сессии и удаляет cookie. |
+| [GetUserSessionsEndpoint](../Identity/Presentation/Endpoints/Sessions/GetUserSessionsEndpoint.cs) | Административное чтение сессий заданного пользователя. |
+| [RevokeUserSessionEndpoint](../Identity/Presentation/Endpoints/Sessions/RevokeUserSessionEndpoint.cs) | Административный отзыв выбранной чужой сессии. |
+| [RevokeUserSessionsEndpoint](../Identity/Presentation/Endpoints/Sessions/RevokeUserSessionsEndpoint.cs) | Административный отзыв всех чужих сессий. |
+| [SessionResponse](../Identity/Presentation/Endpoints/Sessions/SessionResponse.cs) | Только разрешённые поля списка сессий без токенов и хешей. |
+| [SessionProblems](../Identity/Presentation/Endpoints/Authentication/SessionProblems.cs) | Возвращает безопасные отказы при отсутствии личности, недоступной цели и конфликте отзыва. |
 | [CsrfEndpoint и CsrfTokenResponse](../Identity/Presentation/Endpoints/Authentication/CsrfEndpoint.cs) | Выдают токен для заголовка запроса и задают формат ответа. |
 | [CsrfFilter](../Identity/Presentation/Filters/CsrfFilter.cs) | Проверяет подлинность запроса до обращения к конвейеру команды. |
 | [EmailActionRoutes](../Identity/Presentation/Endpoints/EmailActionRoutes.cs) | Задаёт общие пути страниц, команд и ссылок из писем. |

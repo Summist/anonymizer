@@ -599,3 +599,17 @@ dotnet test src/Anonymizer.slnx --no-build -v:q --filter FullyQualifiedName~Chan
 при ошибке записи события и повторная попытка в том же контексте.
 [IdentityRegistrationTests](../../../tests/Anonymizer.Integration.Tests/Identity/IdentityRegistrationTests.cs)
 проверяют, что без подключения ссылок регистрация не создаёт запрос и событие.
+## HTTP-покрытие Identity
+
+- [RegistrationEndpointTests](../../../tests/Anonymizer.Integration.Tests/Identity/RegistrationEndpointTests.cs):
+  регистрация, создание пользователя администратором, CSRF, ограничения,
+  конфликты, системная роль и отсутствие выдачи cookie.
+- [ChangePasswordEndpointTests](../../../tests/Anonymizer.Integration.Tests/Identity/ChangePasswordEndpointTests.cs):
+  проверки текущего пароля, авторизации, ошибок полей и CSRF, сохранение
+  сессии при отказе, атомарный отзыв при успехе и удаление cookie.
+- [OwnSessionEndpointTests](../../../tests/Anonymizer.Integration.Tests/Identity/OwnSessionEndpointTests.cs):
+  изоляция владельца, перечень сессий, отзыв выбранной, остальных и всех,
+  состояние cookie и отсутствие раскрытия токена.
+- [AdminSessionEndpointTests](../../../tests/Anonymizer.Integration.Tests/Identity/AdminSessionEndpointTests.cs):
+  разрешения, проверка принадлежности цели, CSRF, выборочный и массовый
+  отзыв, безопасные ошибки и состав ответа.
