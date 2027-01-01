@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 
 using Anonymizer.Anonymization.Application.Abstractions;
 using Anonymizer.Anonymization.Application.Abstractions.Workflow;
@@ -354,6 +355,30 @@ public sealed class WorkflowProcessorTests
             created.Id,
             "export",
             CancellationToken.None)).Value);
+    }
+
+    /// <summary>
+    /// Проверяет компактное хранение Unicode и чтение старых зашифрованных снимков.
+    /// </summary>
+    [Fact]
+    public void WorkflowPayload_Unicode_ReducesSizeAndReadsPreviousSnapshots()
+    {
+        string text = new('я', 100_000);
+        var payload = new WorkflowPayload
+        {
+            Source = new WorkflowDocument(
+                "test.xlsx",
+                ".xlsx",
+                [1]),
+            Segments = [new WorkflowSegment(0, text)]
+        };
+
+        byte[] previous = JsonSerializer.SerializeToUtf8Bytes(payload);
+        byte[] compact = payload.Serialize();
+
+        Assert.True(compact.Length < previous.Length / 2);
+        Assert.Equal(text, Assert.Single(WorkflowPayload.Read(compact).Segments).Text);
+        Assert.Equal(text, Assert.Single(WorkflowPayload.Read(previous).Segments).Text);
     }
 
     /// <summary>

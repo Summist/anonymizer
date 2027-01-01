@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
+using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Unicode;
 
 using Anonymizer.Anonymization.Application.Abstractions.Workflow;
 using Anonymizer.Anonymization.Domain.Markers;
@@ -11,6 +13,14 @@ namespace Anonymizer.Anonymization.Application.Workflow;
 /// </summary>
 internal sealed class WorkflowPayload
 {
+    /// <summary>
+    /// Сохраняет Unicode без избыточного экранирования в закрытом зашифрованном снимке.
+    /// </summary>
+    private static readonly JsonSerializerOptions _serializerOptions = new()
+    {
+        Encoder = JavaScriptEncoder.Create(UnicodeRanges.All)
+    };
+
     public required WorkflowDocument Source { get; init; }
 
     public byte[] Key { get; init; } = RandomNumberGenerator.GetBytes(32);
@@ -36,7 +46,9 @@ internal sealed class WorkflowPayload
     /// </summary>
     public byte[] Serialize()
     {
-        return JsonSerializer.SerializeToUtf8Bytes(this);
+        return JsonSerializer.SerializeToUtf8Bytes(
+            this,
+            _serializerOptions);
     }
 
     /// <summary>
