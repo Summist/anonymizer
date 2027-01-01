@@ -99,11 +99,56 @@ public sealed class LargeWorkflowScannerTests
         }
 
         Assert.Equal(segmentCount * 4, findingIndex);
-        Assert.Equal(10, scenario.Publisher.Updates[0].Progress);
+        Assert.Equal(0, scenario.Publisher.Updates[0].Progress);
+        Assert.Equal("malware", scenario.Publisher.Updates[0].Metrics?.Phase);
+        Assert.Equal(0, scenario.Publisher.Updates[0].Metrics?.Processed);
+        Assert.Null(scenario.Publisher.Updates[0].Metrics?.Total);
+
+        Assert.Equal(10, scenario.Publisher.Updates[1].Progress);
+        Assert.Equal("scan", scenario.Publisher.Updates[1].Metrics?.Phase);
+        Assert.Equal(0, scenario.Publisher.Updates[1].Metrics?.Processed);
+        Assert.Null(scenario.Publisher.Updates[1].Metrics?.Total);
+
         Assert.Equal(90, scenario.Publisher.Updates[^1].Progress);
+        Assert.Equal(segmentCount, scenario.Publisher.Updates[^1].Metrics?.Processed);
+        Assert.Equal(segmentCount, scenario.Publisher.Updates[^1].Metrics?.Total);
         Assert.All(
             scenario.Publisher.Updates,
             update => Assert.Equal(WorkflowStage.Scanning, update.Stage));
+    }
+
+    /// <summary>
+    /// Проверяет счётчик Office без ложной оценки по смещению внутри ZIP.
+    /// </summary>
+    [Fact]
+    public async Task ScanAsync_OfficeDocument_ReportsMeasuredSegmentsAndUnknownTotalUntilCompleted()
+    {
+        const int segmentCount = 3;
+
+        using var scenario = new TestScenario(
+            segmentCount,
+            extension: ".xlsx");
+
+        scenario.Adapter.DelayBeforeFirstSegment = TimeSpan.FromMilliseconds(2100);
+
+        Result<LargeWorkflowOutcome, OperationError> result = await scenario.ScanAsync();
+
+        Assert.IsType<LargeWorkflowOutcome>(result.Value);
+
+        Assert.Contains(
+            scenario.Publisher.Updates,
+            update => update.Progress == 10 &&
+                update.Metrics is { Phase: "scan", Processed: 1, Total: null });
+
+        WorkflowJobSummary complete = scenario.Publisher.Updates[^1];
+
+        Assert.Equal(90, complete.Progress);
+        Assert.Equal(segmentCount, complete.Metrics?.Processed);
+        Assert.Equal(segmentCount, complete.Metrics?.Total);
+
+        Assert.All(
+            scenario.Publisher.Updates.Skip(1).SkipLast(1),
+            update => Assert.Equal(10, update.Progress));
     }
 
     /// <summary>
@@ -270,13 +315,15 @@ public sealed class LargeWorkflowScannerTests
 
         internal RecordingProgressPublisher Publisher { get; } = new();
 
-        internal TestScenario(int segmentCount)
+        internal TestScenario(
+            int segmentCount,
+            string extension = ".txt")
         {
             Manifest = new LargeWorkflowManifest
             {
                 SourceId = Guid.NewGuid(),
-                FileName = "synthetic.txt",
-                Extension = ".txt"
+                FileName = "synthetic" + extension,
+                Extension = extension
             };
 
             DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -422,6 +469,7 @@ public sealed class LargeWorkflowScannerTests
             _scanner = scanner;
         }
         internal bool RejectAtEnd { get; set; }
+        internal TimeSpan DelayBeforeFirstSegment { get; set; }
         internal int CallCount { get; private set; }
         internal int EmittedSegments { get; private set; }
 
@@ -434,6 +482,10 @@ public sealed class LargeWorkflowScannerTests
             CallCount++;
             Assert.Equal(1, _scanner.CallCount);
             Assert.Equal(0, source.Position);
+
+            await Task.Delay(
+                DelayBeforeFirstSegment,
+                cancellationToken);
 
             for (int index = 0; index < _segmentCount; index++)
             {

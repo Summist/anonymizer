@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 using Microsoft.Extensions.Logging;
 using Anonymizer.Anonymization.Presentation.Endpoints;
 using Anonymizer.Anonymization.Application.Abstractions.Workflow;
@@ -65,7 +67,8 @@ internal sealed partial class SignalRWorkflowProgressPublisher : IWorkflowProgre
             summary.Stage,
             summary.Progress,
             summary.Version,
-            errorCode);
+            errorCode,
+            summary.Metrics);
 
         WorkflowConnection[] subscribers = _connections.Find(
             ownerId,
@@ -142,4 +145,5 @@ internal sealed record WorkflowProgressUpdate(
     WorkflowStage Stage,
     int Progress,
     long Version,
-    string? ErrorCode);
+    string? ErrorCode,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkflowProgressMetrics? Metrics = null);

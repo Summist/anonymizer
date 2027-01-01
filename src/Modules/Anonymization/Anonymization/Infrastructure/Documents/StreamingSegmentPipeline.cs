@@ -7,18 +7,23 @@ namespace Anonymizer.Anonymization.Infrastructure.Documents;
 /// </summary>
 internal sealed class StreamingSegmentPipeline
 {
+    private const int ProgressInterval = 256;
+
     private readonly StreamingDocumentLimits _limits;
     private readonly Func<DocumentTextSegment, CancellationToken, ValueTask>? _sink;
     private readonly StreamingReplacementCursor? _cursor;
+    private readonly Func<long, CancellationToken, ValueTask>? _onProcessedSegment;
 
     internal StreamingSegmentPipeline(
         StreamingDocumentLimits limits,
         Func<DocumentTextSegment, CancellationToken, ValueTask>? sink,
-        StreamingReplacementCursor? cursor)
+        StreamingReplacementCursor? cursor,
+        Func<long, CancellationToken, ValueTask>? onProcessedSegment = null)
     {
         _limits = limits;
         _sink = sink;
         _cursor = cursor;
+        _onProcessedSegment = onProcessedSegment;
     }
 
     /// <summary>
@@ -50,6 +55,13 @@ internal sealed class StreamingSegmentPipeline
             throw new InvalidDataException("Превышено допустимое число или длина фрагментов документа.");
         }
 
+        if (_onProcessedSegment is not null && SegmentCount > 0 && SegmentCount % ProgressInterval == 0)
+        {
+            await _onProcessedSegment(
+                SegmentCount,
+                cancellationToken).ConfigureAwait(false);
+        }
+
         int index = checked((int)SegmentCount++);
 
         TextLength += text.Length;
@@ -70,5 +82,20 @@ internal sealed class StreamingSegmentPipeline
             text,
             maximumLength,
             cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Сообщает точное число фрагментов после завершения записи и проверки замен.
+    /// </summary>
+    internal async ValueTask ReportCompletionAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (_onProcessedSegment is not null)
+        {
+            await _onProcessedSegment(
+                SegmentCount,
+                cancellationToken).ConfigureAwait(false);
+        }
     }
 }

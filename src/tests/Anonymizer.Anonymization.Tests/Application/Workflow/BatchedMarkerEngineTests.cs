@@ -332,10 +332,81 @@ public sealed class BatchedMarkerEngineTests
     }
 
     /// <summary>
-    /// Кэш не накапливается на протяжении большого числа разных фрагментов.
+    /// Реальный повторяющийся набор ячеек не вызывает повторную материализацию каталога при каждом проходе.
     /// </summary>
     [Fact]
-    public async Task Export_ManyDistinctValues_EvictsBoundedCache()
+    public async Task Export_PrefetchWorkingSetAcrossManySegments_MinimizesCatalogRoundTrips()
+    {
+        const int uniqueCount = 4096;
+        const int passes = 3;
+
+        var catalog = new TestMarkerCatalog();
+
+        var engine = new BatchedMarkerEngine(
+            catalog,
+            CreateScope(),
+            _key);
+
+        WorkflowMarkerValue[] values = Enumerable.Range(0, uniqueCount)
+            .Select(index => new WorkflowMarkerValue(
+                EntityCategory.Login,
+                "cell-" + index.ToString(CultureInfo.InvariantCulture)))
+            .ToArray();
+
+        var markers = new List<string>(uniqueCount);
+
+        for (int pass = 0; pass < passes; pass++)
+        {
+            foreach (WorkflowMarkerValue[] group in values.Chunk(512))
+            {
+                Assert.Null(await engine.PrefetchExportAsync(
+                    group,
+                    CancellationToken.None));
+
+                foreach (WorkflowMarkerValue value in group)
+                {
+                    MarkerBatchExportResult result = await ExportAsync(
+                        engine,
+                        value.Original,
+                        value.Category);
+
+                    if (pass == 0)
+                    {
+                        markers.Add(result.Text);
+                    }
+                }
+            }
+        }
+
+        Assert.Equal(uniqueCount, catalog.EntryCount);
+        Assert.Equal(uniqueCount, catalog.CreateCalls);
+        Assert.Equal(8, catalog.BatchCreateCalls);
+
+        // Проверка чернового результата использует те же подлинные записи без второго поиска.
+        Assert.Null(await engine.PrefetchRestoreAsync(
+            markers,
+            publishedOnly: false,
+            CancellationToken.None));
+
+        Assert.Equal(0, catalog.ReadCalls);
+
+        // Подтверждение опубликованного доступа выполняется отдельно, одним чтением на пакет.
+        catalog.PublishAll();
+
+        Assert.Null(await engine.PrefetchRestoreAsync(
+            markers,
+            publishedOnly: true,
+            CancellationToken.None));
+
+        Assert.Equal(uniqueCount, catalog.ReadCalls);
+        Assert.Equal(8, catalog.BatchReadCalls);
+    }
+
+    /// <summary>
+    /// При заполнении кэша вытесняется самая давняя запись, а не весь рабочий набор.
+    /// </summary>
+    [Fact]
+    public async Task Export_ManyDistinctValues_EvictsOnlyLeastRecentlyUsed()
     {
         var catalog = new TestMarkerCatalog();
 
@@ -344,12 +415,17 @@ public sealed class BatchedMarkerEngineTests
             CreateScope(),
             _key);
 
-        MarkerBatchExportResult first = await ExportAsync(
+        MarkerBatchExportResult hot = await ExportAsync(
             engine,
-            "first",
+            "hot",
             EntityCategory.Login);
 
-        for (int index = 0; index < 1200; index++)
+        MarkerBatchExportResult cold = await ExportAsync(
+            engine,
+            "cold",
+            EntityCategory.Login);
+
+        for (int index = 0; index < BatchedMarkerEngine.MaximumCachedEntries - 2; index++)
         {
             await ExportAsync(
                 engine,
@@ -357,16 +433,89 @@ public sealed class BatchedMarkerEngineTests
                 EntityCategory.Login);
         }
 
-        Assert.Equal(1201, catalog.CreateCalls);
+        Assert.Equal(BatchedMarkerEngine.MaximumCachedEntries, catalog.CreateCalls);
 
-        MarkerBatchExportResult afterEviction = await ExportAsync(
+        await ExportAsync(
             engine,
-            "first",
+            "hot",
             EntityCategory.Login);
 
-        Assert.Equal(1202, catalog.CreateCalls);
-        Assert.Equal(first.Text, afterEviction.Text);
-        Assert.Equal(1201, catalog.EntryCount);
+        await ExportAsync(
+            engine,
+            "overflow",
+            EntityCategory.Login);
+
+        MarkerBatchExportResult stillCached = await ExportAsync(
+            engine,
+            "hot",
+            EntityCategory.Login);
+
+        Assert.Equal(BatchedMarkerEngine.MaximumCachedEntries + 1, catalog.CreateCalls);
+        Assert.Equal(hot.Text, stillCached.Text);
+
+        MarkerBatchExportResult evicted = await ExportAsync(
+            engine,
+            "cold",
+            EntityCategory.Login);
+
+        Assert.Equal(BatchedMarkerEngine.MaximumCachedEntries + 2, catalog.CreateCalls);
+        Assert.Equal(cold.Text, evicted.Text);
+        Assert.Equal(BatchedMarkerEngine.MaximumCachedEntries + 1, catalog.EntryCount);
+    }
+
+    /// <summary>
+    /// Длинные оригиналы ограничиваются суммарной длиной, не вытесняя повторно используемые записи.
+    /// </summary>
+    [Fact]
+    public async Task Export_CharacterBudget_EvictsColdEntryAndPreservesHotEntry()
+    {
+        int length = BatchedMarkerEngine.MaximumCachedCharacters / 3;
+
+        var catalog = new TestMarkerCatalog();
+
+        var engine = new BatchedMarkerEngine(
+            catalog,
+            CreateScope(),
+            _key);
+
+        string hot = new('h', length);
+        string cold = new('c', length);
+        string other = new('o', length);
+
+        MarkerBatchExportResult first = await ExportAsync(
+            engine,
+            hot,
+            EntityCategory.Secret);
+
+        await ExportAsync(
+            engine,
+            cold,
+            EntityCategory.Secret);
+
+        await ExportAsync(
+            engine,
+            hot,
+            EntityCategory.Secret);
+
+        await ExportAsync(
+            engine,
+            other,
+            EntityCategory.Secret);
+
+        MarkerBatchExportResult recent = await ExportAsync(
+            engine,
+            hot,
+            EntityCategory.Secret);
+
+        Assert.Equal(first.Text, recent.Text);
+        Assert.Equal(3, catalog.CreateCalls);
+
+        await ExportAsync(
+            engine,
+            cold,
+            EntityCategory.Secret);
+
+        Assert.Equal(4, catalog.CreateCalls);
     }
 
     /// <summary>
@@ -506,6 +655,10 @@ public sealed class BatchedMarkerEngineTests
 
         public int ReadCalls { get; private set; }
 
+        public int BatchCreateCalls { get; private set; }
+
+        public int BatchReadCalls { get; private set; }
+
         public int EntryCount => _entries.Count;
 
         public bool CorruptEntry { get; init; }
@@ -556,6 +709,73 @@ public sealed class BatchedMarkerEngineTests
             Result<MarkerEntry, OperationError> result = entry;
 
             return Task.FromResult(result);
+        }
+
+        public async Task<Result<IReadOnlyList<MarkerEntry>, OperationError>> GetOrCreateBatchAsync(
+            WorkflowMarkerScope scope,
+            IReadOnlyList<WorkflowMarkerValue> values,
+            byte[] key,
+            CancellationToken token)
+        {
+            BatchCreateCalls++;
+
+            var entries = new List<MarkerEntry>(values.Count);
+
+            foreach (WorkflowMarkerValue value in values)
+            {
+                Result<MarkerEntry, OperationError> result = await GetOrCreateAsync(
+                    scope,
+                    value.Category,
+                    value.Original,
+                    key,
+                    token);
+
+                if (result.Value is OperationError error)
+                {
+                    return error;
+                }
+
+                entries.Add((MarkerEntry)result.Value);
+            }
+
+            return entries;
+        }
+
+        public async Task<Result<IReadOnlyList<MarkerEntry>, OperationError>> GetByIdsAsync(
+            WorkflowMarkerScope scope,
+            IReadOnlyList<long> ids,
+            bool publishedOnly,
+            CancellationToken token)
+        {
+            BatchReadCalls++;
+
+            var entries = new List<MarkerEntry>(ids.Count);
+
+            foreach (long id in ids)
+            {
+                Result<MarkerEntry, OperationError> result = await GetByIdAsync(
+                    scope,
+                    id,
+                    publishedOnly,
+                    token);
+
+                if (result.Value is OperationError error)
+                {
+                    return error;
+                }
+
+                entries.Add((MarkerEntry)result.Value);
+            }
+
+            return entries;
+        }
+
+        public void PublishAll()
+        {
+            foreach ((Guid generation, _) in _memberships)
+            {
+                _published.Add(generation);
+            }
         }
 
         public Task<Result<MarkerEntry, OperationError>> GetByIdAsync(

@@ -75,11 +75,50 @@ public sealed class StreamingDocumentAdapter : IStreamingDocumentAdapter
     /// <summary>
     /// Переписывает документ в отдельный выходной поток; при отказе он не предназначен для публикации.
     /// </summary>
-    public async Task<Result<DocumentWriteSummary, OperationError>> RewriteAsync(
+    public Task<Result<DocumentWriteSummary, OperationError>> RewriteAsync(
         Stream source,
         string extension,
         Stream destination,
         IAsyncEnumerable<DocumentReplacement> replacements,
+        CancellationToken cancellationToken)
+    {
+        return RewriteCoreAsync(
+            source,
+            extension,
+            destination,
+            replacements,
+            null,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Переписывает документ и сообщает количество последовательно обработанных фрагментов.
+    /// </summary>
+    public Task<Result<DocumentWriteSummary, OperationError>> RewriteAsync(
+        Stream source,
+        string extension,
+        Stream destination,
+        IAsyncEnumerable<DocumentReplacement> replacements,
+        Func<long, CancellationToken, ValueTask> onProcessedSegment,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(onProcessedSegment);
+
+        return RewriteCoreAsync(
+            source,
+            extension,
+            destination,
+            replacements,
+            onProcessedSegment,
+            cancellationToken);
+    }
+
+    private async Task<Result<DocumentWriteSummary, OperationError>> RewriteCoreAsync(
+        Stream source,
+        string extension,
+        Stream destination,
+        IAsyncEnumerable<DocumentReplacement> replacements,
+        Func<long, CancellationToken, ValueTask>? onProcessedSegment,
         CancellationToken cancellationToken)
     {
         ValidateSource(
@@ -101,7 +140,8 @@ public sealed class StreamingDocumentAdapter : IStreamingDocumentAdapter
         var pipeline = new StreamingSegmentPipeline(
             _limits,
             null,
-            cursor);
+            cursor,
+            onProcessedSegment);
 
         using var output = new BoundedDocumentStream(
             destination,
@@ -118,6 +158,7 @@ public sealed class StreamingDocumentAdapter : IStreamingDocumentAdapter
                 cancellationToken).ConfigureAwait(false);
 
             await cursor.CompleteAsync().ConfigureAwait(false);
+            await pipeline.ReportCompletionAsync(cancellationToken).ConfigureAwait(false);
 
             return new DocumentWriteSummary(
                 pipeline.SegmentCount,

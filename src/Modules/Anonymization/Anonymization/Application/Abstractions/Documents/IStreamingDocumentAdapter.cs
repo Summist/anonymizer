@@ -25,4 +25,36 @@ public interface IStreamingDocumentAdapter
         Stream destination,
         IAsyncEnumerable<DocumentReplacement> replacements,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Переписывает документ и сообщает количество обработанных фрагментов.
+    /// </summary>
+    async Task<Result<DocumentWriteSummary, OperationError>> RewriteAsync(
+        Stream source,
+        string extension,
+        Stream destination,
+        IAsyncEnumerable<DocumentReplacement> replacements,
+        Func<long, CancellationToken, ValueTask> onProcessedSegment,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(onProcessedSegment);
+
+        Result<DocumentWriteSummary, OperationError> result = await RewriteAsync(
+            source,
+            extension,
+            destination,
+            replacements,
+            cancellationToken).ConfigureAwait(false);
+
+        if (result.Value is DocumentWriteSummary summary)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            await onProcessedSegment(
+                summary.SegmentCount,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        return result;
+    }
 }

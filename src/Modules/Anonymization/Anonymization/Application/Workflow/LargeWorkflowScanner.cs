@@ -78,6 +78,18 @@ internal sealed class LargeWorkflowScanner
 
         source.Position = 0;
 
+        // Сканер подтверждает результат только после проверки всего файла.
+        // Переданные ему байты не означают, что проверена соответствующая часть документа.
+        if (!await progress.ReportDetailedAsync(
+                0,
+                "malware",
+                0,
+                null,
+                cancellationToken).ConfigureAwait(false))
+        {
+            return LostLease();
+        }
+
         Result<bool, OperationError> scanResult = await _malwareScanner.ScanAsync(
             source,
             cancellationToken).ConfigureAwait(false);
@@ -92,8 +104,11 @@ internal sealed class LargeWorkflowScanner
             return WorkflowErrors.Input("anonymization.scanner_unavailable");
         }
 
-        if (!await progress.ReportAsync(
+        if (!await progress.ReportDetailedAsync(
                 10,
+                "scan",
+                0,
+                null,
                 cancellationToken).ConfigureAwait(false))
         {
             return LostLease();
@@ -126,8 +141,11 @@ internal sealed class LargeWorkflowScanner
             return flushError;
         }
 
-        if (!await progress.ReportAsync(
+        if (!await progress.ReportDetailedAsync(
                 90,
+                "scan",
+                accumulator.SegmentCount,
+                accumulator.SegmentCount,
                 cancellationToken).ConfigureAwait(false))
         {
             return LostLease();
@@ -160,11 +178,10 @@ internal sealed class LargeWorkflowScanner
         OperationError? callbackError = null;
 
         // У текстовых форматов смещение приближает использованные байты; ZIP может
-        // перематываться между частями. Для Office сохраняем фазу и её heartbeat,
+        // перематываться между частями. Для Office показываем фактический счётчик сегментов,
         // не выдавая позицию произвольного ZIP-чтения за процент обработки.
         bool canEstimateProgress = extension is ".txt" or ".md" or ".csv";
         long sourceLength = source.Length;
-        int lastReportedProgress = progress.Job.Progress;
 
         async ValueTask ReceiveSegmentAsync(
             DocumentTextSegment segment,
@@ -176,27 +193,30 @@ internal sealed class LargeWorkflowScanner
                 segment,
                 segmentCancellationToken).ConfigureAwait(false);
 
-            if (callbackError is null && canEstimateProgress && sourceLength > 0)
+            if (callbackError is null)
             {
-                long consumed = Math.Clamp(
-                    source.Position,
-                    0,
-                    sourceLength);
+                int percentage = 10;
 
-                int percentage = 10 + (int)(consumed * 75 / sourceLength);
-
-                if (percentage >= lastReportedProgress + 5)
+                if (canEstimateProgress && sourceLength > 0)
                 {
-                    if (await progress.ReportAsync(
-                            percentage,
-                            segmentCancellationToken).ConfigureAwait(false))
-                    {
-                        lastReportedProgress = percentage;
-                    }
-                    else
-                    {
-                        callbackError = LostLease();
-                    }
+                    long consumed = Math.Clamp(
+                        source.Position,
+                        0,
+                        sourceLength);
+
+                    percentage += (int)(consumed * 75 / sourceLength);
+                }
+
+                // Точное общее число сегментов известно только после завершения чтения.
+                // Ограничение частоты публикаций выполняет общий механизм прогресса.
+                if (!await progress.ReportDetailedAsync(
+                        percentage,
+                        "scan",
+                        accumulator.SegmentCount,
+                        null,
+                        segmentCancellationToken).ConfigureAwait(false))
+                {
+                    callbackError = LostLease();
                 }
             }
 

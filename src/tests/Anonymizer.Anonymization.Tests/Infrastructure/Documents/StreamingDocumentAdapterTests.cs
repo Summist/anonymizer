@@ -337,6 +337,40 @@ public sealed class StreamingDocumentAdapterTests
         Assert.IsType<DocumentReadSummary>(readOutput.Value);
     }
 
+    /// <summary>
+    /// Потоковая запись сообщает о промежуточных обработанных фрагментах и точном итоге.
+    /// </summary>
+    [Fact]
+    public async Task RewriteAsync_LargeCsv_ReportsMonotonicProgress()
+    {
+        using var source = new RepeatedStream(
+            "synthetic-first-value,synthetic-second-value\r\n",
+            600);
+        using var destination = new MemoryStream();
+        var adapter = new StreamingDocumentAdapter();
+        var reports = new List<long>();
+        using var cancellation = new CancellationTokenSource();
+
+        Result<DocumentWriteSummary, OperationError> result = await adapter.RewriteAsync(
+            source,
+            ".csv",
+            destination,
+            Replacements(),
+            (count, token) =>
+            {
+                Assert.Equal(cancellation.Token, token);
+                reports.Add(count);
+
+                return ValueTask.CompletedTask;
+            },
+            cancellation.Token);
+
+        DocumentWriteSummary summary = Assert.IsType<DocumentWriteSummary>(result.Value);
+
+        Assert.Equal(1_200, summary.SegmentCount);
+        Assert.Equal([256L, 512L, 768L, 1_024L, 1_200L], reports);
+    }
+
     private static async IAsyncEnumerable<DocumentReplacement> Replacements(params DocumentReplacement[] items)
     {
         foreach (DocumentReplacement item in items)

@@ -222,6 +222,63 @@ public sealed class WorkflowProcessorTests
 
 
     /// <summary>
+    /// Проверяет живые счётчики, смену фазы и ограничение частоты обновлений.
+    /// </summary>
+    [Fact]
+    public async Task WorkflowProgress_DetailedMetrics_PublishesPhaseAndThrottles()
+    {
+        var store = new TestJobStore();
+        var publisher = new RecordingPublisher();
+
+        Assert.IsType<WorkflowJob>((await store.CreateAsync(
+            _ownerId,
+            [1],
+            CancellationToken.None)).Value);
+
+        WorkflowJob job = Assert.IsType<WorkflowJob>(await store.ClaimAsync(CancellationToken.None));
+
+        using var progress = new WorkflowProgress(
+            store,
+            publisher,
+            job);
+
+        Assert.True(await progress.ReportDetailedAsync(
+            0,
+            "malware",
+            0,
+            null,
+            CancellationToken.None));
+
+        Assert.True(await progress.ReportDetailedAsync(
+            10,
+            "scan",
+            200,
+            null,
+            CancellationToken.None));
+
+        Assert.Equal(2, publisher.Updates.Count);
+        Assert.Equal(new WorkflowProgressMetrics("scan", 200, null), publisher.Updates[^1].Metrics);
+
+        Assert.True(await progress.ReportDetailedAsync(
+            10,
+            "scan",
+            500,
+            null,
+            CancellationToken.None));
+
+        Assert.Equal(2, publisher.Updates.Count);
+
+        Assert.Null(await progress.SaveAsync(
+            WorkflowStage.Review,
+            100,
+            [2],
+            null,
+            CancellationToken.None));
+
+        Assert.Null(publisher.Updates[^1].Metrics);
+    }
+
+    /// <summary>
     /// Проверяет продление аренды без изменения процента и остановку при потере версии.
     /// </summary>
     [Fact]

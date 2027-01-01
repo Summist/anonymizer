@@ -523,6 +523,238 @@ public sealed class WorkflowBatchStorageTests : IClassFixture<PostgresDatabaseFi
     }
 
     /// <summary>
+    /// Пакет сохраняет последовательность, переиспользует номера и защищает границы поколения.
+    /// </summary>
+    [Fact]
+    public async Task MarkerCatalog_BulkCreationAndReadingAreOrderedAndLeaseScoped()
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        CancellationToken token = limit.Token;
+
+        await ResetAsync(token);
+        await using ServiceProvider provider = CreateProvider();
+        IWorkflowJobStore jobs = provider.GetRequiredService<IWorkflowJobStore>();
+        IWorkflowMarkerCatalog catalog = provider.GetRequiredService<IWorkflowMarkerCatalog>();
+
+        WorkflowJob first = await CreateAndClaimAsync(
+            jobs,
+            Guid.NewGuid(),
+            token);
+
+        Guid oldSet = Assert.IsType<Guid>(first.LeaseId);
+        var scope = new WorkflowMarkerScope(
+            first.OwnerId,
+            first.Id,
+            oldSet,
+            oldSet);
+
+        byte[] key = new byte[32];
+
+        WorkflowMarkerValue[] values = Enumerable.Range(0, 511)
+            .Select(index => new WorkflowMarkerValue(EntityCategory.Person, $"synthetic-{index}"))
+            .Append(new WorkflowMarkerValue(EntityCategory.Person, "synthetic-0"))
+            .ToArray();
+
+        IReadOnlyList<MarkerEntry> created = Assert.IsAssignableFrom<IReadOnlyList<MarkerEntry>>(
+            (await catalog.GetOrCreateBatchAsync(
+                scope,
+                values,
+                key,
+                token)).Value);
+
+        Assert.Equal(512, created.Count);
+        Assert.Equal(created[0], created[^1]);
+
+        for (int index = 0; index < 511; index++)
+        {
+            MarkerEntry expected = WorkflowMarkerAuthentication.CreateEntry(
+                first.Id,
+                values[index].Category,
+                index + 1,
+                values[index].Original,
+                key);
+
+            Assert.Equal(
+                expected,
+                created[index]);
+        }
+
+        IReadOnlyList<MarkerEntry> read = Assert.IsAssignableFrom<IReadOnlyList<MarkerEntry>>(
+            (await catalog.GetByIdsAsync(
+                scope,
+                [511, 1, 511],
+                false,
+                token)).Value);
+
+        Assert.Equal(
+            new[] { created[510], created[0], created[510] },
+            read);
+
+        OperationError unknown = Assert.IsType<OperationError>((await catalog.GetByIdsAsync(
+            scope,
+            [1, 512],
+            false,
+            token)).Value);
+
+        Assert.Equal(MarkerErrorCodes.Unknown, unknown.Code);
+
+        await ExpireAsync(
+            first.Id,
+            token);
+
+        WorkflowJob recovered = Assert.IsType<WorkflowJob>(await jobs.ClaimAsync(token));
+        Guid newSet = Assert.IsType<Guid>(recovered.LeaseId);
+        WorkflowMarkerScope recoveredScope = scope with
+        {
+            GenerationId = newSet,
+            LeaseId = newSet
+        };
+
+        OperationError stale = Assert.IsType<OperationError>((await catalog.GetOrCreateBatchAsync(
+            scope,
+            values,
+            key,
+            token)).Value);
+
+        Assert.Equal("anonymization.version_conflict", stale.Code);
+
+        WorkflowMarkerValue newValue = new(EntityCategory.Email, "synthetic-0");
+        IReadOnlyList<MarkerEntry> mixed = Assert.IsAssignableFrom<IReadOnlyList<MarkerEntry>>(
+            (await catalog.GetOrCreateBatchAsync(
+                recoveredScope,
+                [values[100], newValue, values[0], newValue],
+                key,
+                token)).Value);
+
+        Assert.Equal(created[100], mixed[0]);
+        Assert.Equal(created[0], mixed[2]);
+        Assert.Equal(mixed[1], mixed[3]);
+        Assert.Equal(
+            WorkflowMarkerAuthentication.CreateEntry(
+                first.Id,
+                newValue.Category,
+                512,
+                newValue.Original,
+                key),
+            mixed[1]);
+
+        OperationError outsider = Assert.IsType<OperationError>((await catalog.GetByIdsAsync(
+            recoveredScope with { OwnerId = Guid.NewGuid() },
+            [101, 1],
+            false,
+            token)).Value);
+
+        Assert.Equal("anonymization.version_conflict", outsider.Code);
+
+        await CompleteReviewAsync(
+            jobs,
+            recovered,
+            token);
+
+        WorkflowJob review = Assert.IsType<WorkflowJob>(await jobs.GetAsync(first.OwnerId, first.Id, token));
+
+        Assert.IsType<WorkflowJob>((await jobs.TryUpdateAsync(
+            review,
+            WorkflowStage.ExportQueued,
+            0,
+            review.Payload,
+            null,
+            token)).Value);
+
+        WorkflowJob exporting = Assert.IsType<WorkflowJob>(await jobs.ClaimAsync(token));
+        Guid exportLease = Assert.IsType<Guid>(exporting.LeaseId);
+        WorkflowMarkerScope publishedScope = recoveredScope with { LeaseId = exportLease };
+
+        Assert.Equal(
+            new[] { mixed[1], created[100], created[0] },
+            Assert.IsAssignableFrom<IReadOnlyList<MarkerEntry>>((await catalog.GetByIdsAsync(
+                publishedScope,
+                [512, 101, 1],
+                true,
+                token)).Value));
+
+        // Записи брошенного поколения не становятся видимыми только из-за стабильного номера.
+        OperationError unassigned = Assert.IsType<OperationError>((await catalog.GetByIdsAsync(
+            publishedScope,
+            [1, 2],
+            true,
+            token)).Value);
+
+        Assert.Equal(MarkerErrorCodes.Unknown, unassigned.Code);
+    }
+
+    /// <summary>
+    /// Недопустимый пакет не выделяет номера и не публикует часть записей.
+    /// </summary>
+    [Fact]
+    public async Task MarkerCatalog_RejectsOversizedBatchWithoutPartialWrites()
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        CancellationToken token = limit.Token;
+
+        await ResetAsync(token);
+        await using ServiceProvider provider = CreateProvider();
+        IWorkflowJobStore jobs = provider.GetRequiredService<IWorkflowJobStore>();
+        IWorkflowMarkerCatalog catalog = provider.GetRequiredService<IWorkflowMarkerCatalog>();
+
+        WorkflowJob first = await CreateAndClaimAsync(
+            jobs,
+            Guid.NewGuid(),
+            token);
+
+        Guid setId = Assert.IsType<Guid>(first.LeaseId);
+        var scope = new WorkflowMarkerScope(
+            first.OwnerId,
+            first.Id,
+            setId,
+            setId);
+
+        byte[] key = new byte[32];
+        var value = new WorkflowMarkerValue(EntityCategory.Person, "synthetic");
+        var tooLong = new WorkflowMarkerValue(EntityCategory.Person, new string('x', 2_097_112));
+
+        OperationError oversize = Assert.IsType<OperationError>((await catalog.GetOrCreateBatchAsync(
+            scope,
+            [value, tooLong],
+            key,
+            token)).Value);
+
+        Assert.Equal("anonymization.payload_too_large", oversize.Code);
+
+        OperationError tooMany = Assert.IsType<OperationError>((await catalog.GetOrCreateBatchAsync(
+            scope,
+            Enumerable.Repeat(value, 513).ToArray(),
+            key,
+            token)).Value);
+
+        Assert.Equal("anonymization.payload_too_large", tooMany.Code);
+
+        OperationError unknown = Assert.IsType<OperationError>((await catalog.GetByIdAsync(
+            scope,
+            1,
+            false,
+            token)).Value);
+
+        Assert.Equal(MarkerErrorCodes.Unknown, unknown.Code);
+
+        MarkerEntry created = Assert.IsType<MarkerEntry>((await catalog.GetOrCreateAsync(
+            scope,
+            value.Category,
+            value.Original,
+            key,
+            token)).Value);
+
+        Assert.Equal(
+            WorkflowMarkerAuthentication.CreateEntry(
+                first.Id,
+                value.Category,
+                1,
+                value.Original,
+                key),
+            created);
+    }
+
+    /// <summary>
     /// Повтор завершения загрузки не создаёт дубликат и не меняет чужую запись.
     /// </summary>
     [Fact]

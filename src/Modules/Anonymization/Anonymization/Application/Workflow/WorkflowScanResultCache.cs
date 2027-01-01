@@ -3,20 +3,58 @@ using Anonymizer.Anonymization.Application.Features.ScanText;
 namespace Anonymizer.Anonymization.Application.Workflow;
 
 /// <summary>
-/// Переиспользует результаты одинаковых коротких сегментов в пределах одного анализа.
+/// Переиспользует результаты одинаковых сегментов в ограниченном кэше текущего анализа.
 /// </summary>
 internal sealed class WorkflowScanResultCache
 {
-    private const int MaximumEntries = 2048;
-    private const int MaximumCachedTextLength = 4096;
-    private const int MaximumCharacters = 262_144;
+    /// <summary>
+    /// Максимальное число разных исходных значений одного рабочего анализа.
+    /// </summary>
+    private const int MaximumEntries = 20_000;
+
+    /// <summary>
+    /// Предельная длина кэшируемого сегмента, покрывающая текст ячейки Excel.
+    /// </summary>
+    private const int MaximumCachedTextLength = 32_768;
+
+    /// <summary>
+    /// Максимальная суммарная длина чувствительного текста в единицах UTF-16.
+    /// </summary>
+    private const int MaximumCharacters = 8_000_000;
+
+    /// <summary>
+    /// Предельное число находок в одной кэшируемой записи.
+    /// </summary>
     private const int MaximumFindingsPerEntry = 512;
-    private const int MaximumFindings = 16_384;
 
+    /// <summary>
+    /// Максимальное суммарное число находок ограниченного кэша.
+    /// </summary>
+    private const int MaximumFindings = 100_000;
+
+    /// <summary>
+    /// Обработчик полного сканирования сегмента без изменения набора детекторов.
+    /// </summary>
     private readonly ScanTextQueryHandler _handler;
-    private readonly Dictionary<string, FindingDto[]> _entries = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Результаты по точному исходному тексту с учётом регистра и пробелов.
+    /// </summary>
+    private readonly Dictionary<string, LinkedListNode<ScanCacheEntry>> _entries = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Порядок использования записей, от самой свежей к наиболее давней.
+    /// </summary>
+    private readonly LinkedList<ScanCacheEntry> _recent = new();
+
+    /// <summary>
+    /// Суммарная длина чувствительного текста текущих записей.
+    /// </summary>
     private int _characters;
+
+    /// <summary>
+    /// Суммарное число находок текущих записей.
+    /// </summary>
     private int _findings;
 
     /// <summary>
@@ -25,6 +63,7 @@ internal sealed class WorkflowScanResultCache
     internal WorkflowScanResultCache(ScanTextQueryHandler handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
+
         _handler = handler;
     }
 
@@ -44,9 +83,14 @@ internal sealed class WorkflowScanResultCache
 
         bool cacheableText = text.Length <= MaximumCachedTextLength;
 
-        if (cacheableText && _entries.TryGetValue(text, out FindingDto[]? cached))
+        if (cacheableText && _entries.TryGetValue(
+                text,
+                out LinkedListNode<ScanCacheEntry>? cached))
         {
-            return cached;
+            _recent.Remove(cached);
+            _recent.AddFirst(cached);
+
+            return cached.Value.Findings;
         }
 
         ScannedTextDto result = await _handler.HandleAsync(
@@ -63,20 +107,53 @@ internal sealed class WorkflowScanResultCache
 
         if (cacheableText && ordered.Length <= MaximumFindingsPerEntry)
         {
-            if (_entries.Count >= MaximumEntries ||
-                _characters + text.Length > MaximumCharacters ||
-                _findings + ordered.Length > MaximumFindings)
-            {
-                _entries.Clear();
-                _characters = 0;
-                _findings = 0;
-            }
-
-            _entries.Add(text, ordered);
-            _characters += text.Length;
-            _findings += ordered.Length;
+            Store(
+                text,
+                ordered);
         }
 
         return ordered;
     }
+
+    /// <summary>
+    /// Добавляет результат, вытесняя только наиболее давно использованные записи до соблюдения лимитов.
+    /// </summary>
+    private void Store(
+        string text,
+        FindingDto[] findings)
+    {
+        while (_entries.Count >= MaximumEntries ||
+               _characters + text.Length > MaximumCharacters ||
+               _findings + findings.Length > MaximumFindings)
+        {
+            // Отдельная запись гарантированно помещается в каждый общий лимит.
+            LinkedListNode<ScanCacheEntry> oldest = _recent.Last!;
+            ScanCacheEntry removed = oldest.Value;
+
+            _recent.RemoveLast();
+            _entries.Remove(removed.Text);
+
+            _characters -= removed.Text.Length;
+            _findings -= removed.Findings.Length;
+        }
+
+        LinkedListNode<ScanCacheEntry> added = _recent.AddFirst(
+            new ScanCacheEntry(
+                text,
+                findings));
+
+        _entries.Add(
+            text,
+            added);
+
+        _characters += text.Length;
+        _findings += findings.Length;
+    }
+
+    /// <summary>
+    /// Связывает точный исходный текст с нормализованными координатами находок.
+    /// </summary>
+    private sealed record ScanCacheEntry(
+        string Text,
+        FindingDto[] Findings);
 }

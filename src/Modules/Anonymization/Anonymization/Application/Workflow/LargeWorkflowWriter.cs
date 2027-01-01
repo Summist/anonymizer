@@ -21,6 +21,10 @@ namespace Anonymizer.Anonymization.Application.Workflow;
 /// </summary>
 internal sealed class LargeWorkflowWriter
 {
+    private const int MaximumPrefetchSegments = 512;
+    private const int MaximumPrefetchCharacters = 1_000_000;
+    private const int MaximumPrefetchFindings = 512;
+
     private readonly IWorkflowArtifactStore _artifacts;
     private readonly IWorkflowBatchStore _batches;
     private readonly IStreamingDocumentAdapter _documents;
@@ -122,6 +126,9 @@ internal sealed class LargeWorkflowWriter
                 artifact.Id,
                 replacements,
                 manifest.SegmentCount,
+                progress,
+                startPercentage: 40,
+                endPercentage: 55,
                 token).ConfigureAwait(false);
 
             if (rewritten.Value is OperationError rewriteError)
@@ -129,8 +136,11 @@ internal sealed class LargeWorkflowWriter
                 return rewriteError;
             }
 
-            if (!await progress.ReportAsync(
+            if (!await progress.ReportDetailedAsync(
                 55,
+                "verify",
+                0,
+                manifest.SegmentCount,
                 token).ConfigureAwait(false))
             {
                 return LostLease();
@@ -151,6 +161,16 @@ internal sealed class LargeWorkflowWriter
                 return verificationError;
             }
 
+            if (!await progress.ReportDetailedAsync(
+                90,
+                "malware",
+                0,
+                1,
+                token).ConfigureAwait(false))
+            {
+                return LostLease();
+            }
+
             OperationError? malwareError = await CheckMalwareAsync(
                 scope.OwnerId,
                 artifact.Id,
@@ -161,8 +181,11 @@ internal sealed class LargeWorkflowWriter
                 return malwareError;
             }
 
-            if (!await progress.ReportAsync(
+            if (!await progress.ReportDetailedAsync(
                 95,
+                "malware",
+                1,
+                1,
                 token).ConfigureAwait(false))
             {
                 return LostLease();
@@ -212,6 +235,16 @@ internal sealed class LargeWorkflowWriter
             catalogSetId,
             leaseId);
 
+        if (!await progress.ReportDetailedAsync(
+            0,
+            "malware",
+            0,
+            1,
+            token).ConfigureAwait(false))
+        {
+            return LostLease();
+        }
+
         OperationError? inputMalwareError = await CheckMalwareAsync(
             scope.OwnerId,
             sourceId,
@@ -222,8 +255,11 @@ internal sealed class LargeWorkflowWriter
             return inputMalwareError;
         }
 
-        if (!await progress.ReportAsync(
+        if (!await progress.ReportDetailedAsync(
             10,
+            "restore",
+            0,
+            null,
             token).ConfigureAwait(false))
         {
             return LostLease();
@@ -277,6 +313,9 @@ internal sealed class LargeWorkflowWriter
                 artifact.Id,
                 replacements,
                 prepared.SegmentCount,
+                progress,
+                startPercentage: 45,
+                endPercentage: 70,
                 token).ConfigureAwait(false);
 
             if (rewritten.Value is OperationError rewriteError)
@@ -284,8 +323,11 @@ internal sealed class LargeWorkflowWriter
                 return rewriteError;
             }
 
-            if (!await progress.ReportAsync(
+            if (!await progress.ReportDetailedAsync(
                 70,
+                "verify",
+                0,
+                prepared.SegmentCount,
                 token).ConfigureAwait(false))
             {
                 return LostLease();
@@ -304,6 +346,16 @@ internal sealed class LargeWorkflowWriter
                 return verificationError;
             }
 
+            if (!await progress.ReportDetailedAsync(
+                90,
+                "malware",
+                0,
+                1,
+                token).ConfigureAwait(false))
+            {
+                return LostLease();
+            }
+
             OperationError? outputMalwareError = await CheckMalwareAsync(
                 scope.OwnerId,
                 artifact.Id,
@@ -314,8 +366,11 @@ internal sealed class LargeWorkflowWriter
                 return outputMalwareError;
             }
 
-            if (!await progress.ReportAsync(
+            if (!await progress.ReportDetailedAsync(
                 95,
+                "malware",
+                1,
+                1,
                 token).ConfigureAwait(false))
             {
                 return LostLease();
@@ -358,44 +413,79 @@ internal sealed class LargeWorkflowWriter
         CancellationToken token)
     {
         long processed = 0;
-        int previousProgress = 0;
+        int characters = 0;
+        int findings = 0;
 
-        await foreach (ReviewedWorkflowSegment reviewed in review.ReadAsync(token).ConfigureAwait(false))
+        var group = new List<ExportSegment>(MaximumPrefetchSegments);
+
+        if (!await progress.ReportDetailedAsync(
+            0,
+            "prepare",
+            0,
+            manifest.SegmentCount,
+            token).ConfigureAwait(false))
         {
-            Finding[] selected = reviewed.Findings
-                .Where(finding => finding.Selected)
-                .Select(finding => CreateFinding(finding.Finding))
-                .ToArray();
+            return LostLease();
+        }
 
-            Result<MarkerBatchExportResult, OperationError> result = await markerEngine.ExportAsync(
-                reviewed.Segment.Text,
-                selected,
+        async Task<OperationError?> FlushGroupAsync()
+        {
+            if (group.Count == 0)
+            {
+                return null;
+            }
+
+            // Один пакет охватывает несколько ячеек/строк, но только проверенные локальные диапазоны.
+            OperationError? prefetchError = await markerEngine.PrefetchExportAsync(
+                group.SelectMany(segment => segment.Selected.Select(finding => new WorkflowMarkerValue(
+                    finding.Category,
+                    segment.Segment.Text.Substring(
+                        (int)finding.Range.Start,
+                        (int)finding.Range.Length)))),
                 token).ConfigureAwait(false);
 
-            if (result.Value is OperationError error)
+            if (prefetchError is not null)
             {
-                return error;
+                return prefetchError;
             }
 
-            var exported = (MarkerBatchExportResult)result.Value;
-
-            foreach (MarkerExportMatch match in exported.Matches)
+            foreach (ExportSegment segment in group)
             {
-                OperationError? saveError = await replacements.AppendAsync(
-                    new DocumentReplacement(
-                        reviewed.Segment.Index,
-                        match.Start,
-                        match.Length,
-                        match.Marker),
+                Result<MarkerBatchExportResult, OperationError> result = await markerEngine.ExportAsync(
+                    segment.Segment.Text,
+                    segment.Selected,
                     token).ConfigureAwait(false);
 
-                if (saveError is not null)
+                if (result.Value is OperationError error)
                 {
-                    return saveError;
+                    return error;
                 }
+
+                var exported = (MarkerBatchExportResult)result.Value;
+
+                foreach (MarkerExportMatch match in exported.Matches)
+                {
+                    OperationError? saveError = await replacements.AppendAsync(
+                        new DocumentReplacement(
+                            segment.Segment.Index,
+                            match.Start,
+                            match.Length,
+                            match.Marker),
+                        token).ConfigureAwait(false);
+
+                    if (saveError is not null)
+                    {
+                        return saveError;
+                    }
+                }
+
+                processed++;
             }
 
-            processed++;
+            group.Clear();
+
+            characters = 0;
+            findings = 0;
 
             int percentage = Percentage(
                 processed,
@@ -403,17 +493,64 @@ internal sealed class LargeWorkflowWriter
                 0,
                 40);
 
-            if (percentage >= previousProgress + 5)
+            if (!await progress.ReportDetailedAsync(
+                percentage,
+                "prepare",
+                processed,
+                manifest.SegmentCount,
+                token).ConfigureAwait(false))
             {
-                if (!await progress.ReportAsync(
-                    percentage,
-                    token).ConfigureAwait(false))
+                return LostLease();
+            }
+
+            return null;
+        }
+
+        await foreach (ReviewedWorkflowSegment reviewed in review.ReadAsync(token).ConfigureAwait(false))
+        {
+            Finding[] selected = reviewed.Findings
+                .Where(finding => finding.Selected)
+                .Select(finding => CreateFinding(finding.Finding))
+                .OrderBy(finding => finding.Range.Start)
+                .ToArray();
+
+            long previousEnd = 0;
+
+            foreach (Finding finding in selected)
+            {
+                if (finding.Range.Start < previousEnd)
                 {
-                    return LostLease();
+                    return WorkflowErrors.Input(MarkerErrorCodes.InvalidSelection);
                 }
 
-                previousProgress = percentage;
+                previousEnd = finding.Range.End;
             }
+
+            if (group.Count >= MaximumPrefetchSegments ||
+                (long)characters + reviewed.Segment.Text.Length > MaximumPrefetchCharacters ||
+                (long)findings + selected.Length > MaximumPrefetchFindings)
+            {
+                OperationError? groupError = await FlushGroupAsync().ConfigureAwait(false);
+
+                if (groupError is not null)
+                {
+                    return groupError;
+                }
+            }
+
+            group.Add(new ExportSegment(
+                reviewed.Segment,
+                selected));
+
+            characters += reviewed.Segment.Text.Length;
+            findings += selected.Length;
+        }
+
+        OperationError? finalError = await FlushGroupAsync().ConfigureAwait(false);
+
+        if (finalError is not null)
+        {
+            return finalError;
         }
 
         if (replacements.Count != manifest.SelectedCount)
@@ -478,8 +615,21 @@ internal sealed class LargeWorkflowWriter
         Guid outputId,
         LargeWorkflowReplacementBatches replacements,
         long segmentCount,
+        WorkflowProgress progress,
+        int startPercentage,
+        int endPercentage,
         CancellationToken token)
     {
+        if (!await progress.ReportDetailedAsync(
+            startPercentage,
+            "write",
+            0,
+            segmentCount,
+            token).ConfigureAwait(false))
+        {
+            return LostLease();
+        }
+
         Result<Stream, OperationError> opened = await _artifacts.OpenReadAsync(
             ownerId,
             sourceId,
@@ -496,12 +646,44 @@ internal sealed class LargeWorkflowWriter
             ownerId,
             outputId);
 
+        bool leaseLost = false;
+
         Result<DocumentWriteSummary, OperationError> written = await _documents.RewriteAsync(
             source,
             extension,
             destination,
             replacements.ReadAsync(token),
+            async (processed, cancellationToken) =>
+            {
+                if (processed > segmentCount)
+                {
+                    throw ReadInterrupted();
+                }
+
+                int percentage = Percentage(
+                    processed,
+                    segmentCount,
+                    startPercentage,
+                    endPercentage - startPercentage);
+
+                if (!await progress.ReportDetailedAsync(
+                    percentage,
+                    "write",
+                    processed,
+                    segmentCount,
+                    cancellationToken).ConfigureAwait(false))
+                {
+                    leaseLost = true;
+
+                    throw ReadInterrupted();
+                }
+            },
             token).ConfigureAwait(false);
+
+        if (leaseLost)
+        {
+            return LostLease();
+        }
 
         if (written.Value is OperationError error)
         {
@@ -557,11 +739,12 @@ internal sealed class LargeWorkflowWriter
         OperationError? verificationError = null;
         long processed = 0;
         long markerCount = 0;
-        int previousProgress = 55;
 
-        Result<DocumentReadSummary, OperationError> result = await _documents.ReadAsync(
+        Result<DocumentReadSummary, OperationError> result = await ReadWithPrefetchAsync(
             output,
             manifest.Extension,
+            markerEngine,
+            publishedOnly: false,
             async (segment, cancellationToken) =>
             {
                 if (!await originals.MoveNextAsync().ConfigureAwait(false) ||
@@ -667,18 +850,17 @@ internal sealed class LargeWorkflowWriter
                     55,
                     35);
 
-                if (percentage >= previousProgress + 5)
-                {
-                    if (!await progress.ReportAsync(
+                if ((processed % 64 == 0 || processed == manifest.SegmentCount) &&
+                    !await progress.ReportDetailedAsync(
                         percentage,
+                        "verify",
+                        processed,
+                        manifest.SegmentCount,
                         cancellationToken).ConfigureAwait(false))
-                    {
-                        verificationError = LostLease();
+                {
+                    verificationError = LostLease();
 
-                        throw ReadInterrupted();
-                    }
-
-                    previousProgress = percentage;
+                    throw ReadInterrupted();
                 }
             },
             token).ConfigureAwait(false);
@@ -702,6 +884,92 @@ internal sealed class LargeWorkflowWriter
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Читает ограниченную группу сегментов и объединяет запросы их маркеров перед проверкой.
+    /// </summary>
+    private async Task<Result<DocumentReadSummary, OperationError>> ReadWithPrefetchAsync(
+        Stream source,
+        string extension,
+        BatchedMarkerEngine markerEngine,
+        bool publishedOnly,
+        Func<DocumentTextSegment, CancellationToken, ValueTask> process,
+        CancellationToken token)
+    {
+        var group = new List<DocumentTextSegment>(MaximumPrefetchSegments);
+
+        int characters = 0;
+        OperationError? prefetchError = null;
+
+        async ValueTask FlushGroupAsync(CancellationToken cancellationToken)
+        {
+            if (group.Count == 0)
+            {
+                return;
+            }
+
+            prefetchError = await markerEngine.PrefetchRestoreAsync(
+                group.Select(segment => segment.Text),
+                publishedOnly,
+                cancellationToken).ConfigureAwait(false);
+
+            if (prefetchError is not null)
+            {
+                throw ReadInterrupted();
+            }
+
+            foreach (DocumentTextSegment segment in group)
+            {
+                await process(
+                    segment,
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            group.Clear();
+
+            characters = 0;
+        }
+
+        try
+        {
+            Result<DocumentReadSummary, OperationError> result = await _documents.ReadAsync(
+                source,
+                extension,
+                async (segment, cancellationToken) =>
+                {
+                    if (group.Count >= MaximumPrefetchSegments ||
+                        (long)characters + segment.Text.Length > MaximumPrefetchCharacters)
+                    {
+                        await FlushGroupAsync(cancellationToken).ConfigureAwait(false);
+                    }
+
+                    group.Add(segment);
+
+                    characters += segment.Text.Length;
+                },
+                token).ConfigureAwait(false);
+
+            if (prefetchError is not null)
+            {
+                return prefetchError;
+            }
+
+            if (result.Value is OperationError error)
+            {
+                return error;
+            }
+
+            await FlushGroupAsync(token).ConfigureAwait(false);
+
+            return result;
+        }
+        catch (InvalidDataException)
+        {
+            // Callback хранит точную типизированную причину ожидаемого отказа.
+            // Исключение используется только чтобы остановить чтение потока.
+            return prefetchError ?? WorkflowErrors.Input("anonymization.invalid_document");
+        }
     }
 
     /// <summary>
@@ -846,12 +1114,13 @@ internal sealed class LargeWorkflowWriter
         using var digest = new SegmentDigest();
 
         OperationError? preparationError = null;
-        int previousProgress = 10;
         long segmentCount = 0;
 
-        Result<DocumentReadSummary, OperationError> result = await _documents.ReadAsync(
+        Result<DocumentReadSummary, OperationError> result = await ReadWithPrefetchAsync(
             source,
             extension,
+            markerEngine,
+            publishedOnly: true,
             async (segment, cancellationToken) =>
             {
                 Result<MarkerBatchRestoreResult, OperationError> restored = await markerEngine.RestoreAsync(
@@ -894,29 +1163,31 @@ internal sealed class LargeWorkflowWriter
 
                 segmentCount++;
 
-                // Для seekable ZIP-потока позиция не обязана быть монотонной.
-                // Процент используется только если обработано больше прежней отметки.
-                if (segmentCount % 1024 == 0 &&
-                    source.CanSeek)
+                // Для XLSX позиция ZIP-потока произвольна, поэтому показываем
+                // только фазу и фактическое число полностью проверенных сегментов.
+                if (segmentCount % 64 == 0)
                 {
-                    int percentage = Percentage(
-                        source.Position,
-                        source.Length,
-                        10,
-                        35);
+                    int percentage = 10;
 
-                    if (percentage >= previousProgress + 5)
+                    if (extension is ".txt" or ".md" or ".csv" && source.CanSeek)
                     {
-                        if (!await progress.ReportAsync(
-                            percentage,
-                            cancellationToken).ConfigureAwait(false))
-                        {
-                            preparationError = LostLease();
+                        percentage = Percentage(
+                            source.Position,
+                            source.Length,
+                            10,
+                            35);
+                    }
 
-                            throw ReadInterrupted();
-                        }
+                    if (!await progress.ReportDetailedAsync(
+                        percentage,
+                        "restore",
+                        segmentCount,
+                        null,
+                        cancellationToken).ConfigureAwait(false))
+                    {
+                        preparationError = LostLease();
 
-                        previousProgress = percentage;
+                        throw ReadInterrupted();
                     }
                 }
             },
@@ -951,8 +1222,11 @@ internal sealed class LargeWorkflowWriter
             return finalError;
         }
 
-        if (!await progress.ReportAsync(
+        if (!await progress.ReportDetailedAsync(
             45,
+            "restore",
+            segmentCount,
+            segmentCount,
             token).ConfigureAwait(false))
         {
             return LostLease();
@@ -987,7 +1261,6 @@ internal sealed class LargeWorkflowWriter
         await using var source = (Stream)opened.Value;
         using var digest = new SegmentDigest();
 
-        int previousProgress = 70;
         long segmentCount = 0;
         bool leaseLost = false;
 
@@ -1008,18 +1281,22 @@ internal sealed class LargeWorkflowWriter
                     70,
                     20);
 
-                if (percentage >= previousProgress + 5)
+                if (segmentCount > expected.SegmentCount)
                 {
-                    if (!await progress.ReportAsync(
+                    throw ReadInterrupted();
+                }
+
+                if ((segmentCount % 64 == 0 || segmentCount == expected.SegmentCount) &&
+                    !await progress.ReportDetailedAsync(
                         percentage,
+                        "verify",
+                        segmentCount,
+                        expected.SegmentCount,
                         cancellationToken).ConfigureAwait(false))
-                    {
-                        leaseLost = true;
+                {
+                    leaseLost = true;
 
-                        throw ReadInterrupted();
-                    }
-
-                    previousProgress = percentage;
+                    throw ReadInterrupted();
                 }
             },
             token).ConfigureAwait(false);
@@ -1255,6 +1532,13 @@ internal sealed class LargeWorkflowWriter
             _hash.Dispose();
         }
     }
+
+    /// <summary>
+    /// Содержит один сегмент и его проверенный набор выбранных находок.
+    /// </summary>
+    private sealed record ExportSegment(
+        WorkflowSegment Segment,
+        Finding[] Selected);
 
     /// <summary>
     /// Точный диапазон кандидата, сознательно оставленного пользователем.

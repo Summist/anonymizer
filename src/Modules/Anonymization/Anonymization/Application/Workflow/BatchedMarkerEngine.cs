@@ -22,12 +22,12 @@ internal sealed class BatchedMarkerEngine
     /// <summary>
     /// Максимальное число записей в кэше одного этапа задания.
     /// </summary>
-    private const int MaximumCachedEntries = 1024;
+    internal const int MaximumCachedEntries = 16_384;
 
     /// <summary>
     /// Максимальный суммарный объём чувствительного текста в кэше.
     /// </summary>
-    private const int MaximumCachedCharacters = 262_144;
+    internal const int MaximumCachedCharacters = 4_000_000;
 
     /// <summary>
     /// Защищённое хранилище записей общего каталога.
@@ -57,12 +57,17 @@ internal sealed class BatchedMarkerEngine
     /// <summary>
     /// Проверенные исходные значения текущего этапа.
     /// </summary>
-    private readonly Dictionary<(EntityCategory Category, string Original), MarkerEntry> _exportCache = [];
+    private readonly Dictionary<(EntityCategory Category, string Original), LinkedListNode<MarkerCacheEntry>> _byOriginal = [];
 
     /// <summary>
     /// Проверенные записи по номеру и области видимости каталога.
     /// </summary>
-    private readonly Dictionary<(long Id, bool PublishedOnly), MarkerEntry> _restoreCache = [];
+    private readonly Dictionary<long, LinkedListNode<MarkerCacheEntry>> _byId = [];
+
+    /// <summary>
+    /// Порядок использования записей: свежие в начале, самые давние в конце.
+    /// </summary>
+    private readonly LinkedList<MarkerCacheEntry> _recent = new();
 
     /// <summary>
     /// Суммарная длина значений ограниченного кэша.
@@ -91,6 +96,346 @@ internal sealed class BatchedMarkerEngine
         _scope = scope;
         _projectTag = scope.JobId.ToString("N");
         _key = key;
+    }
+
+    /// <summary>
+    /// Максимальное число разных записей в одном запросе к хранилищу.
+    /// </summary>
+    private const int MaximumLookupItems = 512;
+
+    /// <summary>
+    /// Максимальный суммарный объём оригиналов пакетного запроса в единицах UTF-16.
+    /// </summary>
+    private const int MaximumLookupCharacters = 2 * 1024 * 1024 - MaximumLookupItems * 6;
+
+    /// <summary>
+    /// Загружает отсутствующие исходные значения ограниченными пакетами, сохраняя порядок выделения номеров.
+    /// </summary>
+    internal async Task<OperationError?> PrefetchExportAsync(
+        IEnumerable<WorkflowMarkerValue> values,
+        CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+
+        var pending = new List<WorkflowMarkerValue>(MaximumLookupItems);
+        var distinct = new HashSet<(EntityCategory, string)>();
+
+        int characters = 0;
+
+        foreach (WorkflowMarkerValue value in values)
+        {
+            token.ThrowIfCancellationRequested();
+
+            if (_byOriginal.TryGetValue(
+                (value.Category, value.Original),
+                out LinkedListNode<MarkerCacheEntry>? cached))
+            {
+                Touch(cached);
+
+                continue;
+            }
+
+            if (distinct.Contains((value.Category, value.Original)))
+            {
+                continue;
+            }
+
+            if (pending.Count >= MaximumLookupItems ||
+                (long)characters + value.Original.Length > MaximumLookupCharacters)
+            {
+                OperationError? error = await LoadOriginalsAsync(
+                    pending,
+                    token).ConfigureAwait(false);
+
+                if (error is not null)
+                {
+                    return error;
+                }
+
+                pending.Clear();
+                distinct.Clear();
+
+                characters = 0;
+            }
+
+            if (value.Original.Length > MaximumLookupCharacters)
+            {
+                // Единичное значение имеет собственный безопасный лимит каталога.
+                Result<MarkerEntry, OperationError> single = await ResolveOriginalAsync(
+                    value.Category,
+                    value.Original,
+                    token).ConfigureAwait(false);
+
+                if (single.Value is OperationError error)
+                {
+                    return error;
+                }
+
+                continue;
+            }
+
+            pending.Add(value);
+            distinct.Add((value.Category, value.Original));
+
+            characters += value.Original.Length;
+        }
+
+        return await LoadOriginalsAsync(
+            pending,
+            token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Проверяет формат маркеров и предварительно читает отсутствующие записи ограниченными пакетами.
+    /// </summary>
+    internal async Task<OperationError?> PrefetchRestoreAsync(
+        IEnumerable<string> sources,
+        bool publishedOnly,
+        CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(sources);
+
+        var pending = new List<long>(MaximumLookupItems);
+        var distinct = new HashSet<long>();
+
+        foreach (string source in sources)
+        {
+            if (source.Length > MaximumBatchTextLength)
+            {
+                return OutputLimit();
+            }
+
+            int cursor = 0;
+
+            while (cursor < source.Length)
+            {
+                token.ThrowIfCancellationRequested();
+
+                int relativeStart = MarkerCodec.FindReservedPrefix(source.AsSpan(cursor));
+
+                if (relativeStart < 0)
+                {
+                    break;
+                }
+
+                int start = cursor + relativeStart;
+
+                if (!_codec.TryRead(
+                    source.AsSpan(start),
+                    out int length,
+                    out ParsedMarker marker))
+                {
+                    return new OperationError(
+                        MarkerErrorCodes.Malformed,
+                        "Маркер имеет недопустимый формат.");
+                }
+
+                if (!string.Equals(
+                    marker.ProjectTag,
+                    _projectTag,
+                    StringComparison.Ordinal))
+                {
+                    return new OperationError(
+                        MarkerErrorCodes.ForeignProject,
+                        "Маркер принадлежит другому заданию.");
+                }
+
+                cursor = start + length;
+
+                if (_byId.TryGetValue(
+                        marker.Id,
+                        out LinkedListNode<MarkerCacheEntry>? cached) &&
+                    (publishedOnly ? cached.Value.Published : cached.Value.Staged))
+                {
+                    Touch(cached);
+
+                    continue;
+                }
+
+                if (!distinct.Add(marker.Id))
+                {
+                    continue;
+                }
+
+                pending.Add(marker.Id);
+
+                if (pending.Count >= MaximumLookupItems)
+                {
+                    OperationError? error = await LoadIdsAsync(
+                        pending,
+                        publishedOnly,
+                        token).ConfigureAwait(false);
+
+                    if (error is not null)
+                    {
+                        return error;
+                    }
+
+                    pending.Clear();
+                    distinct.Clear();
+                }
+            }
+        }
+
+        return await LoadIdsAsync(
+            pending,
+            publishedOnly,
+            token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Подтверждает подлинность всех записей и точное соответствие исходным значениям пакета.
+    /// </summary>
+    private async Task<OperationError?> LoadOriginalsAsync(
+        List<WorkflowMarkerValue> values,
+        CancellationToken token)
+    {
+        if (values.Count == 0)
+        {
+            return null;
+        }
+
+        Result<IReadOnlyList<MarkerEntry>, OperationError> result = await _catalog.GetOrCreateBatchAsync(
+            _scope,
+            values,
+            _key,
+            token).ConfigureAwait(false);
+
+        if (result.Value is OperationError error)
+        {
+            return error;
+        }
+
+        var entries = (IReadOnlyList<MarkerEntry>)result.Value;
+
+        if (entries.Count != values.Count)
+        {
+            return InvalidCatalog();
+        }
+
+        for (int index = 0; index < values.Count; index++)
+        {
+            token.ThrowIfCancellationRequested();
+
+            WorkflowMarkerValue value = values[index];
+            MarkerEntry entry = entries[index];
+
+            if (!WorkflowMarkerAuthentication.TryValidateEntry(
+                    _codec,
+                    entry,
+                    _projectTag,
+                    _key,
+                    out ParsedMarker marker) ||
+                entry.Category != value.Category ||
+                !string.Equals(
+                    entry.Original,
+                    value.Original,
+                    StringComparison.Ordinal) ||
+                !Remember(
+                    marker.Id,
+                    entry,
+                    MarkerCacheAccess.Export))
+            {
+                return InvalidCatalog();
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Читает пакет записей и отдельно подтверждает права на черновой или опубликованный каталог.
+    /// </summary>
+    private async Task<OperationError?> LoadIdsAsync(
+        List<long> ids,
+        bool publishedOnly,
+        CancellationToken token)
+    {
+        if (ids.Count == 0)
+        {
+            return null;
+        }
+
+        Result<IReadOnlyList<MarkerEntry>, OperationError> result = await _catalog.GetByIdsAsync(
+            _scope,
+            ids,
+            publishedOnly,
+            token).ConfigureAwait(false);
+
+        if (result.Value is OperationError error)
+        {
+            if (error.Code != "anonymization.payload_too_large")
+            {
+                return error;
+            }
+
+            // Большой суммарный объём оригиналов не должен ломать проверку
+            // допустимых отдельных записей: уменьшаем только размер запроса.
+            if (ids.Count == 1)
+            {
+                Result<MarkerEntry, OperationError> single = await ResolveMarkerAsync(
+                    ids[0],
+                    publishedOnly,
+                    token).ConfigureAwait(false);
+
+                return single.Value as OperationError;
+            }
+
+            int middle = ids.Count / 2;
+
+            OperationError? firstError = await LoadIdsAsync(
+                ids.GetRange(0, middle),
+                publishedOnly,
+                token).ConfigureAwait(false);
+
+            if (firstError is not null)
+            {
+                return firstError;
+            }
+
+            return await LoadIdsAsync(
+                ids.GetRange(middle, ids.Count - middle),
+                publishedOnly,
+                token).ConfigureAwait(false);
+        }
+
+        var entries = (IReadOnlyList<MarkerEntry>)result.Value;
+
+        if (entries.Count != ids.Count)
+        {
+            return InvalidCatalog();
+        }
+
+        MarkerCacheAccess access = MarkerCacheAccess.Staged;
+
+        if (publishedOnly)
+        {
+            access = MarkerCacheAccess.Published;
+        }
+
+        for (int index = 0; index < ids.Count; index++)
+        {
+            token.ThrowIfCancellationRequested();
+
+            MarkerEntry entry = entries[index];
+
+            if (!WorkflowMarkerAuthentication.TryValidateEntry(
+                    _codec,
+                    entry,
+                    _projectTag,
+                    _key,
+                    out ParsedMarker marker) ||
+                marker.Id != ids[index] ||
+                !Remember(
+                    marker.Id,
+                    entry,
+                    access))
+            {
+                return InvalidCatalog();
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -129,6 +474,26 @@ internal sealed class BatchedMarkerEngine
         if (selectionError is not null)
         {
             return selectionError;
+        }
+
+        // Большинство сегментов содержит одну ячейку или находку: их заранее
+        // подготавливает рабочий процесс. Несколько находок внутри сегмента тоже
+        // могут быть загружены одним запросом, не удерживая весь каталог задания.
+        if (orderedFindings.Length is > 1 and <= MaximumLookupItems &&
+            source.Length <= MaximumLookupCharacters)
+        {
+            OperationError? prefetchError = await PrefetchExportAsync(
+                orderedFindings.Select(finding => new WorkflowMarkerValue(
+                    finding.Category,
+                    source.Substring(
+                        (int)finding.Range.Start,
+                        (int)finding.Range.Length))),
+                token).ConfigureAwait(false);
+
+            if (prefetchError is not null)
+            {
+                return prefetchError;
+            }
         }
 
         var matches = new List<MarkerExportMatch>(orderedFindings.Length);
@@ -411,11 +776,13 @@ internal sealed class BatchedMarkerEngine
         string original,
         CancellationToken token)
     {
-        if (_exportCache.TryGetValue(
+        if (_byOriginal.TryGetValue(
             (category, original),
-            out MarkerEntry? cached))
+            out LinkedListNode<MarkerCacheEntry>? cached))
         {
-            return cached;
+            Touch(cached);
+
+            return cached.Value.Entry;
         }
 
         Result<MarkerEntry, OperationError> result = await _catalog.GetOrCreateAsync(
@@ -447,16 +814,12 @@ internal sealed class BatchedMarkerEngine
             return InvalidCatalog();
         }
 
-        if (TryReserveCache(entry))
+        if (!Remember(
+            marker.Id,
+            entry,
+            MarkerCacheAccess.Export))
         {
-            _exportCache.Add(
-                (category, entry.Original),
-                entry);
-
-            // Запись относится к текущему черновому поколению.
-            _restoreCache.TryAdd(
-                (marker.Id, false),
-                entry);
+            return InvalidCatalog();
         }
 
         return entry;
@@ -470,11 +833,14 @@ internal sealed class BatchedMarkerEngine
         bool publishedOnly,
         CancellationToken token)
     {
-        if (_restoreCache.TryGetValue(
-            (id, publishedOnly),
-            out MarkerEntry? cached))
+        if (_byId.TryGetValue(
+            id,
+            out LinkedListNode<MarkerCacheEntry>? cached) &&
+            (publishedOnly ? cached.Value.Published : cached.Value.Staged))
         {
-            return cached;
+            Touch(cached);
+
+            return cached.Value.Entry;
         }
 
         Result<MarkerEntry, OperationError> result = await _catalog.GetByIdAsync(
@@ -501,40 +867,155 @@ internal sealed class BatchedMarkerEngine
             return InvalidCatalog();
         }
 
-        if (TryReserveCache(entry))
+        MarkerCacheAccess access = MarkerCacheAccess.Staged;
+
+        if (publishedOnly)
         {
-            _restoreCache.Add(
-                (id, publishedOnly),
-                entry);
+            access = MarkerCacheAccess.Published;
+        }
+
+        if (!Remember(
+            id,
+            entry,
+            access))
+        {
+            return InvalidCatalog();
         }
 
         return entry;
     }
 
     /// <summary>
-    /// Ограничивает число и размер удерживаемых в памяти чувствительных значений.
+    /// Добавляет подлинную запись или расширяет уже подтверждённую область её видимости.
     /// </summary>
-    private bool TryReserveCache(MarkerEntry entry)
+    private bool Remember(
+        long id,
+        MarkerEntry entry,
+        MarkerCacheAccess access)
     {
-        long characters = entry.Original.Length + (long)entry.Marker.Length;
-
-        if (characters > MaximumCachedCharacters)
+        if (_byOriginal.TryGetValue(
+                (entry.Category, entry.Original),
+                out LinkedListNode<MarkerCacheEntry>? byOriginal) &&
+            byOriginal.Value.Id != id)
         {
             return false;
         }
 
-        if (_exportCache.Count + _restoreCache.Count + 2 > MaximumCachedEntries ||
-            _cachedCharacters + characters > MaximumCachedCharacters)
+        if (_byId.TryGetValue(
+            id,
+            out LinkedListNode<MarkerCacheEntry>? existing))
         {
-            _exportCache.Clear();
-            _restoreCache.Clear();
+            if (existing.Value.Entry != entry)
+            {
+                return false;
+            }
 
-            _cachedCharacters = 0;
+            GrantAccess(
+                existing,
+                access);
+
+            Touch(existing);
+
+            return true;
         }
 
-        _cachedCharacters += (int)characters;
+        long characters = entry.Original.Length + (long)entry.Marker.Length;
+
+        if (characters > MaximumCachedCharacters)
+        {
+            // Отдельное большое значение не вытесняет полезные небольшие записи.
+            return true;
+        }
+
+        // Лимиты учитывают уникальные записи, а не количество индексов и областей видимости.
+        while (_recent.Count >= MaximumCachedEntries ||
+               _cachedCharacters + characters > MaximumCachedCharacters)
+        {
+            EvictOldest();
+        }
+
+        LinkedListNode<MarkerCacheEntry> node = _recent.AddFirst(
+            new MarkerCacheEntry(
+                id,
+                entry,
+                (int)characters));
+
+        _byId.Add(
+            id,
+            node);
+
+        _cachedCharacters += node.Value.Characters;
+
+        GrantAccess(
+            node,
+            access);
 
         return true;
+    }
+
+    /// <summary>
+    /// Запоминает только ту область видимости, которую подтвердило хранилище.
+    /// </summary>
+    private void GrantAccess(
+        LinkedListNode<MarkerCacheEntry> node,
+        MarkerCacheAccess access)
+    {
+        MarkerCacheEntry value = node.Value;
+
+        if (access == MarkerCacheAccess.Export)
+        {
+            if (!value.Exported)
+            {
+                _byOriginal.Add(
+                    (value.Entry.Category, value.Entry.Original),
+                    node);
+
+                value.Exported = true;
+            }
+
+            // Выделение маркера также подтверждает его принадлежность активному поколению.
+            value.Staged = true;
+        }
+        else if (access == MarkerCacheAccess.Staged)
+        {
+            value.Staged = true;
+        }
+        else
+        {
+            // Черновой доступ никогда не считается подтверждением опубликованной записи.
+            value.Published = true;
+        }
+    }
+
+    /// <summary>
+    /// Отмечает запись недавно использованной без повторной проверки каталога.
+    /// </summary>
+    private void Touch(LinkedListNode<MarkerCacheEntry> node)
+    {
+        _recent.Remove(node);
+        _recent.AddFirst(node);
+    }
+
+    /// <summary>
+    /// Вытесняет одну самую давнюю запись сразу из всех индексов.
+    /// </summary>
+    private void EvictOldest()
+    {
+        LinkedListNode<MarkerCacheEntry> oldest = _recent.Last
+            ?? throw new InvalidOperationException("Нарушена целостность кэша маркеров.");
+
+        _recent.RemoveLast();
+        _byId.Remove(oldest.Value.Id);
+
+        MarkerCacheEntry value = oldest.Value;
+
+        if (value.Exported)
+        {
+            _byOriginal.Remove(
+                (value.Entry.Category, value.Entry.Original));
+        }
+
+        _cachedCharacters -= value.Characters;
     }
 
     /// <summary>
@@ -594,6 +1075,44 @@ internal sealed class BatchedMarkerEngine
         return new OperationError(
             "anonymization.incomplete_export",
             "Результат не соответствует выбранным находкам.");
+    }
+
+    /// <summary>
+    /// Определяет разрешение каталога, подтверждённое конкретной операцией хранилища.
+    /// </summary>
+    private enum MarkerCacheAccess
+    {
+        Export,
+        Staged,
+        Published
+    }
+
+    /// <summary>
+    /// Хранит уникальную подлинную запись и подтверждённые области её видимости.
+    /// </summary>
+    private sealed class MarkerCacheEntry
+    {
+        internal MarkerCacheEntry(
+            long id,
+            MarkerEntry entry,
+            int characters)
+        {
+            Id = id;
+            Entry = entry;
+            Characters = characters;
+        }
+
+        internal long Id { get; }
+
+        internal MarkerEntry Entry { get; }
+
+        internal int Characters { get; }
+
+        internal bool Exported { get; set; }
+
+        internal bool Staged { get; set; }
+
+        internal bool Published { get; set; }
     }
 }
 

@@ -22,6 +22,10 @@ internal sealed class PostgresWorkflowMarkerCatalog : IWorkflowMarkerCatalog
     /// Размер трёх полей заголовка закрытого двоичного представления.
     /// </summary>
     private const int HeaderSize = 3 * sizeof(int);
+    private const int MaximumBatchCount = 512;
+
+    private const int MaximumBatchReadBytes = 16 * 1024 * 1024;
+
 
     /// <summary>
     /// Фабрика независимых контекстов операций каталога.
@@ -56,32 +60,78 @@ internal sealed class PostgresWorkflowMarkerCatalog : IWorkflowMarkerCatalog
         byte[] key,
         CancellationToken token)
     {
+        Result<IReadOnlyList<MarkerEntry>, OperationError> result = await GetOrCreateBatchAsync(
+            scope,
+            [new WorkflowMarkerValue(category, original)],
+            key,
+            token);
+
+        if (result.Value is OperationError error)
+        {
+            return error;
+        }
+
+        return ((IReadOnlyList<MarkerEntry>)result.Value)[0];
+    }
+
+    /// <summary>
+    /// Выделяет маркеры и фиксирует членство нового поколения одной транзакцией.
+    /// </summary>
+    public async Task<Result<IReadOnlyList<MarkerEntry>, OperationError>> GetOrCreateBatchAsync(
+        WorkflowMarkerScope scope,
+        IReadOnlyList<WorkflowMarkerValue> values,
+        byte[] key,
+        CancellationToken token)
+    {
         ValidateScope(scope);
-        ArgumentException.ThrowIfNullOrEmpty(original);
+        ArgumentNullException.ThrowIfNull(values);
         ArgumentNullException.ThrowIfNull(key);
         ArgumentOutOfRangeException.ThrowIfLessThan(key.Length, 32);
-
-        if (!Enum.IsDefined(category))
-        {
-            return InvalidCatalog();
-        }
 
         if (scope.GenerationId != scope.LeaseId)
         {
             return WorkflowBatchStorageRules.VersionConflict();
         }
 
-        if (original.Length > (WorkflowBatchStorageRules.MaximumPayloadLength - HeaderSize) / sizeof(char))
+        if (values.Count > MaximumBatchCount)
         {
             return WorkflowBatchStorageRules.PayloadTooLarge();
         }
 
         token.ThrowIfCancellationRequested();
 
-        byte[] blindIndex = WorkflowMarkerAuthentication.CreateBlindIndex(
-            category,
-            original,
-            key);
+        var uniqueValues = new Dictionary<WorkflowMarkerValue, byte[]>();
+        long totalBytes = 0;
+
+        foreach (WorkflowMarkerValue value in values)
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            ArgumentException.ThrowIfNullOrEmpty(value.Original);
+
+            if (!Enum.IsDefined(value.Category))
+            {
+                return InvalidCatalog();
+            }
+
+            totalBytes += HeaderSize + (long)value.Original.Length * sizeof(char);
+
+            if (totalBytes > WorkflowBatchStorageRules.MaximumPayloadLength)
+            {
+                return WorkflowBatchStorageRules.PayloadTooLarge();
+            }
+
+            if (!uniqueValues.ContainsKey(value))
+            {
+                byte[] blindIndex = WorkflowMarkerAuthentication.CreateBlindIndex(
+                    value.Category,
+                    value.Original,
+                    key);
+
+                uniqueValues.Add(
+                    value,
+                    blindIndex);
+            }
+        }
 
         await using AnonymizationDbContext dbContext = await _dbContextFactory.CreateDbContextAsync(token);
         await using IDbContextTransaction transaction = await dbContext.Database.BeginTransactionAsync(token);
@@ -105,105 +155,157 @@ internal sealed class PostgresWorkflowMarkerCatalog : IWorkflowMarkerCatalog
             return WorkflowBatchStorageRules.VersionConflict();
         }
 
-        WorkflowMarkerRow? row = await dbContext.Markers
-            .AsNoTracking()
-            .SingleOrDefaultAsync(
-                marker => marker.JobId == scope.JobId && marker.BlindIndex == blindIndex,
-                token);
-
-        MarkerEntry entry;
-        long markerId;
-
-        if (row is not null)
+        if (values.Count == 0)
         {
-            markerId = row.Id;
-            entry = ReadEntry(
-                scope.OwnerId,
-                row);
-
-            MarkerEntry expected = WorkflowMarkerAuthentication.CreateEntry(
-                scope.JobId,
-                category,
-                markerId,
-                original,
-                key);
-
-            // Закрытый индекс не является основанием выдавать чужой оригинал.
-            if (entry != expected)
-            {
-                return InvalidCatalog();
-            }
+            return Array.Empty<MarkerEntry>();
         }
-        else
+
+        byte[][] blindIndexes = uniqueValues.Values.ToArray();
+
+        IQueryable<WorkflowMarkerRow> query = dbContext.Markers
+            .AsNoTracking()
+            .Where(marker => marker.JobId == scope.JobId && blindIndexes.Contains(marker.BlindIndex));
+
+        if (!await FitsReadLimitAsync(query, token))
         {
-            markerId = await dbContext.Jobs
-                .Where(job => job.Id == scope.JobId)
-                .Select(job => job.NextMarkerId)
-                .SingleAsync(token);
+            return WorkflowBatchStorageRules.PayloadTooLarge();
+        }
 
-            if (markerId == long.MaxValue)
+        WorkflowMarkerRow[] existingRows = await query.ToArrayAsync(token);
+
+        Dictionary<string, WorkflowMarkerRow> rowsByIndex = existingRows.ToDictionary(
+            row => Convert.ToHexString(row.BlindIndex),
+            StringComparer.Ordinal);
+
+        var resolved = new Dictionary<WorkflowMarkerValue, MarkerEntry>(uniqueValues.Count);
+        var resolvedIds = new HashSet<long>();
+
+        long? firstNewId = null;
+        long nextMarkerId = 0;
+        long addedBytes = 0;
+        long availableBytes = 0;
+
+        foreach ((WorkflowMarkerValue value, byte[] blindIndex) in uniqueValues)
+        {
+            token.ThrowIfCancellationRequested();
+
+            string index = Convert.ToHexString(blindIndex);
+            MarkerEntry entry;
+            long markerId;
+
+            if (rowsByIndex.TryGetValue(index, out WorkflowMarkerRow? row))
             {
-                return new OperationError(
-                    MarkerErrorCodes.CatalogExhausted,
-                    "Исчерпан диапазон номеров каталога.");
+                markerId = row.Id;
+
+                entry = ReadEntry(
+                    scope.OwnerId,
+                    row);
+
+                MarkerEntry expected = WorkflowMarkerAuthentication.CreateEntry(
+                    scope.JobId,
+                    value.Category,
+                    markerId,
+                    value.Original,
+                    key);
+
+                // Совпадение слепого индекса не заменяет проверку точного значения и HMAC.
+                if (entry != expected)
+                {
+                    return InvalidCatalog();
+                }
+            }
+            else
+            {
+                if (firstNewId is null)
+                {
+                    nextMarkerId = await dbContext.Jobs
+                        .Where(job => job.Id == scope.JobId)
+                        .Select(job => job.NextMarkerId)
+                        .SingleAsync(token);
+
+                    firstNewId = nextMarkerId;
+
+                    long storedBytes = await WorkflowBatchStorageRules.ReadStoredBytesAsync(
+                        dbContext,
+                        scope.JobId,
+                        token);
+
+                    availableBytes = WorkflowBatchStorageRules.MaximumStoredBytes - storedBytes;
+                }
+
+                if (nextMarkerId == long.MaxValue)
+                {
+                    return new OperationError(
+                        MarkerErrorCodes.CatalogExhausted,
+                        "Исчерпан диапазон номеров каталога.");
+                }
+
+                markerId = nextMarkerId++;
+
+                entry = WorkflowMarkerAuthentication.CreateEntry(
+                    scope.JobId,
+                    value.Category,
+                    markerId,
+                    value.Original,
+                    key);
+
+                long encodedLength = HeaderSize + ((long)entry.Marker.Length + entry.Original.Length) * sizeof(char);
+
+                if (encodedLength > WorkflowBatchStorageRules.MaximumPayloadLength)
+                {
+                    return WorkflowBatchStorageRules.PayloadTooLarge();
+                }
+
+                byte[] protectedPayload = ProtectEntry(
+                    scope.OwnerId,
+                    scope.JobId,
+                    markerId,
+                    entry,
+                    checked((int)encodedLength));
+
+                addedBytes += protectedPayload.Length;
+
+                if (protectedPayload.Length > WorkflowBatchStorageRules.MaximumProtectedPayloadLength ||
+                    addedBytes > availableBytes)
+                {
+                    return WorkflowBatchStorageRules.PayloadTooLarge();
+                }
+
+                row = new WorkflowMarkerRow
+                {
+                    JobId = scope.JobId,
+                    Id = markerId,
+                    BlindIndex = blindIndex,
+                    ProtectedPayload = protectedPayload
+                };
+
+                dbContext.Markers.Add(row);
+
+                // Повторный индекс в той же транзакции также сравнивается по точному значению.
+                rowsByIndex.Add(
+                    index,
+                    row);
             }
 
-            entry = WorkflowMarkerAuthentication.CreateEntry(
-                scope.JobId,
-                category,
-                markerId,
-                original,
-                key);
+            resolved.Add(
+                value,
+                entry);
 
-            long encodedLength = HeaderSize + (long)(entry.Marker.Length + entry.Original.Length) * sizeof(char);
+            resolvedIds.Add(markerId);
+        }
 
-            if (encodedLength > WorkflowBatchStorageRules.MaximumPayloadLength)
-            {
-                return WorkflowBatchStorageRules.PayloadTooLarge();
-            }
-
-            byte[] protectedPayload = ProtectEntry(
-                scope.OwnerId,
-                scope.JobId,
-                markerId,
-                entry,
-                checked((int)encodedLength));
-
-            if (protectedPayload.Length > WorkflowBatchStorageRules.MaximumProtectedPayloadLength)
-            {
-                return WorkflowBatchStorageRules.PayloadTooLarge();
-            }
-
-            long storedBytes = await WorkflowBatchStorageRules.ReadStoredBytesAsync(
-                dbContext,
-                scope.JobId,
-                token);
-
-            if (protectedPayload.Length > WorkflowBatchStorageRules.MaximumStoredBytes - storedBytes)
-            {
-                return WorkflowBatchStorageRules.PayloadTooLarge();
-            }
-
-            dbContext.Markers.Add(new WorkflowMarkerRow
-            {
-                JobId = scope.JobId,
-                Id = markerId,
-                BlindIndex = blindIndex,
-                ProtectedPayload = protectedPayload
-            });
-
-            // Счётчик хранится в строке задания, поэтому выделение номера не требует
-            // прохода по каталогу и не переиспользует номер незавершённого поколения.
+        if (firstNewId is long initialMarkerId)
+        {
             int affected = await dbContext.Jobs
-                .Where(job => job.Id == scope.JobId && job.NextMarkerId == markerId)
+                .Where(job => job.Id == scope.JobId && job.NextMarkerId == initialMarkerId)
                 .ExecuteUpdateAsync(
                     setters => setters
                         .SetProperty(
                             job => job.NextMarkerId,
-                            job => job.NextMarkerId + 1)
+                            nextMarkerId)
                         .SetProperty(
                             job => job.MarkerBytes,
-                            job => job.MarkerBytes + protectedPayload.Length),
+                            job => job.MarkerBytes + addedBytes),
                     token);
 
             if (affected != 1)
@@ -212,13 +314,16 @@ internal sealed class PostgresWorkflowMarkerCatalog : IWorkflowMarkerCatalog
             }
         }
 
-        bool member = await dbContext.MarkerMemberships.AnyAsync(
-            membership => membership.JobId == scope.JobId
+        long[] memberIds = await dbContext.MarkerMemberships
+            .Where(membership => membership.JobId == scope.JobId
                 && membership.BatchSetId == scope.GenerationId
-                && membership.MarkerId == markerId,
-            token);
+                && resolvedIds.Contains(membership.MarkerId))
+            .Select(membership => membership.MarkerId)
+            .ToArrayAsync(token);
 
-        if (!member)
+        resolvedIds.ExceptWith(memberIds);
+
+        foreach (long markerId in resolvedIds)
         {
             dbContext.MarkerMemberships.Add(new WorkflowMarkerMembershipRow
             {
@@ -242,11 +347,11 @@ internal sealed class PostgresWorkflowMarkerCatalog : IWorkflowMarkerCatalog
 
         await transaction.CommitAsync(token);
 
-        return entry;
+        return values.Select(value => resolved[value]).ToArray();
     }
 
     /// <summary>
-    /// Читает запись только из разрешённого поколения при действующей аренде.
+    /// Читает запись только из разрешённого поколения под действующей арендой.
     /// </summary>
     public async Task<Result<MarkerEntry, OperationError>> GetByIdAsync(
         WorkflowMarkerScope scope,
@@ -254,9 +359,38 @@ internal sealed class PostgresWorkflowMarkerCatalog : IWorkflowMarkerCatalog
         bool publishedOnly,
         CancellationToken token)
     {
-        ValidateScope(scope);
+        Result<IReadOnlyList<MarkerEntry>, OperationError> result = await GetByIdsAsync(
+            scope,
+            [id],
+            publishedOnly,
+            token);
 
-        if (id < 1)
+        if (result.Value is OperationError error)
+        {
+            return error;
+        }
+
+        return ((IReadOnlyList<MarkerEntry>)result.Value)[0];
+    }
+
+    /// <summary>
+    /// Читает ограниченный набор записей, проверяя членство и действующую аренду.
+    /// </summary>
+    public async Task<Result<IReadOnlyList<MarkerEntry>, OperationError>> GetByIdsAsync(
+        WorkflowMarkerScope scope,
+        IReadOnlyList<long> ids,
+        bool publishedOnly,
+        CancellationToken token)
+    {
+        ValidateScope(scope);
+        ArgumentNullException.ThrowIfNull(ids);
+
+        if (ids.Count > MaximumBatchCount)
+        {
+            return WorkflowBatchStorageRules.PayloadTooLarge();
+        }
+
+        if (ids.Any(id => id < 1))
         {
             return UnknownMarker();
         }
@@ -281,39 +415,76 @@ internal sealed class PostgresWorkflowMarkerCatalog : IWorkflowMarkerCatalog
             return WorkflowBatchStorageRules.VersionConflict();
         }
 
-        IQueryable<WorkflowBatchSetRow> sets = dbContext.BatchSets.Where(set =>
-            set.JobId == scope.JobId && set.Id == scope.GenerationId);
-
-        if (publishedOnly)
+        if (ids.Count == 0)
         {
-            sets = sets.Where(set => set.IsPublished);
-        }
-        else
-        {
-            sets = sets.Where(set => !set.IsPublished);
+            return Array.Empty<MarkerEntry>();
         }
 
-        WorkflowMarkerRow? row = await dbContext.Markers
+        long[] distinctIds = ids.Distinct().ToArray();
+
+        IQueryable<WorkflowMarkerRow> query = dbContext.Markers
             .AsNoTracking()
-            .SingleOrDefaultAsync(
-                marker => marker.JobId == scope.JobId && marker.Id == id
-                    && dbContext.MarkerMemberships.Any(membership =>
-                        membership.JobId == marker.JobId && membership.MarkerId == marker.Id
-                        && sets.Any(set => set.JobId == membership.JobId && set.Id == membership.BatchSetId)),
-                token);
+            .Where(marker => marker.JobId == scope.JobId && distinctIds.Contains(marker.Id)
+                && dbContext.MarkerMemberships.Any(membership =>
+                    membership.JobId == marker.JobId && membership.MarkerId == marker.Id
+                    && membership.BatchSetId == scope.GenerationId
+                    && dbContext.BatchSets.Any(set => set.JobId == membership.JobId
+                        && set.Id == membership.BatchSetId && set.IsPublished == publishedOnly)));
 
-        if (row is null)
+        if (!await FitsReadLimitAsync(query, token))
+        {
+            return WorkflowBatchStorageRules.PayloadTooLarge();
+        }
+
+        WorkflowMarkerRow[] rows = await query.ToArrayAsync(token);
+
+        if (rows.Length != distinctIds.Length)
         {
             return UnknownMarker();
         }
 
-        MarkerEntry entry = ReadEntry(
-            scope.OwnerId,
-            row);
+        var entries = new Dictionary<long, MarkerEntry>(rows.Length);
+
+        foreach (WorkflowMarkerRow row in rows)
+        {
+            token.ThrowIfCancellationRequested();
+
+            MarkerEntry entry = ReadEntry(
+                scope.OwnerId,
+                row);
+
+            entries.Add(
+                row.Id,
+                entry);
+        }
+
+        if (!await WorkflowBatchStorageRules.LockLeaseAsync(
+                dbContext,
+                scope.OwnerId,
+                scope.JobId,
+                scope.LeaseId,
+                token))
+        {
+            return WorkflowBatchStorageRules.VersionConflict();
+        }
 
         await transaction.CommitAsync(token);
 
-        return entry;
+        return ids.Select(id => entries[id]).ToArray();
+    }
+
+    /// <summary>
+    /// Ограничивает объём загружаемых шифротекстов до их материализации в памяти.
+    /// </summary>
+    private static async Task<bool> FitsReadLimitAsync(
+        IQueryable<WorkflowMarkerRow> query,
+        CancellationToken token)
+    {
+        long protectedBytes = await query.SumAsync(
+            row => (long)row.ProtectedPayload.Length,
+            token);
+
+        return protectedBytes <= MaximumBatchReadBytes;
     }
 
     /// <summary>
