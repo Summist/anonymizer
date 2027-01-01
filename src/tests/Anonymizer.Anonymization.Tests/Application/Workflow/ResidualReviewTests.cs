@@ -51,6 +51,39 @@ public sealed class ResidualReviewTests
     }
 
     /// <summary>
+    /// Показывает обнаруженные и выбранные значения категории раздельно.
+    /// </summary>
+    [Fact]
+    public void Review_CountsOverlapsAndIndividualOverrides()
+    {
+        var manifest = new LargeWorkflowManifest
+        {
+            SourceId = Guid.NewGuid(),
+            FileName = "synthetic.xlsx",
+            Extension = ".xlsx",
+            CandidateCount = 7,
+            SelectedCount = 3,
+            CandidateCountsByCategory = { [EntityCategory.Person] = 4, [EntityCategory.Organization] = 3 },
+            CategoryCounts = { [EntityCategory.Person] = 3 },
+            OverrideDeltas = { [EntityCategory.Person] = -1 },
+            ManualFindings = [new BatchFinding(7, 0, 0, 1, EntityCategory.Organization, false)],
+            ManualOverrides = { [7] = new BatchSelectionOverride(0, true) }
+        };
+
+        manifest.OverrideDeltas[EntityCategory.Organization] = 1;
+        manifest.Recount();
+
+        WorkflowReviewState state = manifest.Review(10);
+
+        Assert.Equal(8, state.CandidateCount);
+        Assert.Equal(3, state.SelectedCount);
+        Assert.Equal(4, state.CategoryCounts![EntityCategory.Person]);
+        Assert.Equal(4, state.CategoryCounts[EntityCategory.Organization]);
+        Assert.Equal(2, state.CategorySelectedCounts![EntityCategory.Person]);
+        Assert.Equal(1, state.CategorySelectedCounts[EntityCategory.Organization]);
+    }
+
+    /// <summary>
     /// Ограничивает размер манифеста, не отбрасывая признак незавершённой проверки.
     /// </summary>
     [Fact]

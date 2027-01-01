@@ -61,8 +61,14 @@ internal sealed class LargeWorkflowReviewService : IWorkflowReviewService
             var detail = (WorkflowJobDetail)legacy.Value;
 
             return new WorkflowJobMetadata(
-                detail.Summary, detail.FileName, detail.HasExport, detail.HasRestore,
-                detail.CanRestore, detail.RestoreCount, false, null);
+                detail.Summary,
+                detail.FileName,
+                detail.HasExport,
+                detail.HasRestore,
+                detail.CanRestore,
+                detail.RestoreCount,
+                false,
+                BuildLegacyReview(detail));
         }
 
         var manifest = LargeWorkflowManifest.Read(job.Payload);
@@ -79,6 +85,67 @@ internal sealed class LargeWorkflowReviewService : IWorkflowReviewService
             manifest.ResidualReviewAddedCount,
             manifest.ResidualIssuesTruncated,
             manifest.ResidualReviewStartId);
+    }
+
+    /// <summary>
+    /// Извлекает счётчики старого ревью, в том числе сохранённый индивидуальный выбор.
+    /// </summary>
+    private static WorkflowReviewState? BuildLegacyReview(WorkflowJobDetail detail)
+    {
+        if (detail.Segments.Count == 0)
+        {
+            return null;
+        }
+
+        IReadOnlyList<WorkflowSelection> selected;
+
+        if (detail.Selections is not null)
+        {
+            selected = detail.Selections;
+        }
+        else
+        {
+            var defaults = new List<WorkflowSelection>();
+
+            foreach (IGrouping<int, WorkflowSelection> group in detail.Findings.GroupBy(finding => finding.SegmentIndex))
+            {
+                int end = 0;
+
+                foreach (WorkflowSelection finding in group.OrderBy(item => item.Start)
+                             .ThenByDescending(item => item.Length)
+                             .ThenBy(item => item.Category))
+                {
+                    if (finding.Start < end)
+                    {
+                        continue;
+                    }
+
+                    defaults.Add(finding);
+                    end = checked(finding.Start + finding.Length);
+                }
+            }
+
+            selected = defaults;
+        }
+
+        WorkflowSelection[] candidates = detail.Findings.Concat(selected).Distinct().ToArray();
+
+        var detected = candidates.GroupBy(item => item.Category)
+            .ToDictionary(group => group.Key, group => group.LongCount());
+
+        var accepted = selected.GroupBy(item => item.Category)
+            .ToDictionary(group => group.Key, group => group.LongCount());
+
+        return new WorkflowReviewState(
+            0,
+            detail.Summary.Version,
+            candidates.LongLength,
+            selected.Count,
+            "custom",
+            detail.Segments.Count,
+            null,
+            detected,
+            accepted);
     }
 
     /// <summary>

@@ -230,7 +230,8 @@ public sealed record WorkflowReviewState(
     string Mode,
     long SegmentCount,
     IReadOnlyDictionary<EntityCategory, bool>? CategorySelections = null,
-    IReadOnlyDictionary<EntityCategory, long>? CategoryCounts = null);
+    IReadOnlyDictionary<EntityCategory, long>? CategoryCounts = null,
+    IReadOnlyDictionary<EntityCategory, long>? CategorySelectedCounts = null);
 
 /// <summary>
 /// Параметры курсорного запроса: cursor — последний полученный id, filter — all, selected или unselected.

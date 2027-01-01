@@ -78,15 +78,33 @@ internal sealed class LargeWorkflowManifest
     /// <summary>
     /// Возвращает текущее состояние глобального выбора.
     /// </summary>
-    internal WorkflowReviewState Review(long version) => new(
-        Revision,
-        version,
-        CandidateCount + ManualFindings.Count,
-        SelectedCount,
-        Mode,
-        SegmentCount,
-        Enum.GetValues<EntityCategory>().ToDictionary(category => category, IsCategorySelected),
-        CategoryCounts);
+    internal WorkflowReviewState Review(long version)
+    {
+        EntityCategory[] categories = Enum.GetValues<EntityCategory>();
+
+        Dictionary<EntityCategory, long> detected = categories.ToDictionary(
+            category => category,
+            category => CandidateCountsByCategory.GetValueOrDefault(
+                category,
+                CategoryCounts.GetValueOrDefault(category)) +
+                ManualFindings.Count(finding => finding.Category == category));
+
+        Dictionary<EntityCategory, long> selected = categories.ToDictionary(
+            category => category,
+            category => (IsCategorySelected(category) ? CategoryCounts.GetValueOrDefault(category) : 0) +
+                OverrideDeltas.GetValueOrDefault(category));
+
+        return new WorkflowReviewState(
+            Revision,
+            version,
+            CandidateCount + ManualFindings.Count,
+            SelectedCount,
+            Mode,
+            SegmentCount,
+            categories.ToDictionary(category => category, IsCategorySelected),
+            detected,
+            selected);
+    }
 
     internal bool IsCategorySelected(EntityCategory category)
     {
