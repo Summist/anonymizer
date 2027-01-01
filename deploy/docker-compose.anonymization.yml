@@ -1,0 +1,38 @@
+# Локальная обработка документов поверх HTTPS-стенда. Сам по себе не публикует порты.
+services:
+  api:
+    environment:
+      Anonymization__Enabled: "true"
+      Anonymization__ClamAv__Host: clamav
+      Anonymization__ClamAv__Port: "3310"
+    networks:
+      - malware-scan
+    depends_on:
+      clamav:
+        condition: service_healthy
+
+  clamav:
+    # Официальный образ ClamAV 1.4.7 (с базой сигнатур).
+    image: clamav/clamav:1.4.7@sha256:e52e6f2993b54546561fc1f574e5ceba98c05f1b09fc74471f54297cabb3f89b
+    networks:
+      - malware-scan
+      - signature-updates
+    volumes:
+      - clamav-data:/var/lib/clamav
+    healthcheck:
+      test: ["CMD-SHELL", "clamdcheck.sh"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 6m
+
+networks:
+  malware-scan:
+    driver: bridge
+    internal: true
+  # Только ClamAV использует эту сеть для обновления базы сигнатур.
+  signature-updates:
+    driver: bridge
+
+volumes:
+  clamav-data:
