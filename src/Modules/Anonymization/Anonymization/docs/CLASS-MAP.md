@@ -45,7 +45,7 @@ production-проекта `Anonymizer.Anonymization`. Пространства �
 |---|---|---|---|
 | `AnonymizationServiceCollectionExtensions` | `public static class` | [Infrastructure/DependencyInjection/AnonymizationServiceCollectionExtensions.cs](../Infrastructure/DependencyInjection/AnonymizationServiceCollectionExtensions.cs) | `AddAnonymizationModule(IServiceCollection)` регистрирует scoped `IPipeline<ScanTextQuery, Result<ScannedTextDto, PipelineError>>` через `AddValidatedQueryPipeline<...>()`. Также регистрирует пять штатных детекторов; не регистрирует checker, БД или HTTP. |
 
-Production-детекторы перечислены в [DETECTION.md](DETECTION.md). Слоя Presentation нет. `Anonymization.Tests`
+Production-детекторы перечислены в [DETECTION.md](DETECTION.md). Слой Presentation содержит HTTP и SignalR приватного workflow; см. [WORKFLOW.md](WORKFLOW.md). `Anonymization.Tests`
 содержит `FakeEntityDetector`, `FakePermissionChecker` и общий управляемый
 `FakeWindowDetector`; это тестовые двойники, а не типы модуля. Сквозные
 оконные проверки — `Infrastructure/DependencyInjection/ScanTextWindowPipelineTests.cs`.
@@ -69,3 +69,17 @@ Production-детекторы перечислены в [DETECTION.md](DETECTION
 [ARCHITECTURE.md](ARCHITECTURE.md); сценарии — [USE-CASES.md](USE-CASES.md);
 авторизация — [AUTHORIZATION.md](AUTHORIZATION.md); данные —
 [DATA-MODEL.md](DATA-MODEL.md).
+
+## Приватный workflow
+
+- `Application/Workflow` — `AnonymizationWorkflowService`,
+  `WorkflowProcessor`, детерминированное сопоставление сегментов,
+  проверка входа и сохранение состояния.
+- `Domain/Markers` — обратимая замена, аутентификация и каталог маркеров.
+- `Infrastructure/Documents`, `Infrastructure/Ner` — безопасные адаптеры
+  и локальная модель.
+- `Infrastructure/Persistence` — `AnonymizationDbContext`,
+  конфигурации, `PostgresWorkflowJobStore`, EF Core-миграции.
+- `Infrastructure/Workflow` — фоновый исполнитель и ClamAV.
+- `Presentation` — маршруты, защитные middleware, SignalR,
+  повторная проверка сессии через `Identity.Contracts`.

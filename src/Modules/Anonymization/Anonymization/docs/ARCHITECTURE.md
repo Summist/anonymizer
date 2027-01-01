@@ -13,12 +13,13 @@
 `ScanText`. Проекты, документы, ревизии, файлы, антивирус и ключи принадлежат
 `Projects`; очередь заданий — `Jobs`; журнал — `Audit`. Внешние потребители в
 будущем смогут использовать только `Anonymization.Contracts`, которого пока
-нет. Сетевых адаптеров, NER, файлов, БД, HTTP и замены текста в модуле нет.
+нет. Приватный сценарий поддерживает локальный NER, файлы, БД, HTTP и обратимые замены. Общие проекты и внешняя очередь остаются отдельными этапами.
 
 Модуль — один проект библиотеки классов. Внутренние слои — каталоги, а не
 отдельные сборки. Проект ссылается на `Anonymizer.BuildingBlocks` и подключает
-пакет `FluentValidation`; `Infrastructure` пока не тянет EF Core, Npgsql,
-ASP.NET Core или файловые библиотеки. Добавлены локальные детекторы; БД нет.
+пакет `FluentValidation`; EF Core/Npgsql работают в `Infrastructure/Persistence`,
+ONNX Runtime в `Infrastructure/Ner`, ASP.NET Core в `Presentation`.
+Домен и Application не зависят от этих реализаций.
 
 ## Слои и зависимости
 
@@ -50,11 +51,12 @@ flowchart TD
   FluentValidation, EF Core, HTTP, `HttpContext`, `ClaimsPrincipal` и других
   модулей не зависит. `Application/Common` удалён: локальных копий общих типов
   ошибок нет.
-- **Infrastructure** содержит композицию через
-  `DependencyInjection/AnonymizationServiceCollectionExtensions.cs` и локальные
-  правила поиска в `Detection/`. Адаптеров хранилища или сети слой пока не содержит.
-- **Presentation** отсутствует. HTTP-эндпоинтов и маппинга `PipelineError` в
-  статусы нет. `Web.Api` модуль не подключает и на него не ссылается.
+- **Infrastructure** содержит детекторы, NER, адаптеры форматов и
+  `Persistence` (контекст EF Core, конфигурации, репозитории, миграции).
+  Композиция располагается в `DependencyInjection`.
+- **Presentation** содержит HTTP-эндпоинты, фильтры, SignalR и регистрацию.
+  `Web.Api` только включает и подключает модуль. Проверка актуальности
+  сессии доступна через публичный контракт `Identity.Contracts`.
 
 ## Публичный контракт
 
@@ -165,7 +167,7 @@ ScanTextQueryHandler, ScanTextQueryValidator>()` и добавляет пять 
 (`ValidateOnBuild`/`ValidateScopes`), scope и `IPipeline`, включая отказ
 `Unauthenticated` без запуска детектора и детерминированную отмену. Это
 проверяет существующий код T-0010/T-0011, но не создаёт реальных оконных
-детекторов. Хост `Web.Api` пока не подключает `AddAnonymizationModule`
+детекторов. Хост `Web.Api` подключает `AddAnonymizationModule`
 и не публикует `ScanText` через HTTP. Границы доказательств и ограничения архитектурного
 анализа сигнатур — в [TESTING.md](TESTING.md). Подробнее —
 [AUTHORIZATION.md](AUTHORIZATION.md),

@@ -128,8 +128,9 @@ Inbox и постановка письма в очередь использую�
 ## Anonymization и `ScanText`
 
 Модуль — библиотека `Anonymizer.Anonymization` с доменным ядром, прикладным
-слоем и инфраструктурной регистрацией в DI. Реальных детекторов, БД, файловых
-адаптеров, HTTP и `Presentation` нет. Документация модуля:
+слоем, локальными детекторами, файловыми адаптерами, Persistence и Presentation.
+Реализован [приватный сценарий](../src/Modules/Anonymization/Anonymization/docs/WORKFLOW.md);
+общие Projects, Jobs и Audit остаются в целевой архитектуре. Документация модуля:
 [README](../src/Modules/Anonymization/README.md),
 [ARCHITECTURE](../src/Modules/Anonymization/Anonymization/docs/ARCHITECTURE.md),
 [USE-CASES](../src/Modules/Anonymization/Anonymization/docs/USE-CASES.md),
@@ -798,8 +799,9 @@ sequenceDiagram
 - Формат маркера:
   `⟦ANON-<тег-проекта>-<категория>-<номер>-<вариант>-<контрольная-сумма>⟧`;
   ASCII-диалект `[[ANON-...]]` принимается на входе.
-- Контрольная сумма — keyed BLAKE2s; тег проекта и каталог не дают
-  подставить оригинал из другого проекта.
+- В приватном сценарии контрольная сумма — HMAC-SHA256 с 128-битным тегом;
+  тег задания и каталог не дают подставить оригинал из другого задания.
+  См. [ADR-0008](decisions/ADR-0008-private-anonymization-workflow.md).
 - Новая ревизия не перезаписывает старую; проект нельзя открыть без его
   ключа.
 - Форматы: DOCX, XLSX, CSV, TXT/MD; PDF/OCR — позже. Адаптеры сохраняют

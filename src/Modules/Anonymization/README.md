@@ -7,12 +7,17 @@
 23 категорий: контакты, идентификаторы, банковские реквизиты, документы,
 даты, транспорт, секреты и контекстные ФИО, организации и адреса.
 
-В планах — полноценный NER, адаптеры форматов, ревью, каталог,
-маркеры, экспорт, проверка остатков и восстановление. Схема PostgreSQL
-`anonymization` предусмотрена архитектурой, но хранилища, миграций, HTTP и
-проекта `Anonymization.Contracts` пока нет.
+Реализован [приватный сценарий](Anonymization/docs/WORKFLOW.md) загрузки,
+анализа, ревью, обратимых маркеров и восстановления через HTTPS API и SignalR.
+Схема PostgreSQL `anonymization` создаётся EF Core; локальная модель NER
+подключается по конфигурации. Общие проекты, отдельные Jobs/Audit, PDF/OCR
+и межмодульный проект `Anonymization.Contracts` остаются в планах.
 
 ## Документация модуля
+
+- [WORKFLOW.md](Anonymization/docs/WORKFLOW.md) — сквозной приватный сценарий и HTTP.
+- [WORKFLOW-STORAGE.md](Anonymization/docs/WORKFLOW-STORAGE.md) — EF Core, аренда, шифрование.
+- [NER.md](Anonymization/docs/NER.md) — локальная модель и настройка.
 
 - [DETECTION.md](Anonymization/docs/DETECTION.md) — категории, правила поиска и ограничения.
 - [ARCHITECTURE.md](Anonymization/docs/ARCHITECTURE.md) — слои, зависимости,
@@ -41,8 +46,10 @@
   `Application` не зависит от EF Core, Npgsql, HTTP, файлов, DI-контейнера или
   других модулей. Сам обработчик `ScanTextQueryHandler` от FluentValidation и
   валидатора не зависит.
-- `Infrastructure` содержит локальные детекторы и регистрацию конвейера в DI. Адаптеров
-  форматов, NER, хранилища и сети в модуле нет.
+- `Infrastructure` содержит локальные детекторы, NER, адаптеры форматов,
+  `Persistence` с EF Core и фоновый исполнитель.
+- `Presentation` содержит HTTP, SignalR, защиту и композицию маршрутов;
+  использует только публичный контракт Identity для проверенной сессии.
 - Проект, документ, ревизия, файл, антивирус и ключи принадлежат `Projects`.
 - Очередь и задания принадлежат `Jobs`, журнал действий — `Audit`.
 - Другие модули в будущем смогут обращаться к `Anonymization` только через
@@ -74,15 +81,24 @@ Anonymization/
     Text/SourceText.cs
     Text/TextRange.cs
   Infrastructure/
-    Detection/ — локальные детекторы и общая проверка диапазонов
-    DependencyInjection/AnonymizationServiceCollectionExtensions.cs
+    Detection/ — локальные детекторы
+    Documents/ — адаптеры файлов
+    Ner/ — локальный NER
+    Persistence/ — EF Core, конфигурации, миграции и репозитории
+    Workflow/ — исполнитель и антивирус
+    DependencyInjection/
+  Presentation/
+    Endpoints/
+    Filters/
+    Hubs/
+    DependencyInjection/
   docs/ — документы модуля из списка выше
 ```
 
 Модуль ссылается на `Anonymizer.BuildingBlocks` и подключает
-`FluentValidation 12.2.0` для `ScanTextQueryValidator`. `Presentation`, база
-данных и файловые адаптеры ещё не реализованы.
-`Infrastructure` — папка того же проекта, а не отдельная сборка.
+`FluentValidation 12.2.0` для `ScanTextQueryValidator`, EF Core/Npgsql
+для `Persistence`, ASP.NET Core для `Presentation` и ONNX Runtime для NER.
+Слои остаются каталогами одного модуля.
 
 ## Карта доменных типов
 
@@ -243,8 +259,8 @@ keyed handler, адаптер и декораторы создаются общ�
 - передать запрос через `IPipeline<ScanTextQuery, Result<ScannedTextDto, PipelineError>>`,
   а не разрешать `ScanTextQueryHandler` или `IQueryHandler<...>` напрямую.
 
-`Anonymization` по-прежнему библиотека без ссылок на другие модули и хосты.
-`Web.Api` её не подключает: HTTP-граница для ScanText ещё не реализована.
+`Anonymization` — библиотека, не зависящая от хоста и реализации Identity.
+`Web.Api` подключает композицию Presentation и приватного workflow по настройке.
 В тестах регистрация проверяется с управляемыми
 `FakePermissionChecker`, `FakeEntityDetector` и `FakeWindowDetector`; тестовый проект использует
 `FrameworkReference Microsoft.AspNetCore.App` только ради DI-контейнера.

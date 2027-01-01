@@ -169,7 +169,8 @@ src/
 ветке ещё не созданы. Каталогов `Application/Common` нет ни в Identity, ни в
 Anonymization; локальные `ScanTextResult`, `ValidationFailed` и `FieldError`
 удалены в T-0011. `Infrastructure` Anonymization содержит регистрацию конвейера и пять
-локальных детекторов; `Presentation` и файловых адаптеров пока нет.
+локальных детекторов, NER, файловых адаптеров и Persistence; Presentation
+содержит HTTP и SignalR. Подробнее — [WORKFLOW.md](../src/Modules/Anonymization/Anonymization/docs/WORKFLOW.md).
 
 ## С чего начинать чтение
 
