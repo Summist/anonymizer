@@ -1,5 +1,7 @@
 using System.Threading.RateLimiting;
 
+using Anonymizer.Identity.Presentation.Endpoints.Authentication;
+
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,7 +19,7 @@ public static class IdentityPresentationExtensions
     internal const string EmailActionsPolicy = "email-actions";
 
     /// <summary>
-    /// Ограничивает частоту отправки почтовых форм с одного сетевого адреса.
+    /// Подключает защиту от подделки запросов и ограничение частоты отправки почтовых форм.
     /// </summary>
     /// <param name="services">Службы приложения.</param>
     /// <returns>Исходная коллекция служб.</returns>
@@ -25,6 +27,19 @@ public static class IdentityPresentationExtensions
     public static IServiceCollection AddIdentityPresentation(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+
+        // Токен запроса приходит только в заголовке. Защищённую cookie отправляет браузер.
+        services.AddAntiforgery(options =>
+        {
+            options.HeaderName = CsrfEndpoint.HeaderName;
+            options.SuppressReadingTokenFromFormBody = true;
+
+            options.Cookie.Name = "__Host-anonymizer.csrf";
+            options.Cookie.HttpOnly = true;
+            options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+            options.Cookie.SameSite = SameSiteMode.Strict;
+            options.Cookie.Path = "/";
+        });
 
         // Один лимит на все четыре действия дополняет ограничение запросов для учётной записи.
         services.AddRateLimiter(options =>

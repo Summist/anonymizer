@@ -284,8 +284,10 @@ Lifetime проверяются unit-тестом
 
 | Тип | Назначение |
 |---|---|
-| [IdentityPresentationExtensions](../Identity/Presentation/DependencyInjection/IdentityPresentationExtensions.cs) | Регистрирует политику ограничения частоты запросов. |
-| [IdentityEndpointExtensions](../Identity/Presentation/DependencyInjection/IdentityEndpointExtensions.cs) | Подключает группу команд и назначает ей политику. |
+| [IdentityPresentationExtensions](../Identity/Presentation/DependencyInjection/IdentityPresentationExtensions.cs) | Настраивает защиту от CSRF и ограничение частоты запросов. |
+| [IdentityEndpointExtensions](../Identity/Presentation/DependencyInjection/IdentityEndpointExtensions.cs) | Подключает получение токена и защищённую группу почтовых команд. |
+| [CsrfEndpoint и CsrfTokenResponse](../Identity/Presentation/Endpoints/Authentication/CsrfEndpoint.cs) | Выдают токен для заголовка запроса и задают формат ответа. |
+| [CsrfFilter](../Identity/Presentation/Filters/CsrfFilter.cs) | Проверяет подлинность запроса до обращения к конвейеру команды. |
 | [EmailActionRoutes](../Identity/Presentation/Endpoints/EmailActionRoutes.cs) | Задаёт общие пути страниц, команд и ссылок из писем. |
 | [EmailActionEndpoint](../Identity/Presentation/Endpoints/EmailActionEndpoint.cs) | Связывает почтовую форму с `IPipeline`, формирует ответ и описывает коды в OpenAPI. |
 | [RequestEmailConfirmationEndpoint](../Identity/Presentation/Endpoints/Emails/RequestEmailConfirmationEndpoint.cs) | Запрос письма подтверждения. |

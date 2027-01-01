@@ -132,8 +132,15 @@ internal sealed class ScenarioContext
     /// <returns>Задача проверки ответа.</returns>
     internal async Task PostAsync<T>(string path, T body, HttpStatusCode expected)
     {
-        // Секреты передаём только в теле запроса.
-        using HttpResponseMessage response = await _api.PostAsJsonAsync(path, body, Token);
+        // Как и браузер, получаем токен перед отправкой, сохраняя cookie в том же клиенте.
+        JsonElement csrf = await _api.GetFromJsonAsync<JsonElement>("/api/auth/csrf", Token);
+        using var request = new HttpRequestMessage(HttpMethod.Post, path)
+        {
+            Content = JsonContent.Create(body)
+        };
+        request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
+
+        using HttpResponseMessage response = await _api.SendAsync(request, Token);
         Require(response.StatusCode == expected,
             $"Для {path} ожидался код {(int)expected}, получен {(int)response.StatusCode}.");
     }

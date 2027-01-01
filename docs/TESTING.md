@@ -542,16 +542,19 @@ readiness и DI поднимается той же фикстурой `PostgresD
 xUnit-коллекцию `PostgresWebApiCollectionDefinition` и делят один контейнер.
 Для проверки отсутствия утечек в логи используется `RecordingLoggerProvider`.
 
+[Проверки CSRF](../src/Modules/Identity/docs/TESTING.md#защита-от-csrf)
+охватывают выдачу токена и привязку к браузеру и текущей личности.
+
 ### Что не покрыто
 
-- HTTP-эндпоинты входа, выхода, `/me`, регистрации и CSRF. Для проверки
+- HTTP-эндпоинты входа, выхода, `/me` и регистрации. Для проверки
   [аутентификации по cookie](../src/Modules/Identity/docs/TESTING.md#аутентификация-http-запроса)
   тесты получают токен через прикладную команду входа.
   `IdentityAuthenticationTests` и `IdentityAuthorizationTests` проверяют
   вход/чтение профиля/создание пользователя/авторизацию на уровне реальных
-  адаптеров, конвейеров, `PermissionChecker`, PostgreSQL и доверенных claims,
-  а не через HTTP-конвейер. HTTP-маппинг `PipelineError` не тестируется,
-  потому что его нет.
+  адаптеров, конвейеров, `PermissionChecker`, PostgreSQL и доверенных claims.
+  [Преобразование PipelineError](../src/tests/Anonymizer.BuildingBlocks.Tests/AspNetCore/Errors/PipelineErrorExtensionsTests.cs)
+  проверяется отдельно от маршрутов Identity.
 - Производственный сценарий смены роли (`ChangeRole`) не реализован; в
   `IdentityAuthorizationTests` роль меняется прямым SQL. Зарезервированные
   permissions (`Users.Read`, `Deactivate`, `Activate`, `ChangeRole`) не проверяются сценариями.

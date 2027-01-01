@@ -1,5 +1,7 @@
+using Anonymizer.Identity.Presentation.Endpoints.Authentication;
 using Anonymizer.Identity.Presentation.Endpoints.Emails;
 using Anonymizer.Identity.Presentation.Endpoints.Passwords;
+using Anonymizer.Identity.Presentation.Filters;
 
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -24,11 +26,15 @@ public static class IdentityEndpointExtensions
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
+        // Получение токена не расходует лимит почтовых команд.
+        endpoints.MapCsrfToken();
+
         // Ограничиваем только отправку форм. Открытие страницы не расходует лимит.
         if (emailActionsEnabled)
         {
             RouteGroupBuilder actions = endpoints.MapGroup(string.Empty)
                 .WithTags("Account")
+                .AddEndpointFilter<CsrfFilter>()
                 .RequireRateLimiting(IdentityPresentationExtensions.EmailActionsPolicy);
 
             actions.MapRequestEmailConfirmation();

@@ -196,14 +196,17 @@ flowchart TB
 ## Почтовые формы
 
 1. [AddIdentityPresentation](../Identity/Presentation/DependencyInjection/IdentityPresentationExtensions.cs)
-   регистрирует общую политику для четырёх команд. Лимит составляет 15 запросов
+   настраивает [защиту от CSRF](AUTHENTICATION.md#защита-от-csrf) и общую политику
+   для четырёх команд. Лимит составляет 15 запросов
    в минуту с одного сетевого адреса.
 2. При включённой доставке и настроенном публичном адресе хост вызывает
    `AddIdentityEmailActions` для регистрации конвейеров и передаёт адреса
    страниц в Notifications. Пути берутся из [EmailActionRoutes](../Identity/Presentation/Endpoints/EmailActionRoutes.cs).
 3. [MapIdentityEndpoints](../Identity/Presentation/DependencyInjection/IdentityEndpointExtensions.cs)
-   явно подключает четыре маршрута POST при том же условии. Хост отдельно
-   отдаёт страницы GET. Открытие страницы не расходует лимит команд.
+   всегда регистрирует `GET /api/auth/csrf`. При настроенных ссылках он подключает
+   четыре маршрута POST с фильтром `CsrfFilter`. При отказе фильтр возвращает
+   `403` до вызова команды. Хост отдельно отдаёт две HTML-страницы. Получение
+   токена и открытие страницы не расходуют лимит команд.
 4. [EmailActionEndpoint](../Identity/Presentation/Endpoints/EmailActionEndpoint.cs)
    передаёт команду и отмену запроса в `IPipeline`. Запрос письма возвращает
    `202`, применение ссылки — `204`. Ошибки полей и бизнес-отказы сохраняют

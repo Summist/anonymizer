@@ -2,6 +2,7 @@ using Anonymizer.BuildingBlocks.AspNetCore.Errors;
 using Anonymizer.BuildingBlocks.CQRS;
 using Anonymizer.BuildingBlocks.Pipeline;
 using Anonymizer.BuildingBlocks.Results;
+using Anonymizer.Identity.Presentation.Endpoints.Authentication;
 
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -40,8 +41,10 @@ internal static class EmailActionEndpoint
         });
 
         return endpoint
+            .WithDescription($"Передайте токен из GET {CsrfEndpoint.Path} в заголовке {CsrfEndpoint.HeaderName}.")
             .Produces(successStatus)
             .Produces(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status429TooManyRequests);
     }
 

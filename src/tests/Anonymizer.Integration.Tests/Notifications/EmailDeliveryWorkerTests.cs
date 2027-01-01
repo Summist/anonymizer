@@ -5,6 +5,7 @@ using System.Net;
 using System.Text.Json;
 
 using Anonymizer.Identity.Application.Abstractions.Authentication;
+using Anonymizer.Identity.Application.Features.Login;
 using Anonymizer.Identity.Application.Features.Register;
 using Anonymizer.Identity.Application.Users.Profiles;
 using Anonymizer.Identity.Infrastructure.Persistence;
@@ -104,6 +105,11 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
         JsonElement document = await client.GetFromJsonAsync<JsonElement>("/openapi/v1.json", TestToken);
         JsonElement paths = document.GetProperty("paths");
 
+        // Токен доступен и без почтовых служб.
+        JsonElement csrf = paths.GetProperty("/api/auth/csrf").GetProperty("get");
+        Assert.Equal("Identity.GetCsrfToken", csrf.GetProperty("operationId").GetString());
+        Assert.True(csrf.GetProperty("responses").TryGetProperty("200", out _));
+
         // Проверяем фактические маршруты отдельно от документа, где дубликаты могут быть скрыты.
         EndpointDataSource source = host.Services.GetRequiredService<EndpointDataSource>();
         RouteEndpoint[] routes = source.Endpoints.OfType<RouteEndpoint>()
@@ -126,6 +132,14 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
         AssertEmailOperation(paths, "/account/confirm-email", "Identity.ConfirmEmail", "204");
         AssertEmailOperation(paths, "/account/reset-password/request", "Identity.RequestPasswordReset", "202");
         AssertEmailOperation(paths, "/account/reset-password", "Identity.ResetPassword", "204");
+
+        // Обе страницы должны получить токен и передать его в заголовке команды.
+        foreach (string path in new[] { "/account/confirm-email", "/account/reset-password" })
+        {
+            string page = await client.GetStringAsync(path, TestToken);
+            Assert.Contains("/api/auth/csrf", page, StringComparison.Ordinal);
+            Assert.Contains("X-CSRF-TOKEN", page, StringComparison.Ordinal);
+        }
     }
 
     /// <summary>
@@ -144,6 +158,7 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
         JsonElement responses = operation.GetProperty("responses");
         Assert.True(responses.TryGetProperty(success, out _));
         Assert.True(responses.TryGetProperty("400", out _));
+        Assert.True(responses.TryGetProperty("403", out _));
         Assert.True(responses.TryGetProperty("429", out _));
     }
 
@@ -274,7 +289,13 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
         string token = await ReadTokenAsync(db, path, 1, register.Email);
 
         // Подтверждаем адрес по ссылке из письма и читаем зафиксированное состояние.
-        using HttpClient client = host.CreateClient();
+        using HttpClient client = CreateBrowser(host);
+
+        // Отказ проверки не должен расходовать действительную ссылку из письма.
+        using HttpResponseMessage rejected = await client.PostAsJsonAsync(path, new { token }, TestToken);
+        Assert.Equal(HttpStatusCode.Forbidden, rejected.StatusCode);
+
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", await GetCsrfTokenAsync(client));
         using HttpResponseMessage response = await client.PostAsJsonAsync(path, new { token }, TestToken);
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
 
@@ -310,7 +331,8 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
             await using (var factory = new WebApiTestFactory(ConnectionString, "Development"))
             await using (WebApplicationFactory<Program> first = CreateHost(factory, origin, directory.FullName))
             {
-                using HttpClient client = first.CreateClient();
+                using HttpClient client = CreateBrowser(first);
+                client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", await GetCsrfTokenAsync(client));
                 using HttpResponseMessage request = await client.PostAsJsonAsync(
                     path + "/request", new { email = OwnerEmail }, TestToken);
                 Assert.Equal(HttpStatusCode.Accepted, request.StatusCode);
@@ -322,7 +344,8 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
             // Сервис, выпустивший ссылку, уже остановлен.
             await using var secondFactory = new WebApiTestFactory(ConnectionString, "Development");
             await using WebApplicationFactory<Program> second = CreateHost(secondFactory, origin, directory.FullName);
-            using HttpClient restarted = second.CreateClient();
+            using HttpClient restarted = CreateBrowser(second);
+            restarted.DefaultRequestHeaders.Add("X-CSRF-TOKEN", await GetCsrfTokenAsync(restarted));
 
             using HttpResponseMessage accepted = await restarted.PostAsJsonAsync(path, new { token }, TestToken);
             Assert.Equal(HttpStatusCode.NoContent, accepted.StatusCode);
@@ -333,6 +356,119 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
         {
             directory.Delete(recursive: true);
         }
+    }
+
+    /// <summary>
+    /// Проверяет защиту почтовых команд и привязку токена запроса к личности.
+    /// </summary>
+    /// <returns>Задача проверки отказов и успешного запроса после входа.</returns>
+    [Fact]
+    public async Task Host_Csrf_RequiresMatchingCookieAndCurrentUser()
+    {
+        // Для проверки входа нужна реальная сессия владельца.
+        await SetupAsync();
+        LoginResult.Authenticated login = await LoginAsync();
+        var services = new ServiceCollection();
+        services.AddNotificationsModule(ConnectionString);
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        await using AsyncServiceScope scope = provider.CreateAsyncScope();
+        NotificationsDbContext db = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+        await db.Database.MigrateAsync(TestToken);
+
+        const string confirm = "/account/confirm-email";
+        const string reset = "/account/reset-password";
+        const string request = confirm + "/request";
+        const string header = "X-CSRF-TOKEN";
+
+        await using var factory = new WebApiTestFactory(ConnectionString, "Development");
+        await using WebApplicationFactory<Program> host = CreateHost(factory, "https://example.test");
+        using HttpClient client = CreateBrowser(host);
+        using HttpClient other = CreateBrowser(host);
+
+        // Все четыре маршрута отклоняют запрос до вызова команды.
+        await AssertCsrfRejectedAsync(client, request);
+        await AssertCsrfRejectedAsync(client, confirm);
+        await AssertCsrfRejectedAsync(client, reset + "/request");
+        await AssertCsrfRejectedAsync(client, reset);
+
+        // Одна cookie, повреждённый заголовок и токен чужого браузера не дают доступа.
+        string anonymousToken = await GetCsrfTokenAsync(client);
+        await AssertCsrfRejectedAsync(client, request);
+        client.DefaultRequestHeaders.Add(header, "invalid");
+        await AssertCsrfRejectedAsync(client, request);
+
+        other.DefaultRequestHeaders.Add(header, anonymousToken);
+        await AssertCsrfRejectedAsync(other, request);
+        await GetCsrfTokenAsync(other);
+        await AssertCsrfRejectedAsync(other, request);
+
+        // После входа прежняя пара перестаёт действовать.
+        client.DefaultRequestHeaders.Remove(header);
+        client.DefaultRequestHeaders.Add(header, anonymousToken);
+        client.DefaultRequestHeaders.Add("Cookie", $"__Host-anonymizer.session={login.SessionToken}");
+        await AssertCsrfRejectedAsync(client, request);
+
+        // Проверяем источник события, чтобы не зависеть от скорости фоновой доставки.
+        await using AsyncServiceScope inspection = host.Services.CreateAsyncScope();
+        IdentityDbContext identity = inspection.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.False(await identity.OutboxMessages.AnyAsync(TestToken));
+        Assert.False(await identity.UserTokens.AnyAsync(TestToken));
+        Assert.False(await db.EmailMessages.AnyAsync(TestToken));
+
+        // Новая пара принадлежит вошедшему пользователю.
+        client.DefaultRequestHeaders.Remove(header);
+        client.DefaultRequestHeaders.Add(header, await GetCsrfTokenAsync(client));
+        using HttpResponseMessage accepted = await client.PostAsJsonAsync(
+            request, new { email = OwnerEmail }, TestToken);
+        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+
+        // После отзыва сессии токен вошедшего пользователя больше не подходит.
+        await ChangeOwnerPasswordAsync();
+        await AssertCsrfRejectedAsync(client, request);
+    }
+
+    /// <summary>
+    /// Сверяет безопасный отказ при некорректной паре токенов.
+    /// </summary>
+    /// <param name="client">Браузер с проверяемыми заголовками.</param>
+    /// <param name="path">Путь почтовой команды.</param>
+    /// <returns>Задача проверки ответа.</returns>
+    private async Task AssertCsrfRejectedAsync(HttpClient client, string path)
+    {
+        // Даже при ошибке полей проверка подлинности запроса предшествует конвейеру команды.
+        using HttpResponseMessage response = await client.PostAsJsonAsync(path, new { email = OwnerEmail }, TestToken);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        JsonElement problem = await response.Content.ReadFromJsonAsync<JsonElement>(TestToken);
+        Assert.Equal("identity.csrf_rejected", problem.GetProperty("code").GetString());
+        Assert.False(problem.TryGetProperty("detail", out _));
+    }
+
+    /// <summary>
+    /// Создаёт отдельный клиент со своим набором защищённых cookie.
+    /// </summary>
+    /// <param name="host">Проверяемое приложение.</param>
+    /// <returns>Клиент с адресом HTTPS для отправки форм.</returns>
+    private static HttpClient CreateBrowser(WebApplicationFactory<Program> host)
+    {
+        // Защищённые cookie остаются внутри одного клиента.
+        return host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://example.test")
+        });
+    }
+
+    /// <summary>
+    /// Получает токен запроса для текущей сессии браузера.
+    /// </summary>
+    /// <param name="client">Клиент, сохраняющий cookie между запросами.</param>
+    /// <returns>Значение заголовка для отправки формы.</returns>
+    private async Task<string> GetCsrfTokenAsync(HttpClient client)
+    {
+        // Получаем токен через общедоступный маршрут приложения.
+        JsonElement body = await client.GetFromJsonAsync<JsonElement>("/api/auth/csrf", TestToken);
+        return Assert.IsType<string>(body.GetProperty("token").GetString());
     }
 
     /// <summary>
@@ -357,10 +493,8 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
         await using WebApplicationFactory<Program> host = CreateHost(factory, "https://example.test");
         Assert.NotNull(host.Services.GetService<IEmailSender>());
 
-        using HttpClient client = host.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            BaseAddress = new Uri("https://example.test")
-        });
+        using HttpClient client = CreateBrowser(host);
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", await GetCsrfTokenAsync(client));
 
         const string confirm = "/account/confirm-email";
         const string reset = "/account/reset-password";

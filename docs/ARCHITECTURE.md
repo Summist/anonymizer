@@ -314,7 +314,8 @@ Identity владеет исходящей таблицей, миграциям�
 `ICurrentUser` и `IPermissionChecker` находятся в `Infrastructure`.
 Слой `Presentation` обслуживает подтверждение почты и сброс пароля.
 [Проверка сессии из cookie](../src/Modules/Identity/docs/AUTHENTICATION.md#аутентификация-http-запроса)
-подключена. Вход по HTTP, выдача cookie и CSRF пока в плане.
+подключена. Почтовые команды [защищены от CSRF](../src/Modules/Identity/docs/AUTHENTICATION.md#защита-от-csrf).
+Вход по HTTP и выдача cookie сессии пока в плане.
 Подробности по слоям, сценариям, модели данных и классам — в
 документации модуля:
 [README](../src/Modules/Identity/README.md),
@@ -580,7 +581,7 @@ Identity владеет исходящей таблицей, миграциям�
   `UserManager` при создании записи, а вход проверяет пароль через
   `IPasswordVerifier`. Схема БД и миграции не менялись; в `BuildingBlocks` и
   Identity добавлена описанная выше системная авторизация. Для входа по HTTP нужны
-  выдача cookie, защита от CSRF, ограничение частоты запросов,
+  выдача cookie сессии, подключение фильтра CSRF, ограничение частоты запросов,
   аудит и HTTP-маппинг `PipelineError` для входа. Защита
   последнего администратора пока отсутствует; проектная модель владельцев —
   только план в [AUTHORIZATION.md](AUTHORIZATION.md).
