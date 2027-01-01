@@ -117,6 +117,7 @@ public sealed class SessionAuthenticationTests : IdentityDatabaseTestBase
         HttpContext response = await host.Server.SendAsync(
             context =>
             {
+                context.Request.Scheme = "https";
                 context.Request.Path = "/openapi/v1.json";
                 context.Request.Headers.Cookie = $"__Host-anonymizer.session={login.SessionToken}";
             },
@@ -153,6 +154,7 @@ public sealed class SessionAuthenticationTests : IdentityDatabaseTestBase
         HttpContext response = await host.Server.SendAsync(
             context =>
         {
+            context.Request.Scheme = "https";
             context.Request.Path = "/openapi/v1.json";
             context.Request.Headers.Cookie = $"__Host-anonymizer.session={login.SessionToken}";
         },
@@ -188,6 +190,7 @@ public sealed class SessionAuthenticationTests : IdentityDatabaseTestBase
         HttpContext response = await host.Server.SendAsync(
             context =>
         {
+            context.Request.Scheme = "https";
             context.Request.Path = "/openapi/v1.json";
             context.Request.Headers.Cookie = $"ui=compact; __Host-anonymizer.session={login.SessionToken}; theme=dark";
             context.Request.Headers["X-Role"] = "Admin";

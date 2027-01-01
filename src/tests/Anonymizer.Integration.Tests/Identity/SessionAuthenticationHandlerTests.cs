@@ -34,8 +34,29 @@ public sealed class SessionAuthenticationHandlerTests
         await using WebApplicationFactory<Program> host = WithUnavailableStore(factory);
         await using AsyncServiceScope scope = host.Services.CreateAsyncScope();
         var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+        context.Request.Scheme = "https";
 
         // Запрашиваем именно схему по умолчанию, которую использует хост.
+        AuthenticateResult result = await context.AuthenticateAsync();
+
+        Assert.True(result.None);
+        Assert.False(context.Response.Headers.ContainsKey("Set-Cookie"));
+    }
+
+    /// <summary>
+    /// Игнорирует cookie по HTTP до проверки хранилища и не изменяет её.
+    /// </summary>
+    /// <returns>Задача проверки отказа от аутентификации без обращения к валидатору.</returns>
+    [Fact]
+    public async Task HandleAuthenticateAsync_InsecureCookie_SkipsSessionValidation()
+    {
+        await using var factory = new WebApiTestFactory(ConnectionString);
+        await using WebApplicationFactory<Program> host = WithUnavailableStore(factory);
+        await using AsyncServiceScope scope = host.Services.CreateAsyncScope();
+        var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+        context.Request.Scheme = "http";
+        context.Request.Headers.Cookie = $"{CookieName}=test-session";
+
         AuthenticateResult result = await context.AuthenticateAsync();
 
         Assert.True(result.None);
@@ -57,6 +78,7 @@ public sealed class SessionAuthenticationHandlerTests
         await using var host = new WebApiTestFactory(ConnectionString);
         await using AsyncServiceScope scope = host.Services.CreateAsyncScope();
         var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+        context.Request.Scheme = "https";
         context.Request.Headers.Cookie = $"{CookieName}={token}";
 
         AuthenticateResult result = await context.AuthenticateAsync();
@@ -103,6 +125,7 @@ public sealed class SessionAuthenticationHandlerTests
         await using WebApplicationFactory<Program> host = WithUnavailableStore(factory);
         await using AsyncServiceScope scope = host.Services.CreateAsyncScope();
         var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+        context.Request.Scheme = "https";
         context.Request.Headers.Cookie = $"{CookieName}=test-session";
         context.RequestAborted = new CancellationToken(cancelled);
 
@@ -129,20 +152,27 @@ public sealed class SessionAuthenticationHandlerTests
     /// <summary>
     /// Проверяет независимость диагностики хоста от хранилища сессий.
     /// </summary>
+    /// <param name="scheme">Схема запроса.</param>
     /// <param name="path">Путь проверки состояния приложения.</param>
     /// <param name="expected">Ожидаемый ответ при недоступном PostgreSQL.</param>
     /// <returns>Задача проверки ответа хоста.</returns>
     [Theory]
-    [InlineData("/health/live", HttpStatusCode.OK)]
-    [InlineData("/health/ready", HttpStatusCode.ServiceUnavailable)]
+    [InlineData("http", "/health/live", HttpStatusCode.OK)]
+    [InlineData("http", "/health/ready", HttpStatusCode.ServiceUnavailable)]
+    [InlineData("https", "/health/live", HttpStatusCode.OK)]
+    [InlineData("https", "/health/ready", HttpStatusCode.ServiceUnavailable)]
     public async Task Health_WithSessionCookie_SkipsSessionValidation(
+        string scheme,
         string path,
         HttpStatusCode expected)
     {
         // Даже при наличии токена состояние приложения проверяется без аутентификации.
         await using var factory = new WebApiTestFactory(ConnectionString);
         await using WebApplicationFactory<Program> host = WithUnavailableStore(factory);
-        using HttpClient client = host.CreateClient();
+        using HttpClient client = host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri($"{scheme}://example.test")
+        });
         client.DefaultRequestHeaders.Add(
             "Cookie",
             $"{CookieName}=test-session");

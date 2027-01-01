@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 
+using Anonymizer.Identity.Application.Features.Login;
 using Anonymizer.Identity.Application.Users.Profiles;
 using Anonymizer.Identity.Domain.Sessions;
 using Anonymizer.Identity.Infrastructure.Persistence;
@@ -277,6 +278,68 @@ public sealed class SessionEndpointTests : IdentityDatabaseTestBase
         Assert.Equal(
             "__Host-anonymizer.session",
             SetCookieHeaderValue.Parse(header).Name.Value);
+    }
+
+    /// <summary>
+    /// Не принимает даже действующую сессию при ручной передаче cookie по обычному HTTP.
+    /// </summary>
+    /// <returns>Задача проверки отказа без раскрытия данных и сохранения действующей сессии.</returns>
+    [Fact]
+    public async Task ProtectedReads_ValidCookieOverHttp_RejectsWithoutDeletingCookie()
+    {
+        UserDto owner = await SetupAsync();
+        LoginResult.Authenticated login = await base.LoginAsync();
+        await using var host = new WebApiTestFactory(ConnectionString);
+        using HttpClient insecure = host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("http://example.test"),
+            HandleCookies = false
+        });
+        using HttpClient secure = host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://example.test"),
+            HandleCookies = false
+        });
+
+        // Браузер не отправляет Secure-cookie по HTTP, но ручной клиент может её предъявить.
+        string cookie = $"__Host-anonymizer.session={login.SessionToken}";
+        insecure.DefaultRequestHeaders.Add(
+            "Cookie",
+            cookie);
+        secure.DefaultRequestHeaders.Add(
+            "Cookie",
+            cookie);
+
+        string[] paths =
+        [
+            ProfilePath,
+            "/api/auth/sessions",
+            $"/api/auth/users/{owner.Id}/sessions"
+        ];
+
+        foreach (string path in paths)
+        {
+            using HttpResponseMessage response = await insecure.GetAsync(
+                path,
+                TestToken);
+            string body = await ReadUnauthorizedAsync(response);
+
+            Assert.False(response.Headers.Contains("Set-Cookie"));
+            Assert.False(body.Contains(
+                owner.Email,
+                StringComparison.Ordinal));
+            Assert.False(body.Contains(
+                login.SessionToken,
+                StringComparison.Ordinal));
+        }
+
+        // Отказ HTTP не отзывает сессию: с той же cookie защищённые маршруты работают по HTTPS.
+        using HttpResponseMessage profile = await secure.GetAsync(
+            ProfilePath,
+            TestToken);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            profile.StatusCode);
     }
 
     /// <summary>

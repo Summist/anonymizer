@@ -62,6 +62,12 @@ internal sealed class SessionAuthenticationHandler : AuthenticationHandler<Authe
             return AuthenticateResult.NoResult();
         }
 
+        // По обычному HTTP не принимаем сессию и не изменяем её cookie.
+        if (!Request.IsHttps)
+        {
+            return AuthenticateResult.NoResult();
+        }
+
         // Отсутствие токена не требует проверки или удаления файла cookie.
         string? token = SessionCookie.Read(Request);
 
