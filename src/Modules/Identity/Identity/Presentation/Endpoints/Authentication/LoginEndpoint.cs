@@ -2,7 +2,6 @@ using Anonymizer.BuildingBlocks.AspNetCore.Errors;
 using Anonymizer.BuildingBlocks.Pipeline;
 using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Features.Login;
-using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Infrastructure.Authentication;
 using Anonymizer.Identity.Presentation.DependencyInjection;
 using Anonymizer.Identity.Presentation.Filters;
@@ -27,14 +26,16 @@ internal static partial class LoginEndpoint
     internal static void MapLogin(this IEndpointRouteBuilder endpoints)
     {
         // Проверка подлинности запроса учитывает текущую личность и при повторном входе.
-        endpoints.MapPost("/api/auth/login", HandleAsync)
+        endpoints.MapPost(
+            "/api/auth/login",
+            HandleAsync)
             .WithName("Identity.Login")
             .WithTags("Authentication")
             .WithSummary("Войти по электронной почте и паролю")
             .WithDescription($"Передайте токен из GET {CsrfEndpoint.Path} в заголовке {CsrfEndpoint.HeaderName}.")
             .RequireRateLimiting(IdentityPresentationExtensions.LoginPolicy)
             .AddEndpointFilter<CsrfFilter>()
-            .Produces<LoginResponse>()
+            .Produces<UserProfileResponse>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden)
@@ -64,7 +65,11 @@ internal static partial class LoginEndpoint
         response.Headers.CacheControl = "no-store";
 
         Result<LoginResult, PipelineError> result =
-            await pipeline.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
+            await pipeline
+                .ExecuteAsync(
+                    command,
+                    cancellationToken)
+                .ConfigureAwait(false);
 
         // Ошибки полей обрабатывает общий преобразователь, исход входа определяет Identity.
         return result switch
@@ -72,8 +77,13 @@ internal static partial class LoginEndpoint
             PipelineError error => error.ToProblem(),
             LoginResult login => login switch
             {
-                LoginResult.Authenticated success => CompleteLogin(response, success, timeProvider),
-                LoginResult.InvalidCredentials failure => RejectLogin(logger, failure)
+                LoginResult.Authenticated success => CompleteLogin(
+                    response,
+                    success,
+                    timeProvider),
+                LoginResult.InvalidCredentials failure => RejectLogin(
+                    logger,
+                    failure)
             }
         };
     }
@@ -86,24 +96,20 @@ internal static partial class LoginEndpoint
     /// <param name="timeProvider">Часы сервера.</param>
     /// <returns>Идентификатор пользователя, адрес и каноническое имя роли.</returns>
     /// <exception cref="InvalidOperationException">Конвейер вернул неизвестную роль.</exception>
-    private static Ok<LoginResponse> CompleteLogin(
-        HttpResponse response, LoginResult.Authenticated login, TimeProvider timeProvider)
+    private static Ok<UserProfileResponse> CompleteLogin(
+        HttpResponse response,
+        LoginResult.Authenticated login,
+        TimeProvider timeProvider)
     {
-        // В ответ допускаются только известные имена системных ролей.
-        if (!login.User.Role.TryGetRoleName(out string role))
-        {
-            throw new InvalidOperationException("Неизвестная роль в результате входа.");
-        }
+        // Формируем профиль до выдачи cookie. Токен передаём только в заголовке.
+        var profile = new UserProfileResponse(login.User);
+        SessionCookie.Write(
+            response,
+            login.SessionToken,
+            login.ExpiresAtUtc,
+            timeProvider.GetUtcNow());
 
-        // Сырой токен передаём только в cookie. В тело попадают три поля профиля.
-        SessionCookie.Write(response, login.SessionToken, login.ExpiresAtUtc, timeProvider.GetUtcNow());
-
-        return TypedResults.Ok(new LoginResponse
-        {
-            Id = login.User.Id,
-            Email = login.User.Email,
-            Role = role
-        });
+        return TypedResults.Ok(profile);
     }
 
     /// <summary>
@@ -112,15 +118,21 @@ internal static partial class LoginEndpoint
     /// <param name="logger">Журнал приложения.</param>
     /// <param name="failure">Отказ без персональных данных.</param>
     /// <returns>Единое описание ошибки с кодом 401.</returns>
-    private static ProblemHttpResult RejectLogin(ILogger logger, LoginResult.InvalidCredentials failure)
+    private static ProblemHttpResult RejectLogin(
+        ILogger logger,
+        LoginResult.InvalidCredentials failure)
     {
         // Внутреннюю причину записываем без полей команды.
-        LogLoginRejected(logger, failure.Message);
+        LogLoginRejected(
+            logger,
+            failure.Message);
 
         return TypedResults.Problem(
             statusCode: StatusCodes.Status401Unauthorized,
             title: "Неверная электронная почта или пароль.",
-            extensions: [new("code", "identity.invalid_credentials")]);
+            extensions: [new(
+                "code",
+                "identity.invalid_credentials")]);
     }
 
     /// <summary>
@@ -129,26 +141,7 @@ internal static partial class LoginEndpoint
     /// <param name="logger">Журнал приложения.</param>
     /// <param name="reason">Безопасная причина из результата команды.</param>
     [LoggerMessage(Level = LogLevel.Information, Message = "Вход отклонён. {Reason}")]
-    private static partial void LogLoginRejected(ILogger logger, string reason);
-}
-
-/// <summary>
-/// Содержит данные пользователя, доступные браузеру после входа.
-/// </summary>
-internal sealed class LoginResponse
-{
-    /// <summary>
-    /// Идентификатор пользователя.
-    /// </summary>
-    public required Guid Id { get; init; }
-
-    /// <summary>
-    /// Адрес электронной почты.
-    /// </summary>
-    public required string Email { get; init; }
-
-    /// <summary>
-    /// Системная роль пользователя.
-    /// </summary>
-    public required string Role { get; init; }
+    private static partial void LogLoginRejected(
+        ILogger logger,
+        string reason);
 }

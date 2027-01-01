@@ -38,10 +38,14 @@ internal sealed class SessionAuthenticationHandler : AuthenticationHandler<Authe
         ILoggerFactory logger,
         UrlEncoder encoder,
         ISessionValidator sessionValidator)
-        : base(options, logger, encoder)
+        : base(
+            options,
+            logger,
+            encoder)
     {
         // Проверка состояния сессии остаётся в существующей службе Identity.
         ArgumentNullException.ThrowIfNull(sessionValidator);
+
         _sessionValidator = sessionValidator;
     }
 
@@ -60,6 +64,7 @@ internal sealed class SessionAuthenticationHandler : AuthenticationHandler<Authe
 
         // Отсутствие токена не требует проверки или удаления файла cookie.
         string? token = SessionCookie.Read(Request);
+
         if (token is null)
         {
             return AuthenticateResult.NoResult();
@@ -67,7 +72,11 @@ internal sealed class SessionAuthenticationHandler : AuthenticationHandler<Authe
 
         // При отмене или сбое хранилища сохраняем токен для следующего запроса.
         Result<ValidatedSession, OperationError> result =
-            await _sessionValidator.ValidateAsync(token, Context.RequestAborted).ConfigureAwait(false);
+            await _sessionValidator
+                .ValidateAsync(
+                    token,
+                    Context.RequestAborted)
+                .ConfigureAwait(false);
 
         return result switch
         {
@@ -94,15 +103,25 @@ internal sealed class SessionAuthenticationHandler : AuthenticationHandler<Authe
         // Токен сессии и данные профиля не входят в состав личности.
         Claim[] claims =
         [
-            new(IdentityClaimTypes.UserId, session.UserId.ToString()),
-            new(IdentityClaimTypes.SessionId, session.SessionId.ToString()),
-            new(IdentityClaimTypes.Role, roleName)
+            new(
+                IdentityClaimTypes.UserId,
+                session.UserId.ToString()),
+            new(
+                IdentityClaimTypes.SessionId,
+                session.SessionId.ToString()),
+            new(
+                IdentityClaimTypes.Role,
+                roleName)
         ];
 
-        var identity = new ClaimsIdentity(claims, Scheme.Name);
+        var identity = new ClaimsIdentity(
+            claims,
+            Scheme.Name);
         var principal = new ClaimsPrincipal(identity);
 
-        return AuthenticateResult.Success(new AuthenticationTicket(principal, Scheme.Name));
+        return AuthenticateResult.Success(new AuthenticationTicket(
+            principal,
+            Scheme.Name));
     }
 
     /// <summary>

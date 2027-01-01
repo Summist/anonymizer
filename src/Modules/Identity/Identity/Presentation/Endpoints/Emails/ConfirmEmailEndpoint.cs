@@ -20,7 +20,8 @@ internal static class ConfirmEmailEndpoint
     {
         // После применения ссылки страница получает только код успеха.
         return group.MapEmailAction<ConfirmEmailCommand>(
-                EmailActionRoutes.ConfirmEmail, StatusCodes.Status204NoContent)
+                EmailActionRoutes.ConfirmEmail,
+            StatusCodes.Status204NoContent)
             .WithName("Identity.ConfirmEmail")
             .WithSummary("Подтвердить электронную почту по одноразовой ссылке");
     }

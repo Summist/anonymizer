@@ -41,15 +41,22 @@ public sealed class SessionAuthenticationTests : IdentityDatabaseTestBase
         LoginResult.Authenticated login = await LoginAsync();
 
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        IdentityDbContext db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        Guid sessionId = await db.Sessions.Select(session => session.Id).SingleAsync(TestToken);
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Guid sessionId = await dbContext.Sessions.Select(session => session.Id).SingleAsync(TestToken);
 
         using var logs = new RecordingLoggerProvider();
-        await using var host = new WebApiTestFactory(ConnectionString, "Development", logs);
-        await AssertIdentityAsync(host, login, sessionId, UserRole.Admin);
+        await using var host = new WebApiTestFactory(
+            ConnectionString,
+            "Development",
+            logs);
+        await AssertIdentityAsync(
+            host,
+            login,
+            sessionId,
+            UserRole.Admin);
 
         // Меняем назначение в базе, сохраняя выданный при входе токен.
-        await db.Database.ExecuteSqlAsync(
+        await dbContext.Database.ExecuteSqlAsync(
             $"""
             UPDATE identity.user_roles
             SET role_id = (SELECT id FROM identity.roles WHERE name = {nameof(UserRole.User)})
@@ -57,8 +64,14 @@ public sealed class SessionAuthenticationTests : IdentityDatabaseTestBase
             """,
             TestToken);
 
-        await AssertIdentityAsync(host, login, sessionId, UserRole.User);
-        AssertTokenNotLogged(logs, login.SessionToken);
+        await AssertIdentityAsync(
+            host,
+            login,
+            sessionId,
+            UserRole.User);
+        AssertTokenNotLogged(
+            logs,
+            login.SessionToken);
     }
 
     /// <summary>
@@ -74,19 +87,28 @@ public sealed class SessionAuthenticationTests : IdentityDatabaseTestBase
         await ChangeOwnerPasswordAsync();
 
         using var logs = new RecordingLoggerProvider();
-        await using var host = new WebApiTestFactory(ConnectionString, "Development", logs);
-        HttpContext response = await host.Server.SendAsync(context =>
+        await using var host = new WebApiTestFactory(
+            ConnectionString,
+            "Development",
+            logs);
+        HttpContext response = await host.Server.SendAsync(
+            context =>
         {
             context.Request.Path = "/openapi/v1.json";
             context.Request.Headers.Cookie = $"__Host-anonymizer.session={login.SessionToken}";
-        }, TestToken);
+        },
+            TestToken);
 
         // Публичный маршрут остаётся доступен, но личность не установлена.
-        Assert.Equal(StatusCodes.Status200OK, response.Response.StatusCode);
+        Assert.Equal(
+            StatusCodes.Status200OK,
+            response.Response.StatusCode);
         Assert.Empty(response.User.Claims);
         Assert.False(response.User.Identity?.IsAuthenticated);
         Assert.Single(response.Response.GetTypedHeaders().SetCookie);
-        AssertTokenNotLogged(logs, login.SessionToken);
+        AssertTokenNotLogged(
+            logs,
+            login.SessionToken);
     }
 
     /// <summary>
@@ -98,10 +120,14 @@ public sealed class SessionAuthenticationTests : IdentityDatabaseTestBase
     /// <param name="role">Ожидаемая роль на момент запроса.</param>
     /// <returns>Задача проверки одного запроса.</returns>
     private async Task AssertIdentityAsync(
-        WebApiTestFactory host, LoginResult.Authenticated login, Guid sessionId, UserRole role)
+        WebApiTestFactory host,
+        LoginResult.Authenticated login,
+        Guid sessionId,
+        UserRole role)
     {
         // Проверяем службы до освобождения контекста запроса, без дополнительного маршрута в приложении.
-        HttpContext response = await host.Server.SendAsync(context =>
+        HttpContext response = await host.Server.SendAsync(
+            context =>
         {
             context.Request.Path = "/openapi/v1.json";
             context.Request.Headers.Cookie = $"ui=compact; __Host-anonymizer.session={login.SessionToken}; theme=dark";
@@ -113,20 +139,38 @@ public sealed class SessionAuthenticationTests : IdentityDatabaseTestBase
                 IPermissionChecker checker = context.RequestServices.GetRequiredService<IPermissionChecker>();
 
                 Assert.True(user.IsAuthenticated);
-                Assert.Equal(login.User.Id, user.UserId);
-                Assert.Equal(sessionId, user.SessionId);
-                Assert.Equal(role, user.Role);
-                Assert.Equal(role == UserRole.Admin, checker.HasPermission(IdentityPermissions.Users.Create));
+                Assert.Equal(
+                    login.User.Id,
+                    user.UserId);
+                Assert.Equal(
+                    sessionId,
+                    user.SessionId);
+                Assert.Equal(
+                    role,
+                    user.Role);
+                Assert.Equal(
+                    role == UserRole.Admin,
+                    checker.HasPermission(IdentityPermissions.Users.Create));
+
                 return Task.CompletedTask;
             });
-        }, TestToken);
+        },
+            TestToken);
 
         // В личности нет дополнительных данных профиля и токена. Срок сессии не продлевается.
-        Assert.Equal(StatusCodes.Status200OK, response.Response.StatusCode);
+        Assert.Equal(
+            StatusCodes.Status200OK,
+            response.Response.StatusCode);
         Assert.False(response.Response.Headers.ContainsKey("Set-Cookie"));
-        Assert.Equal(3, response.User.Claims.Count());
-        Assert.Equal(login.User.Id.ToString(), response.User.FindFirst(IdentityClaimTypes.UserId)?.Value);
-        Assert.Equal(sessionId.ToString(), response.User.FindFirst(IdentityClaimTypes.SessionId)?.Value);
+        Assert.Equal(
+            3,
+            response.User.Claims.Count());
+        Assert.Equal(
+            login.User.Id.ToString(),
+            response.User.FindFirst(IdentityClaimTypes.UserId)?.Value);
+        Assert.Equal(
+            sessionId.ToString(),
+            response.User.FindFirst(IdentityClaimTypes.SessionId)?.Value);
         Assert.True(response.User.IsInRole(role.ToString()));
     }
 
@@ -135,12 +179,18 @@ public sealed class SessionAuthenticationTests : IdentityDatabaseTestBase
     /// </summary>
     /// <param name="logs">Записи проверяемого хоста.</param>
     /// <param name="token">Токен проверяемой сессии.</param>
-    private static void AssertTokenNotLogged(RecordingLoggerProvider logs, string token)
+    private static void AssertTokenNotLogged(
+        RecordingLoggerProvider logs,
+        string token)
     {
         // При нарушении не выводим токен в сообщение теста.
         bool leaked = logs.Entries.Any(entry =>
-            entry.Message.Contains(token, StringComparison.Ordinal)
-            || entry.ExceptionText?.Contains(token, StringComparison.Ordinal) == true);
+            entry.Message.Contains(
+                token,
+                StringComparison.Ordinal)
+            || entry.ExceptionText?.Contains(
+                token,
+                StringComparison.Ordinal) == true);
         Assert.False(leaked);
     }
 }

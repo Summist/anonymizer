@@ -14,10 +14,15 @@ internal static class EmailActionEndpoints
     /// <param name="services">Службы хоста.</param>
     /// <param name="publicOrigin">Доверенный адрес без пути.</param>
     /// <exception cref="InvalidOperationException">Адрес не подходит для ссылок.</exception>
-    internal static void AddEmailActionLinks(this IServiceCollection services, string publicOrigin)
+    internal static void AddEmailActionLinks(
+        this IServiceCollection services,
+        string publicOrigin)
     {
         // Не используем входящий заголовок хоста для формирования ссылок.
-        if (!Uri.TryCreate(publicOrigin, UriKind.Absolute, out Uri? origin)
+        if (!Uri.TryCreate(
+            publicOrigin,
+            UriKind.Absolute,
+            out Uri? origin)
             || origin.Scheme != Uri.UriSchemeHttps
             || origin.UserInfo.Length != 0
             || origin.PathAndQuery != "/"
@@ -27,8 +32,12 @@ internal static class EmailActionEndpoints
         }
 
         services.AddEmailActions(
-            new Uri(origin, EmailActionRoutes.ConfirmEmail),
-            new Uri(origin, EmailActionRoutes.ResetPassword));
+            new Uri(
+                origin,
+                EmailActionRoutes.ConfirmEmail),
+            new Uri(
+                origin,
+                EmailActionRoutes.ResetPassword));
     }
 
     /// <summary>
@@ -38,7 +47,15 @@ internal static class EmailActionEndpoints
     internal static void MapEmailActionPages(this WebApplication app)
     {
         // Открытие страницы почтовым клиентом не расходует одноразовую ссылку.
-        app.MapGet(EmailActionRoutes.ConfirmEmail, (HttpContext context) => EmailActionPage.Show(context, reset: false));
-        app.MapGet(EmailActionRoutes.ResetPassword, (HttpContext context) => EmailActionPage.Show(context, reset: true));
+        app.MapGet(
+            EmailActionRoutes.ConfirmEmail,
+            (HttpContext context) => EmailActionPage.Show(
+                context,
+                reset: false));
+        app.MapGet(
+            EmailActionRoutes.ResetPassword,
+            (HttpContext context) => EmailActionPage.Show(
+                context,
+                reset: true));
     }
 }

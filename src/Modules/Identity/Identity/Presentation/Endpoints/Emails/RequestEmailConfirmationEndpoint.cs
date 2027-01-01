@@ -20,7 +20,8 @@ internal static class RequestEmailConfirmationEndpoint
     {
         // Ответ не раскрывает, существует ли учётная запись.
         return group.MapEmailAction<RequestEmailConfirmationCommand>(
-                EmailActionRoutes.ConfirmEmail + "/request", StatusCodes.Status202Accepted)
+                EmailActionRoutes.ConfirmEmail + "/request",
+            StatusCodes.Status202Accepted)
             .WithName("Identity.RequestEmailConfirmation")
             .WithSummary("Запросить письмо для подтверждения электронной почты");
     }

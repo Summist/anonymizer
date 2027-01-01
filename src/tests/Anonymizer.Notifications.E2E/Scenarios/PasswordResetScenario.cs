@@ -31,9 +31,15 @@ internal static class PasswordResetScenario
     {
         // Входим через приложение, чтобы запрос сброса выполнялся с выданной cookie.
         var login = new { email = ScenarioContext.Email, password = ScenarioContext.Password };
-        await context.PostAsync(LoginPath, login, HttpStatusCode.OK);
+        await context.PostAsync(
+            LoginPath,
+            login,
+            HttpStatusCode.OK);
 
-        await context.PostAsync(Path + "/request", new { email = ScenarioContext.Email }, HttpStatusCode.Accepted);
+        await context.PostAsync(
+            Path + "/request",
+            new { email = ScenarioContext.Email },
+            HttpStatusCode.Accepted);
         Guid id = await context.Identity.OutboxMessages
             .Where(item => item.EventType == PasswordResetRequested.EventType)
             .Select(item => item.Id)
@@ -54,28 +60,61 @@ internal static class PasswordResetScenario
     internal static async Task VerifyAsync(ScenarioContext context)
     {
         // Запоминаем именно ту сессию, которая существовала до смены пароля.
-        string token = await context.ReadLinkAsync(2, "Сброс пароля", Path);
+        string token = await context.ReadLinkAsync(
+            2,
+            "Сброс пароля",
+            Path);
         Guid sessionId = await context.Identity.Sessions
             .Where(session => session.RevokedAtUtc == null)
             .Select(session => session.Id)
             .SingleAsync(context.Token);
 
         var request = new { token, newPassword = ScenarioContext.NewPassword };
-        await context.PostAsync(Path, request, HttpStatusCode.NoContent);
-        await context.PostAsync(Path, request, HttpStatusCode.BadRequest);
+        await context.PostAsync(
+            Path,
+            request,
+            HttpStatusCode.NoContent);
+        await context.PostAsync(
+            Path,
+            request,
+            HttpStatusCode.BadRequest);
 
         bool revoked = await context.Identity.Sessions.AnyAsync(
-            session => session.Id == sessionId && session.RevokedAtUtc != null, context.Token);
-        ScenarioContext.Require(revoked, "Старая сессия осталась активной.");
+            session => session.Id == sessionId && session.RevokedAtUtc != null,
+            context.Token);
+        ScenarioContext.Require(
+            revoked,
+            "Старая сессия осталась активной.");
 
         // Старый пароль отклоняется. Только новый пароль открывает действующую сессию.
         var previous = new { email = ScenarioContext.Email, password = ScenarioContext.Password };
         var current = new { email = ScenarioContext.Email, password = ScenarioContext.NewPassword };
-        await context.PostAsync(LoginPath, previous, HttpStatusCode.Unauthorized);
-        await context.PostAsync(LoginPath, current, HttpStatusCode.OK);
+        await context.PostAsync(
+            LoginPath,
+            previous,
+            HttpStatusCode.Unauthorized);
+        await context.PostAsync(
+            LoginPath,
+            current,
+            HttpStatusCode.OK);
 
         int active = await context.Identity.Sessions.CountAsync(
-            session => session.RevokedAtUtc == null, context.Token);
-        ScenarioContext.Require(active == 1, "После повторного входа ожидалась одна активная сессия.");
+            session => session.RevokedAtUtc == null,
+            context.Token);
+        ScenarioContext.Require(
+            active == 1,
+            "После повторного входа ожидалась одна активная сессия.");
+
+        // Новая cookie открывает профиль только до выхода из текущей сессии.
+        await context.GetAsync(
+            "/api/auth/me",
+            HttpStatusCode.OK);
+        await context.PostAsync<object?>(
+            "/api/auth/logout",
+            null,
+            HttpStatusCode.NoContent);
+        await context.GetAsync(
+            "/api/auth/me",
+            HttpStatusCode.Unauthorized);
     }
 }

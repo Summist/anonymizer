@@ -34,6 +34,7 @@ internal sealed class CurrentUser : ICurrentUser
     {
         // Сохраняем только accessor: сам HttpContext нельзя удерживать между запросами.
         ArgumentNullException.ThrowIfNull(httpContextAccessor);
+
         _httpContextAccessor = httpContextAccessor;
     }
 
@@ -63,6 +64,7 @@ internal sealed class CurrentUser : ICurrentUser
             string? userId = null;
             string? sessionId = null;
             string? role = null;
+
             foreach (Claim claim in identity.Claims)
             {
                 // Пустая строка сохраняет неоднозначность и при третьем повторении значения.
@@ -96,6 +98,8 @@ internal sealed class CurrentUser : ICurrentUser
     private static Guid? ParseIdentifier(string? value)
     {
         // Пустой идентификатор не представляет действительного пользователя или сессию.
-        return Guid.TryParse(value, out Guid identifier) && identifier != Guid.Empty ? identifier : null;
+        return Guid.TryParse(
+            value,
+            out Guid identifier) && identifier != Guid.Empty ? identifier : null;
     }
 }

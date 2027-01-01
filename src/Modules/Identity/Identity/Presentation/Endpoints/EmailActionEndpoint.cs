@@ -25,19 +25,29 @@ internal static class EmailActionEndpoint
     /// <param name="successStatus">Код принятого запроса или выполненного действия.</param>
     /// <returns>Построитель зарегистрированного маршрута.</returns>
     internal static RouteHandlerBuilder MapEmailAction<TCommand>(
-        this RouteGroupBuilder group, string path, int successStatus)
+        this RouteGroupBuilder group,
+        string path,
+        int successStatus)
         where TCommand : ICommand<Result<Unit, OperationError>>
     {
         // Команда поступает из тела запроса, а проверку полей выполняет её штатный конвейер.
-        RouteHandlerBuilder endpoint = group.MapPost(path, async (
+        RouteHandlerBuilder endpoint = group.MapPost(
+            path,
+            async (
             [FromBody] TCommand command,
             [FromServices] IPipeline<TCommand, Result<Result<Unit, OperationError>, PipelineError>> pipeline,
             CancellationToken cancellationToken) =>
         {
             Result<Result<Unit, OperationError>, PipelineError> result =
-                await pipeline.ExecuteAsync(command, cancellationToken).ConfigureAwait(false);
+                await pipeline
+                    .ExecuteAsync(
+                        command,
+                        cancellationToken)
+                    .ConfigureAwait(false);
 
-            return ToResponse(result, successStatus);
+            return ToResponse(
+                result,
+                successStatus);
         });
 
         return endpoint
@@ -54,7 +64,9 @@ internal static class EmailActionEndpoint
     /// <param name="result">Результат конвейера почтовой формы.</param>
     /// <param name="successStatus">Код успешного ответа для выбранного действия.</param>
     /// <returns>Ответ для страницы подтверждения почты или сброса пароля.</returns>
-    private static IResult ToResponse(Result<Result<Unit, OperationError>, PipelineError> result, int successStatus)
+    private static IResult ToResponse(
+        Result<Result<Unit, OperationError>, PipelineError> result,
+        int successStatus)
     {
         // Ошибки полей и недействительные ссылки дают одинаковый пустой ответ.
         return result switch

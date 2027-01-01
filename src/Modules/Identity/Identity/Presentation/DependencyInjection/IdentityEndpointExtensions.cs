@@ -22,13 +22,17 @@ public static class IdentityEndpointExtensions
     /// <returns>Исходный построитель маршрутов.</returns>
     /// <exception cref="ArgumentNullException">Построитель маршрутов не задан.</exception>
     public static IEndpointRouteBuilder MapIdentityEndpoints(
-        this IEndpointRouteBuilder endpoints, bool emailActionsEnabled)
+        this IEndpointRouteBuilder endpoints,
+        bool emailActionsEnabled)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        // Вход и получение токена запроса доступны независимо от отправки писем.
+        // Первичная настройка и работа с сессией доступны независимо от отправки писем.
         endpoints.MapCsrfToken();
+        endpoints.MapSetup();
         endpoints.MapLogin();
+        endpoints.MapLogout();
+        endpoints.MapGetCurrentUser();
 
         // Ограничиваем только отправку форм. Открытие страницы не расходует лимит.
         if (emailActionsEnabled)

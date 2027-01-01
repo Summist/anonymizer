@@ -63,16 +63,28 @@ public sealed class SessionAuthenticationHandlerTests
 
         // Отказ не содержит исходного токена и не создаёт доверенную личность.
         Assert.Null(result.Principal);
-        Assert.Equal("Сессия недействительна.", result.Failure?.Message);
+        Assert.Equal(
+            "Сессия недействительна.",
+            result.Failure?.Message);
 
         SetCookieHeaderValue cookie = Assert.Single(context.Response.GetTypedHeaders().SetCookie);
-        Assert.Equal(CookieName, cookie.Name.Value);
-        Assert.Equal(0, cookie.Value.Length);
-        Assert.Equal(DateTimeOffset.UnixEpoch, cookie.Expires);
+        Assert.Equal(
+            CookieName,
+            cookie.Name.Value);
+        Assert.Equal(
+            0,
+            cookie.Value.Length);
+        Assert.Equal(
+            DateTimeOffset.UnixEpoch,
+            cookie.Expires);
         Assert.True(cookie.Secure);
         Assert.True(cookie.HttpOnly);
-        Assert.Equal(Microsoft.Net.Http.Headers.SameSiteMode.Strict, cookie.SameSite);
-        Assert.Equal("/", cookie.Path.Value);
+        Assert.Equal(
+            Microsoft.Net.Http.Headers.SameSiteMode.Strict,
+            cookie.SameSite);
+        Assert.Equal(
+            "/",
+            cookie.Path.Value);
         Assert.False(cookie.Domain.HasValue);
     }
 
@@ -98,13 +110,17 @@ public sealed class SessionAuthenticationHandlerTests
         {
             OperationCanceledException error = await Assert.ThrowsAnyAsync<OperationCanceledException>(
                 () => context.AuthenticateAsync());
-            Assert.Equal(context.RequestAborted, error.CancellationToken);
+            Assert.Equal(
+                context.RequestAborted,
+                error.CancellationToken);
         }
         else
         {
             InvalidOperationException error = await Assert.ThrowsAsync<InvalidOperationException>(
                 () => context.AuthenticateAsync());
-            Assert.Equal("Хранилище недоступно.", error.Message);
+            Assert.Equal(
+                "Хранилище недоступно.",
+                error.Message);
         }
 
         Assert.False(context.Response.Headers.ContainsKey("Set-Cookie"));
@@ -119,17 +135,23 @@ public sealed class SessionAuthenticationHandlerTests
     [Theory]
     [InlineData("/health/live", HttpStatusCode.OK)]
     [InlineData("/health/ready", HttpStatusCode.ServiceUnavailable)]
-    public async Task Health_WithSessionCookie_SkipsSessionValidation(string path, HttpStatusCode expected)
+    public async Task Health_WithSessionCookie_SkipsSessionValidation(
+        string path,
+        HttpStatusCode expected)
     {
         // Даже при наличии токена состояние приложения проверяется без аутентификации.
         await using var factory = new WebApiTestFactory(ConnectionString);
         await using WebApplicationFactory<Program> host = WithUnavailableStore(factory);
         using HttpClient client = host.CreateClient();
-        client.DefaultRequestHeaders.Add("Cookie", $"{CookieName}=test-session");
+        client.DefaultRequestHeaders.Add(
+            "Cookie",
+            $"{CookieName}=test-session");
 
         using HttpResponseMessage response = await client.GetAsync(path);
 
-        Assert.Equal(expected, response.StatusCode);
+        Assert.Equal(
+            expected,
+            response.StatusCode);
         Assert.False(response.Headers.Contains("Set-Cookie"));
     }
 
@@ -158,10 +180,12 @@ public sealed class SessionAuthenticationHandlerTests
         /// <returns>Результат не возвращается.</returns>
         /// <exception cref="InvalidOperationException">Хранилище недоступно.</exception>
         public Task<Result<ValidatedSession, OperationError>> ValidateAsync(
-            string? token, CancellationToken cancellationToken)
+            string? token,
+            CancellationToken cancellationToken)
         {
             // Отменённый запрос не должен дойти до чтения данных.
             cancellationToken.ThrowIfCancellationRequested();
+
             throw new InvalidOperationException("Хранилище недоступно.");
         }
     }

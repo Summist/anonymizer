@@ -25,7 +25,9 @@ public sealed class CsrfTests
     {
         // Для выдачи токена не нужны сессия, почтовый сервер и доступ к базе.
         using var logs = new RecordingLoggerProvider();
-        await using var host = new WebApiTestFactory(ConnectionString, loggerProvider: logs);
+        await using var host = new WebApiTestFactory(
+            ConnectionString,
+            loggerProvider: logs);
         using HttpClient client = host.CreateClient(new WebApplicationFactoryClientOptions
         {
             BaseAddress = new Uri("https://example.test")
@@ -34,11 +36,15 @@ public sealed class CsrfTests
         using HttpResponseMessage response = await client.GetAsync("/api/auth/csrf");
 
         // Ответ содержит только токен запроса и не допускает кеширования.
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            response.StatusCode);
         Assert.True(response.Headers.CacheControl?.NoStore);
         JsonElement body = await response.Content.ReadFromJsonAsync<JsonElement>();
         JsonProperty field = Assert.Single(body.EnumerateObject());
-        Assert.Equal("token", field.Name);
+        Assert.Equal(
+            "token",
+            field.Name);
         string token = Assert.IsType<string>(field.Value.GetString());
         Assert.False(string.IsNullOrWhiteSpace(token));
 
@@ -46,19 +52,31 @@ public sealed class CsrfTests
         string header = Assert.Single(response.Headers.GetValues("Set-Cookie"));
         var cookie = SetCookieHeaderValue.Parse(header);
 
-        Assert.Equal("__Host-anonymizer.csrf", cookie.Name.Value);
+        Assert.Equal(
+            "__Host-anonymizer.csrf",
+            cookie.Name.Value);
         Assert.True(cookie.Value.Length > 0);
-        Assert.NotEqual(cookie.Value.Value, token);
+        Assert.NotEqual(
+            cookie.Value.Value,
+            token);
         Assert.True(cookie.HttpOnly);
         Assert.True(cookie.Secure);
-        Assert.Equal(SameSiteMode.Strict, cookie.SameSite);
-        Assert.Equal("/", cookie.Path.Value);
+        Assert.Equal(
+            SameSiteMode.Strict,
+            cookie.SameSite);
+        Assert.Equal(
+            "/",
+            cookie.Path.Value);
         Assert.False(cookie.Domain.HasValue);
 
         // Даже при нарушении не печатаем содержимое пары в отчёте проверки.
         bool leaked = logs.Entries.Any(entry =>
-            entry.Message.Contains(token, StringComparison.Ordinal)
-            || entry.Message.Contains(cookie.Value.Value!, StringComparison.Ordinal));
+            entry.Message.Contains(
+                token,
+                StringComparison.Ordinal)
+            || entry.Message.Contains(
+                cookie.Value.Value!,
+                StringComparison.Ordinal));
         Assert.False(leaked);
     }
 
@@ -75,10 +93,16 @@ public sealed class CsrfTests
 
         using HttpResponseMessage response = await client.GetAsync("/api/auth/csrf");
 
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            response.StatusCode);
         Assert.False(response.Headers.Contains("Set-Cookie"));
         JsonElement body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("identity.csrf_rejected", body.GetProperty("code").GetString());
-        Assert.False(body.TryGetProperty("token", out _));
+        Assert.Equal(
+            "identity.csrf_rejected",
+            body.GetProperty("code").GetString());
+        Assert.False(body.TryGetProperty(
+            "token",
+            out _));
     }
 }

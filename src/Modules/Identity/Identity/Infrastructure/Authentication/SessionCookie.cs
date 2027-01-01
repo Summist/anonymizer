@@ -25,7 +25,9 @@ internal static class SessionCookie
 
         foreach (CookieHeaderValue cookie in request.GetTypedHeaders().Cookie)
         {
-            if (!cookie.Name.Equals(Name, StringComparison.Ordinal))
+            if (!cookie.Name.Equals(
+                Name,
+                StringComparison.Ordinal))
             {
                 continue;
             }
@@ -49,14 +51,21 @@ internal static class SessionCookie
     /// <param name="token">Токен выданной серверной сессии.</param>
     /// <param name="expiresAtUtc">Срок действия сессии в хранилище.</param>
     /// <param name="now">Момент подготовки ответа.</param>
-    internal static void Write(HttpResponse response, string token, DateTimeOffset expiresAtUtc, DateTimeOffset now)
+    internal static void Write(
+        HttpResponse response,
+        string token,
+        DateTimeOffset expiresAtUtc,
+        DateTimeOffset now)
     {
         // Учитываем время, прошедшее с момента создания сессии в базе.
         CookieOptions options = CreateOptions();
         options.Expires = expiresAtUtc;
         options.MaxAge = expiresAtUtc - now;
 
-        response.Cookies.Append(Name, token, options);
+        response.Cookies.Append(
+            Name,
+            token,
+            options);
     }
 
     /// <summary>
@@ -66,7 +75,9 @@ internal static class SessionCookie
     internal static void Delete(HttpResponse response)
     {
         // Удаляем cookie на том же пути, на котором её выдал сервер.
-        response.Cookies.Delete(Name, CreateOptions());
+        response.Cookies.Delete(
+            Name,
+            CreateOptions());
     }
 
     /// <summary>

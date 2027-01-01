@@ -16,7 +16,9 @@ internal static class EmailActionPage
     /// <param name="context">Контекст ответа.</param>
     /// <param name="reset">Признак страницы сброса пароля.</param>
     /// <returns>Страница без пользовательских данных.</returns>
-    internal static IResult Show(HttpContext context, bool reset)
+    internal static IResult Show(
+        HttpContext context,
+        bool reset)
     {
         // Запрещаем кеширование, встраивание и загрузку стороннего кода.
         string nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(18));
@@ -30,7 +32,8 @@ internal static class EmailActionPage
         string action = reset ? "Сохранить новый пароль" : "Подтвердить адрес";
         string done = reset ? "Пароль изменён. Войдите с новым паролем." : "Адрес подтверждён.";
 
-        return Results.Content($$"""
+        return Results.Content(
+            $$"""
             <!doctype html>
             <html lang="ru">
             <head>
@@ -131,6 +134,7 @@ internal static class EmailActionPage
               </script>
             </body>
             </html>
-            """, "text/html; charset=utf-8");
+            """,
+            "text/html; charset=utf-8");
     }
 }

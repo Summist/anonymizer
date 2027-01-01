@@ -25,12 +25,16 @@ public static class PipelineErrorExtensions
             Unauthenticated => TypedResults.Problem(
                 statusCode: StatusCodes.Status401Unauthorized,
                 title: "Требуется вход в систему.",
-                extensions: [new("code", "pipeline.unauthenticated")]),
+                extensions: [new(
+                    "code",
+                    "pipeline.unauthenticated")]),
 
             Forbidden => TypedResults.Problem(
                 statusCode: StatusCodes.Status403Forbidden,
                 title: "Доступ запрещён.",
-                extensions: [new("code", "pipeline.forbidden")])
+                extensions: [new(
+                    "code",
+                    "pipeline.forbidden")])
         };
     }
 
@@ -43,12 +47,20 @@ public static class PipelineErrorExtensions
     {
         // У одного поля может быть несколько ошибок. Сохраняем порядок их появления.
         var errors = failure.Errors
-            .GroupBy(error => error.Field, error => error.Message, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
+            .GroupBy(
+                error => error.Field,
+                error => error.Message,
+                StringComparer.Ordinal)
+            .ToDictionary(
+                group => group.Key,
+                group => group.ToArray(),
+                StringComparer.Ordinal);
 
         return TypedResults.ValidationProblem(
             errors,
             title: "Проверьте введённые данные.",
-            extensions: [new("code", "pipeline.validation_failed")]);
+            extensions: [new(
+                "code",
+                "pipeline.validation_failed")]);
     }
 }

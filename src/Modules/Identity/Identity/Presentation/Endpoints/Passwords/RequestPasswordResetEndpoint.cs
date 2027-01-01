@@ -20,7 +20,8 @@ internal static class RequestPasswordResetEndpoint
     {
         // Ответ не раскрывает, существует ли учётная запись.
         return group.MapEmailAction<RequestPasswordResetCommand>(
-                EmailActionRoutes.ResetPassword + "/request", StatusCodes.Status202Accepted)
+                EmailActionRoutes.ResetPassword + "/request",
+            StatusCodes.Status202Accepted)
             .WithName("Identity.RequestPasswordReset")
             .WithSummary("Запросить письмо для сброса пароля");
     }

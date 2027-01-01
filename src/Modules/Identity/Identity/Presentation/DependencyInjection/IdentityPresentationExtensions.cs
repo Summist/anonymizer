@@ -14,6 +14,11 @@ namespace Anonymizer.Identity.Presentation.DependencyInjection;
 public static class IdentityPresentationExtensions
 {
     /// <summary>
+    /// Отдельный лимит попыток первичной настройки.
+    /// </summary>
+    internal const string SetupPolicy = "identity-setup";
+
+    /// <summary>
     /// Отдельный лимит попыток входа с одного сетевого адреса.
     /// </summary>
     internal const string LoginPolicy = "identity-login";
@@ -24,7 +29,7 @@ public static class IdentityPresentationExtensions
     internal const string EmailActionsPolicy = "email-actions";
 
     /// <summary>
-    /// Подключает защиту от подделки запросов и ограничение частоты входа и отправки форм.
+    /// Подключает защиту от подделки запросов и ограничение частоты отправки команд.
     /// </summary>
     /// <param name="services">Службы приложения.</param>
     /// <returns>Исходная коллекция служб.</returns>
@@ -46,12 +51,19 @@ public static class IdentityPresentationExtensions
             options.Cookie.Path = "/";
         });
 
-        // Вход и почтовые формы используют независимые счётчики.
+        // Первичная настройка, вход и почтовые формы используют независимые счётчики.
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            options.AddPolicy(LoginPolicy, LimitByAddress);
-            options.AddPolicy(EmailActionsPolicy, LimitByAddress);
+            options.AddPolicy(
+                SetupPolicy,
+                LimitByAddress);
+            options.AddPolicy(
+                LoginPolicy,
+                LimitByAddress);
+            options.AddPolicy(
+                EmailActionsPolicy,
+                LimitByAddress);
         });
 
         return services;
@@ -67,7 +79,9 @@ public static class IdentityPresentationExtensions
         // Используем адрес соединения, не читая заголовки клиента напрямую.
         string address = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
-        return RateLimitPartition.GetFixedWindowLimiter(address, _ => new FixedWindowRateLimiterOptions
+        return RateLimitPartition.GetFixedWindowLimiter(
+            address,
+            _ => new FixedWindowRateLimiterOptions
         {
             PermitLimit = 15,
             Window = TimeSpan.FromMinutes(1)

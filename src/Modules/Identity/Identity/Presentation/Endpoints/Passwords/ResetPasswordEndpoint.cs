@@ -20,7 +20,8 @@ internal static class ResetPasswordEndpoint
     {
         // После применения ссылки страница получает только код успеха.
         return group.MapEmailAction<ResetPasswordCommand>(
-                EmailActionRoutes.ResetPassword, StatusCodes.Status204NoContent)
+                EmailActionRoutes.ResetPassword,
+            StatusCodes.Status204NoContent)
             .WithName("Identity.ResetPassword")
             .WithSummary("Установить новый пароль по одноразовой ссылке");
     }

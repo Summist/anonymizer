@@ -56,10 +56,15 @@ if (notificationsEnabled)
 
     // У исходящих событий и отправки писем независимые попытки и сроки повторов.
     builder.Services.AddIdentityOutboxWorker(new OutboxOptions(
-        maxAttempts: 5, batchSize: 10, pollingInterval: TimeSpan.FromSeconds(1),
-        retryBaseDelay: TimeSpan.FromSeconds(10), retryMaxDelay: TimeSpan.FromMinutes(5),
+        maxAttempts: 5,
+        batchSize: 10,
+        pollingInterval: TimeSpan.FromSeconds(1),
+        retryBaseDelay: TimeSpan.FromSeconds(10),
+        retryMaxDelay: TimeSpan.FromMinutes(5),
         processingTimeout: TimeSpan.FromSeconds(30)));
-    builder.Services.AddEmailDeliveryWorker(smtp, builder.Environment.IsDevelopment());
+    builder.Services.AddEmailDeliveryWorker(
+        smtp,
+        builder.Environment.IsDevelopment());
 
     // Удаление завершённых писем требует отдельного включения.
     EmailCleanupOptions cleanup = builder.Configuration

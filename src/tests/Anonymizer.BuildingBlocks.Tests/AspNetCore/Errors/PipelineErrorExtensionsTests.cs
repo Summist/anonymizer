@@ -25,25 +25,46 @@ public sealed class PipelineErrorExtensionsTests
         // Между двумя ошибками одного поля есть ошибка другого поля.
         PipelineError error = new ValidationFailed(
         [
-            new FieldError("firstName", "Недопустимый символ."),
-            new FieldError("email", "Укажите адрес."),
-            new FieldError("firstName", "Имя слишком длинное.")
+            new FieldError(
+                "firstName",
+                "Недопустимый символ."),
+            new FieldError(
+                "email",
+                "Укажите адрес."),
+            new FieldError(
+                "firstName",
+                "Имя слишком длинное.")
         ]);
 
-        JsonElement problem = await ReadProblemAsync(error, StatusCodes.Status400BadRequest);
+        JsonElement problem = await ReadProblemAsync(
+            error,
+            StatusCodes.Status400BadRequest);
 
         // Клиент получает все сообщения с исходными именами полей.
-        Assert.Equal("pipeline.validation_failed", problem.GetProperty("code").GetString());
-        Assert.Equal("Проверьте введённые данные.", problem.GetProperty("title").GetString());
+        Assert.Equal(
+            "pipeline.validation_failed",
+            problem.GetProperty("code").GetString());
+        Assert.Equal(
+            "Проверьте введённые данные.",
+            problem.GetProperty("title").GetString());
 
         JsonElement errors = problem.GetProperty("errors");
-        Assert.Equal(2, errors.EnumerateObject().Count());
-        Assert.Collection(errors.GetProperty("firstName").EnumerateArray(),
-            message => Assert.Equal("Недопустимый символ.", message.GetString()),
-            message => Assert.Equal("Имя слишком длинное.", message.GetString()));
+        Assert.Equal(
+            2,
+            errors.EnumerateObject().Count());
+        Assert.Collection(
+            errors.GetProperty("firstName").EnumerateArray(),
+            message => Assert.Equal(
+                "Недопустимый символ.",
+                message.GetString()),
+            message => Assert.Equal(
+                "Имя слишком длинное.",
+                message.GetString()));
 
         JsonElement email = Assert.Single(errors.GetProperty("email").EnumerateArray());
-        Assert.Equal("Укажите адрес.", email.GetString());
+        Assert.Equal(
+            "Укажите адрес.",
+            email.GetString());
     }
 
     /// <summary>
@@ -54,12 +75,22 @@ public sealed class PipelineErrorExtensionsTests
     public async Task ToProblem_Unauthenticated_ReturnsUnauthorized()
     {
         // Клиенту не передаём причину отклонения сессии.
-        JsonElement problem = await ReadProblemAsync(new Unauthenticated(), StatusCodes.Status401Unauthorized);
+        JsonElement problem = await ReadProblemAsync(
+            new Unauthenticated(),
+            StatusCodes.Status401Unauthorized);
 
-        Assert.Equal("pipeline.unauthenticated", problem.GetProperty("code").GetString());
-        Assert.Equal("Требуется вход в систему.", problem.GetProperty("title").GetString());
-        Assert.False(problem.TryGetProperty("detail", out _));
-        Assert.False(problem.TryGetProperty("errors", out _));
+        Assert.Equal(
+            "pipeline.unauthenticated",
+            problem.GetProperty("code").GetString());
+        Assert.Equal(
+            "Требуется вход в систему.",
+            problem.GetProperty("title").GetString());
+        Assert.False(problem.TryGetProperty(
+            "detail",
+            out _));
+        Assert.False(problem.TryGetProperty(
+            "errors",
+            out _));
     }
 
     /// <summary>
@@ -70,12 +101,22 @@ public sealed class PipelineErrorExtensionsTests
     public async Task ToProblem_Forbidden_ReturnsForbidden()
     {
         // Ответ не зависит от роли и правила доступа к операции.
-        JsonElement problem = await ReadProblemAsync(new Forbidden(), StatusCodes.Status403Forbidden);
+        JsonElement problem = await ReadProblemAsync(
+            new Forbidden(),
+            StatusCodes.Status403Forbidden);
 
-        Assert.Equal("pipeline.forbidden", problem.GetProperty("code").GetString());
-        Assert.Equal("Доступ запрещён.", problem.GetProperty("title").GetString());
-        Assert.False(problem.TryGetProperty("detail", out _));
-        Assert.False(problem.TryGetProperty("errors", out _));
+        Assert.Equal(
+            "pipeline.forbidden",
+            problem.GetProperty("code").GetString());
+        Assert.Equal(
+            "Доступ запрещён.",
+            problem.GetProperty("title").GetString());
+        Assert.False(problem.TryGetProperty(
+            "detail",
+            out _));
+        Assert.False(problem.TryGetProperty(
+            "errors",
+            out _));
     }
 
     /// <summary>
@@ -84,7 +125,9 @@ public sealed class PipelineErrorExtensionsTests
     /// <param name="error">Ошибка конвейера.</param>
     /// <param name="expectedStatus">Ожидаемый код состояния.</param>
     /// <returns>Сериализованное описание ошибки.</returns>
-    private static async Task<JsonElement> ReadProblemAsync(PipelineError error, int expectedStatus)
+    private static async Task<JsonElement> ReadProblemAsync(
+        PipelineError error,
+        int expectedStatus)
     {
         // Проверяем фактический ответ без запуска сетевого сервера.
         await using ServiceProvider services = new ServiceCollection().AddLogging().BuildServiceProvider();
@@ -95,12 +138,19 @@ public sealed class PipelineErrorExtensionsTests
         await error.ToProblem().ExecuteAsync(context);
 
         // Код в теле ответа должен совпадать с кодом в строке состояния.
-        Assert.Equal(expectedStatus, context.Response.StatusCode);
-        Assert.StartsWith("application/problem+json", context.Response.ContentType, StringComparison.Ordinal);
+        Assert.Equal(
+            expectedStatus,
+            context.Response.StatusCode);
+        Assert.StartsWith(
+            "application/problem+json",
+            context.Response.ContentType,
+            StringComparison.Ordinal);
 
         body.Position = 0;
         JsonElement problem = await JsonSerializer.DeserializeAsync<JsonElement>(body);
-        Assert.Equal(expectedStatus, problem.GetProperty("status").GetInt32());
+        Assert.Equal(
+            expectedStatus,
+            problem.GetProperty("status").GetInt32());
 
         return problem;
     }

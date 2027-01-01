@@ -67,7 +67,8 @@ public static class IdentityServiceCollectionExtensions
         // Схему подключает только веб-приложение. Фоновые службы используют модуль без неё.
         services.AddAuthentication(SessionAuthenticationHandler.SchemeName)
             .AddScheme<AuthenticationSchemeOptions, SessionAuthenticationHandler>(
-                SessionAuthenticationHandler.SchemeName, configureOptions: null);
+                SessionAuthenticationHandler.SchemeName,
+                configureOptions: null);
 
         return services;
     }
@@ -83,7 +84,9 @@ public static class IdentityServiceCollectionExtensions
     /// <paramref name="connectionString"/> равен <see langword="null"/>, пустой строке или состоит из пробелов.
     /// </exception>
     /// <exception cref="InvalidOperationException">Имя или тип события Identity уже заняты другой регистрацией.</exception>
-    public static IServiceCollection AddIdentityModule(this IServiceCollection services, string connectionString)
+    public static IServiceCollection AddIdentityModule(
+        this IServiceCollection services,
+        string connectionString)
     {
         // Проверяем входные зависимости до регистрации, чтобы ошибка конфигурации была явной.
         ArgumentNullException.ThrowIfNull(services);
@@ -96,7 +99,9 @@ public static class IdentityServiceCollectionExtensions
         services.AddDbContextFactory<IdentityDbContext>(options =>
             options.UseNpgsql(
                 connectionString,
-                npgsql => npgsql.MigrationsHistoryTable("__EFMigrationsHistory", "identity")));
+                npgsql => npgsql.MigrationsHistoryTable(
+                    "__EFMigrationsHistory",
+                    "identity")));
 
         // Службы учётных записей не зависят от схемы аутентификации веб-приложения.
         services.AddIdentityCore<User>(options =>
@@ -138,12 +143,16 @@ public static class IdentityServiceCollectionExtensions
         services.AddScoped<IIdentityUnitOfWork, IdentityUnitOfWork>();
 
         // Издатель привязан к модулю; сериализатор с реестром событий предоставляет хост.
-        services.AddKeyedScoped<IIntegrationEventPublisher>("identity", (provider, _) =>
+        services.AddKeyedScoped<IIntegrationEventPublisher>(
+            "identity",
+            (provider, _) =>
             new IdentityIntegrationEventPublisher(
                 provider.GetRequiredService<IdentityDbContext>(),
                 provider.GetRequiredService<IIntegrationEventSerializer>()));
         services.AddScoped<IdentityOutboxStore>();
-        services.AddKeyedScoped<IOutboxStore>("identity", (provider, _) =>
+        services.AddKeyedScoped<IOutboxStore>(
+            "identity",
+            (provider, _) =>
             provider.GetRequiredService<IdentityOutboxStore>());
 
         // Сервис токенов не зависит от области запроса и регистрируется singleton; выпуск и проверка сессий scoped.
@@ -245,7 +254,9 @@ public static class IdentityServiceCollectionExtensions
     /// При запуске воркер проверяет хранилище, сериализатор и диспетчер в отдельной области.
     /// Получатели конкретного события разрешаются при его доставке.
     /// </remarks>
-    public static IServiceCollection AddIdentityOutboxWorker(this IServiceCollection services, OutboxOptions options)
+    public static IServiceCollection AddIdentityOutboxWorker(
+        this IServiceCollection services,
+        OutboxOptions options)
     {
         // Запуск фонового процесса является отдельным выбором хоста.
         ArgumentNullException.ThrowIfNull(services);
@@ -254,7 +265,8 @@ public static class IdentityServiceCollectionExtensions
         services.TryAddScoped<IIntegrationEventDispatcher, IntegrationEventDispatcher>();
         // Привязываем чтение показателей к тому же модулю, что и воркер.
         services.AddKeyedScoped<Func<CancellationToken, Task<(long Count, DateTimeOffset? Oldest)>>>(
-            typeof(IdentityOutboxStore), (provider, _) => provider.GetRequiredService<IdentityOutboxStore>().ReadQueueAsync);
+            typeof(IdentityOutboxStore),
+            (provider, _) => provider.GetRequiredService<IdentityOutboxStore>().ReadQueueAsync);
         services.AddHostedService<OutboxWorker<IdentityOutboxStore>>(provider =>
             new OutboxWorker<IdentityOutboxStore>(
                 provider.GetRequiredService<IServiceScopeFactory>(),

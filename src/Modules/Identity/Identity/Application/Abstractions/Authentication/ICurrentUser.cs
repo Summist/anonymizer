@@ -58,7 +58,10 @@ public interface ICurrentUser
     /// <summary>
     /// Возвращает данные одной личности для одного решения о доступе. Адаптер запроса читает их за один проход.
     /// </summary>
-    internal CurrentUserSnapshot Snapshot => IsAuthenticated ? new(UserId, SessionId, Role) : default;
+    internal CurrentUserSnapshot Snapshot => IsAuthenticated ? new(
+        UserId,
+        SessionId,
+        Role) : default;
 }
 
 /// <summary>
@@ -67,7 +70,10 @@ public interface ICurrentUser
 /// <param name="UserId">Идентификатор пользователя.</param>
 /// <param name="SessionId">Идентификатор сессии.</param>
 /// <param name="Role">Системная роль.</param>
-internal readonly record struct CurrentUserSnapshot(Guid? UserId, Guid? SessionId, UserRole? Role)
+internal readonly record struct CurrentUserSnapshot(
+    Guid? UserId,
+    Guid? SessionId,
+    UserRole? Role)
 {
     /// <summary>
     /// Возвращает роль только при наличии всех обязательных данных.

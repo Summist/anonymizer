@@ -28,7 +28,9 @@ public static class CsrfEndpoint
     internal static void MapCsrfToken(this IEndpointRouteBuilder endpoints)
     {
         // Вход необязателен, но при наличии сессии токен должен учитывать текущую личность.
-        endpoints.MapGet(Path, GetToken)
+        endpoints.MapGet(
+            Path,
+            GetToken)
             .WithName("Identity.GetCsrfToken")
             .WithTags("Authentication")
             .WithSummary("Получить токен защиты от подделки запроса")
@@ -43,7 +45,9 @@ public static class CsrfEndpoint
     /// <param name="antiforgery">Служба защиты от подделки запросов.</param>
     /// <returns>Токен для заголовка или отказ при подключении без HTTPS.</returns>
     /// <exception cref="InvalidOperationException">Служба не выпустила токен запроса.</exception>
-    private static IResult GetToken(HttpContext context, IAntiforgery antiforgery)
+    private static IResult GetToken(
+        HttpContext context,
+        IAntiforgery antiforgery)
     {
         // Защищённую cookie можно выдать только через HTTPS.
         if (!context.Request.IsHttps)
@@ -68,7 +72,9 @@ public static class CsrfEndpoint
         return TypedResults.Problem(
             statusCode: StatusCodes.Status403Forbidden,
             title: "Не удалось подтвердить подлинность запроса.",
-            extensions: [new("code", "identity.csrf_rejected")]);
+            extensions: [new(
+                "code",
+                "identity.csrf_rejected")]);
     }
 }
 

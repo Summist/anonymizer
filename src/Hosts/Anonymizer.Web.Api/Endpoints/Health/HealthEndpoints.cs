@@ -30,12 +30,16 @@ public static partial class HealthEndpoints
             .AllowAnonymous();
 
         // Liveness отвечает без обращения к БД и сообщает только состояние процесса.
-        health.MapGet("/live", HandleLive)
+        health.MapGet(
+            "/live",
+            HandleLive)
             .WithName("HealthLive")
             .Produces<HealthResponse>(StatusCodes.Status200OK);
 
         // Readiness проверяет PostgreSQL и при отказе возвращает безопасный ответ 503.
-        health.MapGet("/ready", HandleReadyAsync)
+        health.MapGet(
+            "/ready",
+            HandleReadyAsync)
             .WithName("HealthReady")
             .Produces<HealthResponse>(StatusCodes.Status200OK)
             .Produces<HealthResponse>(StatusCodes.Status503ServiceUnavailable);
@@ -78,7 +82,9 @@ public static partial class HealthEndpoints
         ILogger logger = loggerFactory.CreateLogger(typeof(HealthEndpoints).FullName ?? nameof(HealthEndpoints));
 
         // Запускаем проверку и ограничиваем ожидание её результата тем же токеном таймаута и отмены.
-        Task readinessTask = CheckDatabaseAsync(dataSource, timeoutSource.Token);
+        Task readinessTask = CheckDatabaseAsync(
+            dataSource,
+            timeoutSource.Token);
 
         try
         {
@@ -95,17 +101,23 @@ public static partial class HealthEndpoints
         catch (OperationCanceledException exception)
         {
             // Сработал собственный таймаут проверки; клиент получает безопасный 503.
-            return CreateFailureResult(logger, exception);
+            return CreateFailureResult(
+                logger,
+                exception);
         }
         catch (NpgsqlException exception)
         {
             // Ошибка подключения или запроса не раскрывается клиенту и не попадает в лог целиком.
-            return CreateFailureResult(logger, exception);
+            return CreateFailureResult(
+                logger,
+                exception);
         }
         catch (TimeoutException exception)
         {
             // Некоторые таймауты провайдер может отдать отдельным исключением; ответ тот же.
-            return CreateFailureResult(logger, exception);
+            return CreateFailureResult(
+                logger,
+                exception);
         }
         finally
         {
@@ -123,11 +135,15 @@ public static partial class HealthEndpoints
     /// <param name="dataSource">Источник данных PostgreSQL из DI.</param>
     /// <param name="cancellationToken">Токен отмены открытия соединения и запроса.</param>
     /// <returns>Задача выполнения проверочного запроса.</returns>
-    private static async Task CheckDatabaseAsync(NpgsqlDataSource dataSource, CancellationToken cancellationToken)
+    private static async Task CheckDatabaseAsync(
+        NpgsqlDataSource dataSource,
+        CancellationToken cancellationToken)
     {
         // Открываем соединение из пула и выполняем простой запрос, не раскрывая данные БД.
         await using NpgsqlConnection connection = await dataSource.OpenConnectionAsync(cancellationToken);
-        await using var command = new NpgsqlCommand("SELECT 1", connection);
+        await using var command = new NpgsqlCommand(
+            "SELECT 1",
+            connection);
         await command.ExecuteScalarAsync(cancellationToken);
     }
 
@@ -155,10 +171,14 @@ public static partial class HealthEndpoints
     /// <param name="logger">Логгер, в который пишется предупреждение.</param>
     /// <param name="exception">Исключение проверки, из которого берётся только тип.</param>
     /// <returns>Результат <c>503 Service Unavailable</c> без деталей исключения и строки подключения.</returns>
-    private static IResult CreateFailureResult(ILogger logger, Exception exception)
+    private static IResult CreateFailureResult(
+        ILogger logger,
+        Exception exception)
     {
         // В лог попадает только тип исключения: без сообщения, стека и строки подключения.
-        LogReadinessFailed(logger, exception.GetType().Name);
+        LogReadinessFailed(
+            logger,
+            exception.GetType().Name);
 
         // В тело попадает только обобщённый статус, чтобы не раскрывать адреса, учётные данные и стек.
         return Results.Json(
@@ -172,5 +192,7 @@ public static partial class HealthEndpoints
     /// <param name="logger">Логгер, в который пишется предупреждение.</param>
     /// <param name="failureType">Имя типа исключения без сообщения и стектрейса.</param>
     [LoggerMessage(Level = LogLevel.Warning, Message = "Проверка готовности PostgreSQL не пройдена: {FailureType}.")]
-    private static partial void LogReadinessFailed(ILogger logger, string failureType);
+    private static partial void LogReadinessFailed(
+        ILogger logger,
+        string failureType);
 }

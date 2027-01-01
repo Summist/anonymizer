@@ -28,10 +28,13 @@ internal sealed class CsrfFilter : IEndpointFilter
     /// <param name="context">Контекст вызова маршрута.</param>
     /// <param name="next">Следующий этап обработки.</param>
     /// <returns>Результат маршрута или безопасный отказ с кодом 403.</returns>
-    public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    public async ValueTask<object?> InvokeAsync(
+        EndpointFilterInvocationContext context,
+        EndpointFilterDelegate next)
     {
         // Не принимаем токены по незащищённому соединению.
         HttpContext http = context.HttpContext;
+
         if (!http.Request.IsHttps)
         {
             return CsrfEndpoint.Rejected();
@@ -40,13 +43,16 @@ internal sealed class CsrfFilter : IEndpointFilter
         // Ошибки хранилища и самого обработчика не подменяем отказом проверки.
         try
         {
-            await _antiforgery.ValidateRequestAsync(http).ConfigureAwait(false);
+            await _antiforgery
+                .ValidateRequestAsync(http)
+                .ConfigureAwait(false);
         }
         catch (AntiforgeryValidationException)
         {
             return CsrfEndpoint.Rejected();
         }
 
-        return await next(context).ConfigureAwait(false);
+        return await next(context)
+            .ConfigureAwait(false);
     }
 }
