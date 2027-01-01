@@ -41,4 +41,32 @@ internal static class SessionProblems
                 "code",
                 "identity.unauthenticated")]);
     }
+
+    /// <summary>
+    /// Не раскрывает наличие целевой сессии, её владельца или состояние назначения.
+    /// </summary>
+    /// <returns>Единый ответ о недоступности цели.</returns>
+    internal static ProblemHttpResult TargetUnavailable()
+    {
+        return TypedResults.Problem(
+            statusCode: StatusCodes.Status404NotFound,
+            title: "Сессия недоступна.",
+            extensions: [new(
+                "code",
+                "identity.session_unavailable")]);
+    }
+
+    /// <summary>
+    /// Возвращает безопасный общий ответ при конфликте отзыва сессии.
+    /// </summary>
+    /// <returns>Ответ с предложением повторить операцию.</returns>
+    internal static ProblemHttpResult Conflict()
+    {
+        return TypedResults.Problem(
+            statusCode: StatusCodes.Status409Conflict,
+            title: "Не удалось завершить сессию. Повторите операцию.",
+            extensions: [new(
+                "code",
+                "identity.session_conflict")]);
+    }
 }

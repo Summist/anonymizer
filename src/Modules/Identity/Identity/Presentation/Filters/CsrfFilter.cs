@@ -35,6 +35,8 @@ internal sealed class CsrfFilter : IEndpointFilter
         // Не принимаем токены по незащищённому соединению.
         HttpContext http = context.HttpContext;
 
+        http.Response.Headers.CacheControl = "no-store";
+
         if (!http.Request.IsHttps)
         {
             return CsrfEndpoint.Rejected();

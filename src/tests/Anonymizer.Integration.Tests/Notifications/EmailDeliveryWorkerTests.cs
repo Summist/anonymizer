@@ -21,6 +21,7 @@ using Anonymizer.Notifications.Infrastructure.Workers;
 using DotNet.Testcontainers.Containers;
 
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -118,17 +119,13 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
             TestToken);
         JsonElement paths = document.GetProperty("paths");
 
-        // Токен доступен и без почтовых служб.
-        JsonElement csrf = paths.GetProperty("/api/auth/csrf").GetProperty("get");
-        Assert.Equal(
-            "Identity.GetCsrfToken",
-            csrf.GetProperty("operationId").GetString());
-        Assert.True(csrf.GetProperty("responses").TryGetProperty(
-            "200",
-            out _));
+        // Все основные операции, включая токен запроса, доступны при любой настройке почты.
+        EndpointDataSource source = host.Services.GetRequiredService<EndpointDataSource>();
+        AssertIdentityOperations(
+            paths,
+            source);
 
         // Проверяем фактические маршруты отдельно от документа, где дубликаты могут быть скрыты.
-        EndpointDataSource source = host.Services.GetRequiredService<EndpointDataSource>();
         RouteEndpoint[] routes = source.Endpoints.OfType<RouteEndpoint>()
             .Where(endpoint => endpoint.RoutePattern.RawText?.StartsWith(
                 "/account/",
@@ -193,6 +190,103 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
                 "X-CSRF-TOKEN",
                 page,
                 StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
+    /// Сверяет полный набор основных HTTP-операций Identity и их описания независимо от настройки почты.
+    /// </summary>
+    /// <param name="paths">Описание маршрутов приложения.</param>
+    /// <param name="source">Фактически зарегистрированные маршруты.</param>
+    private static void AssertIdentityOperations(
+        JsonElement paths,
+        EndpointDataSource source)
+    {
+        (string Path, string Method, string Name, string Success, string? RatePolicy)[] expected =
+        [
+            ("/api/auth/csrf", "get", "Identity.GetCsrfToken", "200", null),
+            ("/api/auth/setup", "post", "Identity.Setup", "201", "identity-setup"),
+            ("/api/auth/register", "post", "Identity.Register", "201", "identity-register"),
+            ("/api/auth/users", "post", "Identity.CreateUser", "201", null),
+            ("/api/auth/login", "post", "Identity.Login", "200", "identity-login"),
+            ("/api/auth/me", "get", "Identity.GetCurrentUser", "200", null),
+            ("/api/auth/change-password", "post", "Identity.ChangePassword", "204", "identity-change-password"),
+            ("/api/auth/sessions", "get", "Identity.GetMySessions", "200", null),
+            ("/api/auth/sessions/{sessionId}", "delete", "Identity.RevokeSession", "204", null),
+            ("/api/auth/logout", "post", "Identity.Logout", "204", null),
+            ("/api/auth/logout-other-sessions", "post", "Identity.LogoutOtherSessions", "204", null),
+            ("/api/auth/logout-all", "post", "Identity.LogoutAll", "204", null),
+            ("/api/auth/users/{userId}/sessions", "get", "Identity.GetUserSessions", "200", null),
+            ("/api/auth/users/{userId}/sessions/{sessionId}", "delete", "Identity.RevokeUserSession", "204", null),
+            ("/api/auth/users/{userId}/sessions", "delete", "Identity.RevokeUserSessions", "204", null)
+        ];
+
+        // Четырнадцать основных сценариев и выдача токена запроса регистрируются ровно по одному разу.
+        RouteEndpoint[] routes = source.Endpoints.OfType<RouteEndpoint>()
+            .Where(endpoint => endpoint.RoutePattern.RawText?.StartsWith(
+                "/api/auth/",
+                StringComparison.Ordinal) == true)
+            .ToArray();
+        Assert.Equal(
+            expected.Length,
+            routes.Length);
+
+        int described = paths.EnumerateObject()
+            .Where(path => path.Name.StartsWith(
+                "/api/auth/",
+                StringComparison.Ordinal))
+            .SelectMany(path => path.Value.EnumerateObject())
+            .Count(operation => operation.Name is "get" or "post" or "delete" or "put" or "patch" or "head" or "options" or "trace");
+        Assert.Equal(
+            expected.Length,
+            described);
+
+        foreach ((string path, string method, string name, string success, string? ratePolicy) in expected)
+        {
+            // Ограничения GUID остаются в реальном маршруте, а OpenAPI использует имена параметров.
+            string routePattern = path
+                .Replace("{userId}", "{userId:guid}", StringComparison.Ordinal)
+                .Replace("{sessionId}", "{sessionId:guid}", StringComparison.Ordinal);
+            RouteEndpoint route = Assert.Single(
+                routes,
+                endpoint => endpoint.RoutePattern.RawText == routePattern
+                    && endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Contains(
+                        method,
+                        StringComparer.OrdinalIgnoreCase) == true);
+            Assert.Equal(
+                name,
+                route.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName);
+            Assert.Equal(
+                ratePolicy,
+                route.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName);
+
+            JsonElement operation = paths.GetProperty(path).GetProperty(method);
+            Assert.Equal(
+                name,
+                operation.GetProperty("operationId").GetString());
+
+            JsonElement responses = operation.GetProperty("responses");
+            Assert.True(responses.TryGetProperty(
+                success,
+                out _));
+
+            // Изменяющие запросы документируют защитный заголовок, чувствительные операции — отдельный лимит.
+            if (method != "get")
+            {
+                Assert.Contains(
+                    "X-CSRF-TOKEN",
+                    operation.GetProperty("description").GetString(),
+                    StringComparison.Ordinal);
+                Assert.True(responses.TryGetProperty(
+                    "403",
+                    out _));
+            }
+
+            Assert.Equal(
+                ratePolicy is not null,
+                responses.TryGetProperty(
+                    "429",
+                    out _));
         }
     }
 

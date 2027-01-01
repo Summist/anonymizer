@@ -1,6 +1,8 @@
 using Anonymizer.Identity.Presentation.Endpoints.Authentication;
 using Anonymizer.Identity.Presentation.Endpoints.Emails;
 using Anonymizer.Identity.Presentation.Endpoints.Passwords;
+using Anonymizer.Identity.Presentation.Endpoints.Sessions;
+using Anonymizer.Identity.Presentation.Endpoints.Users;
 using Anonymizer.Identity.Presentation.Filters;
 
 using Microsoft.AspNetCore.Builder;
@@ -27,12 +29,25 @@ public static class IdentityEndpointExtensions
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        // Первичная настройка и работа с сессией доступны независимо от отправки писем.
+        // Основные сценарии Identity доступны независимо от настройки доставки писем.
         endpoints.MapCsrfToken();
         endpoints.MapSetup();
+        endpoints.MapRegister();
+        endpoints.MapCreateUser();
+
         endpoints.MapLogin();
-        endpoints.MapLogout();
         endpoints.MapGetCurrentUser();
+        endpoints.MapChangePassword();
+
+        endpoints.MapGetMySessions();
+        endpoints.MapRevokeSession();
+        endpoints.MapLogout();
+        endpoints.MapLogoutOtherSessions();
+        endpoints.MapLogoutAll();
+
+        endpoints.MapGetUserSessions();
+        endpoints.MapRevokeUserSession();
+        endpoints.MapRevokeUserSessions();
 
         // Ограничиваем только отправку форм. Открытие страницы не расходует лимит.
         if (emailActionsEnabled)

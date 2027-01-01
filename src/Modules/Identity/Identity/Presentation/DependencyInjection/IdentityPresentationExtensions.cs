@@ -24,6 +24,16 @@ public static class IdentityPresentationExtensions
     internal const string LoginPolicy = "identity-login";
 
     /// <summary>
+    /// Отдельный лимит самостоятельной регистрации.
+    /// </summary>
+    internal const string RegisterPolicy = "identity-register";
+
+    /// <summary>
+    /// Отдельный лимит попыток смены пароля.
+    /// </summary>
+    internal const string ChangePasswordPolicy = "identity-change-password";
+
+    /// <summary>
     /// Общая политика для запросов писем и применения одноразовых ссылок.
     /// </summary>
     internal const string EmailActionsPolicy = "email-actions";
@@ -51,7 +61,7 @@ public static class IdentityPresentationExtensions
             options.Cookie.Path = "/";
         });
 
-        // Первичная настройка, вход и почтовые формы используют независимые счётчики.
+        // Каждая чувствительная команда использует независимый счётчик.
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -60,6 +70,12 @@ public static class IdentityPresentationExtensions
                 LimitByAddress);
             options.AddPolicy(
                 LoginPolicy,
+                LimitByAddress);
+            options.AddPolicy(
+                RegisterPolicy,
+                LimitByAddress);
+            options.AddPolicy(
+                ChangePasswordPolicy,
                 LimitByAddress);
             options.AddPolicy(
                 EmailActionsPolicy,
