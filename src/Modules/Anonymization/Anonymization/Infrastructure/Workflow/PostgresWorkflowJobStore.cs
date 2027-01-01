@@ -65,7 +65,9 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
         _protector = protectionProvider.CreateProtector("Anonymizer.Workflow.Payload.v1");
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Создаёт задание под транзакционной блокировкой квоты владельца.
+    /// </summary>
     public async Task<Result<WorkflowJob, OperationError>> CreateAsync(
         Guid ownerId,
         byte[] payload,
@@ -135,7 +137,9 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
             payload);
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Возвращает и расшифровывает снимок только для указанного владельца.
+    /// </summary>
     public async Task<WorkflowJob?> GetAsync(
         Guid ownerId,
         Guid id,
@@ -176,7 +180,9 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
         }
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Читает метаданные заданий без загрузки зашифрованного содержимого.
+    /// </summary>
     public async Task<IReadOnlyList<WorkflowJobSummary>> ListAsync(
         Guid ownerId,
         CancellationToken token)
@@ -204,7 +210,9 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
             .ToListAsync(token);
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Атомарно захватывает ожидающую или просроченную рабочую аренду.
+    /// </summary>
     public async Task<WorkflowJob?> ClaimAsync(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -263,7 +271,9 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
         }
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Оптимистично изменяет состояние и продлевает действующую аренду.
+    /// </summary>
     public async Task<Result<WorkflowJob, OperationError>> TryUpdateAsync(
         WorkflowJob job,
         WorkflowStage stage,
@@ -353,27 +363,37 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
         // Отмена владельцем при этом допускается.
         if (IsWorking(job.Stage) && stage != WorkflowStage.Cancelled)
         {
-            current = current.Where(row => row.LeaseUntil > DateTimeOffset.UtcNow);
+            current = current.Where(row => row.LeaseUntil > AnonymizationDbContext.GetServerTime());
         }
 
         bool working = IsWorking(stage);
         int affected = await current.ExecuteUpdateAsync(
             setters =>
             {
-                setters.SetProperty(row => row.Stage, (int)stage);
-                setters.SetProperty(row => row.Progress, progress);
-                setters.SetProperty(row => row.Version, row => row.Version + 1);
+                setters.SetProperty(
+                    row => row.Stage,
+                    (int)stage);
+                setters.SetProperty(
+                    row => row.Progress,
+                    progress);
+                setters.SetProperty(
+                    row => row.Version,
+                    row => row.Version + 1);
                 setters.SetProperty(
                     row => row.UpdatedAt,
-                    row => row.UpdatedAt > DateTimeOffset.UtcNow ? row.UpdatedAt : DateTimeOffset.UtcNow);
+                    row => row.UpdatedAt > AnonymizationDbContext.GetServerTime() ? row.UpdatedAt : AnonymizationDbContext.GetServerTime());
                 setters.SetProperty(
                     row => row.LeaseUntil,
-                    _ => working ? DateTimeOffset.UtcNow.AddMinutes(5) : (DateTimeOffset?)null);
-                setters.SetProperty(row => row.ErrorCode, errorCode);
+                    _ => working ? AnonymizationDbContext.GetServerTime().AddMinutes(5) : (DateTimeOffset?)null);
+                setters.SetProperty(
+                    row => row.ErrorCode,
+                    errorCode);
 
                 if (protectedPayload is not null)
                 {
-                    setters.SetProperty(row => row.ProtectedPayload, protectedPayload);
+                    setters.SetProperty(
+                        row => row.ProtectedPayload,
+                        protectedPayload);
                 }
             },
             token);
@@ -412,7 +432,9 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
             summary.ErrorCode);
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Удаляет неактивное задание только при совпадении владельца.
+    /// </summary>
     public async Task<bool> DeleteAsync(
         Guid ownerId,
         Guid id,
@@ -447,16 +469,24 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
         await CurrentJob(
                 dbContext,
                 claimed)
-            .Where(row => row.LeaseUntil > DateTimeOffset.UtcNow)
+            .Where(row => row.LeaseUntil > AnonymizationDbContext.GetServerTime())
             .ExecuteUpdateAsync(
                 setters => setters
-                    .SetProperty(row => row.Stage, (int)WorkflowStage.Failed)
-                    .SetProperty(row => row.Version, row => row.Version + 1)
+                    .SetProperty(
+                        row => row.Stage,
+                        (int)WorkflowStage.Failed)
+                    .SetProperty(
+                        row => row.Version,
+                        row => row.Version + 1)
                     .SetProperty(
                         row => row.UpdatedAt,
-                        row => row.UpdatedAt > DateTimeOffset.UtcNow ? row.UpdatedAt : DateTimeOffset.UtcNow)
-                    .SetProperty(row => row.LeaseUntil, (DateTimeOffset?)null)
-                    .SetProperty(row => row.ErrorCode, "anonymization.payload_unreadable"),
+                        row => row.UpdatedAt > AnonymizationDbContext.GetServerTime() ? row.UpdatedAt : AnonymizationDbContext.GetServerTime())
+                    .SetProperty(
+                        row => row.LeaseUntil,
+                        (DateTimeOffset?)null)
+                    .SetProperty(
+                        row => row.ErrorCode,
+                        "anonymization.payload_unreadable"),
                 token);
     }
 

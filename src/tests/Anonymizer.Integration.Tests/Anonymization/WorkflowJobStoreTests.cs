@@ -488,6 +488,60 @@ public sealed class WorkflowJobStoreTests : IClassFixture<PostgresDatabaseFixtur
         }
     }
 
+
+    /// <summary>
+    /// Истечение аренды во время ожидания блокировки также отклоняет запись.
+    /// </summary>
+    [Fact]
+    public async Task TryUpdateAsync_LeaseExpiresWhileWaitingForRowLock_ReturnsConflict()
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        CancellationToken token = limit.Token;
+
+        await ResetAsync(token);
+        await using ServiceProvider provider = CreateProvider();
+        IWorkflowJobStore store = provider.GetRequiredService<IWorkflowJobStore>();
+
+        Assert.IsType<WorkflowJob>((await store.CreateAsync(
+            Guid.NewGuid(),
+            [1],
+            token)).Value);
+
+        WorkflowJob claim = Assert.IsType<WorkflowJob>(await store.ClaimAsync(token));
+
+        await using NpgsqlConnection connection = await _fixture.DataSource.OpenConnectionAsync(token);
+        await using NpgsqlTransaction transaction = await connection.BeginTransactionAsync(token);
+        await using var expire = new NpgsqlCommand(
+            "UPDATE anonymization.workflow_jobs SET lease_until = clock_timestamp() + interval '1 second' WHERE id = @id",
+            connection,
+            transaction);
+
+        expire.Parameters.AddWithValue(
+            "id",
+            claim.Id);
+
+        Assert.Equal(1, await expire.ExecuteNonQueryAsync(token));
+
+        Task<Result<WorkflowJob, OperationError>> update = store.TryUpdateAsync(
+            claim,
+            WorkflowStage.Review,
+            100,
+            claim.Payload,
+            null,
+            token);
+
+        await Task.Delay(
+            TimeSpan.FromMilliseconds(1500),
+            token);
+
+        Assert.False(update.IsCompleted);
+        await transaction.CommitAsync(token);
+
+        Result<WorkflowJob, OperationError> result = await update;
+        OperationError failure = Assert.IsType<OperationError>(result.Value);
+
+        Assert.Equal("anonymization.version_conflict", failure.Code);
+    }
     private async Task<byte[]> ReadProtectedPayloadAsync(
         Guid id,
         CancellationToken token)

@@ -5,39 +5,63 @@ namespace Anonymizer.Anonymization.Application.Abstractions.Workflow;
 /// </summary>
 public enum WorkflowStage
 {
-    /// <summary>Ожидает анализа.</summary>
+    /// <summary>
+    /// Ожидает анализа.
+    /// </summary>
     Queued = 1,
 
-    /// <summary>Выполняется анализ.</summary>
+    /// <summary>
+    /// Выполняется анализ.
+    /// </summary>
     Scanning = 2,
 
-    /// <summary>Ожидает проверки находок пользователем.</summary>
+    /// <summary>
+    /// Ожидает проверки находок пользователем.
+    /// </summary>
     Review = 3,
 
-    /// <summary>Ожидает формирования обезличенного файла.</summary>
+    /// <summary>
+    /// Ожидает формирования обезличенного файла.
+    /// </summary>
     ExportQueued = 4,
 
-    /// <summary>Выполняется формирование файла.</summary>
+    /// <summary>
+    /// Выполняется формирование файла.
+    /// </summary>
     Exporting = 5,
 
-    /// <summary>Обезличенный файл сформирован.</summary>
+    /// <summary>
+    /// Обезличенный файл сформирован.
+    /// </summary>
     Exported = 6,
 
-    /// <summary>Ожидает восстановления.</summary>
+    /// <summary>
+    /// Ожидает восстановления.
+    /// </summary>
     RestoreQueued = 7,
 
-    /// <summary>Выполняется восстановление.</summary>
+    /// <summary>
+    /// Выполняется восстановление.
+    /// </summary>
     Restoring = 8,
 
-    /// <summary>Восстановление завершено.</summary>
+    /// <summary>
+    /// Восстановление завершено.
+    /// </summary>
     Restored = 9,
 
-    /// <summary>Операция завершилась ошибкой.</summary>
+    /// <summary>
+    /// Операция завершилась ошибкой.
+    /// </summary>
     Failed = 10,
 
-    /// <summary>Задание отменено.</summary>
+    /// <summary>
+    /// Задание отменено.
+    /// </summary>
     Cancelled = 11,
 
-    /// <summary>Нужна повторная проверка находок или оставшихся данных.</summary>
+    /// <summary>
+    /// Нужна повторная проверка находок или оставшихся данных.
+    /// </summary>
     NeedsReview = 12
 }

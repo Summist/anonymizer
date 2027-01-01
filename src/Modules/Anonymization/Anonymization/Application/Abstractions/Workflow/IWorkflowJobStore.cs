@@ -67,12 +67,12 @@ public interface IWorkflowJobStore
         CancellationToken token);
 
     /// <summary>
-    /// Удаляет задание владельца, одновременно прекращая право рабочей аренды.
+    /// Удаляет завершённое задание владельца или задание, ожидающее ревью.
     /// </summary>
     /// <param name="ownerId">Идентификатор владельца.</param>
     /// <param name="id">Идентификатор задания.</param>
     /// <param name="token">Токен отмены.</param>
-    /// <returns>Истина, если задание удалено.</returns>
+    /// <returns>Истина, если задание удалено; ложь для активного, отсутствующего или чужого задания.</returns>
     Task<bool> DeleteAsync(
         Guid ownerId,
         Guid id,

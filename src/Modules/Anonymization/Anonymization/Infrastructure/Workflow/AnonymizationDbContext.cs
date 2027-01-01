@@ -29,7 +29,19 @@ public sealed class AnonymizationDbContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
 
+        modelBuilder.HasDbFunction(() => GetServerTime())
+            .HasName("clock_timestamp")
+            .IsBuiltIn();
+
         modelBuilder.HasDefaultSchema(Schema);
         modelBuilder.ApplyConfiguration(new WorkflowJobConfiguration());
+    }
+
+    /// <summary>
+    /// Представляет текущее серверное время в выражениях EF Core.
+    /// </summary>
+    internal static DateTimeOffset GetServerTime()
+    {
+        throw new InvalidOperationException("Серверное время доступно только внутри запроса EF Core.");
     }
 }
