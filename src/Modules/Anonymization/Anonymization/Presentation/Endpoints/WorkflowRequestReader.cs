@@ -19,9 +19,20 @@ internal static class WorkflowRequestReader
     internal const int MaxFileBytes = 4 * 1024 * 1024;
     internal const int MaxJsonBytes = 4 * 1024 * 1024;
     internal const int MaxMultipartBytes = MaxFileBytes + 16 * 1024;
+
+    /// <summary>
+    /// Предельная длина имени файла.
+    /// </summary>
     private const int MaxNameLength = 160;
 
+    /// <summary>
+    /// Параметры чтения JSON веб-контракта.
+    /// </summary>
     private static readonly JsonSerializerOptions _jsonOptions = new(JsonSerializerDefaults.Web);
+
+    /// <summary>
+    /// Строгое декодирование UTF-8 без замены ошибочных символов.
+    /// </summary>
     private static readonly UTF8Encoding _strictUtf8 = new(
         encoderShouldEmitUTF8Identifier: false,
         throwOnInvalidBytes: true);
@@ -200,6 +211,9 @@ internal static class WorkflowRequestReader
                fileName is not ("." or "..");
     }
 
+    /// <summary>
+    /// Проверяет числовую версию изменяемого задания.
+    /// </summary>
     private static bool TryReadVersion(
         byte[] bytes,
         out long version)
@@ -220,6 +234,9 @@ internal static class WorkflowRequestReader
         }
     }
 
+    /// <summary>
+    /// Читает поток запроса с ограничением объёма.
+    /// </summary>
     private static async Task<byte[]?> ReadBytesAsync(
         Stream source,
         int limit,
@@ -261,6 +278,9 @@ internal static class WorkflowRequestReader
         }
     }
 
+    /// <summary>
+    /// Создаёт безопасный отказ некорректного запроса.
+    /// </summary>
     private static OperationError Invalid()
     {
         return new OperationError(
@@ -268,6 +288,9 @@ internal static class WorkflowRequestReader
             "Некорректный запрос.");
     }
 
+    /// <summary>
+    /// Создаёт безопасный отказ превышения размера запроса.
+    /// </summary>
     private static OperationError TooLarge()
     {
         return new OperationError(

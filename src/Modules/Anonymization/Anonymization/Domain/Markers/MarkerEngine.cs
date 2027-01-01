@@ -11,9 +11,19 @@ namespace Anonymizer.Anonymization.Domain.Markers;
 /// </summary>
 public sealed class MarkerEngine
 {
+    /// <summary>
+    /// Минимальная длина ключа аутентификации каталога.
+    /// </summary>
     private const int MinimumKeyLength = 32;
+
+    /// <summary>
+    /// Верхняя граница расширенного текста при замене.
+    /// </summary>
     private const int MaximumTextLength = 8_000_000;
 
+    /// <summary>
+    /// Кодирование и аутентификация маркеров.
+    /// </summary>
     private readonly MarkerCodec _codec = new();
 
     /// <summary>
@@ -297,6 +307,9 @@ public sealed class MarkerEngine
         };
     }
 
+    /// <summary>
+    /// Проверяет программные аргументы движка маркеров.
+    /// </summary>
     private static void ValidateArguments(
         string source,
         string projectTag,
@@ -323,6 +336,9 @@ public sealed class MarkerEngine
         }
     }
 
+    /// <summary>
+    /// Проверяет диапазоны и отсутствие пересечений перед заменой.
+    /// </summary>
     private static OperationError? ValidateSelection(
         string source,
         Finding[] orderedFindings)
@@ -355,6 +371,9 @@ public sealed class MarkerEngine
         return null;
     }
 
+    /// <summary>
+    /// Формирует безопасный отказ превышения предела выходного текста.
+    /// </summary>
     private static OperationError CreateOutputLimitError()
     {
         return new OperationError(
@@ -362,6 +381,9 @@ public sealed class MarkerEngine
             "Результат обезличивания превышает допустимую длину.");
     }
 
+    /// <summary>
+    /// Возвращает результат восстановления без частичных замен.
+    /// </summary>
     private static MarkerRestoreResult Failure(
         string source,
         string code)

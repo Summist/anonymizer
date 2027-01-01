@@ -8,9 +8,25 @@ namespace Anonymizer.Anonymization.Application.Features.ScanText;
 internal sealed class WindowScanner
 {
     internal const int Step = 250_000;
+
+    /// <summary>
+    /// Максимальный размер окна или контекста в единицах UTF-16.
+    /// </summary>
     private const int Limit = 1_000_000;
+
+    /// <summary>
+    /// Набор детекторов с ограниченным контекстом.
+    /// </summary>
     private readonly IWindowDetector[] _detectors;
+
+    /// <summary>
+    /// Необходимое перекрытие слева от основного участка.
+    /// </summary>
     private readonly int _left;
+
+    /// <summary>
+    /// Необходимое перекрытие справа от основного участка.
+    /// </summary>
     private readonly int _right;
 
     /// <summary>

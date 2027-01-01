@@ -7,7 +7,14 @@ namespace Anonymizer.Anonymization.Infrastructure.Documents;
 /// </summary>
 internal sealed class TextEncoding
 {
+    /// <summary>
+    /// Кодировка исходного или выходного документа.
+    /// </summary>
     private readonly Encoding _encoding;
+
+    /// <summary>
+    /// Длина исходной метки порядка байтов кодировки.
+    /// </summary>
     private readonly int _preambleLength;
 
     internal TextEncoding(byte[] content)
@@ -46,6 +53,9 @@ internal sealed class TextEncoding
         }
     }
 
+    /// <summary>
+    /// Декодирует байты с учётом исходной кодировки.
+    /// </summary>
     internal string Decode(byte[] content)
     {
         string text = _encoding.GetString(
@@ -58,6 +68,9 @@ internal sealed class TextEncoding
         return text;
     }
 
+    /// <summary>
+    /// Кодирует текст в исходную кодировку документа.
+    /// </summary>
     internal byte[] Encode(string value)
     {
         CheckText(value);
@@ -65,6 +78,9 @@ internal sealed class TextEncoding
         return [.. _encoding.GetPreamble(), .. _encoding.GetBytes(value)];
     }
 
+    /// <summary>
+    /// Проверяет допустимость текстового значения.
+    /// </summary>
     private static void CheckText(string text)
     {
         foreach (char character in text)

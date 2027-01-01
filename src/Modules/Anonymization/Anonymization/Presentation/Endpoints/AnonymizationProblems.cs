@@ -10,6 +10,9 @@ namespace Anonymizer.Anonymization.Presentation.Endpoints;
 /// </summary>
 internal static class AnonymizationProblems
 {
+    /// <summary>
+    /// Безопасный код неклассифицированного отказа HTTP.
+    /// </summary>
     private const string GeneralCode = "anonymization.invalid_request";
 
     /// <summary>
@@ -163,6 +166,9 @@ internal static class AnonymizationProblems
         return code;
     }
 
+    /// <summary>
+    /// Создаёт безопасный ProblemDetails без содержимого документа.
+    /// </summary>
     private static ProblemHttpResult Problem(
         int statusCode,
         string title,

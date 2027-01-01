@@ -15,11 +15,34 @@ namespace Anonymizer.Anonymization.Application.Workflow;
 /// </summary>
 internal sealed class WorkflowProcessor
 {
+    /// <summary>
+    /// Хранилище приватных заданий и их версий.
+    /// </summary>
     private readonly IWorkflowJobStore _store;
+
+    /// <summary>
+    /// Канал публикации сохранённого состояния.
+    /// </summary>
     private readonly IWorkflowProgressPublisher _progressPublisher;
+
+    /// <summary>
+    /// Извлечение и запись поддерживаемого формата документа.
+    /// </summary>
     private readonly IDocumentAdapter _documentAdapter;
+
+    /// <summary>
+    /// Обязательная антивирусная проверка исходных и выходных файлов.
+    /// </summary>
     private readonly IWorkflowMalwareScanner _malwareScanner;
+
+    /// <summary>
+    /// Обратимые замены и проверка подлинности каталога.
+    /// </summary>
     private readonly MarkerEngine _markerEngine;
+
+    /// <summary>
+    /// Штатный прикладной обработчик поиска кандидатов.
+    /// </summary>
     private readonly ScanTextQueryHandler _scanHandler;
 
     /// <summary>
@@ -782,9 +805,18 @@ internal sealed class WorkflowProcessor
             cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Содержит итог обработки и снимок для сохранения.
+    /// </summary>
     private sealed record WorkflowOutcome(WorkflowStage Stage, WorkflowPayload Payload, string? ErrorCode);
 
+    /// <summary>
+    /// Содержит результат повторного анализа и новые кандидаты.
+    /// </summary>
     private sealed record ResidualCheck(bool HasUnexpectedCandidates, List<WorkflowSelection> AdditionalFindings);
 
+    /// <summary>
+    /// Идентифицирует явно оставленный кандидат по сегменту, категории и значению.
+    /// </summary>
     private sealed record ResidualKey(int SegmentIndex, EntityCategory Category, string Value);
 }

@@ -11,7 +11,14 @@ namespace Anonymizer.Anonymization.Infrastructure.Workflow;
 /// </summary>
 internal sealed partial class AnonymizationWorkflowWorker : BackgroundService
 {
+    /// <summary>
+    /// Фабрика отдельной области зависимостей.
+    /// </summary>
     private readonly IServiceScopeFactory _scopeFactory;
+
+    /// <summary>
+    /// Журнал технических отказов без чувствительного содержимого.
+    /// </summary>
     private readonly ILogger<AnonymizationWorkflowWorker> _logger;
 
     public AnonymizationWorkflowWorker(

@@ -10,12 +10,34 @@ internal static class NerModelFiles
 {
     internal const string Revision = "a9e5d96ca5685c058b2c202be9d2d64a62d5caa3";
 
+    /// <summary>
+    /// Закреплённый размер файла ONNX.
+    /// </summary>
     private const int ModelSize = 116_499_376;
+
+    /// <summary>
+    /// Закреплённый размер файла токенизатора.
+    /// </summary>
     private const int TokenizerSize = 2_413_536;
+
+    /// <summary>
+    /// Закреплённый размер конфигурации модели.
+    /// </summary>
     private const int ConfigSize = 1_922;
 
+    /// <summary>
+    /// SHA-256 закреплённого файла ONNX.
+    /// </summary>
     private const string ModelHash = "7888B5191895712997D389944F845A13CC56D7A2C024CA58D624FBBF8BB45C84";
+
+    /// <summary>
+    /// SHA-256 закреплённого токенизатора.
+    /// </summary>
     private const string TokenizerHash = "F3C1FA8B6D1D9A7C00682ED3E15539D0B6BCEC839C300764E3CB1F3C12F7B16F";
+
+    /// <summary>
+    /// SHA-256 закреплённой конфигурации.
+    /// </summary>
     private const string ConfigHash = "02DD021896FA611D4B95316C534E06F8F444F6DF0D2E8B976597F5A83F375C96";
 
     /// <summary>
@@ -64,6 +86,9 @@ internal static class NerModelFiles
             TokenizerHash);
     }
 
+    /// <summary>
+    /// Проверяет размер и хеш закреплённого файла модели.
+    /// </summary>
     private static void VerifyFile(
         string directory,
         string fileName,
@@ -80,6 +105,9 @@ internal static class NerModelFiles
             expectedHash);
     }
 
+    /// <summary>
+    /// Читает проверенный локальный файл модели.
+    /// </summary>
     private static byte[] ReadFile(
         string directory,
         string fileName,
@@ -109,6 +137,9 @@ internal static class NerModelFiles
         return content;
     }
 
+    /// <summary>
+    /// Открывает известный файл комплекта модели с проверкой размера.
+    /// </summary>
     private static FileStream OpenFile(
         string directory,
         string fileName,
@@ -139,6 +170,9 @@ internal static class NerModelFiles
         }
     }
 
+    /// <summary>
+    /// Проверяет SHA-256 содержимого закреплённого файла.
+    /// </summary>
     private static void VerifyHash(
         ReadOnlySpan<byte> actualHash,
         string expectedHash)

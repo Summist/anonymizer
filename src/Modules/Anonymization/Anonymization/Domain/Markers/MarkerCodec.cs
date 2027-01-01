@@ -14,12 +14,34 @@ namespace Anonymizer.Anonymization.Domain.Markers;
 /// </summary>
 internal sealed class MarkerCodec
 {
+    /// <summary>
+    /// Верхняя граница длины тега задания.
+    /// </summary>
     private const int MaximumTagLength = 64;
+
+    /// <summary>
+    /// Верхняя граница длины канонического маркера.
+    /// </summary>
     private const int MaximumMarkerLength = 160;
+
+    /// <summary>
+    /// Число байтов усечённого HMAC.
+    /// </summary>
     private const int ChecksumLength = 16;
+
+    /// <summary>
+    /// Зарезервированный префикс Unicode-маркера.
+    /// </summary>
     private const string UnicodePrefix = "⟦ANON";
+
+    /// <summary>
+    /// Зарезервированный префикс ASCII-маркера.
+    /// </summary>
     private const string AsciiPrefix = "[[ANON";
 
+    /// <summary>
+    /// Согласованное отображение кодов маркеров в категории.
+    /// </summary>
     private readonly FrozenDictionary<string, EntityCategory> _categories = Enum
         .GetValues<EntityCategory>()
         .ToFrozenDictionary(
@@ -188,6 +210,9 @@ internal sealed class MarkerCodec
         return true;
     }
 
+    /// <summary>
+    /// Проверяет синтаксис контрольной суммы маркера.
+    /// </summary>
     private static bool IsValidChecksum(string checksum)
     {
         if (checksum.Length != ChecksumLength * 2)
@@ -247,6 +272,9 @@ internal sealed class MarkerCodec
             MemoryMarshal.AsBytes(marker.Signature.AsSpan()));
     }
 
+    /// <summary>
+    /// Вычисляет аутентификационный тег заголовка и оригинала.
+    /// </summary>
     private static void WriteChecksum(
         string header,
         string original,
@@ -288,6 +316,9 @@ internal sealed class MarkerCodec
         }
     }
 
+    /// <summary>
+    /// Возвращает канонический код категории в маркере.
+    /// </summary>
     private static string GetCategoryCode(EntityCategory category)
     {
         return category switch

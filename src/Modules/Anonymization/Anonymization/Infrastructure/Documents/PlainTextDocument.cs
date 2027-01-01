@@ -5,7 +5,14 @@ namespace Anonymizer.Anonymization.Infrastructure.Documents;
 /// </summary>
 internal sealed class PlainTextDocument : ParsedDocument
 {
+    /// <summary>
+    /// Кодировка исходного или выходного документа.
+    /// </summary>
     private readonly TextEncoding _encoding;
+
+    /// <summary>
+    /// Текущее содержимое текстового документа.
+    /// </summary>
     private string _text;
 
     internal PlainTextDocument(byte[] content)
@@ -23,6 +30,9 @@ internal sealed class PlainTextDocument : ParsedDocument
         }
     }
 
+    /// <summary>
+    /// Формирует выходные байты поддерживаемого формата.
+    /// </summary>
     internal override byte[] Write(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

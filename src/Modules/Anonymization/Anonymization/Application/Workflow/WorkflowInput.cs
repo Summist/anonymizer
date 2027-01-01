@@ -106,6 +106,9 @@ internal static class WorkflowInput
         return ordered;
     }
 
+    /// <summary>
+    /// Проверяет, что позиция не разрезает суррогатную пару.
+    /// </summary>
     private static bool IsBoundary(
         string text,
         int position)

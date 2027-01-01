@@ -12,6 +12,9 @@ namespace Anonymizer.Anonymization.Infrastructure.Detection;
 /// </summary>
 internal abstract class RegexEntityDetector : IEntityDetector
 {
+    /// <summary>
+    /// Предельное время одной операции регулярного выражения.
+    /// </summary>
     private static readonly TimeSpan _matchTimeout = TimeSpan.FromSeconds(2);
 
     /// <summary>

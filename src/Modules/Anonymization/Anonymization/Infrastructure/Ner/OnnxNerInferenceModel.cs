@@ -8,11 +8,29 @@ namespace Anonymizer.Anonymization.Infrastructure.Ner;
 /// </summary>
 internal sealed class OnnxNerInferenceModel : INerInferenceModel
 {
+    /// <summary>
+    /// Ограничение размера входного окна ONNX.
+    /// </summary>
     private const int MaxWindowTokens = 240;
+
+    /// <summary>
+    /// Число меток классификатора выбранной модели.
+    /// </summary>
     private const int LabelCount = 27;
+
+    /// <summary>
+    /// Идентификатор начального токена классификатора.
+    /// </summary>
     private const int ClassifierTokenId = 2;
+
+    /// <summary>
+    /// Идентификатор завершающего токена модели.
+    /// </summary>
     private const int SeparatorTokenId = 3;
 
+    /// <summary>
+    /// Локальная сессия ONNX Runtime.
+    /// </summary>
     private readonly InferenceSession _session;
 
     internal OnnxNerInferenceModel(byte[] model)
@@ -149,6 +167,9 @@ internal sealed class OnnxNerInferenceModel : INerInferenceModel
         }
     }
 
+    /// <summary>
+    /// Выбирает метку с максимальной оценкой модели.
+    /// </summary>
     private static int GetBestLabel(ReadOnlySpan<float> values)
     {
         int selected = 0;

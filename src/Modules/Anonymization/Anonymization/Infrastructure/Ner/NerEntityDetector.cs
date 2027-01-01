@@ -11,12 +11,34 @@ namespace Anonymizer.Anonymization.Infrastructure.Ner;
 /// </summary>
 internal sealed class NerEntityDetector : IEntityDetector, IDisposable
 {
+    /// <summary>
+    /// Предельная длина входного текста в UTF-16.
+    /// </summary>
     private const int MaxTextLength = 1_000_000;
+
+    /// <summary>
+    /// Число токенов основного участка NER.
+    /// </summary>
     private const int CoreSize = 176;
+
+    /// <summary>
+    /// Размер перекрывающегося контекста NER.
+    /// </summary>
     private const int ContextSize = 32;
 
+    /// <summary>
+    /// Локальное преобразование текста в токены модели.
+    /// </summary>
     private readonly NerTokenizer _tokenizer;
+
+    /// <summary>
+    /// Модель локального распознавания именованных сущностей.
+    /// </summary>
     private readonly INerInferenceModel _model;
+
+    /// <summary>
+    /// Ограничитель одновременных вызовов модели.
+    /// </summary>
     private readonly SemaphoreSlim _inferenceLock = new SemaphoreSlim(
         1,
         1);
@@ -68,6 +90,9 @@ internal sealed class NerEntityDetector : IEntityDetector, IDisposable
             cancellationToken);
     }
 
+    /// <summary>
+    /// Запускает локальное распознавание для ограниченного окна токенов.
+    /// </summary>
     private async Task<int[]> PredictAsync(
         IReadOnlyList<NerToken> tokens,
         CancellationToken cancellationToken)
@@ -125,6 +150,9 @@ internal sealed class NerEntityDetector : IEntityDetector, IDisposable
         return labels;
     }
 
+    /// <summary>
+    /// Преобразует метки модели в проверенные текстовые диапазоны.
+    /// </summary>
     private static List<Finding> CreateFindings(
         SourceText text,
         IReadOnlyList<NerToken> tokens,
@@ -203,6 +231,9 @@ internal sealed class NerEntityDetector : IEntityDetector, IDisposable
         return result;
     }
 
+    /// <summary>
+    /// Сопоставляет метку модели с категорией сущности.
+    /// </summary>
     private static EntityCategory? GetCategory(int label)
     {
         // Профиль проверенного checkpoint: PER, ORG и ADDRESS, без произвольной географии.
@@ -215,6 +246,9 @@ internal sealed class NerEntityDetector : IEntityDetector, IDisposable
         };
     }
 
+    /// <summary>
+    /// Добавляет проверенную находку с исходными координатами.
+    /// </summary>
     private static void AddFinding(
         List<Finding> result,
         SourceText text,

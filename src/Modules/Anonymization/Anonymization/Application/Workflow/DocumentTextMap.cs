@@ -10,8 +10,19 @@ namespace Anonymizer.Anonymization.Application.Workflow;
 /// </summary>
 internal sealed class DocumentTextMap
 {
+    /// <summary>
+    /// Соответствие индекса сегмента его позиции в объединённом тексте.
+    /// </summary>
     private readonly Dictionary<int, SegmentOffset> _segmentsByIndex = [];
+
+    /// <summary>
+    /// Упорядоченная карта сегментов исходного документа.
+    /// </summary>
     private readonly SegmentOffset[] _segments;
+
+    /// <summary>
+    /// Начальные позиции сегментов для двоичного поиска.
+    /// </summary>
     private readonly int[] _starts;
 
     internal string Text { get; }
@@ -91,5 +102,8 @@ internal sealed class DocumentTextMap
             value);
     }
 
+    /// <summary>
+    /// Описывает расположение сегмента внутри объединённого текста.
+    /// </summary>
     private sealed record SegmentOffset(int Index, int Start, int Length);
 }

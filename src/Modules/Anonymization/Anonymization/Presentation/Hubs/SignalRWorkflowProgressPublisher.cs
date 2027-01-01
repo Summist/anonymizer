@@ -12,8 +12,19 @@ namespace Anonymizer.Anonymization.Presentation.Hubs;
 /// </summary>
 internal sealed partial class SignalRWorkflowProgressPublisher : IWorkflowProgressPublisher
 {
+    /// <summary>
+    /// Доступ к подключённым клиентам SignalR.
+    /// </summary>
     private readonly IHubContext<AnonymizationProgressHub> _hub;
+
+    /// <summary>
+    /// Реестр активных проверенных подключений.
+    /// </summary>
     private readonly WorkflowConnectionRegistry _connections;
+
+    /// <summary>
+    /// Журнал технических отказов без чувствительного содержимого.
+    /// </summary>
     private readonly ILogger<SignalRWorkflowProgressPublisher> _logger;
 
     /// <summary>

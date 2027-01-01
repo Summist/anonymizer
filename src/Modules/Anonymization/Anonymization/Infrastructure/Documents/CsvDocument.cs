@@ -8,8 +8,19 @@ namespace Anonymizer.Anonymization.Infrastructure.Documents;
 /// </summary>
 internal sealed class CsvDocument : ParsedDocument
 {
+    /// <summary>
+    /// Кодировка исходного или выходного документа.
+    /// </summary>
     private readonly TextEncoding _encoding;
+
+    /// <summary>
+    /// Поля разобранного CSV с сохранённым порядком.
+    /// </summary>
     private readonly List<CsvField> _fields = [];
+
+    /// <summary>
+    /// Разделитель столбцов CSV.
+    /// </summary>
     private readonly char _delimiter;
 
     internal CsvDocument(
@@ -28,6 +39,9 @@ internal sealed class CsvDocument : ParsedDocument
             cancellationToken);
     }
 
+    /// <summary>
+    /// Формирует выходные байты поддерживаемого формата.
+    /// </summary>
     internal override byte[] Write(CancellationToken cancellationToken)
     {
         var builder = new StringBuilder();
@@ -62,6 +76,9 @@ internal sealed class CsvDocument : ParsedDocument
         return _encoding.Encode(builder.ToString());
     }
 
+    /// <summary>
+    /// Разбирает исходное содержимое поддерживаемого формата.
+    /// </summary>
     private void Parse(
         string text,
         CancellationToken cancellationToken)
@@ -154,6 +171,9 @@ internal sealed class CsvDocument : ParsedDocument
         }
     }
 
+    /// <summary>
+    /// Читает CSV-поле с экранированными кавычками.
+    /// </summary>
     private static string ReadQuoted(
         string text,
         ref int position,
@@ -194,6 +214,9 @@ internal sealed class CsvDocument : ParsedDocument
         throw new InvalidDataException("Незакрытое поле CSV.");
     }
 
+    /// <summary>
+    /// Определяет допустимый разделитель столбцов CSV.
+    /// </summary>
     private static char DetectDelimiter(
         string text,
         CancellationToken cancellationToken)
@@ -251,6 +274,9 @@ internal sealed class CsvDocument : ParsedDocument
         return ',';
     }
 
+    /// <summary>
+    /// Добавляет поле CSV с сохранением позиции в документе.
+    /// </summary>
     private void AppendField(
         StringBuilder builder,
         string text,
@@ -278,6 +304,9 @@ internal sealed class CsvDocument : ParsedDocument
         builder.Append('"');
     }
 
+    /// <summary>
+    /// Выявляет потенциально исполняемую формулу CSV.
+    /// </summary>
     private static bool LooksLikeFormula(string value)
     {
         if (value.Length == 0)
@@ -325,6 +354,9 @@ internal sealed class CsvDocument : ParsedDocument
         internal string Separator { get; }
         internal bool Changed { get; private set; }
 
+        /// <summary>
+        /// Применяет проверенные замены к фрагменту.
+        /// </summary>
         internal void Rewrite(string value)
         {
             Changed = true;

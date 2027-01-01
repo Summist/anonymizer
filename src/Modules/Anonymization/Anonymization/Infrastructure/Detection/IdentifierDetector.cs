@@ -11,9 +11,15 @@ namespace Anonymizer.Anonymization.Infrastructure.Detection;
 /// </summary>
 internal sealed class IdentifierDetector : RegexEntityDetector
 {
+    /// <summary>
+    /// Цифровые кандидаты для проверки контрольных разрядов.
+    /// </summary>
     private static readonly Regex _numberPattern = CreateRegex(
         @"(?<![\p{L}\p{N}_])(?:[0-9]{3}[- \u00A0][0-9]{3}[- \u00A0][0-9]{3}[- \u00A0][0-9]{2}|[0-9]{10,15})(?![\p{L}\p{N}_])");
 
+    /// <summary>
+    /// Подписанные реквизиты организаций.
+    /// </summary>
     private static readonly Regex _organizationCodePattern = CreateRegex(
         @"(?<![\p{L}\p{N}_])(?<kind>КПП|KPP|ОКПО|OKPO|ОКТМО|OKTMO)(?![\p{L}\p{N}_])[ \t\u00A0]{0,8}(?:[:=№][ \t\u00A0]{0,8})?(?<value>[0-9A-Z]{8,11})(?![\p{L}\p{N}_])",
         RegexOptions.IgnoreCase);

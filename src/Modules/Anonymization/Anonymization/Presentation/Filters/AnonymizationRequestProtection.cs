@@ -18,8 +18,19 @@ namespace Anonymizer.Anonymization.Presentation.Filters;
 /// </summary>
 internal sealed partial class AnonymizationRequestProtection
 {
+    /// <summary>
+    /// Следующий компонент обработки HTTP-запроса.
+    /// </summary>
     private readonly RequestDelegate _next;
+
+    /// <summary>
+    /// Ограничитель частоты и параллельной обработки запросов.
+    /// </summary>
     private readonly WorkflowRequestLimiter _limiter;
+
+    /// <summary>
+    /// Журнал технических отказов без чувствительного содержимого.
+    /// </summary>
     private readonly ILogger<AnonymizationRequestProtection> _logger;
 
     /// <summary>
@@ -180,6 +191,9 @@ internal sealed partial class AnonymizationRequestProtection
         }
     }
 
+    /// <summary>
+    /// Устанавливает заголовки запрета кэширования и утечки содержимого.
+    /// </summary>
     private static void ApplyPrivateHeaders(HttpResponse response)
     {
         response.Headers.CacheControl = "no-store";
@@ -187,6 +201,9 @@ internal sealed partial class AnonymizationRequestProtection
         response.Headers["Referrer-Policy"] = "no-referrer";
     }
 
+    /// <summary>
+    /// Устанавливает предел размера тела до начала чтения.
+    /// </summary>
     private static bool SetRequestLimit(
         HttpContext context,
         long maxLength)
@@ -207,6 +224,9 @@ internal sealed partial class AnonymizationRequestProtection
         return true;
     }
 
+    /// <summary>
+    /// Проверяет HTTPS-origin запроса до обращения к рабочему процессу.
+    /// </summary>
     private static bool HasAllowedOrigin(
         HttpRequest request,
         bool required)
@@ -244,6 +264,9 @@ internal sealed partial class AnonymizationRequestProtection
                origin.Fragment.Length == 0;
     }
 
+    /// <summary>
+    /// Завершает запрос безопасным ответом или обрывает уже начатую передачу.
+    /// </summary>
     private static Task RespondSafelyAsync(
         HttpContext context,
         IResult result)

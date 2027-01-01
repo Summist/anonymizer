@@ -12,8 +12,19 @@ namespace Anonymizer.Identity.Infrastructure.Authentication;
 /// </summary>
 internal sealed class CurrentIdentitySession : ICurrentIdentitySession
 {
+    /// <summary>
+    /// Адаптер доверенной личности текущего запроса.
+    /// </summary>
     private readonly ICurrentUser _currentUser;
+
+    /// <summary>
+    /// Источник текущего HTTP-контекста.
+    /// </summary>
     private readonly IHttpContextAccessor _httpContextAccessor;
+
+    /// <summary>
+    /// Фабрика отдельной области зависимостей.
+    /// </summary>
     private readonly IServiceScopeFactory _scopeFactory;
 
     public CurrentIdentitySession(
@@ -75,7 +86,14 @@ internal sealed class CurrentIdentitySession : ICurrentIdentitySession
     /// </summary>
     private sealed class IdentitySessionHandle : IIdentitySessionHandle
     {
+        /// <summary>
+        /// Секретный токен, остающийся внутри Identity.
+        /// </summary>
         private readonly string _token;
+
+        /// <summary>
+        /// Фабрика отдельной области зависимостей.
+        /// </summary>
         private readonly IServiceScopeFactory _scopeFactory;
 
         public Guid UserId { get; }

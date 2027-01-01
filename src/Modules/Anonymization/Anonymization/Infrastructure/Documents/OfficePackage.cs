@@ -11,24 +11,55 @@ namespace Anonymizer.Anonymization.Infrastructure.Documents;
 /// </summary>
 internal sealed class OfficePackage
 {
+    /// <summary>
+    /// Максимальное число частей Office-пакета.
+    /// </summary>
     private const int MaximumParts = 1024;
+
+    /// <summary>
+    /// Ограничение суммарного распакованного размера.
+    /// </summary>
     private const int MaximumExpandedSize = 64 * 1024 * 1024;
+
+    /// <summary>
+    /// Ограничение размера распакованной части.
+    /// </summary>
     private const int MaximumPartSize = 16 * 1024 * 1024;
+
+    /// <summary>
+    /// Ограничение глубины XML.
+    /// </summary>
     private const int MaximumXmlDepth = 128;
 
+    /// <summary>
+    /// XML-пространство типов частей OOXML.
+    /// </summary>
     private static readonly XNamespace _contentTypes = "http://schemas.openxmlformats.org/package/2006/content-types";
+
+    /// <summary>
+    /// XML-пространство связей OOXML.
+    /// </summary>
     private static readonly XNamespace _relationship = "http://schemas.openxmlformats.org/package/2006/relationships";
 
+    /// <summary>
+    /// Допустимые имена поддерживаемых частей DOCX.
+    /// </summary>
     private static readonly Regex _wordPart = new(
         @"^word/(?:document|header[0-9]{1,6}|footer[0-9]{1,6}|footnotes|endnotes|comments|styles|stylesWithEffects|numbering|settings|webSettings|fontTable|theme/theme[0-9]{1,6})\.xml$",
         RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(1));
 
+    /// <summary>
+    /// Допустимые имена поддерживаемых частей XLSX.
+    /// </summary>
     private static readonly Regex _excelPart = new(
         @"^xl/(?:workbook|sharedStrings|styles|worksheets/sheet[0-9]{1,6}|theme/theme[0-9]{1,6})\.xml$",
         RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(1));
 
+    /// <summary>
+    /// Разрешённый набор типов внутренних связей OOXML.
+    /// </summary>
     private static readonly HashSet<string> _allowedRelationships = new(StringComparer.Ordinal)
     {
         "officeDocument", "styles", "stylesWithEffects", "numbering", "settings", "webSettings",
@@ -36,7 +67,14 @@ internal sealed class OfficePackage
         "worksheet", "sharedStrings", "core-properties", "extended-properties", "custom-properties", "thumbnail", "customXml", "customXmlProps"
     };
 
+    /// <summary>
+    /// Проверенные XML-части пакета.
+    /// </summary>
     private readonly Dictionary<string, XDocument> _parts = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Части пакета, исключаемые из результата.
+    /// </summary>
     private readonly HashSet<string> _discarded = new(StringComparer.Ordinal);
 
     internal OfficePackage(
@@ -64,6 +102,9 @@ internal sealed class OfficePackage
 
     internal IEnumerable<string> Names => _parts.Keys;
 
+    /// <summary>
+    /// Возвращает проверенную внутреннюю XML-часть пакета.
+    /// </summary>
     internal XDocument GetPart(string name)
     {
         if (!_parts.TryGetValue(
@@ -76,6 +117,9 @@ internal sealed class OfficePackage
         return document;
     }
 
+    /// <summary>
+    /// Читает разрешённые внутренние связи части.
+    /// </summary>
     internal IReadOnlyDictionary<string, string> Relationships(string source)
     {
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -107,6 +151,9 @@ internal sealed class OfficePackage
         return result;
     }
 
+    /// <summary>
+    /// Исключает часть и её метаданные из выходного пакета.
+    /// </summary>
     internal void RemovePart(string name)
     {
         if (!_parts.Remove(name) && !_discarded.Remove(name))
@@ -137,6 +184,9 @@ internal sealed class OfficePackage
         }
     }
 
+    /// <summary>
+    /// Формирует выходные байты поддерживаемого формата.
+    /// </summary>
     internal byte[] Write(CancellationToken cancellationToken)
     {
         foreach (string name in _parts.Keys.Concat(_discarded).Where(IsMetadataPart).ToArray())
@@ -177,6 +227,9 @@ internal sealed class OfficePackage
         return output.ToArray();
     }
 
+    /// <summary>
+    /// Разбирает архив с ограничениями размера и структуры.
+    /// </summary>
     private void ReadPackage(
         byte[] content,
         bool word,
@@ -261,6 +314,9 @@ internal sealed class OfficePackage
         }
     }
 
+    /// <summary>
+    /// Проверяет заявленный тип каждой части пакета.
+    /// </summary>
     private void ValidateContentTypes(bool word)
     {
         XDocument types = GetPart("[Content_Types].xml");
@@ -331,6 +387,9 @@ internal sealed class OfficePackage
         }
     }
 
+    /// <summary>
+    /// Отклоняет неподдерживаемые и внешние связи пакета.
+    /// </summary>
     private void ValidateRelationships(bool word)
     {
         foreach (string part in _parts.Keys.Where(IsRelationshipPart))
@@ -405,6 +464,9 @@ internal sealed class OfficePackage
         }
     }
 
+    /// <summary>
+    /// Определяет допустимость типа внутренней связи.
+    /// </summary>
     private static bool AllowedRelationship(string type)
     {
         return type.StartsWith("http://schemas.openxmlformats.org/officeDocument/2006/relationships/", StringComparison.Ordinal) ||
@@ -413,6 +475,9 @@ internal sealed class OfficePackage
                type == "http://schemas.microsoft.com/office/2007/relationships/stylesWithEffects";
     }
 
+    /// <summary>
+    /// Определяет допустимость типа содержимого Office-части.
+    /// </summary>
     private static bool AllowedContentType(
         string name,
         string type)
@@ -484,6 +549,9 @@ internal sealed class OfficePackage
                type == office + "theme+xml";
     }
 
+    /// <summary>
+    /// Читает обязательный XML-атрибут без раскрытия его содержимого.
+    /// </summary>
     internal static string RequiredAttribute(
         XElement element,
         XName name)
@@ -498,6 +566,9 @@ internal sealed class OfficePackage
         return value;
     }
 
+    /// <summary>
+    /// Проверяет безопасное имя внутренней части архива.
+    /// </summary>
     private static bool ValidName(
         string name,
         bool directory)
@@ -525,6 +596,9 @@ internal sealed class OfficePackage
         return true;
     }
 
+    /// <summary>
+    /// Проверяет, относится ли часть к поддерживаемому формату.
+    /// </summary>
     private static bool AllowedPart(
         string name,
         bool word)
@@ -560,27 +634,42 @@ internal sealed class OfficePackage
         return word ? _wordPart.IsMatch(name) : _excelPart.IsMatch(name);
     }
 
+    /// <summary>
+    /// Проверяет наличие принятой внутренней части.
+    /// </summary>
     private bool HasPart(string name)
     {
         return _parts.ContainsKey(name) || _discarded.Contains(name);
     }
 
+    /// <summary>
+    /// Распознаёт метаданные, не нужные для обезличенной копии.
+    /// </summary>
     private static bool IsMetadataPart(string name)
     {
         return name.StartsWith("docProps/", StringComparison.Ordinal) ||
                name.StartsWith("customXml/", StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Распознаёт вложенное изображение предварительного просмотра.
+    /// </summary>
     private static bool IsThumbnail(string name)
     {
         return name is "docProps/thumbnail.jpeg" or "docProps/thumbnail.jpg" or "docProps/thumbnail.png";
     }
 
+    /// <summary>
+    /// Распознаёт XML-часть внутренних связей.
+    /// </summary>
     private static bool IsRelationshipPart(string name)
     {
         return name.EndsWith(".rels", StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Определяет путь к части связей исходной XML-части.
+    /// </summary>
     private static string GetRelationshipPart(string source)
     {
         if (source.Length == 0)
@@ -593,6 +682,9 @@ internal sealed class OfficePackage
         return source[..position] + "_rels/" + source[position..] + ".rels";
     }
 
+    /// <summary>
+    /// Определяет исходную часть по имени файла связей.
+    /// </summary>
     private static string GetRelationshipSource(string relationshipPart)
     {
         if (relationshipPart == "_rels/.rels")
@@ -611,6 +703,9 @@ internal sealed class OfficePackage
         return relationshipPart[..position] + relationshipPart[(position + 6)..^5];
     }
 
+    /// <summary>
+    /// Разрешает относительную внутреннюю ссылку без выхода за пакет.
+    /// </summary>
     private static string ResolvePart(
         string source,
         string target)
@@ -673,6 +768,9 @@ internal sealed class OfficePackage
         return result;
     }
 
+    /// <summary>
+    /// Читает содержимое архива с ограничениями размера.
+    /// </summary>
     private static byte[] ReadEntry(
         ZipArchiveEntry entry,
         CancellationToken cancellationToken)
@@ -715,6 +813,9 @@ internal sealed class OfficePackage
         return destination.ToArray();
     }
 
+    /// <summary>
+    /// Разбирает XML с запрещёнными внешними сущностями и ограниченной глубиной.
+    /// </summary>
     private static XDocument ReadXml(
         byte[] content,
         CancellationToken cancellationToken)
@@ -756,6 +857,9 @@ internal sealed class OfficePackage
             LoadOptions.PreserveWhitespace);
     }
 
+    /// <summary>
+    /// Сериализует проверенный документ в выходные байты.
+    /// </summary>
     private static byte[] Serialize(XDocument document)
     {
         using var stream = new MemoryStream();

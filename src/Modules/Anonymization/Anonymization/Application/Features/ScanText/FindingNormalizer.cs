@@ -13,13 +13,39 @@ namespace Anonymizer.Anonymization.Application.Features.ScanText;
 internal sealed class FindingNormalizer
 {
     // Координаты относятся к строке с нулевым смещением и не превышают максимальный индекс.
+    /// <summary>
+    /// Ширина категории в упорядоченном ключе находки.
+    /// </summary>
     private const int CategoryBits = 32;
+
+    /// <summary>
+    /// Сдвиг локального начала в ключе нормализации.
+    /// </summary>
     private const int StartShift = 31 + CategoryBits;
+
+    /// <summary>
+    /// Маска категории при распаковке ключа.
+    /// </summary>
     private const uint CategoryMask = uint.MaxValue;
 
+    /// <summary>
+    /// Последовательность уникальных ключей до нарушения порядка.
+    /// </summary>
     private readonly List<UInt128> _items = [];
+
+    /// <summary>
+    /// Множество уникальных ключей смешанной выдачи.
+    /// </summary>
     private HashSet<UInt128>? _keys;
+
+    /// <summary>
+    /// Признак сохранения возрастающего порядка ключей.
+    /// </summary>
     private bool _ascending = true;
+
+    /// <summary>
+    /// Признак сохранения обратного порядка ключей.
+    /// </summary>
     private bool _descending = true;
 
     /// <summary>

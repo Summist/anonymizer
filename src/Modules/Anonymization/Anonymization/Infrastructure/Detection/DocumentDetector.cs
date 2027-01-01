@@ -12,9 +12,19 @@ namespace Anonymizer.Anonymization.Infrastructure.Detection;
 /// </summary>
 internal sealed class DocumentDetector : RegexEntityDetector
 {
+    /// <summary>
+    /// Максимальный отступ для проверки подписи даты рождения.
+    /// </summary>
     private const int BirthContextLength = 64;
+
+    /// <summary>
+    /// Формат календарной даты с названием месяца.
+    /// </summary>
     private const string WrittenDateFormat = "d MMMM yyyy";
 
+    /// <summary>
+    /// Допустимые форматы цифровой календарной даты.
+    /// </summary>
     private static readonly string[] _dateFormats =
     [
         "d.M.yyyy",
@@ -23,30 +33,51 @@ internal sealed class DocumentDetector : RegexEntityDetector
         "yyyy-M-d"
     ];
 
+    /// <summary>
+    /// Кандидаты числовых календарных дат.
+    /// </summary>
     private static readonly Regex _datePattern = CreateRegex(
         @"(?<![\p{L}\p{N}_])(?<![0-9][./:-])(?<value>[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}|[0-9]{1,2}(?<separator>[./-])[0-9]{1,2}\k<separator>[0-9]{4}|[0-9]{1,2}[ \t]{1,4}(?:января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря)[ \t]{1,4}[0-9]{4})(?![\p{L}\p{N}_]|[./:-][0-9])",
         RegexOptions.IgnoreCase);
 
+    /// <summary>
+    /// Контекстные подписи даты рождения.
+    /// </summary>
     private static readonly Regex _birthContextPattern = CreateRegex(
         @"(?<![\p{L}\p{N}_])(?:дата[ \t]{1,4}рождения|д\.[ \t]{0,4}р\.|родил(?:ся|ась)|date[ \t]{1,4}of[ \t]{1,4}birth|birth[ \t]{1,4}date|dob)(?:[ \t]{0,4}[:=])?[ \t]{0,8}\z",
         RegexOptions.IgnoreCase);
 
+    /// <summary>
+    /// Контекстное правило российских паспортных реквизитов.
+    /// </summary>
     private static readonly Regex _passportPattern = CreateRegex(
         @"(?<![\p{L}\p{N}_])(?:паспорт(?:а|ные[ \t]{1,4}данные)?(?:[ \t]{1,4}(?:РФ|гражданина[ \t]{1,4}РФ))?|passport)(?:[ \t]{0,4}[:№#]|[ \t]{1,4})[ \t]{0,4}(?:(?:серия|series)[ \t]{0,4}[:=]?[ \t]{0,4})?(?<value>[0-9]{2}[ \t]{0,2}[0-9]{2}[ \t]{0,4}(?:(?:номер|№|number)[ \t]{0,4}[:=]?[ \t]{0,4})?[0-9]{6})(?![\p{L}\p{N}_])",
         RegexOptions.IgnoreCase);
 
+    /// <summary>
+    /// Контекстное правило номера документа.
+    /// </summary>
     private static readonly Regex _documentPattern = CreateRegex(
         @"(?<![\p{L}\p{N}_])(?:(?:номер[ \t]{1,4}документа|document[ \t]{1,4}number)(?:[ \t]{0,4}[:=№#][ \t]{0,4}|[ \t]{1,6})|(?:договор|контракт|полис|свидетельство|удостоверение|contract|policy)[ \t]{0,4}(?:№|#|номер|number)[ \t]{0,4}[:=]?[ \t]{0,4})(?<value>[\p{L}0-9][\p{L}0-9/-]{0,39})(?![\p{L}\p{N}_/-]|[.][0-9])",
         RegexOptions.IgnoreCase);
 
+    /// <summary>
+    /// Формат российского государственного регистрационного номера.
+    /// </summary>
     private static readonly Regex _platePattern = CreateRegex(
         @"(?<![\p{L}\p{N}_])(?<value>[АВЕКМНОРСТУХABEKMHOPCTYX][ \t]{0,2}[0-9]{3}[ \t]{0,2}[АВЕКМНОРСТУХABEKMHOPCTYX]{2}[ \t]{0,2}[0-9]{2,3})(?![\p{L}\p{N}_])",
         RegexOptions.IgnoreCase);
 
+    /// <summary>
+    /// Контекстное правило VIN.
+    /// </summary>
     private static readonly Regex _vinPattern = CreateRegex(
         @"(?<![\p{L}\p{N}_])(?:vin|вин)(?:[ \t]{0,4}[:=№#][ \t]{0,4}|[ \t]{1,6})(?<value>[A-HJ-NPR-Z0-9]{13}[0-9]{4})(?![\p{L}\p{N}_])",
         RegexOptions.IgnoreCase);
 
+    /// <summary>
+    /// Формат кадастрового номера.
+    /// </summary>
     private static readonly Regex _cadastralPattern = CreateRegex(
         @"(?<![\p{L}\p{N}_])(?<![0-9]:)(?<value>[0-9]{2}:[0-9]{2}:[0-9]{6,7}:[0-9]{1,12})(?![\p{L}\p{N}_]|:[0-9])");
 

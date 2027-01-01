@@ -12,9 +12,19 @@ namespace Anonymizer.Anonymization.Infrastructure.Ner;
 /// </summary>
 internal sealed class NerTokenizer
 {
+    /// <summary>
+    /// Предельная длина слова при разбиении на токены.
+    /// </summary>
     private const int MaxWordRunes = 100;
+
+    /// <summary>
+    /// Идентификатор неизвестного токена.
+    /// </summary>
     private const int UnknownId = 1;
 
+    /// <summary>
+    /// Неизменяемый словарь токенов модели.
+    /// </summary>
     private readonly FrozenDictionary<string, int> _vocabulary;
 
     internal NerTokenizer(IReadOnlyDictionary<string, int> vocabulary)
@@ -180,6 +190,9 @@ internal sealed class NerTokenizer
         return result;
     }
 
+    /// <summary>
+    /// Завершает накопленное слово для разбиения на токены.
+    /// </summary>
     private void FlushWord(
         StringBuilder word,
         List<RuneOffset> offsets,
@@ -215,6 +228,9 @@ internal sealed class NerTokenizer
         offsets.Clear();
     }
 
+    /// <summary>
+    /// Разбивает слово по словарю WordPiece с сохранением координат.
+    /// </summary>
     private void AddWordPieces(
         string word,
         List<RuneOffset> offsets,
@@ -283,18 +299,27 @@ internal sealed class NerTokenizer
         }
     }
 
+    /// <summary>
+    /// Определяет пробельный разделитель токенизатора.
+    /// </summary>
     private static bool IsWhitespace(Rune rune)
     {
         return rune.Value is ' ' or '\t' or '\n' or '\r' ||
                Rune.GetUnicodeCategory(rune) == UnicodeCategory.SpaceSeparator;
     }
 
+    /// <summary>
+    /// Определяет символ, который пропускается при токенизации.
+    /// </summary>
     private static bool IsDiscarded(Rune rune)
     {
         return rune.Value is 0 or 0xFFFD ||
                Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.Format;
     }
 
+    /// <summary>
+    /// Определяет пунктуацию, отделяющую токены.
+    /// </summary>
     private static bool IsPunctuation(Rune rune)
     {
         int value = rune.Value;
@@ -306,6 +331,9 @@ internal sealed class NerTokenizer
                    or UnicodeCategory.FinalQuotePunctuation or UnicodeCategory.OtherPunctuation;
     }
 
+    /// <summary>
+    /// Определяет китайский иероглиф для отдельной токенизации.
+    /// </summary>
     private static bool IsChinese(Rune rune)
     {
         return rune.Value is >= 0x4E00 and <= 0x9FFF
@@ -318,6 +346,9 @@ internal sealed class NerTokenizer
             or >= 0x2F800 and <= 0x2FA1F;
     }
 
+    /// <summary>
+    /// Сохраняет Unicode-символ и его исходное смещение.
+    /// </summary>
     private readonly record struct RuneOffset(
         int NormalizedStart,
         int SourceStart,

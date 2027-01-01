@@ -8,8 +8,14 @@ namespace Anonymizer.Anonymization.Infrastructure.Documents;
 /// </summary>
 internal sealed class WordDocument : ParsedDocument
 {
+    /// <summary>
+    /// XML-пространство WordprocessingML.
+    /// </summary>
     private static readonly XNamespace _word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
+    /// <summary>
+    /// Элементы Word, которые нельзя безопасно обработать.
+    /// </summary>
     private static readonly HashSet<string> _unsupportedElements = new(StringComparer.Ordinal)
     {
         "instrText", "fldSimple", "fldChar", "altChunk", "object", "drawing", "pict",
@@ -18,12 +24,18 @@ internal sealed class WordDocument : ParsedDocument
         "documentProtection", "writeProtection", "permStart", "hyperlink", "cellMerge", "cellIns", "cellDel", "ruby"
     };
 
+    /// <summary>
+    /// Допустимые ссылки на идентификаторы стилей Word.
+    /// </summary>
     private static readonly HashSet<string> _styleReferences = new(StringComparer.Ordinal)
     {
         "pStyle", "rStyle", "tblStyle", "basedOn", "next", "link", "styleLink", "numStyleLink",
         "defaultTableStyle", "styleRef"
     };
 
+    /// <summary>
+    /// Проверенный Office-пакет.
+    /// </summary>
     private readonly OfficePackage _package;
 
     internal WordDocument(
@@ -107,11 +119,17 @@ internal sealed class WordDocument : ParsedDocument
         }
     }
 
+    /// <summary>
+    /// Формирует выходные байты поддерживаемого формата.
+    /// </summary>
     internal override byte[] Write(CancellationToken cancellationToken)
     {
         return _package.Write(cancellationToken);
     }
 
+    /// <summary>
+    /// Удаляет чувствительные данные из идентификаторов и описаний стилей.
+    /// </summary>
     private void SanitizeStyles()
     {
         XDocument[] documents = _package.Names
@@ -196,6 +214,9 @@ internal sealed class WordDocument : ParsedDocument
         }
     }
 
+    /// <summary>
+    /// Формирует нейтральное имя стиля.
+    /// </summary>
     private static string GetStyleName(
         Dictionary<string, string> names,
         string original)
@@ -215,6 +236,9 @@ internal sealed class WordDocument : ParsedDocument
         return safe;
     }
 
+    /// <summary>
+    /// Проверяет метки нумерации на отсутствие скрытого исходного текста.
+    /// </summary>
     private static bool IsSafeNumberingLabel(string value)
     {
         if (value.Length > 64)
@@ -251,6 +275,9 @@ internal sealed class WordDocument : ParsedDocument
         return true;
     }
 
+    /// <summary>
+    /// Объединяет текстовые узлы абзаца Word.
+    /// </summary>
     private void ReadParagraph(XElement paragraph)
     {
         var nodes = new List<XElement>();
@@ -275,6 +302,9 @@ internal sealed class WordDocument : ParsedDocument
         Flush(nodes);
     }
 
+    /// <summary>
+    /// Фиксирует накопленный фрагмент текстовых узлов.
+    /// </summary>
     private void Flush(List<XElement> nodes)
     {
         if (nodes.Count == 0)
@@ -292,6 +322,9 @@ internal sealed class WordDocument : ParsedDocument
         nodes.Clear();
     }
 
+    /// <summary>
+    /// Определяет поддерживаемую текстовую часть Word.
+    /// </summary>
     private static bool IsTextPart(string name)
     {
         return name == "word/document.xml" || name == "word/footnotes.xml" ||
@@ -300,6 +333,9 @@ internal sealed class WordDocument : ParsedDocument
                name.StartsWith("word/footer", StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Задаёт устойчивый порядок обработки частей Word.
+    /// </summary>
     private static int PartOrder(string name)
     {
         if (name == "word/document.xml")

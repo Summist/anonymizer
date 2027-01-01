@@ -7,6 +7,9 @@ namespace Anonymizer.Anonymization.Presentation.Filters;
 /// </summary>
 internal sealed class WorkflowRequestLimiter : IDisposable
 {
+    /// <summary>
+    /// Лимит частоты запросов владельца.
+    /// </summary>
     private readonly PartitionedRateLimiter<Guid> _requests = PartitionedRateLimiter.Create<Guid, Guid>(ownerId =>
         RateLimitPartition.GetFixedWindowLimiter(
             ownerId,
@@ -16,6 +19,9 @@ internal sealed class WorkflowRequestLimiter : IDisposable
                 Window = TimeSpan.FromMinutes(1)
             }));
 
+    /// <summary>
+    /// Отдельный лимит загрузки файлов.
+    /// </summary>
     private readonly PartitionedRateLimiter<Guid> _uploads = PartitionedRateLimiter.Create<Guid, Guid>(ownerId =>
         RateLimitPartition.GetFixedWindowLimiter(
             ownerId,
@@ -25,6 +31,9 @@ internal sealed class WorkflowRequestLimiter : IDisposable
                 Window = TimeSpan.FromMinutes(1)
             }));
 
+    /// <summary>
+    /// Ограничение параллельных тяжёлых запросов владельца.
+    /// </summary>
     private readonly PartitionedRateLimiter<Guid> _ownerConcurrency = PartitionedRateLimiter.Create<Guid, Guid>(ownerId =>
         RateLimitPartition.GetConcurrencyLimiter(
             ownerId,
@@ -34,6 +43,9 @@ internal sealed class WorkflowRequestLimiter : IDisposable
                 QueueLimit = 0
             }));
 
+    /// <summary>
+    /// Общий предел одновременных тяжёлых запросов.
+    /// </summary>
     private readonly ConcurrencyLimiter _heavyConcurrency = new(new ConcurrencyLimiterOptions
     {
         PermitLimit = 4,

@@ -9,6 +9,9 @@ namespace Anonymizer.Anonymization.Infrastructure.Documents;
 /// </summary>
 internal sealed class TextFragment
 {
+    /// <summary>
+    /// Функция применения замен к исходному фрагменту.
+    /// </summary>
     private readonly Action<IReadOnlyList<DocumentReplacement>> _rewrite;
 
     internal TextFragment(
@@ -21,11 +24,17 @@ internal sealed class TextFragment
 
     internal string Text { get; }
 
+    /// <summary>
+    /// Применяет проверенные замены к фрагменту.
+    /// </summary>
     internal void Rewrite(IReadOnlyList<DocumentReplacement> replacements)
     {
         _rewrite(replacements);
     }
 
+    /// <summary>
+    /// Применяет упорядоченные непересекающиеся замены текста.
+    /// </summary>
     internal static string Replace(
         string source,
         IReadOnlyList<DocumentReplacement> replacements)

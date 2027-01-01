@@ -11,7 +11,14 @@ namespace Anonymizer.Anonymization.Infrastructure.Documents;
 /// </summary>
 public sealed class DocumentAdapter : IDocumentAdapter
 {
+    /// <summary>
+    /// Безопасный код отказа чтения документа.
+    /// </summary>
     private const string InvalidDocument = "anonymization.invalid_document";
+
+    /// <summary>
+    /// Безопасный код отказа записи замены.
+    /// </summary>
     private const string InvalidReplacement = "anonymization.invalid_document_replacement";
 
     internal const int MaximumFileSize = 20 * 1024 * 1024;
@@ -120,6 +127,9 @@ public sealed class DocumentAdapter : IDocumentAdapter
         }
     }
 
+    /// <summary>
+    /// Разбирает исходное содержимое поддерживаемого формата.
+    /// </summary>
     private static ParsedDocument Parse(
         byte[] content,
         string extension,
@@ -166,6 +176,9 @@ public sealed class DocumentAdapter : IDocumentAdapter
         }
     }
 
+    /// <summary>
+    /// Проверяет границы допустимого объёма документа.
+    /// </summary>
     private static void CheckLimits(
         IReadOnlyList<TextFragment> fragments,
         CancellationToken cancellationToken)
@@ -190,6 +203,9 @@ public sealed class DocumentAdapter : IDocumentAdapter
         }
     }
 
+    /// <summary>
+    /// Проверяет замены и распределяет их по фрагментам.
+    /// </summary>
     private static Dictionary<int, List<DocumentReplacement>> Validate(
         IReadOnlyList<TextFragment> fragments,
         IReadOnlyList<DocumentReplacement> replacements,
@@ -281,6 +297,9 @@ public sealed class DocumentAdapter : IDocumentAdapter
         return grouped;
     }
 
+    /// <summary>
+    /// Определяет недопустимый разрез суррогатной пары.
+    /// </summary>
     private static bool SplitsSurrogatePair(
         string text,
         int position)

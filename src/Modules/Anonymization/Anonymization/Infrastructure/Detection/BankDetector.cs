@@ -12,17 +12,29 @@ namespace Anonymizer.Anonymization.Infrastructure.Detection;
 internal sealed class BankDetector : RegexEntityDetector
 {
     // Без подписи девять и двадцать цифр не позволяют надёжно отличить реквизиты от обычного числа.
+    /// <summary>
+    /// Правило подписанного банковского идентификационного кода.
+    /// </summary>
     private static readonly Regex _bikPattern = CreateRegex(
         @"(?<![\p{L}\p{N}_])(?:БИК|BIK)(?![\p{L}\p{N}_])[ \t\u00A0]{0,8}(?:[:=№][ \t\u00A0]{0,8})?(?<value>[0-9]{9})(?![\p{L}\p{N}_])",
         RegexOptions.IgnoreCase);
 
+    /// <summary>
+    /// Правило подписанного банковского счёта.
+    /// </summary>
     private static readonly Regex _accountPattern = CreateRegex(
         @"(?<![\p{L}\p{N}_])(?:расч[её]тный[ \t\u00A0]{1,8}сч[её]т|корреспондентский[ \t\u00A0]{1,8}сч[её]т|банковский[ \t\u00A0]{1,8}сч[её]т|[рк][ \t]{0,2}/[ \t]{0,2}с|сч[её]т|bank account|account number)(?![\p{L}\p{N}_])[ \t\u00A0]{0,8}(?:[:=№][ \t\u00A0]{0,8})?(?<value>[0-9]{20})(?![\p{L}\p{N}_])",
         RegexOptions.IgnoreCase);
 
+    /// <summary>
+    /// Допустимые форматы номера платёжной карты.
+    /// </summary>
     private static readonly Regex _cardPattern = CreateRegex(
         @"(?<![\p{L}\p{N}_])(?<![0-9][- \u00A0])(?:[0-9]{4}[- \u00A0][0-9]{6}[- \u00A0][0-9]{5}|[0-9]{4}(?:[- \u00A0][0-9]{4}){3}(?:[- \u00A0][0-9]{3})?|[0-9]{13,19})(?![\p{L}\p{N}_]|[- \u00A0][0-9])");
 
+    /// <summary>
+    /// Контекстная подпись номера карты.
+    /// </summary>
     private static readonly Regex _cardContextPattern = CreateRegex(
         @"(?<![\p{L}\p{N}_])(?:номер[ \t\u00A0]{1,8}карты|банковская[ \t\u00A0]{1,8}карта|карта|card number|card|PAN)(?![\p{L}\p{N}_])[ \t\u00A0]{0,8}(?:[:=№][ \t\u00A0]{0,8})?\z",
         RegexOptions.IgnoreCase);

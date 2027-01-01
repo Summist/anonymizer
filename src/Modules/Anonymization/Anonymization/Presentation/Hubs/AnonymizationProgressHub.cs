@@ -11,8 +11,19 @@ namespace Anonymizer.Anonymization.Presentation.Hubs;
 /// </summary>
 internal sealed class AnonymizationProgressHub : Hub
 {
+    /// <summary>
+    /// Реестр активных проверенных подключений.
+    /// </summary>
     private readonly WorkflowConnectionRegistry _connections;
+
+    /// <summary>
+    /// Прикладные операции владельца задания.
+    /// </summary>
     private readonly IAnonymizationWorkflowService _workflow;
+
+    /// <summary>
+    /// Публичный контракт актуальной личности Identity.
+    /// </summary>
     private readonly ICurrentIdentitySession _currentIdentitySession;
 
     /// <summary>

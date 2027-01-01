@@ -16,6 +16,9 @@ namespace Anonymizer.Anonymization.Presentation.Endpoints;
 /// </summary>
 internal static class AnonymizationEndpoints
 {
+    /// <summary>
+    /// Верхняя граница числа выбранных диапазонов ревью.
+    /// </summary>
     private const int MaxSelections = 30_000;
 
     /// <summary>
@@ -97,6 +100,9 @@ internal static class AnonymizationEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict);
     }
 
+    /// <summary>
+    /// Принимает проверенный HTTP-запрос создания задания.
+    /// </summary>
     private static async Task<IResult> CreateAsync(
         HttpRequest request,
         ICurrentIdentitySession currentUser,
@@ -131,6 +137,9 @@ internal static class AnonymizationEndpoints
         return Accepted(result);
     }
 
+    /// <summary>
+    /// Возвращает безопасный список заданий владельца.
+    /// </summary>
     private static async Task<IResult> ListAsync(
         ICurrentIdentitySession currentUser,
         IAnonymizationWorkflowService workflow,
@@ -150,6 +159,9 @@ internal static class AnonymizationEndpoints
         return TypedResults.Ok(jobs);
     }
 
+    /// <summary>
+    /// Возвращает состояние и результаты анализа приватного задания.
+    /// </summary>
     private static async Task<IResult> GetAsync(
         Guid id,
         ICurrentIdentitySession currentUser,
@@ -175,6 +187,9 @@ internal static class AnonymizationEndpoints
         };
     }
 
+    /// <summary>
+    /// Передаёт проверенный выбор и версию в сценарий экспорта.
+    /// </summary>
     private static async Task<IResult> QueueExportAsync(
         Guid id,
         HttpRequest request,
@@ -218,6 +233,9 @@ internal static class AnonymizationEndpoints
         return Accepted(result);
     }
 
+    /// <summary>
+    /// Передаёт входной файл и версию в сценарий восстановления.
+    /// </summary>
     private static async Task<IResult> QueueRestoreAsync(
         Guid id,
         HttpRequest request,
@@ -260,6 +278,9 @@ internal static class AnonymizationEndpoints
         return Accepted(result);
     }
 
+    /// <summary>
+    /// Возвращает только авторизованный выходной файл.
+    /// </summary>
     private static async Task<IResult> DownloadAsync(
         Guid id,
         string kind,
@@ -292,6 +313,9 @@ internal static class AnonymizationEndpoints
         };
     }
 
+    /// <summary>
+    /// Передаёт запрос отмены с текущей версией.
+    /// </summary>
     private static async Task<IResult> CancelAsync(
         Guid id,
         HttpRequest request,
@@ -335,6 +359,9 @@ internal static class AnonymizationEndpoints
         };
     }
 
+    /// <summary>
+    /// Передаёт запрос удаления принадлежащего владельцу задания.
+    /// </summary>
     private static async Task<IResult> DeleteAsync(
         Guid id,
         ICurrentIdentitySession currentUser,
@@ -362,6 +389,9 @@ internal static class AnonymizationEndpoints
         };
     }
 
+    /// <summary>
+    /// Формирует HTTP-ответ очереди или ожидаемый отказ.
+    /// </summary>
     private static IResult Accepted(Result<WorkflowJobSummary, OperationError> result)
     {
         return result switch
@@ -373,6 +403,9 @@ internal static class AnonymizationEndpoints
         };
     }
 
+    /// <summary>
+    /// Формирует безопасный ответ скачивания файла.
+    /// </summary>
     private static FileContentHttpResult Attachment(WorkflowDownload file)
     {
         string fileName = WorkflowRequestReader.IsSafeFileName(file.FileName)
@@ -386,6 +419,9 @@ internal static class AnonymizationEndpoints
             enableRangeProcessing: false);
     }
 
+    /// <summary>
+    /// Получает подтверждённый идентификатор текущего владельца.
+    /// </summary>
     private static bool TryGetOwner(
         ICurrentIdentitySession currentUser,
         out Guid ownerId)

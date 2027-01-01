@@ -8,7 +8,14 @@ namespace Anonymizer.Anonymization.Application.Workflow;
 /// </summary>
 internal sealed class AnonymizationWorkflowService : IAnonymizationWorkflowService
 {
+    /// <summary>
+    /// Хранилище приватных заданий и их версий.
+    /// </summary>
     private readonly IWorkflowJobStore _store;
+
+    /// <summary>
+    /// Канал публикации сохранённого состояния.
+    /// </summary>
     private readonly IWorkflowProgressPublisher _progressPublisher;
 
     /// <summary>

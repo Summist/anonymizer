@@ -9,6 +9,9 @@ namespace Anonymizer.Anonymization.Infrastructure.Documents;
 /// </summary>
 internal static class XmlRunFragment
 {
+    /// <summary>
+    /// Создаёт фрагмент с отображением координат текстовых узлов.
+    /// </summary>
     internal static TextFragment Create(
         IEnumerable<XElement> nodes,
         bool preserveWhitespace = true)
@@ -41,6 +44,9 @@ internal static class XmlRunFragment
                 preserveWhitespace));
     }
 
+    /// <summary>
+    /// Применяет замены к соответствующим текстовым узлам XML.
+    /// </summary>
     private static void Apply(
         XElement[] elements,
         int[] starts,
@@ -93,6 +99,9 @@ internal static class XmlRunFragment
         }
     }
 
+    /// <summary>
+    /// Записывает новое значение текстового узла с сохранением пробелов.
+    /// </summary>
     internal static void SetText(
         XElement element,
         string value,
@@ -109,6 +118,9 @@ internal static class XmlRunFragment
         }
     }
 
+    /// <summary>
+    /// Находит узел, содержащий исходную координату фрагмента.
+    /// </summary>
     private static int FindNode(
         int[] starts,
         int position)

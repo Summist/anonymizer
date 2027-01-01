@@ -9,10 +9,24 @@ namespace Anonymizer.Anonymization.Domain.Markers;
 /// </summary>
 internal sealed class MarkerCatalog
 {
+    /// <summary>
+    /// Записи проверенного каталога в порядке выделения идентификаторов.
+    /// </summary>
     private readonly List<MarkerEntry> _entries = [];
+
+    /// <summary>
+    /// Индекс каталога по стабильному номеру.
+    /// </summary>
     private readonly Dictionary<long, MarkerEntry> _byId = [];
+
+    /// <summary>
+    /// Индекс повторного использования маркера по категории и оригиналу.
+    /// </summary>
     private readonly Dictionary<(EntityCategory Category, string Original), MarkerEntry> _byOriginal = [];
 
+    /// <summary>
+    /// Последний выделенный номер сущности в каталоге.
+    /// </summary>
     private long _lastId;
 
     /// <summary>

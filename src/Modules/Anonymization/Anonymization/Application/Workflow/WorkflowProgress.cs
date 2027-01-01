@@ -8,8 +8,19 @@ namespace Anonymizer.Anonymization.Application.Workflow;
 /// </summary>
 internal sealed class WorkflowProgress : IDisposable
 {
+    /// <summary>
+    /// Хранилище приватных заданий и их версий.
+    /// </summary>
     private readonly IWorkflowJobStore _store;
+
+    /// <summary>
+    /// Публикация метаданных владельцу задания.
+    /// </summary>
     private readonly IWorkflowProgressPublisher _publisher;
+
+    /// <summary>
+    /// Локальная сериализация изменений прогресса и аренды.
+    /// </summary>
     private readonly SemaphoreSlim _updateLock = new(1, 1);
 
     internal WorkflowJob Job { get; private set; }
@@ -147,6 +158,9 @@ internal sealed class WorkflowProgress : IDisposable
         }
     }
 
+    /// <summary>
+    /// Обновляет актуальный снимок по версии рабочей аренды.
+    /// </summary>
     private async Task<OperationError?> SaveCoreAsync(
         WorkflowStage stage,
         int progress,

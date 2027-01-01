@@ -16,12 +16,30 @@ namespace Anonymizer.Anonymization.Infrastructure.Persistence.Repositories;
 /// </summary>
 internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
 {
+    /// <summary>
+    /// Предельный размер снимка до шифрования.
+    /// </summary>
     private const int MaxPayloadLength = 64 * 1024 * 1024;
+
+    /// <summary>
+    /// Ограничение размера снимка с криптографическими метаданными.
+    /// </summary>
     private const int MaxProtectedPayloadLength = MaxPayloadLength + 1024;
+
+    /// <summary>
+    /// Максимум активных заданий одного владельца.
+    /// </summary>
     private const int MaxPendingJobs = 4;
+
+    /// <summary>
+    /// Максимум сохранённых заданий одного владельца.
+    /// </summary>
     private const int MaxStoredJobs = 32;
 
     // Захват и возврат новой аренды требуют одного атомарного оператора с блокировкой.
+    /// <summary>
+    /// Запрос специальной блокировки для конкурентной аренды задания.
+    /// </summary>
     private const string ClaimSql = """
         WITH candidate AS (
             SELECT id
@@ -46,7 +64,14 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
                   job.error_code, job.protected_payload
         """;
 
+    /// <summary>
+    /// Фабрика независимых контекстов операций PostgreSQL.
+    /// </summary>
     private readonly IDbContextFactory<AnonymizationDbContext> _dbContextFactory;
+
+    /// <summary>
+    /// Защита снимков заданий с проверкой подлинности.
+    /// </summary>
     private readonly IDataProtector _protector;
 
     /// <summary>
@@ -460,6 +485,9 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
         return affected == 1;
     }
 
+    /// <summary>
+    /// Фиксирует безопасный отказ чтения зашифрованного снимка.
+    /// </summary>
     private async Task MarkUnreadableAsync(
         WorkflowJob claimed,
         CancellationToken token)
@@ -490,6 +518,9 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
                 token);
     }
 
+    /// <summary>
+    /// Ограничивает обновление владельцем, идентификатором и актуальной версией.
+    /// </summary>
     private static IQueryable<WorkflowJobRow> CurrentJob(
         AnonymizationDbContext dbContext,
         WorkflowJob job)
@@ -500,6 +531,9 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
             && row.Stage == (int)job.Stage);
     }
 
+    /// <summary>
+    /// Сериализует конкурентные операции квоты владельца.
+    /// </summary>
     private static async Task LockOwnerAsync(
         AnonymizationDbContext dbContext,
         Guid ownerId,
@@ -512,6 +546,9 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
             token);
     }
 
+    /// <summary>
+    /// Проверяет предел активных и сохранённых заданий владельца.
+    /// </summary>
     private static async Task<OperationError?> CheckQuotaAsync(
         AnonymizationDbContext dbContext,
         Guid ownerId,
@@ -546,6 +583,9 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
         return null;
     }
 
+    /// <summary>
+    /// Шифрует приватный снимок с привязкой к заданию.
+    /// </summary>
     private byte[] Protect(
         Guid ownerId,
         Guid id,
@@ -563,6 +603,9 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
         }
     }
 
+    /// <summary>
+    /// Расшифровывает и проверяет подлинность принадлежащего заданию снимка.
+    /// </summary>
     private byte[] Unprotect(
         Guid ownerId,
         Guid id,
@@ -586,6 +629,9 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
         return payload;
     }
 
+    /// <summary>
+    /// Создаёт отдельную область криптографической защиты задания.
+    /// </summary>
     private IDataProtector CreateJobProtector(
         Guid ownerId,
         Guid id)
@@ -595,6 +641,9 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
             .CreateProtector(id.ToString("N"));
     }
 
+    /// <summary>
+    /// Материализует сохранённое состояние рабочего задания.
+    /// </summary>
     private static WorkflowJob ReadJob(
         WorkflowJobRow row,
         byte[] payload)
@@ -611,6 +660,9 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
             row.ErrorCode);
     }
 
+    /// <summary>
+    /// Читает безопасный код отказа из строки PostgreSQL.
+    /// </summary>
     private static string? ReadErrorCode(NpgsqlDataReader reader)
     {
         if (reader.IsDBNull(7))
@@ -621,6 +673,9 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
         return reader.GetString(7);
     }
 
+    /// <summary>
+    /// Проверяет непустой идентификатор ресурса.
+    /// </summary>
     private static void ValidateId(Guid value)
     {
         if (value == Guid.Empty)
@@ -629,6 +684,9 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
         }
     }
 
+    /// <summary>
+    /// Проверяет допустимый размер снимка.
+    /// </summary>
     private static OperationError? ValidatePayload(byte[] payload)
     {
         ArgumentNullException.ThrowIfNull(payload);
@@ -648,6 +706,9 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
         return null;
     }
 
+    /// <summary>
+    /// Ограничивает код отказа безопасным машинным идентификатором.
+    /// </summary>
     private static void ValidateErrorCode(string? errorCode)
     {
         if (errorCode is null)
@@ -669,6 +730,9 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
         }
     }
 
+    /// <summary>
+    /// Проверяет допустимость перехода состояния и прогресса.
+    /// </summary>
     private static OperationError? ValidateTransition(
         WorkflowJob job,
         WorkflowStage stage,
@@ -701,6 +765,9 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
         return null;
     }
 
+    /// <summary>
+    /// Создаёт ожидаемый отказ недопустимого прогресса.
+    /// </summary>
     private static OperationError InvalidProgress()
     {
         return new OperationError(
@@ -708,6 +775,9 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
             "Недопустимый прогресс задания.");
     }
 
+    /// <summary>
+    /// Создаёт ожидаемый отказ конкурентного изменения версии.
+    /// </summary>
     private static OperationError VersionConflict()
     {
         return new OperationError(
@@ -715,6 +785,9 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
             "Задание изменилось или рабочая аренда истекла.");
     }
 
+    /// <summary>
+    /// Создаёт отказ превышения размера снимка.
+    /// </summary>
     private static OperationError PayloadTooLarge()
     {
         return new OperationError(
@@ -722,6 +795,9 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
             "Содержимое задания превышает допустимый размер.");
     }
 
+    /// <summary>
+    /// Проверяет разрешённые переходы между этапами.
+    /// </summary>
     private static bool CanTransition(
         WorkflowStage previous,
         WorkflowStage next)
@@ -748,11 +824,17 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
         };
     }
 
+    /// <summary>
+    /// Определяет этап, требующий рабочую аренду.
+    /// </summary>
     private static bool IsWorking(WorkflowStage stage)
     {
         return stage is WorkflowStage.Scanning or WorkflowStage.Exporting or WorkflowStage.Restoring;
     }
 
+    /// <summary>
+    /// Определяет активное или ожидающее задание.
+    /// </summary>
     private static bool IsPending(WorkflowStage stage)
     {
         return stage is WorkflowStage.Queued or WorkflowStage.ExportQueued or WorkflowStage.RestoreQueued

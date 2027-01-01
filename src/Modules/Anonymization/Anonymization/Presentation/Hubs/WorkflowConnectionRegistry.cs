@@ -6,12 +6,34 @@ namespace Anonymizer.Anonymization.Presentation.Hubs;
 /// </summary>
 internal sealed class WorkflowConnectionRegistry
 {
+    /// <summary>
+    /// Общий предел активных подключений хаба.
+    /// </summary>
     private const int MaxConnections = 1024;
+
+    /// <summary>
+    /// Предел подключений одного владельца.
+    /// </summary>
     private const int MaxConnectionsPerOwner = 8;
+
+    /// <summary>
+    /// Предел подписок одного подключения.
+    /// </summary>
     private const int MaxSubscriptionsPerConnection = 16;
 
+    /// <summary>
+    /// Блокировка изменений реестра подключений.
+    /// </summary>
     private readonly object _gate = new();
+
+    /// <summary>
+    /// Реестр активных проверенных подключений.
+    /// </summary>
     private readonly Dictionary<string, WorkflowConnection> _connections = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Монотонный источник времени для лимитов.
+    /// </summary>
     private readonly TimeProvider _timeProvider;
 
     /// <summary>
@@ -188,10 +210,24 @@ internal sealed class WorkflowConnectionRegistry
 /// </remarks>
 internal sealed class WorkflowConnection
 {
+    /// <summary>
+    /// Предельное число вызовов хаба за минуту.
+    /// </summary>
     private const int MaxInvocationsPerMinute = 60;
 
+    /// <summary>
+    /// Действие закрытия недоверенного подключения.
+    /// </summary>
     private readonly Action _abort;
+
+    /// <summary>
+    /// Начало монотонного окна ограничения вызовов.
+    /// </summary>
     private long _windowStart;
+
+    /// <summary>
+    /// Число вызовов подключения в текущем окне.
+    /// </summary>
     private int _invocationCount;
 
     /// <summary>

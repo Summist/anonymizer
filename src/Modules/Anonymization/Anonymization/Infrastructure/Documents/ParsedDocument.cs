@@ -5,11 +5,21 @@ namespace Anonymizer.Anonymization.Infrastructure.Documents;
 /// </summary>
 internal abstract class ParsedDocument
 {
+    /// <summary>
+    /// Стабильно упорядоченные изменяемые фрагменты.
+    /// </summary>
     private readonly List<TextFragment> _fragments = [];
+
+    /// <summary>
+    /// Накопленная длина извлечённого текста.
+    /// </summary>
     private long _totalTextLength;
 
     internal IReadOnlyList<TextFragment> Fragments => _fragments;
 
+    /// <summary>
+    /// Добавляет сегмент и учитывает его длину в общем лимите.
+    /// </summary>
     protected void AddFragment(TextFragment fragment)
     {
         _totalTextLength += fragment.Text.Length;
@@ -24,5 +34,8 @@ internal abstract class ParsedDocument
         _fragments.Add(fragment);
     }
 
+    /// <summary>
+    /// Формирует выходные байты поддерживаемого формата.
+    /// </summary>
     internal abstract byte[] Write(CancellationToken cancellationToken);
 }

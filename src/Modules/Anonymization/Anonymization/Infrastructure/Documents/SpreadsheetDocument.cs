@@ -9,23 +9,50 @@ namespace Anonymizer.Anonymization.Infrastructure.Documents;
 /// </summary>
 internal sealed class SpreadsheetDocument : ParsedDocument
 {
+    /// <summary>
+    /// Ограничение длины текстовой ячейки Excel.
+    /// </summary>
     private const int MaximumCellLength = 32_767;
+
+    /// <summary>
+    /// Предел развёртывания общих строк в ячейки.
+    /// </summary>
     private const int MaximumInlineExpansion = 16 * 1024 * 1024;
 
+    /// <summary>
+    /// XML-пространство SpreadsheetML.
+    /// </summary>
     private static readonly XNamespace _spreadsheet = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+
+    /// <summary>
+    /// XML-пространство связей OOXML.
+    /// </summary>
     private static readonly XNamespace _relationship = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
+    /// <summary>
+    /// Формат закодированных управляющих символов Excel.
+    /// </summary>
     private static readonly Regex _encodedControl = new(
         "_x[0-9A-Fa-f]{4}_",
         RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(1));
 
+    /// <summary>
+    /// Допустимые форматы чисел без скрытых текстовых значений.
+    /// </summary>
     private static readonly Regex _safeNumberFormat = new(
         @"\A(?:[0#?.,%/:+\-() _*@\$€£¥₽;]|d+|m+|y+|h+|s+|e|am/pm|a/p|\[(?:h+|m+|s+|black|blue|cyan|green|magenta|red|white|yellow|color[1-9][0-9]?)\])*\z",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.NonBacktracking,
         TimeSpan.FromSeconds(1));
 
+    /// <summary>
+    /// Проверенный Office-пакет.
+    /// </summary>
     private readonly OfficePackage _package;
+
+    /// <summary>
+    /// Накопленный объём развёрнутых строк Excel.
+    /// </summary>
     private int _inlineExpansion;
 
     internal SpreadsheetDocument(
@@ -100,6 +127,9 @@ internal sealed class SpreadsheetDocument : ParsedDocument
         _package.RemovePart("xl/sharedStrings.xml");
     }
 
+    /// <summary>
+    /// Формирует выходные байты поддерживаемого формата.
+    /// </summary>
     internal override byte[] Write(CancellationToken cancellationToken)
     {
         foreach (string name in _package.Names.Where(name => name.StartsWith("xl/worksheets/", StringComparison.Ordinal) &&
@@ -118,6 +148,9 @@ internal sealed class SpreadsheetDocument : ParsedDocument
         return _package.Write(cancellationToken);
     }
 
+    /// <summary>
+    /// Читает общие строки Excel перед развёртыванием.
+    /// </summary>
     private XElement[] ReadSharedStrings()
     {
         if (!_package.Names.Contains("xl/sharedStrings.xml", StringComparer.Ordinal))
@@ -147,6 +180,9 @@ internal sealed class SpreadsheetDocument : ParsedDocument
         return entries;
     }
 
+    /// <summary>
+    /// Извлекает поддерживаемые ячейки листа.
+    /// </summary>
     private void ReadSheet(
         XDocument document,
         XElement[] sharedStrings,
@@ -186,6 +222,9 @@ internal sealed class SpreadsheetDocument : ParsedDocument
         }
     }
 
+    /// <summary>
+    /// Разбирает одну ячейку с проверкой допустимого содержимого.
+    /// </summary>
     private void ReadCell(
         XElement cell,
         XElement[] sharedStrings)
@@ -310,6 +349,9 @@ internal sealed class SpreadsheetDocument : ParsedDocument
             }));
     }
 
+    /// <summary>
+    /// Извлекает встроенное строковое значение Excel.
+    /// </summary>
     private void ReadInline(XElement inline)
     {
         CheckRichText(inline);
@@ -323,6 +365,9 @@ internal sealed class SpreadsheetDocument : ParsedDocument
         }
     }
 
+    /// <summary>
+    /// Проверяет поддерживаемые элементы форматированного текста.
+    /// </summary>
     private static void CheckRichText(XElement element)
     {
         if (HasDirectText(element) || element.Elements().Any(child => child.Name != _spreadsheet + "t" &&
@@ -345,11 +390,17 @@ internal sealed class SpreadsheetDocument : ParsedDocument
         }
     }
 
+    /// <summary>
+    /// Определяет наличие непосредственного текста в XML-узле.
+    /// </summary>
     private static bool HasDirectText(XElement element)
     {
         return element.Nodes().OfType<XText>().Any(text => !string.IsNullOrWhiteSpace(text.Value));
     }
 
+    /// <summary>
+    /// Проверяет стили на скрытое чувствительное содержимое.
+    /// </summary>
     private void CheckStyles()
     {
         if (!_package.Names.Contains("xl/styles.xml", StringComparer.Ordinal))
@@ -391,6 +442,9 @@ internal sealed class SpreadsheetDocument : ParsedDocument
         }
     }
 
+    /// <summary>
+    /// Проверяет допустимость текстового значения.
+    /// </summary>
     private static void CheckText(string text)
     {
         if (text.Length > MaximumCellLength || _encodedControl.IsMatch(text))
@@ -399,6 +453,9 @@ internal sealed class SpreadsheetDocument : ParsedDocument
         }
     }
 
+    /// <summary>
+    /// Проверяет поддерживаемую структуру книги Excel.
+    /// </summary>
     private static void CheckWorkbook(XDocument workbook)
     {
         workbook.Descendants(_spreadsheet + "workbookPr").Attributes("codeName").Remove();
