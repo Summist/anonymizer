@@ -1,15 +1,35 @@
 <div align="center">
 
-# Anonymizer
+<h1>Анонимизатор</h1>
 
-**Обратимое обезличивание документов для работы с ИИ-ассистентами**
+<p><strong>Обратимое обезличивание документов для работы с ИИ-ассистентами</strong></p>
 
-[![.NET 11](https://img.shields.io/badge/.NET-11-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
-[![React](https://img.shields.io/badge/React-19-149ECA?logo=react&logoColor=white)](https://react.dev/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
-[![Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue)](LICENSE)
+<p>Проект в ранней разработке · Развёртывание на сервере компании · Интерфейс на русском языке</p>
 
-![Интерфейс Anonymizer](docs/screenshots/frontend-home.png)
+<p>
+  <a href="https://github.com/Summist/anonymizer"><img alt="GitHub: Summist/anonymizer" src="https://img.shields.io/badge/GitHub-Summist%2Fanonymizer-181717?style=for-the-badge&logo=github&logoColor=white" /></a>
+  <img alt=".NET 11" src="https://img.shields.io/badge/.NET-11-512BD4?style=for-the-badge&logo=dotnet&logoColor=white" />
+  <img alt="C# 15" src="https://img.shields.io/badge/C%23-15-512BD4?style=for-the-badge" />
+  <img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-БД-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" />
+</p>
+
+<p>
+  <img alt="Только WebUI" src="https://img.shields.io/badge/WebUI-только%20браузер-6C63FF?style=for-the-badge&logo=googlechrome&logoColor=white" />
+  <img alt="Русский язык" src="https://img.shields.io/badge/язык-русский-2EA44F?style=for-the-badge" />
+  <img alt="Российский продукт" src="https://img.shields.io/badge/продукт-российский-1F5FA8?style=for-the-badge" />
+  <img alt="Лицензия Apache 2.0" src="https://img.shields.io/badge/лицензия-Apache--2.0-blue?style=for-the-badge&logo=apache&logoColor=white" />
+  <img alt="Статус: ранняя разработка" src="https://img.shields.io/badge/статус-ранняя%20разработка-orange?style=for-the-badge" />
+</p>
+
+<p>
+  <a href="#о-проекте">О проекте</a> ·
+  <a href="#что-уже-реализовано">Возможности</a> ·
+  <a href="#архитектура">Архитектура</a> ·
+  <a href="#быстрый-старт">Быстрый старт</a> ·
+  <a href="#документация">Документация</a>
+</p>
+
+<p><img src="docs/screenshots/frontend-home.png" alt="Интерфейс Anonymizer" /></p>
 
 </div>
 
