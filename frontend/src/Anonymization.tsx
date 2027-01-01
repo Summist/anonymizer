@@ -9,6 +9,10 @@ import {
 } from "react"
 import { ApiProblem, type UserProfile } from "./identity-api"
 import { anonymizationApi } from "./anonymization-api"
+import { batchApi, type BatchMetadata, type ReviewState } from "./anonymization-batch-api"
+import type { UploadSession } from "./upload-stream"
+import ChunkUpload from "./ChunkUpload"
+import BatchReview from "./BatchReview"
 import { watchProgress, type ProgressConnection } from "./anonymization-progress"
 import {
     Stage,
@@ -603,7 +607,10 @@ function downloadFile(blob: Blob, fileName: string) {
 function Workspace({ onSessionExpired }: { onSessionExpired: () => void }) {
     const [jobs, setJobs] = useState<WorkflowSummary[] | null>(null)
     const [selectedId, setSelectedId] = useState<string | null>(null)
-    const [detail, setDetail] = useState<WorkflowDetail | null>(null)
+    const [detail, setDetail] = useState<WorkflowDetail | BatchMetadata | null>(null)
+    const [largeWorkflow, setLargeWorkflow] = useState<boolean | null>(null)
+    const [uploads, setUploads] = useState<UploadSession[]>([])
+    const [uploadError, setUploadError] = useState("")
     const [listError, setListError] = useState("")
     const [unavailable, setUnavailable] = useState(false)
     const [detailError, setDetailError] = useState("")
@@ -616,6 +623,7 @@ function Workspace({ onSessionExpired }: { onSessionExpired: () => void }) {
     const selectedRef = useRef<string | null>(null)
     const listEpoch = useRef(0)
     const listTicket = useRef(0)
+    const uploadTicket = useRef(0)
     const busy = useRef(false)
     const jobsRef = useRef(jobs)
     jobsRef.current = jobs
@@ -702,6 +710,49 @@ function Workspace({ onSessionExpired }: { onSessionExpired: () => void }) {
         }
     }, [choose])
 
+
+    const readUploads = useCallback(async (signal?: AbortSignal) => {
+        const ticket = ++uploadTicket.current
+
+        try {
+            const result = await batchApi.uploads(signal)
+
+            if (!alive.current || signal?.aborted || ticket !== uploadTicket.current) {
+                return
+            }
+
+            setUploads(result)
+            setLargeWorkflow(true)
+            setUploadError("")
+        } catch (error) {
+            if (!alive.current || signal?.aborted || ticket !== uploadTicket.current) {
+                return
+            }
+
+            if (error instanceof ApiProblem && error.status === 401) {
+                expired.current()
+                return
+            }
+
+            // Старый API не знает потоковых загрузок. Только отсутствие маршрута
+            // разрешает ограниченный legacy-сценарий; сбой сети не включает его автоматически.
+            if (error instanceof ApiProblem && [404, 405, 501].includes(error.status)) {
+                setLargeWorkflow(false)
+                setUploadError("")
+                return
+            }
+
+            setUploadError(safeError(error))
+        }
+    }, [])
+
+    useEffect(() => {
+        const abort = new AbortController()
+
+        void readUploads(abort.signal)
+
+        return () => abort.abort()
+    }, [readUploads])
     // Опрос списка действует даже без WebSocket и восстанавливает состояние после разрыва связи.
     useEffect(() => {
         const abort = new AbortController()
@@ -741,13 +792,27 @@ function Workspace({ onSessionExpired }: { onSessionExpired: () => void }) {
     // Пока идёт обработка, приходят только краткие статусы. Исходный текст повторно
     // запрашивается при переходе между этапами или изменении версии в состоянии ревью.
     useEffect(() => {
-        if (!selectedId) {
+        if (!selectedId || largeWorkflow === null) {
             return
         }
 
         const abort = new AbortController()
 
-        void anonymizationApi.get(selectedId, abort.signal)
+        async function readDetail(): Promise<WorkflowDetail | BatchMetadata> {
+            if (largeWorkflow) {
+                const metadata = await batchApi.metadata(selectedId!, abort.signal)
+
+                // Только старое задание в состоянии ревью требует legacy DTO.
+                // Новый потоковый сценарий всегда получает метаданные без текста.
+                if (metadata.supportsPagedReview || !canReview(metadata.summary.stage)) {
+                    return metadata
+                }
+            }
+
+            return await anonymizationApi.get(selectedId!, abort.signal)
+        }
+
+        void readDetail()
             .then(value => {
                 if (!alive.current || abort.signal.aborted || selectedRef.current !== selectedId) {
                     return
@@ -776,7 +841,7 @@ function Workspace({ onSessionExpired }: { onSessionExpired: () => void }) {
             })
 
         return () => abort.abort()
-    }, [selectedId, observedStage, observedVersion, refreshVersion, readList, upsert])
+    }, [selectedId, observedStage, observedVersion, refreshVersion, readList, upsert, largeWorkflow])
 
     async function run(action: () => Promise<void>): Promise<boolean> {
         if (busy.current) {
@@ -856,6 +921,38 @@ function Workspace({ onSessionExpired }: { onSessionExpired: () => void }) {
         })
     }
 
+
+    function queueBatchExport(review: ReviewState) {
+        if (!selected || !detail || !canReview(selected.stage) || detail.summary.version !== selected.version) {
+            return
+        }
+
+        const id = selected.id
+        const version = selected.version
+        const unselected = review.candidateCount - review.selectedCount
+
+        setConfirmation({
+            title: "Обезличить документ?",
+            text: unselected > 0
+                ? "Невыбранные находки (" + unselected.toLocaleString("ru-RU") + ") могут остаться в файле. Убедитесь, что вы сознательно исключили их из обработки."
+                : review.selectedCount === 0
+                    ? "Вы не выбрали ни одной находки. Документ может содержать чувствительные данные. Продолжить?"
+                    : "Будет сформирована копия с маркерами вместо выбранных диапазонов. Исходные данные сохранятся для восстановления.",
+            button: "Начать обезличивание",
+            action: () => void run(async () => {
+                acceptSummary(await batchApi.export(id, version, review))
+            }),
+        })
+    }
+
+    function chunkCompleted(summary: WorkflowSummary) {
+        acceptSummary(summary)
+        choose(summary.id)
+    }
+
+    function refreshUploads() {
+        void readUploads()
+    }
     async function restore(file: File) {
         if (!selected) {
             return false
@@ -930,12 +1027,19 @@ function Workspace({ onSessionExpired }: { onSessionExpired: () => void }) {
         })
     }
 
-    function refresh() {
+    function refreshReviewMetadata() {
         void readList()
         setRefreshVersion(value => value + 1)
     }
 
+    function refresh() {
+        refreshReviewMetadata()
+        refreshUploads()
+    }
+
     const currentDetail = detail?.summary.id === selectedId ? detail : null
+    const pagedDetail = currentDetail && "supportsPagedReview" in currentDetail && currentDetail.supportsPagedReview ? currentDetail : null
+    const legacyDetail = currentDetail && "findings" in currentDetail ? currentDetail : null
     const detailReady = Boolean(selected && currentDetail && currentDetail.summary.version >= selected.version)
     const canRestore = Boolean(selected && currentDetail?.hasExport && currentDetail.canRestore !== false && (
         selected.stage === Stage.Exported ||
@@ -966,7 +1070,14 @@ function Workspace({ onSessionExpired }: { onSessionExpired: () => void }) {
             {listError && <p className="anon-alert" role="alert">{listError} Список может быть устаревшим.</p>}
             <div className="anon-layout">
                 <aside className="anon-sidebar" aria-label="Мои задания">
-                    <UploadForm kind="original" pending={pending} onUpload={upload}/>
+                    {largeWorkflow === true ? <ChunkUpload kind="analysis" sessions={uploads} disabled={pending}
+                        onChanged={refreshUploads} onComplete={chunkCompleted} onExpired={onSessionExpired} onLegacyUpload={upload}/>
+                        : largeWorkflow === false ? <UploadForm kind="original" pending={pending} onUpload={upload}/>
+                        : <div className="anon-upload"><h3>Новый документ</h3>
+                            <p>{uploadError || "Проверяем доступность загрузки…"}</p>
+                            {uploadError && <button className="anon-outline" type="button" onClick={refreshUploads}>Повторить запрос</button>}
+                        </div>}
+                    {largeWorkflow !== null && uploadError && <p className="anon-alert" role="alert">{uploadError}</p>}
                     <div className="anon-sidebar-heading">
                         <h2>Мои задания <span>{jobs.length}</span></h2>
                         <button type="button" className="anon-icon-button" title="Обновить список" aria-label="Обновить список"
@@ -997,11 +1108,19 @@ function Workspace({ onSessionExpired }: { onSessionExpired: () => void }) {
 
                         {!currentDetail && !detailError && <p className="anon-detail-loading" role="status">Загружаем состояние документа…</p>}
 
-                        {canReview(selected.stage) && currentDetail && detailReady &&
-                            <ReviewEditor key={selected.id + ":" + currentDetail.summary.version}
-                                detail={currentDetail} pending={pending || Boolean(listError)} onExport={queueExport}/>}
+                        {canReview(selected.stage) && pagedDetail?.review &&
+                            <BatchReview key={selected.id + ":" + pagedDetail.review.revision}
+                                jobId={selected.id} initial={pagedDetail.review} disabled={pending || Boolean(listError) || !detailReady}
+                                onChanged={refreshReviewMetadata} onExpired={onSessionExpired} onExport={queueBatchExport}/>}
 
-                        {canReview(selected.stage) && currentDetail && !detailReady &&
+                        {canReview(selected.stage) && legacyDetail && detailReady &&
+                            <ReviewEditor key={selected.id + ":" + legacyDetail.summary.version}
+                                detail={legacyDetail} pending={pending || Boolean(listError)} onExport={queueExport}/>}
+
+                        {canReview(selected.stage) && pagedDetail && !pagedDetail.review && detailReady &&
+                            <p className="anon-detail-loading" role="status">Ревью ещё недоступно. Обновите состояние задания.</p>}
+
+                        {canReview(selected.stage) && currentDetail && !pagedDetail?.review && !detailReady &&
                             <p className="anon-detail-loading" role="status">Обновляем находки…</p>}
 
                         {!active && currentDetail && detailReady && (currentDetail.hasExport || currentDetail.hasRestore) &&
@@ -1010,23 +1129,30 @@ function Workspace({ onSessionExpired }: { onSessionExpired: () => void }) {
                                 {currentDetail.hasExport && <div className="anon-result-row">
                                     <Icon name="file" size={22}/>
                                     <div><strong>Обезличенная копия</strong><span>Документ с маркерами вместо выбранных данных</span></div>
-                                    <button type="button" className="anon-outline" disabled={pending} onClick={() => save("export")}>
+                                    {pagedDetail ? <a href={batchApi.downloadHref(selected.id, "export")} download className="anon-outline">
                                         <Icon name="download"/>Скачать
-                                    </button>
+                                    </a> : <button type="button" className="anon-outline" disabled={pending} onClick={() => save("export")}>
+                                        <Icon name="download"/>Скачать
+                                    </button>}
                                 </div>}
                                 {currentDetail.hasRestore && <div className="anon-result-row">
                                     <Icon name="file" size={22}/>
                                     <div><strong>Восстановленный документ</strong><span>Последний результат восстановления</span></div>
-                                    <button type="button" className="anon-outline" disabled={pending} onClick={() => save("restored")}>
+                                    {pagedDetail ? <a href={batchApi.downloadHref(selected.id, "restored")} download className="anon-outline">
                                         <Icon name="download"/>Скачать
-                                    </button>
+                                    </a> : <button type="button" className="anon-outline" disabled={pending} onClick={() => save("restored")}>
+                                        <Icon name="download"/>Скачать
+                                    </button>}
                                 </div>}
                                 {typeof currentDetail.restoreCount === "number" && currentDetail.hasExport &&
                                     <p className="anon-detail-loading">Результатов восстановления: {currentDetail.restoreCount} из 3.</p>}
                                 {currentDetail.canRestore === false && currentDetail.hasExport && currentDetail.restoreCount !== 3 &&
                                     <p className="anon-detail-loading">Для этого задания восстановление по маркерам недоступно.</p>}
-                                {canRestore && <UploadForm key={selected.id + ":restore"} kind="restore"
-                                    pending={pending || Boolean(listError)} onUpload={restore}/>}
+                                {canRestore && (pagedDetail ? <ChunkUpload key={selected.id + ":restore"} kind="restore"
+                                    jobId={selected.id} version={selected.version} sessions={uploads} disabled={pending || Boolean(listError)}
+                                    onChanged={refreshUploads} onComplete={chunkCompleted} onExpired={onSessionExpired}/>
+                                    : <UploadForm key={selected.id + ":restore"} kind="restore"
+                                        pending={pending || Boolean(listError)} onUpload={restore}/>)}
                             </section>}
                         <div className="anon-detail-footer">
                             {active ? <button type="button" className="anon-outline danger" disabled={pending} onClick={cancel}>Отменить обработку</button>
