@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { ApiProblem } from "./identity-api"
+import CategoryChoices from "./CategoryChoices"
+import { batchCategoryChoices } from "./anonymization-category-review"
 import {
     batchApi,
     reviewTextLength,
@@ -112,6 +114,7 @@ export default function BatchReview({
     const [jump, setJump] = useState("0")
     const [revealed, setRevealed] = useState<ReviewItem | null>(null)
     const textarea = useRef<HTMLTextAreaElement>(null)
+    const findingPanel = useRef<HTMLDivElement>(null)
     const latest = useRef(review)
     latest.current = review
     const mounted = useRef(true)
@@ -358,13 +361,9 @@ export default function BatchReview({
         )
     }
 
-    function selectCategory(selected: boolean) {
-        if (category === null) {
-            return
-        }
-
+    function selectCategory(value: EntityCategory, selected: boolean) {
         void mutate(
-            () => batchApi.select(jobId, latest.current, { category, categorySelected: selected }),
+            () => batchApi.select(jobId, latest.current, { category: value, categorySelected: selected }),
             selected ? "Правило категории применено ко всему документу; индивидуальные изменения пересчитаны." : "Категория исключена во всём документе; индивидуальные изменения пересчитаны.",
         )
     }
@@ -403,7 +402,15 @@ export default function BatchReview({
 
     const busy = pending || disabled
     const unselected = review.candidateCount - review.selectedCount
-    const categoryRule = category === null ? undefined : review.categorySelections?.[category]
+    const categoryChoices = useMemo(() => batchCategoryChoices(review), [review])
+
+    function inspectCategory(value: EntityCategory) {
+        setFilter("all")
+        setCategory(value)
+        setSegmentOnly(false)
+        resetPage()
+        findingPanel.current?.scrollIntoView({ block: "start" })
+    }
 
     return <section className="anon-review anon-batch-review" aria-label="Проверка находок">
         <div className="anon-section-heading">
@@ -411,21 +418,11 @@ export default function BatchReview({
                 <h3>Проверьте находки</h3>
                 <p>Выбор сохраняется на сервере. Документ и кандидаты загружаются только отдельными страницами.</p>
             </div>
-            <div className="anon-review-count">
-                <strong>{count(review.selectedCount)}</strong>
-                <span> / {count(review.candidateCount)} выбрано</span>
-            </div>
         </div>
 
-        <div className="anon-batch-actions">
-            <button type="button" className="anon-outline" disabled={busy || review.candidateCount === 0} onClick={() => selectAll("all")}>
-                Выбрать всё без пересечений
-            </button>
-            <button type="button" className="anon-outline" disabled={busy || review.selectedCount === 0} onClick={() => selectAll("none")}>
-                Снять весь выбор
-            </button>
-            <p>Действует на весь документ и сбрасывает индивидуальные изменения выбора.</p>
-        </div>
+        <CategoryChoices choices={categoryChoices} candidateCount={review.candidateCount}
+            selectedCount={review.selectedCount} pending={busy} serverPolicy
+            onMode={selectAll} onToggle={selectCategory} onInspect={inspectCategory}/>
 
         {error && <div className="anon-alert" role="alert">
             <p>{error}</p>
@@ -524,7 +521,7 @@ export default function BatchReview({
                     </> : <p className="anon-panel-empty">Выберите текстовый фрагмент.</p>}
             </div>
 
-            <div className="anon-findings">
+            <div ref={findingPanel} className="anon-findings">
                 <div className="anon-source-head">
                     <h4>Кандидаты</h4>
                     <span>{findings ? count(findings.totalCount) + " по фильтру" : "Страницы"}</span>
@@ -556,8 +553,9 @@ export default function BatchReview({
                                 resetPage()
                             }}>
                             <option value="">Все категории</option>
-                            {Object.entries(categoryLabels).map(([id, name]) =>
-                                <option key={id} value={id}>{name}{review.categoryCounts?.[Number(id) as EntityCategory] !== undefined ? " (" + count(review.categoryCounts[Number(id) as EntityCategory]!) + ")" : ""}</option>)}
+                            {categoryChoices.map(choice => <option key={choice.category} value={choice.category}>
+                                {categoryLabels[choice.category]} ({count(choice.total)})
+                            </option>)}
                         </select>
                     </label>
                     <label className="anon-segment-filter">
@@ -569,15 +567,6 @@ export default function BatchReview({
                         Только открытый фрагмент
                     </label>
                 </div>
-
-                {category !== null && <div className="anon-category-actions">
-                    <strong>{categoryLabels[category]}{review.categoryCounts?.[category] !== undefined ? " · " + count(review.categoryCounts[category]!) : ""}</strong>
-                    <p>Применяется ко всей категории и пересчитывает выбор без пересечений. Индивидуальные изменения сбрасываются.</p>
-                    <div>
-                        <button className={"anon-outline " + (categoryRule === true ? "chosen" : "")} type="button" aria-pressed={categoryRule === true} disabled={busy} onClick={() => selectCategory(true)}>Скрывать категорию</button>
-                        <button className={"anon-outline " + (categoryRule === false ? "chosen" : "")} type="button" aria-pressed={categoryRule === false} disabled={busy} onClick={() => selectCategory(false)}>Не скрывать категорию</button>
-                    </div>
-                </div>}
 
                 {findingsLoading ? <p className="anon-panel-empty" role="status">Загружаем страницу кандидатов…</p>
                     : findings?.items.length ? <ul className="anon-finding-list">

@@ -61,6 +61,7 @@ export const stageLabels: Record<WorkflowStage, string> = {
 
 const phaseLabels = {
     malware: "Антивирусная проверка",
+    count: "Подсчитываем фрагменты",
     scan: "Поиск чувствительных данных",
     prepare: "Подготовка замены",
     write: "Запись документа",
@@ -412,13 +413,14 @@ export function progressPresentation(progress: WorkflowProgress) {
     const initialMalware = !metrics && progress.progress < 10 && (progress.stage === Stage.Scanning || progress.stage === Stage.Restoring)
     const label = queued ? stageLabels[progress.stage] : metrics ? phaseLabels[metrics.phase]
         : initialMalware ? phaseLabels.malware : stageLabels[progress.stage]
-    const determinate = Boolean(!queued && metrics && metrics.phase !== "malware" && metrics.total !== null && metrics.total > 0)
+    const counting = metrics?.phase === "count"
+    const determinate = Boolean(!queued && metrics && !counting && metrics.phase !== "malware" && metrics.total !== null && metrics.total > 0)
 
     return {
         label,
         queued,
         determinate,
-        percentage: queued || progress.progress === 0 ? null : progress.progress,
+        percentage: queued || counting || progress.progress === 0 ? null : progress.progress,
         metrics,
     }
 }

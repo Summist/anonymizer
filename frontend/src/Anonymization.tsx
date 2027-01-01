@@ -13,6 +13,8 @@ import { batchApi, residualReviewRange, type BatchMetadata, type ReviewState } f
 import type { UploadSession } from "./upload-stream"
 import ChunkUpload from "./ChunkUpload"
 import BatchReview from "./BatchReview"
+import CategoryChoices from "./CategoryChoices"
+import { legacyCategoryChoices, selectLegacyCategory } from "./anonymization-category-review"
 import { watchProgress, type ProgressConnection } from "./anonymization-progress"
 import {
     Stage,
@@ -250,6 +252,7 @@ function ProgressView({ summary, connection }: { summary: WorkflowSummary; conne
     const view = progressPresentation(summary)
     const metrics = view.metrics
     const bytes = metrics?.phase === "malware"
+    const counting = metrics?.phase === "count"
 
     return <div className="anon-progress">
         <div className="anon-progress-label">
@@ -257,14 +260,15 @@ function ProgressView({ summary, connection }: { summary: WorkflowSummary; conne
             <div>
                 <span>{view.label}</span>
                 <small>{view.queued ? "Задание ещё не началось" : view.determinate ? `Осталось ${100 - summary.progress}% операции по оценке сервера` :
-                    view.percentage === null ? "Точный объём работы пока неизвестен" : "Последняя контрольная точка операции"}</small>
+                    counting ? "Определяем объём документа для точного прогресса анализа" :
+                        view.percentage === null ? "Точный объём работы пока неизвестен" : "Последняя контрольная точка операции"}</small>
             </div>
         </div>
         {!view.queued && <div className="anon-progress-track">
             <progress value={view.determinate ? summary.progress : undefined} max={100} aria-label={view.label}/>
         </div>}
         {metrics && (metrics.processed > 0 || (metrics.total !== null && metrics.total > 0)) &&
-            <p className="anon-progress-count">{bytes ? "Передано на проверку: " : "Обработано фрагментов: "}
+            <p className="anon-progress-count">{bytes ? "Передано на проверку: " : counting ? "Подсчитано фрагментов: " : "Обработано фрагментов: "}
                 <b>{formatProgressCount(metrics.processed, bytes)}{metrics.total !== null && ` из ${formatProgressCount(metrics.total, bytes)}`}</b>
             </p>}
         <div className="anon-progress-source" role="status">
@@ -294,10 +298,12 @@ function ReviewEditor({
     const [category, setCategory] = useState<EntityCategory>(21)
     const [range, setRange] = useState({ start: 0, end: 0 })
     const [filter, setFilter] = useState<"all" | "current" | "selected">("all")
+    const [findingCategory, setFindingCategory] = useState<EntityCategory | null>(null)
     const [page, setPage] = useState(0)
     const [notice, setNotice] = useState("")
     const [selectionRequest, setSelectionRequest] = useState<WorkflowSelection | null>(null)
     const textArea = useRef<HTMLTextAreaElement>(null)
+    const findingPanel = useRef<HTMLDivElement>(null)
     const segmentId = useId()
     const itemsPerPage = 20
 
@@ -311,6 +317,7 @@ function ReviewEditor({
             a.segmentIndex - b.segmentIndex || a.start - b.start || b.length - a.length || a.category - b.category)
     }, [detail.findings, manualFindings])
     const selectedKeys = useMemo(() => new Set(selected.map(selectionKey)), [selected])
+    const categoryChoices = useMemo(() => legacyCategoryChoices(candidates, selected), [candidates, selected])
     const selectedBySegment = useMemo(() => {
         const result = new Map<number, WorkflowSelection[]>()
 
@@ -324,9 +331,10 @@ function ReviewEditor({
     }, [selected])
 
     const filtered = candidates.filter(finding =>
-        filter === "all" ||
-        (filter === "current" && finding.segmentIndex === segment?.index) ||
-        (filter === "selected" && selectedKeys.has(selectionKey(finding))))
+        (findingCategory === null || finding.category === findingCategory) && (
+            filter === "all" ||
+            (filter === "current" && finding.segmentIndex === segment?.index) ||
+            (filter === "selected" && selectedKeys.has(selectionKey(finding)))))
     const pageCount = Math.max(1, Math.ceil(filtered.length / itemsPerPage))
     const currentPage = Math.min(page, pageCount - 1)
     const visible = filtered.slice(currentPage * itemsPerPage, (currentPage + 1) * itemsPerPage)
@@ -388,6 +396,33 @@ function ReviewEditor({
         setNotice(conflict ? "Выбрана эта находка; пересекающиеся диапазоны сняты." : "")
     }
 
+    function selectMode(mode: "all" | "none") {
+        if (mode === "none") {
+            setSelected([])
+            setNotice("")
+            return
+        }
+
+        const next = defaultSelections(candidates)
+        setSelected(next.slice(0, selectionLimit))
+        setNotice(next.length > selectionLimit ? "Выбрано максимально допустимое число находок (30 000)." : "")
+    }
+
+    function selectCategory(value: EntityCategory, enabled: boolean) {
+        const next = selectLegacyCategory(candidates, selected, value, enabled)
+        const total = categoryChoices.find(choice => choice.category === value)?.total ?? 0
+        const chosen = next.filter(item => item.category === value).length
+        setSelected(next)
+        setNotice(enabled && chosen < total ? "Часть находок не выбрана из-за пересечений или ограничения объёма выбора. Проверьте отдельные диапазоны ниже." : "")
+    }
+
+    function inspectCategory(value: EntityCategory) {
+        setFindingCategory(value)
+        setFilter("all")
+        setPage(0)
+        findingPanel.current?.scrollIntoView({ block: "start" })
+    }
+
     function addManual() {
         if (!manualSelection || !manualValid) {
             return
@@ -399,6 +434,7 @@ function ReviewEditor({
 
         changeSelection(manualSelection, true)
         setFilter("current")
+        setFindingCategory(null)
         setPage(0)
     }
 
@@ -410,10 +446,10 @@ function ReviewEditor({
                 <h3>Проверьте находки</h3>
                 <p>Выберите фрагменты для замены маркерами. Обнаружение может ошибаться: проверьте исходный текст.</p>
             </div>
-            <div className="anon-review-count">
-                <strong>{selected.length}</strong><span> / {candidates.length} выбрано</span>
-            </div>
         </div>
+        <CategoryChoices choices={categoryChoices} candidateCount={candidates.length} selectedCount={selected.length}
+            pending={pending} serverPolicy={false} onMode={selectMode} onToggle={selectCategory} onInspect={inspectCategory}/>
+        {notice && <p className="anon-inline-notice" role="status">{notice}</p>}
         <div className="anon-review-grid">
             <div className="anon-source">
                 <div className="anon-source-head">
@@ -481,7 +517,7 @@ function ReviewEditor({
                     </div>
                 </> : <p className="anon-panel-empty">Документ не содержит доступных текстовых фрагментов.</p>}
             </div>
-            <div className="anon-findings">
+            <div ref={findingPanel} className="anon-findings">
                 <div className="anon-source-head">
                     <h4>Кандидаты</h4>
                     <select aria-label="Фильтр кандидатов" value={filter} onChange={event => {
@@ -493,19 +529,20 @@ function ReviewEditor({
                         <option value="selected">Выбранные</option>
                     </select>
                 </div>
-                <div className="anon-finding-toolbar">
-                    <button className="anon-text-button" type="button" disabled={pending || candidates.length === 0}
-                        onClick={() => {
-                            const next = defaultSelections(candidates)
-                            setSelected(next.slice(0, selectionLimit))
-                            setNotice(next.length > selectionLimit ? "Выбрано максимально допустимое число находок (30 000)." : "")
+                <div className="anon-batch-filters">
+                    <label>
+                        <span>Категория</span>
+                        <select aria-label="Фильтр категории" value={findingCategory ?? ""} onChange={event => {
+                            const value = Number(event.currentTarget.value)
+                            setFindingCategory(isCategory(value) ? value : null)
+                            setPage(0)
                         }}>
-                        Выбрать без пересечений
-                    </button>
-                    <button className="anon-text-button" type="button" disabled={pending || selected.length === 0}
-                        onClick={() => { setSelected([]); setNotice("") }}>
-                        Снять выбор
-                    </button>
+                            <option value="">Все категории</option>
+                            {categoryChoices.map(choice => <option key={choice.category} value={choice.category}>
+                                {categoryLabels[choice.category]} ({choice.total.toLocaleString("ru-RU")})
+                            </option>)}
+                        </select>
+                    </label>
                 </div>
                 {visible.length ? <ul className="anon-finding-list">
                     {visible.map(finding => {
@@ -546,7 +583,6 @@ function ReviewEditor({
                     <button className="anon-icon-button" type="button" aria-label="Следующие находки"
                         disabled={currentPage === pageCount - 1} onClick={() => setPage(currentPage + 1)}><Icon name="right"/></button>
                 </div>}
-                {notice && <p className="anon-inline-notice" role="status">{notice}</p>}
             </div>
         </div>
         <div className="anon-review-submit">
@@ -597,7 +633,7 @@ function stageDescription(summary: WorkflowSummary): string {
         case Stage.Restoring:
             return "Восстанавливаем значения по маркерам этого задания."
         case Stage.Review:
-            return "Анализ завершён. Документ ещё не обезличен."
+            return "Анализ завершён. Выберите категории и отдельные находки, затем подтвердите обезличивание. Документ ещё не обезличен."
         case Stage.NeedsReview:
             return "При защитной проверке результата обнаружены возможные необезличенные данные. Требуется повторная проверка находок."
         case Stage.Exported:
@@ -1056,7 +1092,8 @@ function Workspace({ onSessionExpired }: { onSessionExpired: () => void }) {
     }
 
     const currentDetail = detail?.summary.id === selectedId ? detail : null
-    const pagedDetail = currentDetail && "supportsPagedReview" in currentDetail && currentDetail.supportsPagedReview ? currentDetail : null
+    const metadataDetail = currentDetail && "supportsPagedReview" in currentDetail ? currentDetail : null
+    const pagedDetail = metadataDetail?.supportsPagedReview ? metadataDetail : null
     const legacyDetail = currentDetail && "findings" in currentDetail ? currentDetail : null
     const detailReady = Boolean(selected && currentDetail && currentDetail.summary.version >= selected.version)
     const reviewStateMatches = Boolean(selected && currentDetail && currentDetail.summary.stage === selected.stage)
@@ -1064,6 +1101,12 @@ function Workspace({ onSessionExpired }: { onSessionExpired: () => void }) {
     const residualMetadata = selected?.stage === Stage.NeedsReview && reviewStateMatches ? pagedDetail : null
     const residualRange = residualMetadata ? residualReviewRange(residualMetadata) : null
     const residualAddedCount = residualMetadata?.residualReviewAddedCount ?? 0
+    const legacyExportCounts = legacyDetail?.selections ? {
+        selectedCount: legacyDetail.selections.length,
+        candidateCount: new Set([...legacyDetail.findings, ...legacyDetail.selections].map(selectionKey)).size,
+    } : null
+    const exportedReview = selected && !canReview(selected.stage) && currentDetail?.hasExport && detailReady
+        ? metadataDetail?.review ?? legacyExportCounts : null
     const canRestore = Boolean(selected && currentDetail?.hasExport && currentDetail.canRestore !== false && (
         selected.stage === Stage.Exported ||
         selected.stage === Stage.Restored ||
@@ -1162,6 +1205,8 @@ function Workspace({ onSessionExpired }: { onSessionExpired: () => void }) {
                         {!active && currentDetail && detailReady && (currentDetail.hasExport || currentDetail.hasRestore) &&
                             <section className="anon-results">
                                 <h3>Результаты</h3>
+                                {exportedReview && <p className="anon-result-summary">Для обезличивания выбрано {exportedReview.selectedCount.toLocaleString("ru-RU")} из {exportedReview.candidateCount.toLocaleString("ru-RU")} находок.</p>}
+                                {currentDetail.hasExport && !canReview(selected.stage) && <p className="anon-result-summary">Чтобы изменить набор скрытых данных, загрузите исходный документ как новое задание. Готовая копия не будет изменена.</p>}
                                 {currentDetail.hasExport && <div className="anon-result-row">
                                     <Icon name="file" size={22}/>
                                     <div><strong>{selected.stage === Stage.NeedsReview ? "Предыдущая обезличенная копия" : "Обезличенная копия"}</strong><span>Документ с маркерами вместо выбранных данных</span></div>

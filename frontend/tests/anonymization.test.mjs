@@ -85,6 +85,24 @@ test("queue and AV remain indeterminate while measured work shows real server pe
     assert.equal(progressPresentation({ ...active, metrics: { phase: "scan", processed: 123, total: 456 } }).percentage, 10)
 })
 
+test("XLSX pre-count stays indeterminate before measured detector progress", () => {
+    const update = { id, stage: Stage.Scanning, progress: 10, version: 6, errorCode: null }
+    const counting = parseProgress({ ...update, metrics: { phase: "count", processed: 20000, total: null } })
+    const preCount = progressPresentation(counting)
+    assert.equal(preCount.label, "Подсчитываем фрагменты")
+    assert.equal(preCount.determinate, false)
+    assert.equal(preCount.percentage, null)
+    assert.equal(preCount.metrics.processed, 20000)
+    const measured = parseProgress({ ...update, metrics: { phase: "scan", processed: 0, total: 25000 } })
+    const merged = mergeProgress({ ...summary, ...counting }, measured)
+    const scanning = progressPresentation(merged)
+    assert.equal(scanning.label, "Поиск чувствительных данных")
+    assert.equal(scanning.determinate, true)
+    assert.equal(scanning.metrics.total, 25000)
+    assert.equal(scanning.percentage, 10)
+    assert.equal(progressPresentation({ ...merged, progress: 43 }).percentage, 43)
+})
+
 test("detail parser rejects unknown categories, duplicate segment indexes and bad ranges", () => {
     const detail = {
         summary,

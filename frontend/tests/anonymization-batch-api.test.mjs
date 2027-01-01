@@ -116,9 +116,11 @@ test("category command applies the selection across all pages", async t => {
     assert.deepEqual(JSON.parse(calls[1].init.body), { requestId: id, revision: 1, version: 7, mode: null, changes: null, category: 21, categorySelected: false })
 })
 test("category dictionary accepts enum names and numeric keys without losing server counts", () => {
-    const current = parseReview({ ...review, categorySelections: { Person: false, "2": true }, categoryCounts: { Email: 100, "21": 7 } })
+    const current = parseReview({ ...review, categorySelections: { Person: false, "2": true }, categoryCounts: { Email: 100, "21": 7 }, categorySelectedCounts: { Email: 20, "21": 3 } })
     assert.deepEqual(current.categorySelections, { 2: true, 21: false })
     assert.deepEqual(current.categoryCounts, { 2: 100, 21: 7 })
+    assert.deepEqual(current.categorySelectedCounts, { 2: 20, 21: 3 })
+    assert.throws(() => parseReview({ ...review, categoryCounts: { Person: 7 }, categorySelectedCounts: { Person: 8 } }))
     assert.throws(() => parseReview({ ...review, categorySelections: { Person: false, "21": true } }))
 })
 test("begin rejects unexpected upload target returned by server", async t => {

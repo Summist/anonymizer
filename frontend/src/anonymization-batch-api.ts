@@ -30,6 +30,7 @@ export type ReviewState = {
     segmentCount: number
     categorySelections?: Partial<Record<EntityCategory, boolean>> | null
     categoryCounts?: Partial<Record<EntityCategory, number>> | null
+    categorySelectedCounts?: Partial<Record<EntityCategory, number>> | null
 }
 
 export type BatchMetadata = {
@@ -291,6 +292,17 @@ export function parseReview(value: unknown): ReviewState {
     const selectedCount = checkNumber(data.selectedCount)
     const categorySelections = categoryMap(data.categorySelections, (value): value is boolean => typeof value === "boolean")
     const categoryCounts = categoryMap(data.categoryCounts, number)
+    const categorySelectedCounts = categoryMap(data.categorySelectedCounts, number)
+
+    if (categorySelectedCounts) {
+        for (const [key, count] of Object.entries(categorySelectedCounts)) {
+            const total = categoryCounts?.[Number(key) as EntityCategory]
+
+            if (count > selectedCount || (total !== undefined && count > total)) {
+                return malformed()
+            }
+        }
+    }
 
     if (selectedCount > candidateCount || (data.mode !== "all" && data.mode !== "none" && data.mode !== "custom")) {
         return malformed()
@@ -305,6 +317,7 @@ export function parseReview(value: unknown): ReviewState {
         segmentCount: checkNumber(data.segmentCount),
         ...(categorySelections !== undefined ? { categorySelections } : {}),
         ...(categoryCounts !== undefined ? { categoryCounts } : {}),
+        ...(categorySelectedCounts !== undefined ? { categorySelectedCounts } : {}),
     }
 }
 

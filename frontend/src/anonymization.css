@@ -527,15 +527,6 @@
 .anon-manual-row button { min-height: 38px; font-size: 12px; padding: 8px 10px; }
 .anon-manual small { display: block; }
 
-.anon-finding-toolbar {
-    padding: 0 11px;
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: center;
-    border-bottom: 1px solid #e1e4e6;
-    gap: 2px 6px;
-}
 
 .anon-text-button {
     color: #92380e;
@@ -773,21 +764,36 @@
 .anon-upload-transfer progress::-moz-progress-bar { background: var(--accent); }
 .anon-upload-transfer p { font-size: 12px; margin-top: 6px; }
 
-.anon-batch-actions {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 9px;
-    margin-bottom: 15px;
+.anon-category-choices {
+    display: grid;
+    gap: 12px;
+    padding: 18px;
+    border: 1px solid #d5d9de;
+    background: #f7f8f9;
+    border-radius: 12px;
+    margin-bottom: 20px;
 }
-.anon-batch-actions p {
-    flex: 1 1 180px;
-    min-width: 0;
-    color: var(--muted);
-    font-size: 12px;
-    line-height: 1.5;
-}
-.anon-batch-actions button { min-height: 39px; font-size: 12px; padding: 8px 11px; }
+.anon-category-choices-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.anon-category-choices-head > div { flex: 1 1 220px; min-width: 0; }
+.anon-category-choices-head h4 { margin: 0; font-size: 19px; font-weight: 600; }
+.anon-category-choices-head p, .anon-category-policy-note { font-size: 13px; color: var(--muted); line-height: 1.5; }
+.anon-category-choices-head p { margin-top: 6px; }
+.anon-category-total { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.anon-category-total b { color: var(--ink); font-weight: 650; }
+.anon-category-choices-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.anon-category-choices-actions button { min-height: 38px; font-size: 13px; padding: 7px 12px; white-space: normal; }
+.anon-category-choice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 9px; }
+.anon-category-choice { display: grid; gap: 8px; min-width: 0; align-content: start; padding: 12px; background: #fff; border: 1px solid #dce0e3; border-radius: 9px; }
+.anon-category-choice-heading { display: flex; align-items: center; justify-content: space-between; gap: 7px; flex-wrap: wrap; }
+.anon-category-choice-heading strong { font-size: 14px; line-height: 1.3; font-weight: 600; overflow-wrap: anywhere; }
+.anon-category-choice-heading button { font-size: 12px; min-height: 30px; color: #773311; }
+.anon-category-choice-count { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.anon-category-choice-switch { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 5px; }
+.anon-category-choice-switch button { min-height: 37px; font-size: 13px; padding: 6px; white-space: normal; line-height: 1.2; }
+.anon-category-choice-switch button.chosen:first-child { background: #ffece2; border-color: #e48f68; color: #88330e; }
+.anon-category-choice-switch button.chosen:last-child { background: #e7eaed; border-color: #aab1b7; color: var(--ink); }
+.anon-result-summary { margin-top: 9px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+
 .anon-batch-review > .anon-inline-notice { margin-bottom: 14px; border-radius: 8px; }
 .anon-batch-review .anon-review-count { white-space: normal; overflow-wrap: anywhere; }
 .anon-batch-review .anon-source-head > span { max-width: 48%; text-align: right; }
@@ -877,18 +883,6 @@
 .anon-residual-jump button { min-height: 37px; padding: 7px 12px; font-size: 13px; white-space: normal; }
 .anon-finding-copy .anon-residual-tag { color: #91360e; font-weight: 600; }
 
-.anon-category-actions {
-    display: grid;
-    gap: 6px;
-    padding: 12px;
-    border-bottom: 1px solid #e1e4e6;
-    background: #fafbfc;
-}
-.anon-category-actions > strong { font-size: 13px; font-weight: 600; }
-.anon-category-actions p { font-size: 12px; line-height: 1.4; color: var(--muted); }
-.anon-category-actions > div { display: flex; gap: 6px; flex-wrap: wrap; }
-.anon-category-actions button { min-height: 35px; font-size: 12px; padding: 6px 9px; }
-.anon-category-actions button.chosen { background: #fff3ec; border-color: #df8966; color: #89330f; }
 
 .anon-finding-copy mark {
     background: #ffe2d2;
@@ -899,9 +893,9 @@
 .anon-finding-list .anon-reveal { font-size: 14px; min-width: 30px; min-height: 30px; padding: 4px; }
 
 @media (max-width: 450px) {
-    .anon-batch-actions > button { flex: 1 1 100%; }
+    .anon-category-choices { padding: 12px; }
+    .anon-category-choices-actions > button { flex: 1 1 100%; }
     .anon-batch-filters { grid-template-columns: minmax(0, 1fr); }
-    .anon-category-actions button { flex: 1 1 120px; }
     .anon-review-count { font-size: 12px; }
     .anon-source-head > span { max-width: 46%; }
 }
