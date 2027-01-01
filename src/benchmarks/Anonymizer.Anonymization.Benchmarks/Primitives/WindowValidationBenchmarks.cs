@@ -19,11 +19,11 @@ namespace Anonymizer.Anonymization.Benchmarks.Primitives;
 [SuppressMessage("Performance", "CA1852:Seal internal types", Justification = "BenchmarkDotNet требует незапечатанный класс для генерации обёртки.")]
 public class WindowValidationBenchmarks
 {
-    private const int _step = 64;
-    private const int _documentLength = 131_072;
-    private const int _streamWindowCount = 257;
-    private const long _streamStride = 8_388_608L;
-    private const int _streamFragmentLength = 8;
+    private const int Step = 64;
+    private const int DocumentLength = 131_072;
+    private const int StreamWindowCount = 257;
+    private const long StreamStride = 8_388_608L;
+    private const int StreamFragmentLength = 8;
 
     private string _rawSource = null!;
     private SourceText _fullText = null!;
@@ -55,14 +55,14 @@ public class WindowValidationBenchmarks
         PrimitiveEquivalence.EnsureEquivalent();
 
         // Конечный текст содержит Unicode и имеет умеренный размер, чтобы не материализовать гигабайты.
-        _rawSource = PrimitiveInputs.CreateMixedText(_documentLength);
+        _rawSource = PrimitiveInputs.CreateMixedText(DocumentLength);
         _fullText = CreateSourceText(
             _rawSource,
             0L);
 
         // Границы окон выравниваются по границам символов, чтобы окно не начиналось и не заканчивалось половиной пары.
         var windows = new List<SourceText>();
-        _fragmentRanges = new TextRange[_documentLength / _step];
+        _fragmentRanges = new TextRange[DocumentLength / Step];
         var starts = new List<int>();
         var lengths = new List<int>();
         int windowStart = 0;
@@ -89,7 +89,7 @@ public class WindowValidationBenchmarks
         // Фиксированная сетка сохраняет координаты и число чтений при любой ширине окна.
         for (int i = 0; i < _fragmentRanges.Length; i++)
         {
-            int start = i * _step;
+            int start = i * Step;
 
             if (char.IsLowSurrogate(_rawSource[start]))
             {
@@ -114,20 +114,20 @@ public class WindowValidationBenchmarks
 
         // Поток пересекает int.MaxValue по глобальному смещению, но переиспользует одну строку в 64 единицы.
         _reusedStreamText = PrimitiveInputs.CreateMixedText(64);
-        _streamOffsets = new long[_streamWindowCount];
-        _streamWindows = new SourceText[_streamWindowCount];
-        _streamRanges = new TextRange[_streamWindowCount];
+        _streamOffsets = new long[StreamWindowCount];
+        _streamWindows = new SourceText[StreamWindowCount];
+        _streamRanges = new TextRange[StreamWindowCount];
 
-        for (int i = 0; i < _streamWindowCount; i++)
+        for (int i = 0; i < StreamWindowCount; i++)
         {
-            long offset = i * _streamStride;
+            long offset = i * StreamStride;
             _streamOffsets[i] = offset;
             _streamWindows[i] = CreateSourceText(
                 _reusedStreamText,
                 offset);
             _streamRanges[i] = PrimitiveInputs.CreateRange(
                 offset,
-                _streamFragmentLength);
+                StreamFragmentLength);
         }
     }
 
@@ -139,7 +139,7 @@ public class WindowValidationBenchmarks
     public long Read_PreparedWindows()
     {
         // Подготовленные окна уже существуют; измеряется только проверка диапазона и копирование строки.
-        int fragmentsPerWindow = WindowSize / _step;
+        int fragmentsPerWindow = WindowSize / Step;
         long checksum = 0;
 
         for (int i = 0; i < _windows.Length; i++)
@@ -222,7 +222,7 @@ public class WindowValidationBenchmarks
     public long BuildAndReadWindows()
     {
         // В этой цене объединены построение окна, его проверка и чтение всех фрагментов.
-        int fragmentsPerWindow = WindowSize / _step;
+        int fragmentsPerWindow = WindowSize / Step;
         long checksum = 0;
 
         for (int i = 0; i < _windowStarts.Length; i++)

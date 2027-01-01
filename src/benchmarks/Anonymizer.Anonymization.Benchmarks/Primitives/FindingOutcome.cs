@@ -12,9 +12,9 @@ namespace Anonymizer.Anonymization.Benchmarks.Primitives;
 /// </remarks>
 internal readonly struct FindingOutcome
 {
-    private const byte _defaultState = 0;
-    private const byte _successState = 1;
-    private const byte _failureState = 2;
+    private const byte DefaultState = 0;
+    private const byte SuccessState = 1;
+    private const byte FailureState = 2;
 
     private readonly FindingCandidate _value;
     private readonly OperationError? _error;
@@ -40,12 +40,12 @@ internal readonly struct FindingOutcome
     /// <summary>
     /// Возвращает признак успешного исхода.
     /// </summary>
-    public bool IsSuccess => _state == _successState;
+    public bool IsSuccess => _state == SuccessState;
 
     /// <summary>
     /// Возвращает признак ожидаемого отказа.
     /// </summary>
-    public bool IsFailure => _state == _failureState;
+    public bool IsFailure => _state == FailureState;
 
     /// <summary>
     /// Возвращает успешную модель находки.
@@ -56,7 +56,7 @@ internal readonly struct FindingOutcome
         get
         {
             // Успешная модель доступна только после явной проверки состояния исхода.
-            if (_state != _successState)
+            if (_state != SuccessState)
             {
                 throw new InvalidOperationException("Успешное значение находки отсутствует.");
             }
@@ -81,7 +81,7 @@ internal readonly struct FindingOutcome
         return new FindingOutcome(
             value,
             null,
-            _successState);
+            SuccessState);
     }
 
     /// <summary>
@@ -95,7 +95,7 @@ internal readonly struct FindingOutcome
         return new FindingOutcome(
             default,
             error,
-            _failureState);
+            FailureState);
     }
 
     /// <summary>
@@ -109,7 +109,7 @@ internal readonly struct FindingOutcome
         out OperationError? error)
     {
         // Для успеха значение копируется по out-параметру, а ошибка отсутствует.
-        if (_state == _successState)
+        if (_state == SuccessState)
         {
             value = _value;
             error = null;
@@ -119,7 +119,7 @@ internal readonly struct FindingOutcome
 
         // Отказ отдаёт сохранённую ошибку, а default остаётся неинициализированным.
         value = default;
-        error = _state == _failureState ? _error : null;
+        error = _state == FailureState ? _error : null;
 
         return false;
     }

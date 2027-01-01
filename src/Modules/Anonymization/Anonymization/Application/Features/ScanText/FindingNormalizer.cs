@@ -11,9 +11,9 @@ namespace Anonymizer.Anonymization.Application.Features.ScanText;
 internal sealed class FindingNormalizer
 {
     // Координаты относятся к строке с нулевым смещением и не превышают максимальный индекс.
-    private const int _categoryBits = 2;
-    private const int _startShift = 31 + _categoryBits;
-    private const uint _categoryMask = (1u << _categoryBits) - 1;
+    private const int CategoryBits = 2;
+    private const int StartShift = 31 + CategoryBits;
+    private const uint CategoryMask = (1u << CategoryBits) - 1;
 
     private readonly List<ulong> _items = [];
     private HashSet<ulong>? _keys;
@@ -157,12 +157,12 @@ internal sealed class FindingNormalizer
         // Координаты внутри одной строки занимают до 31 бита каждая. Остаток отводим категории.
         uint category = (uint)finding.Category;
 
-        if (category > _categoryMask)
+        if (category > CategoryMask)
         {
             throw new InvalidOperationException("Категория выходит за пределы ключа находки.");
         }
 
-        return ((ulong)finding.Range.Start << _startShift) | ((ulong)finding.Range.Length << _categoryBits) | category;
+        return ((ulong)finding.Range.Start << StartShift) | ((ulong)finding.Range.Length << CategoryBits) | category;
     }
 
     /// <summary>Сортирует точные ключи смешанной выдачи и восстанавливает все три поля результата.</summary>
@@ -203,9 +203,9 @@ internal sealed class FindingNormalizer
             ulong key = keys[i];
 
             output[i] = new FindingDto(
-                checked(offset + (long)(key >> _startShift)),
-                (long)((key >> _categoryBits) & int.MaxValue),
-                (EntityCategory)(key & _categoryMask));
+                checked(offset + (long)(key >> StartShift)),
+                (long)((key >> CategoryBits) & int.MaxValue),
+                (EntityCategory)(key & CategoryMask));
         }
 
         cancellationToken.ThrowIfCancellationRequested();

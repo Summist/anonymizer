@@ -12,9 +12,9 @@ namespace Anonymizer.Anonymization.Benchmarks.Primitives;
 /// </remarks>
 internal readonly struct RangeOutcome
 {
-    private const byte _defaultState = 0;
-    private const byte _successState = 1;
-    private const byte _failureState = 2;
+    private const byte DefaultState = 0;
+    private const byte SuccessState = 1;
+    private const byte FailureState = 2;
 
     private readonly RangeCandidate _value;
     private readonly OperationError? _error;
@@ -40,12 +40,12 @@ internal readonly struct RangeOutcome
     /// <summary>
     /// Возвращает признак успешного исхода.
     /// </summary>
-    public bool IsSuccess => _state == _successState;
+    public bool IsSuccess => _state == SuccessState;
 
     /// <summary>
     /// Возвращает признак ожидаемого отказа.
     /// </summary>
-    public bool IsFailure => _state == _failureState;
+    public bool IsFailure => _state == FailureState;
 
     /// <summary>
     /// Возвращает успешное значение диапазона.
@@ -56,7 +56,7 @@ internal readonly struct RangeOutcome
         get
         {
             // Значение доступно только у явно успешного исхода; default и отказ не маскируются пустым диапазоном.
-            if (_state != _successState)
+            if (_state != SuccessState)
             {
                 throw new InvalidOperationException("Успешное значение диапазона отсутствует.");
             }
@@ -81,7 +81,7 @@ internal readonly struct RangeOutcome
         return new RangeOutcome(
             value,
             null,
-            _successState);
+            SuccessState);
     }
 
     /// <summary>
@@ -95,7 +95,7 @@ internal readonly struct RangeOutcome
         return new RangeOutcome(
             default,
             error,
-            _failureState);
+            FailureState);
     }
 
     /// <summary>
@@ -109,7 +109,7 @@ internal readonly struct RangeOutcome
         out OperationError? error)
     {
         // Для успеха ошибка всегда отсутствует, а значение копируется вызывающему по out-параметру.
-        if (_state == _successState)
+        if (_state == SuccessState)
         {
             value = _value;
             error = null;
@@ -119,7 +119,7 @@ internal readonly struct RangeOutcome
 
         // Отказ возвращает ошибку, а default остаётся неинициализированным и не притворяется отказом.
         value = default;
-        error = _state == _failureState ? _error : null;
+        error = _state == FailureState ? _error : null;
 
         return false;
     }

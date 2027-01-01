@@ -11,7 +11,7 @@ namespace Anonymizer.Anonymization.Benchmarks.Primitives;
 /// <summary>Проверяет чтение одного синтетического файла независимыми клиентами через ограниченную очередь.</summary>
 internal static class ScanTextBatchStress
 {
-    private const int _megabyte = 1_000_000;
+    private const int Megabyte = 1_000_000;
 
     /// <summary>Итог одной волны, включая задержки полных файлов в миллисекундах.</summary>
     internal readonly record struct BatchResult(
@@ -101,7 +101,7 @@ internal static class ScanTextBatchStress
             workers,
             32);
 
-        if (chunk is not (100_000 or 250_000 or 500_000 or _megabyte))
+        if (chunk is not (100_000 or 250_000 or 500_000 or Megabyte))
         {
             throw new ArgumentOutOfRangeException(nameof(chunk));
         }
@@ -121,7 +121,7 @@ internal static class ScanTextBatchStress
             FileOptions.DeleteOnClose | FileOptions.RandomAccess);
         bool product = profile is "product" or "edges";
         bool edges = profile == "edges";
-        byte[] block = new byte[_megabyte];
+        byte[] block = new byte[Megabyte];
 
         for (int i = 0; i < size; i++)
         {
@@ -202,7 +202,7 @@ internal static class ScanTextBatchStress
             0,
             clients).Select(async client =>
         {
-            for (int offset = 0; offset < size * _megabyte; offset += chunk)
+            for (int offset = 0; offset < size * Megabyte; offset += chunk)
             {
                 var done = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
                 await queue.Writer.WriteAsync(
@@ -287,7 +287,7 @@ internal static class ScanTextBatchStress
         allocated = GC.GetTotalAllocatedBytes(precise: true) - allocated;
         long boundaries = edges ? completed - clients : 0;
 
-        if (completed != (long)clients * size * _megabyte / chunk || total != completed * expected.Length + boundaries)
+        if (completed != (long)clients * size * Megabyte / chunk || total != completed * expected.Length + boundaries)
         {
             throw new InvalidOperationException("Объём завершённой работы расходится с ожидаемым.");
         }
@@ -342,7 +342,7 @@ internal static class ScanTextBatchStress
             buffer,
             token);
 
-        if (buffer[0] != 'A' + (offset / _megabyte % 26) || !expected.SequenceEqual(output.Findings))
+        if (buffer[0] != 'A' + (offset / Megabyte % 26) || !expected.SequenceEqual(output.Findings))
         {
             throw new InvalidOperationException("Содержимое или выдача части не совпадают с эталоном.");
         }

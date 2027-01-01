@@ -6,7 +6,7 @@ namespace Anonymizer.Anonymization.Application.Features.ScanText;
 internal sealed class WindowScanner
 {
     internal const int Step = 250_000;
-    private const int _limit = 1_000_000;
+    private const int Limit = 1_000_000;
     private readonly IWindowDetector[] _detectors;
     private readonly int _left;
     private readonly int _right;
@@ -27,8 +27,8 @@ internal sealed class WindowScanner
 
         foreach (IWindowDetector detector in _detectors)
         {
-            if (detector.MaxLength is <= 0 or > _limit || detector.LeftContext is < 0 or > _limit
-                || detector.RightContext is < 0 or > _limit)
+            if (detector.MaxLength is <= 0 or > Limit || detector.LeftContext is < 0 or > Limit
+                || detector.RightContext is < 0 or > Limit)
             {
                 throw new InvalidOperationException("Некорректные границы контекста оконного детектора.");
             }
@@ -107,7 +107,7 @@ internal sealed class WindowScanner
             1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(
             step,
-            _limit);
+            Limit);
 
         int length = (int)Math.Min(
             step,

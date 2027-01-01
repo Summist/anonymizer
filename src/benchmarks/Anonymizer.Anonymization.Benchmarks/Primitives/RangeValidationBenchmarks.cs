@@ -19,7 +19,7 @@ namespace Anonymizer.Anonymization.Benchmarks.Primitives;
 [SuppressMessage("Performance", "CA1852:Seal internal types", Justification = "BenchmarkDotNet требует незапечатанный класс для генерации обёртки.")]
 public class RangeValidationBenchmarks
 {
-    private const int _maxValidationCount = 262_144;
+    private const int MaxValidationCount = 262_144;
 
     private SourceText _source = null!;
     private TextRange[] _validRanges = null!;
@@ -44,7 +44,7 @@ public class RangeValidationBenchmarks
         };
 
         // Диапазоны берутся из заранее созданных находок и потому гарантированно не разрезают суррогаты.
-        _validRanges = new TextRange[_maxValidationCount];
+        _validRanges = new TextRange[MaxValidationCount];
 
         for (int i = 0; i < _validRanges.Length; i++)
         {

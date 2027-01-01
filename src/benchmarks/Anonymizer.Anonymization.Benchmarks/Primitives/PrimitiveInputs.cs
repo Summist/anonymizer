@@ -29,13 +29,13 @@ internal static class PrimitiveInputs
     internal const int ScanTextLength = 1_000_000;
 
     /// <summary>Число различных позиций в плотном синтетическом тексте.</summary>
-    private const int _denseSlots = 100_000;
+    private const int DenseSlots = 100_000;
 
     /// <summary>Начало первой плотной находки после Unicode-префикса.</summary>
-    private const int _baseFindingStart = 6;
+    private const int BaseFindingStart = 6;
 
     /// <summary>Шаг между началами плотных находок.</summary>
-    private const int _denseStride = 10;
+    private const int DenseStride = 10;
 
     /// <summary>Длина каждой синтетической находки в UTF-16 code units.</summary>
     internal const int FindingLength = 4;
@@ -95,7 +95,7 @@ internal static class PrimitiveInputs
 
         for (int i = 0; i < starts.Length; i++)
         {
-            starts[i] = _baseFindingStart + (long)(i % _denseSlots) * _denseStride;
+            starts[i] = BaseFindingStart + (long)(i % DenseSlots) * DenseStride;
         }
 
         return starts;
@@ -236,7 +236,7 @@ internal static class PrimitiveInputs
         for (int i = 0; i < count; i++)
         {
             findings[i] = CreateFinding(
-                firstStart + i * _denseStride,
+                firstStart + i * DenseStride,
                 FindingLength,
                 category);
         }
@@ -308,7 +308,7 @@ internal static class PrimitiveInputs
             {
                 // Успешный диапазон лежит в ASCII-продолжении и не разрезает суррогатную пару.
                 ranges[i] = CreateRange(
-                    _baseFindingStart + (long)(i % _denseSlots) * _denseStride,
+                    BaseFindingStart + (long)(i % DenseSlots) * DenseStride,
                     FindingLength);
                 continue;
             }
