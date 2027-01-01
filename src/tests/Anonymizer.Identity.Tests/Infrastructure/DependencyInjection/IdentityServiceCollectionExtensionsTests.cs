@@ -364,6 +364,7 @@ public sealed class IdentityServiceCollectionExtensionsTests
             "Тестова",
             patronymic: null,
             new DateTimeOffset(2026, 12, 26, 12, 0, 0, TimeSpan.Zero)).Value);
+        user.EmailConfirmed = true;
         var users = new FakeUserRepository { FoundUser = user, RoleNames = [nameof(UserRole.User)] };
         var passwords = new FakePasswordVerifier { VerifyResult = true };
         var sessions = new FakeSessionIssuer

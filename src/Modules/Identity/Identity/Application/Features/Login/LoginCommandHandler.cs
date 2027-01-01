@@ -2,6 +2,7 @@ using Anonymizer.BuildingBlocks.CQRS;
 using Anonymizer.Identity.Application.Abstractions.Authentication;
 using Anonymizer.Identity.Application.Abstractions.Persistence;
 using Anonymizer.Identity.Application.Users.Profiles;
+using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Domain.Users;
 
 namespace Anonymizer.Identity.Application.Features.Login;
@@ -68,7 +69,7 @@ public sealed class LoginCommandHandler : ICommandHandler<LoginCommand, LoginRes
     /// <returns>
     /// <see cref="LoginResult.Authenticated"/> с DTO пользователя, сырым токеном сессии и временем её истечения<br/>
     /// или <see cref="LoginResult.InvalidCredentials"/> с внутренней причиной при неизвестном email,<br/>
-    /// неверном пароле, деактивации, повреждённых данных или изменении учётных данных во время входа.
+    /// неверном пароле, деактивации, неподтверждённой почте обычного пользователя, повреждённых данных или изменении учётных данных во время входа.
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="command"/> равен <see langword="null"/>.</exception>
     /// <exception cref="OperationCanceledException">
@@ -154,6 +155,11 @@ public sealed class LoginCommandHandler : ICommandHandler<LoginCommand, LoginRes
         User user,
         CancellationToken cancellationToken)
     {
+        if (dto.Role == UserRole.User && !user.EmailConfirmed)
+        {
+            return new LoginResult.InvalidCredentials("Электронная почта не подтверждена.");
+        }
+
         // Инфраструктура сама создаёт сессию, проверяет SecurityStamp и фиксирует запись в транзакции.
         SessionIssueResult issueResult = await _sessions
             .IssueAsync(user, cancellationToken)

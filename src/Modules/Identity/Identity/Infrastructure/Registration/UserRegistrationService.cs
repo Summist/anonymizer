@@ -95,7 +95,6 @@ internal sealed class UserRegistrationService : IUserRegistrationService
                 account,
                 UserRole.User,
                 createdAtUtc,
-                _emailConfirmation,
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -152,7 +151,6 @@ internal sealed class UserRegistrationService : IUserRegistrationService
                 account,
                 role,
                 createdAtUtc,
-                confirmation: null,
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -215,7 +213,6 @@ internal sealed class UserRegistrationService : IUserRegistrationService
     /// <param name="account">Проверенные данные учётной записи.</param>
     /// <param name="role">Роль новой учётной записи.</param>
     /// <param name="createdAtUtc">Момент создания в UTC.</param>
-    /// <param name="confirmation">Запрос подтверждения только при самостоятельной регистрации.</param>
     /// <param name="cancellationToken">Токен отмены записи и фиксации.</param>
     /// <returns>Пользователь, конфликт уникальности или отказ назначения роли.</returns>
     /// <exception cref="InvalidOperationException">Домен или хранилище отклонили проверенные данные.</exception>
@@ -226,7 +223,6 @@ internal sealed class UserRegistrationService : IUserRegistrationService
         UserAccountInput account,
         UserRole role,
         DateTimeOffset createdAtUtc,
-        EmailConfirmationService? confirmation,
         CancellationToken cancellationToken)
     {
         // После валидации отказ доменной фабрики означает расхождение правил, а не конфликт имён.
@@ -270,9 +266,9 @@ internal sealed class UserRegistrationService : IUserRegistrationService
             if (written.Succeeded)
             {
                 // Письмо станет доступно обработчику только после фиксации пользователя и его роли.
-                if (confirmation is not null)
+                if (role == UserRole.User && _emailConfirmation is not null)
                 {
-                    await confirmation
+                    await _emailConfirmation
                         .RequestConfirmationAsync(
                             _dbContext,
                             user,

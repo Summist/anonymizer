@@ -524,6 +524,7 @@ public sealed class ChangePasswordTests : IdentityDatabaseTestBase
         var command = new RegisterCommand(email, "member", password, "Анна", "Тестова");
         RegisterResult result = await SendAsync<RegisterCommand, RegisterResult>(scope.ServiceProvider, command);
         UserDto member = Assert.IsType<UserDto>(result.Value);
+        await ConfirmMemberEmailAsync(member.Id);
 
         // Для смены собственного пароля не требуются административные разрешения.
         ValidatedSession current = await ValidateAsync(await LoginAsync(email, password));

@@ -852,3 +852,10 @@ Presentation/HTTP-слоя, `SessionAuthenticationHandler`, cookie/CSRF и
   архитектурные сигнатуры и correctness benchmark-профилей; продуктовые
   Domain/Application/Infrastructure не менялись. См.
   [ADR-0006](decisions/ADR-0006-anonymization-application-pipeline.md).
+
+### T-0019: подтверждение электронной почты
+
+- Обычный пользователь (`User`) получает и использует сессию только после
+  подтверждения email. Для `Admin` подтверждение не требуется.
+- При настроенной доставке регистрация и административное создание обычного
+  пользователя запрашивают письмо в транзакции создания учётной записи.

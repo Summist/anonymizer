@@ -323,7 +323,8 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
             RegisterResult registration = await SendAsync<RegisterCommand, RegisterResult>(
                 registrationScope.ServiceProvider,
                 command);
-            Assert.IsType<UserDto>(registration.Value);
+            UserDto member = Assert.IsType<UserDto>(registration.Value);
+            await ConfirmMemberEmailAsync(member.Id);
         }
 
         // Входим под новым пользователем и проверяем, что валидатор вернул именно роль User.
@@ -449,8 +450,10 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
     /// Проверяет, что повторная проверка тем же валидатором видит смену системной роли в БД.
     /// </summary>
     /// <returns>Задача проверки актуальной роли при действующей сессии.</returns>
-    [Fact]
-    public async Task ValidateAsync_RoleChangedInDatabase_SameValidatorReturnsUpdatedRole()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ValidateAsync_RoleChangedInDatabase_RequiresConfirmedEmail(bool emailConfirmed)
     {
         // Готовим администратора, его сессию и один экземпляр валидатора для повторных проверок.
         UserDto owner = await SetupAsync();
@@ -462,6 +465,12 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         Result<ValidatedSession, OperationError> before =
             await validator.ValidateAsync(login.SessionToken, TestToken);
         Assert.Equal(UserRole.Admin, Assert.IsType<ValidatedSession>(before.Value).Role);
+
+        // Подтверждённый адрес позволяет сохранить действующую сессию после смены роли.
+        if (emailConfirmed)
+        {
+            await ConfirmMemberEmailAsync(owner.Id);
+        }
 
         // В другом контексте заменяем назначение Admin на User, оставляя сессию действующей.
         await using (AsyncServiceScope mutationScope = Services.CreateAsyncScope())
@@ -480,6 +489,13 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
         // Тот же scoped-валидатор не хранит сущности и при следующей проверке возвращает новую роль.
         Result<ValidatedSession, OperationError> after =
             await validator.ValidateAsync(login.SessionToken, TestToken);
+        if (!emailConfirmed)
+        {
+            AssertInvalidSession(after, login.SessionToken);
+
+            return;
+        }
+
         ValidatedSession validated = Assert.IsType<ValidatedSession>(after.Value);
         Assert.Equal(owner.Id, validated.UserId);
         Assert.Equal(login.User.Id, validated.UserId);
@@ -599,7 +615,8 @@ public sealed class SessionValidatorTests : IdentityDatabaseTestBase
             "ip_address", "user_agent", "revoked_by_user_id", "revocation_reason",
             "password_hash", "security_stamp", "email", "user_name", "first_name", "last_name", "patronymic", "phone_number"
         ];
-        Assert.All(excludedColumns, column => Assert.DoesNotContain(column, sql, StringComparison.OrdinalIgnoreCase));
+        Assert.All(excludedColumns, column => Assert.DoesNotMatch($@"(?i)\b{column}\b", sql));
+        Assert.Contains("email_confirmed", sql, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

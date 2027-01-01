@@ -308,7 +308,8 @@ public sealed class SessionManagementTests : IdentityDatabaseTestBase
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         RegisterResult result = await SendAsync<RegisterCommand, RegisterResult>(scope.ServiceProvider,
             new RegisterCommand("member@example.test", "member", "member-test-password", "Анна", "Тестова"));
-        Assert.IsType<UserDto>(result.Value);
+        UserDto member = Assert.IsType<UserDto>(result.Value);
+        await ConfirmMemberEmailAsync(member.Id);
     }
 
     /// <summary>Возвращает подтверждённую сессию после входа.</summary>

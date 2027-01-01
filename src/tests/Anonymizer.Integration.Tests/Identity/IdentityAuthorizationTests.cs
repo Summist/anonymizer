@@ -338,6 +338,9 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
             await ValidateSessionAsync(login.SessionToken);
         Assert.Equal(UserRole.Admin, Assert.IsType<ValidatedSession>(firstValidation.Value).Role);
 
+        // Подтверждаем почту до смены роли, чтобы проверить именно смену разрешений.
+        await ConfirmMemberEmailAsync(owner.Id);
+
         // В другом контексте меняем системную роль владельца с Admin на User.
         await ReplaceRoleAsync(owner.Id, nameof(UserRole.User));
 
@@ -521,7 +524,10 @@ public sealed class IdentityAuthorizationTests : IdentityDatabaseTestBase
                 "Тестова"),
             TestToken);
         RegisterResult business = Assert.IsType<RegisterResult>(outer.Value);
-        return Assert.IsType<UserDto>(business.Value);
+        UserDto member = Assert.IsType<UserDto>(business.Value);
+        await ConfirmMemberEmailAsync(member.Id);
+
+        return member;
     }
 
     /// <summary>

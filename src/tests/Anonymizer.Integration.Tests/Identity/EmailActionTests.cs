@@ -1,6 +1,9 @@
 using Anonymizer.BuildingBlocks.CQRS;
 using Anonymizer.BuildingBlocks.Results;
+using Anonymizer.Identity.Application.Abstractions.Services;
 using Anonymizer.Identity.Application.Features.ConfirmEmail;
+using Anonymizer.Identity.Application.Features.CreateUser;
+using Anonymizer.Identity.Application.Features.Login;
 using Anonymizer.Identity.Application.Features.Register;
 using Anonymizer.Identity.Application.Features.RequestEmailConfirmation;
 using Anonymizer.Identity.Application.Features.RequestPasswordReset;
@@ -9,6 +12,8 @@ using Anonymizer.Identity.Application.Users.Creation;
 using Anonymizer.Identity.Application.Users.Profiles;
 using Anonymizer.Identity.Contracts.Events;
 using Anonymizer.Identity.Contracts.Users;
+using Anonymizer.Identity.Domain.Roles;
+using Anonymizer.Identity.Domain.Users;
 using Anonymizer.Identity.Infrastructure.DependencyInjection;
 using Anonymizer.Identity.Infrastructure.Persistence;
 using Anonymizer.Infrastructure.Outbox;
@@ -55,6 +60,12 @@ public sealed class EmailActionTests : IdentityDatabaseTestBase
         RegisterResult result = await SendAsync<RegisterCommand, RegisterResult>(scope.ServiceProvider, register);
         UserDto member = Assert.IsType<UserDto>(result.Value);
 
+        LoginResult beforeConfirmation = await SendAsync<LoginCommand, LoginResult>(
+            scope.ServiceProvider,
+            new LoginCommand(register.Email, register.Password));
+        Assert.IsType<LoginResult.InvalidCredentials>(beforeConfirmation.Value);
+        Assert.False(await dbContext.Sessions.AnyAsync(session => session.UserId == member.Id, TestToken));
+
         // Запрос доступен сразу после фиксации регистрации, без отдельной команды.
         OutboxMessage message = await dbContext.OutboxMessages.AsNoTracking().SingleAsync(TestToken);
         Assert.Equal("identity.email-confirmation-requested.v1", message.EventType);
@@ -74,6 +85,54 @@ public sealed class EmailActionTests : IdentityDatabaseTestBase
         Assert.Single(await dbContext.OutboxMessages.AsNoTracking().ToListAsync(TestToken));
         Assert.IsType<Unit>((await ExecuteAsync(new ConfirmEmailCommand(action.Token))).Value);
         Assert.True(await dbContext.Users.AnyAsync(user => user.Id == member.Id && user.EmailConfirmed, TestToken));
+
+        LoginResult.Authenticated login = await LoginAsync(register.Email, register.Password);
+        Assert.Equal(member.Id, login.User.Id);
+    }
+
+    /// <summary>
+    /// Административное создание запрашивает подтверждение только для обычной роли.
+    /// </summary>
+    [Theory]
+    [InlineData(UserRole.User, true)]
+    [InlineData(UserRole.Admin, false)]
+    public async Task CreateUser_RequestsConfirmationOnlyForOrdinaryUser(UserRole role, bool requestExpected)
+    {
+        UserDto owner = await SetupAsync();
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        IUserRegistrationService registration = scope.ServiceProvider.GetRequiredService<IUserRegistrationService>();
+        var command = new CreateUserCommand(
+            "created@example.test",
+            "created",
+            "member-test-password",
+            "Анна",
+            "Тестова",
+            role);
+
+        AdministrativeUserCreationResult result = await registration.CreateAsAdministratorAsync(
+            owner.Id,
+            command,
+            role,
+            TimeProvider.System.GetUtcNow(),
+            TestToken);
+        User created = Assert.IsType<User>(result.Value);
+
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        Assert.Equal(requestExpected, await dbContext.UserTokens.AnyAsync(token => token.UserId == created.Id, TestToken));
+        Assert.Equal(requestExpected ? 1 : 0, await dbContext.OutboxMessages.CountAsync(TestToken));
+
+        LoginResult login = await SendAsync<LoginCommand, LoginResult>(
+            scope.ServiceProvider,
+            new LoginCommand(command.Email, command.Password));
+
+        if (requestExpected)
+        {
+            Assert.IsType<LoginResult.InvalidCredentials>(login.Value);
+
+            return;
+        }
+
+        Assert.IsType<LoginResult.Authenticated>(login.Value);
     }
 
     /// <summary>

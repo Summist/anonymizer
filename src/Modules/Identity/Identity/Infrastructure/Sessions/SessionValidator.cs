@@ -15,9 +15,10 @@ namespace Anonymizer.Identity.Infrastructure.Sessions;
 /// <remarks>
 /// Валидатор не хранит личность, не меняет <c>HttpContext</c> и не работает с cookie.<br/>
 /// Чтение выполняется без отслеживания, поэтому изменение сессии, владельца или его роли другим контекстом<br/>
-/// видно при следующей проверке. Загружаются только поля сессии, признак активности владельца и исходные<br/>
+/// видно при следующей проверке. Загружаются только поля сессии, признаки активности и подтверждения почты владельца, исходные<br/>
 /// имена ролей: хеш пароля, <c>SecurityStamp</c> и полный профиль для проверки не нужны.<br/>
 /// Действующей считается только сессия активного владельца ровно с одной известной системной ролью;<br/>
+/// для роли User почта должна быть подтверждена.<br/>
 /// все остальные случаи дают единый безопасный отказ <see cref="IdentityErrorCodes.InvalidSession"/>.
 /// </remarks>
 internal sealed class SessionValidator : ISessionValidator
@@ -83,7 +84,8 @@ internal sealed class SessionValidator : ISessionValidator
                 (session, user) => new
                 {
                     Session = new { session.Id, session.UserId, session.ExpiresAtUtc, session.RevokedAtUtc, session.LastActivityAtUtc },
-                    OwnerIsActive = user.IsActive
+                    OwnerIsActive = user.IsActive,
+                    OwnerEmailConfirmed = user.EmailConfirmed
                 })
             .LeftJoin(
                 _dbContext.UserRoles,
@@ -93,13 +95,20 @@ internal sealed class SessionValidator : ISessionValidator
                 {
                     row.Session,
                     row.OwnerIsActive,
+                    row.OwnerEmailConfirmed,
                     RoleId = assignment == null ? (Guid?)null : assignment.RoleId
                 })
             .LeftJoin(
                 _dbContext.Roles,
                 row => row.RoleId,
                 role => role.Id,
-                (row, role) => new { row.Session, row.OwnerIsActive, RoleName = role == null ? null : role.Name })
+                (row, role) => new
+                {
+                    row.Session,
+                    row.OwnerIsActive,
+                    row.OwnerEmailConfirmed,
+                    RoleName = role == null ? null : role.Name
+                })
             // Различаем отсутствие, единственное и множественное назначение без чтения остальных строк.
             .Take(2)
             .ToListAsync(cancellationToken)
@@ -121,6 +130,11 @@ internal sealed class SessionValidator : ISessionValidator
         // Исходное имя роли из БД должно точно, с учётом регистра, совпадать с каноническим именем известной роли.
         // Отсутствующая роль, неизвестное имя, числовая строка и другой регистр дают единый безопасный отказ.
         if (!candidate.RoleName.TryParseRoleName(out UserRole role))
+        {
+            return InvalidSession();
+        }
+
+        if (role == UserRole.User && !candidate.OwnerEmailConfirmed)
         {
             return InvalidSession();
         }

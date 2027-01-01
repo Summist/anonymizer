@@ -143,6 +143,21 @@ public abstract class IdentityDatabaseTestBase : IClassFixture<PostgresDatabaseF
     }
 
     /// <summary>
+    /// Подготавливает подтверждённый адрес для тестов, не проверяющих доставку писем.
+    /// </summary>
+    protected async Task ConfirmMemberEmailAsync(Guid userId)
+    {
+        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+
+        int updated = await dbContext.Users
+            .Where(user => user.Id == userId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(user => user.EmailConfirmed, true), TestToken);
+
+        Assert.Equal(1, updated);
+    }
+
+    /// <summary>
     /// Выполняет вход с проверкой ожидаемого успешного результата.
     /// </summary>
     /// <param name="email">Адрес пользователя.</param>

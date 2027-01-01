@@ -46,6 +46,7 @@ public sealed class LoginCommandHandlerTests
     {
         // Готовим активного пользователя и фейки, возвращающие успешный вход и выпуск сессии.
         User user = CreateActiveUser();
+        user.EmailConfirmed = expectedRole == UserRole.User;
         var users = new FakeUserRepository { FoundUser = user, RoleNames = [roleName] };
         var passwords = new FakePasswordVerifier { VerifyResult = true };
         var sessions = new FakeSessionIssuer
@@ -96,6 +97,29 @@ public sealed class LoginCommandHandlerTests
         Assert.Equal(1, sessions.CallCount);
         Assert.Same(user, sessions.RequestedUser);
         Assert.Equal(cancellationToken, sessions.RequestedCancellationToken);
+    }
+
+    /// <summary>
+    /// Обычный пользователь без подтверждённого адреса не получает сессию даже с верным паролем.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_UnconfirmedUser_DoesNotIssueSession()
+    {
+        User user = CreateActiveUser();
+        var users = new FakeUserRepository { FoundUser = user, RoleNames = [nameof(UserRole.User)] };
+        var passwords = new FakePasswordVerifier { VerifyResult = true };
+        var sessions = new FakeSessionIssuer
+        {
+            Result = new SessionIssueResult.Issued(RawToken, _now.AddHours(12))
+        };
+        LoginCommandHandler handler = new(users, passwords, sessions);
+
+        LoginResult result = await handler.HandleAsync(
+            new LoginCommand(Email, Password),
+            CancellationToken.None);
+
+        Assert.IsType<LoginResult.InvalidCredentials>(result.Value);
+        Assert.Equal(0, sessions.CallCount);
     }
 
     /// <summary>
