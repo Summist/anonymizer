@@ -25,6 +25,7 @@ import {
     isActive,
     isCategory,
     mergeProgress,
+    progressPresentation,
     selectionKey,
     selectionLimit,
     textPreview,
@@ -232,23 +233,40 @@ function JobList({
                     <span className="anon-job-reference">№ {job.id.slice(0, 8)}</span>
                     <span className={"anon-job-stage " + statusClass(job)}>{stageLabels[job.stage]}</span>
                 </span>
-                {isActive(job.stage) ? <span className="anon-job-percent">{job.progress}%</span>
+                {isActive(job.stage) ? <span className="anon-job-percent">{progressPresentation(job).percentage === null ? "…" : `${job.progress}%`}</span>
                     : <Icon name="right" size={16}/>}
             </button>
         </li>)}
     </ul> : <p className="anon-list-empty">Здесь будут ваши задания.</p>
 }
 
+const progressFormatter = new Intl.NumberFormat("ru-RU")
+
+function formatProgressCount(value: number, bytes: boolean): string {
+    return progressFormatter.format(value) + (bytes ? " Б" : "")
+}
+
 function ProgressView({ summary, connection }: { summary: WorkflowSummary; connection: ProgressConnection }) {
+    const view = progressPresentation(summary)
+    const metrics = view.metrics
+    const bytes = metrics?.phase === "malware"
+
     return <div className="anon-progress">
         <div className="anon-progress-label">
-            <strong>{summary.progress}<span>%</span></strong>
+            {view.percentage !== null && <strong>{view.percentage}<span>%</span></strong>}
             <div>
-                <span>{stageLabels[summary.stage]}</span>
-                <small>Осталось {100 - summary.progress}% этапа</small>
+                <span>{view.label}</span>
+                <small>{view.queued ? "Задание ещё не началось" : view.determinate ? `Осталось ${100 - summary.progress}% операции по оценке сервера` :
+                    view.percentage === null ? "Точный объём работы пока неизвестен" : "Последняя контрольная точка операции"}</small>
             </div>
         </div>
-        <progress value={summary.progress} max={100} aria-label="Прогресс текущего этапа"/>
+        {!view.queued && <div className="anon-progress-track">
+            <progress value={view.determinate ? summary.progress : undefined} max={100} aria-label={view.label}/>
+        </div>}
+        {metrics && (metrics.processed > 0 || (metrics.total !== null && metrics.total > 0)) &&
+            <p className="anon-progress-count">{bytes ? "Передано на проверку: " : "Обработано фрагментов: "}
+                <b>{formatProgressCount(metrics.processed, bytes)}{metrics.total !== null && ` из ${formatProgressCount(metrics.total, bytes)}`}</b>
+            </p>}
         <div className="anon-progress-source" role="status">
             <span className={connection === "live" ? "live" : ""}/>
             {connection === "live" ? "Обновление в реальном времени"
@@ -656,7 +674,7 @@ function Workspace({ onSessionExpired }: { onSessionExpired: () => void }) {
                 return current
             }
 
-            return [summary, ...(current ?? []).filter(job => job.id !== summary.id)]
+            return [previous ? mergeProgress(previous, summary) : summary, ...(current ?? []).filter(job => job.id !== summary.id)]
                 .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
         })
     }, [])
@@ -683,7 +701,7 @@ function Workspace({ onSessionExpired }: { onSessionExpired: () => void }) {
 
                 return result.map(job => {
                     const old = previous.get(job.id)
-                    return old && old.version > job.version ? old : job
+                    return old ? mergeProgress(old, job) : job
                 }).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
             })
 

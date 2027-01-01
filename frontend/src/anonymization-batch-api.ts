@@ -192,11 +192,11 @@ export function parseUploadStatus(value: unknown): UploadSession {
         const chunk = object(value)
 
         if (!number(chunk.offset) || !number(chunk.length) || !chunk.length ||
-            typeof chunk.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(chunk.sha256)) {
+            typeof chunk.sha256 !== "string" || !/^[0-9a-f]{64}$/i.test(chunk.sha256)) {
             return malformed()
         }
 
-        return { offset: chunk.offset, length: chunk.length, sha256: chunk.sha256 }
+        return { offset: chunk.offset, length: chunk.length, sha256: chunk.sha256.toLowerCase() }
     })
 
     const job = data.job === null ? null : parseSummary(data.job)

@@ -59,12 +59,28 @@ export const stageLabels: Record<WorkflowStage, string> = {
     [Stage.NeedsReview]: "Нужна повторная проверка",
 }
 
+const phaseLabels = {
+    malware: "Антивирусная проверка",
+    scan: "Поиск чувствительных данных",
+    prepare: "Подготовка замены",
+    write: "Запись документа",
+    verify: "Проверка результата",
+    restore: "Восстановление значений",
+} as const
+
+export type WorkflowMetrics = {
+    phase: keyof typeof phaseLabels
+    processed: number
+    total: number | null
+}
+
 export type WorkflowProgress = {
     id: string
     stage: WorkflowStage
     progress: number
     version: number
     errorCode: string | null
+    metrics?: WorkflowMetrics
 }
 
 export type WorkflowSummary = WorkflowProgress & {
@@ -160,12 +176,30 @@ export function parseProgress(value: unknown): WorkflowProgress {
         return invalidResponse()
     }
 
+    const stage = data.stage as WorkflowStage
+    let metrics: WorkflowMetrics | undefined
+
+    if (data.metrics !== null && data.metrics !== undefined) {
+        const candidate = object(data.metrics)
+
+        if (typeof candidate.phase !== "string" || !Object.hasOwn(phaseLabels, candidate.phase) ||
+            !nonNegativeInteger(candidate.processed) ||
+            !(candidate.total === null || (nonNegativeInteger(candidate.total) && candidate.total >= candidate.processed))) {
+            return invalidResponse()
+        }
+
+        if (isActive(stage)) {
+            metrics = { phase: candidate.phase as WorkflowMetrics["phase"], processed: candidate.processed, total: candidate.total }
+        }
+    }
+
     return {
         id: data.id,
-        stage: data.stage as WorkflowStage,
+        stage,
         progress: data.progress,
         version: data.version,
         errorCode: data.errorCode,
+        ...(metrics ? { metrics } : {}),
     }
 }
 
@@ -338,13 +372,55 @@ export function toggleSelection(
     return selected.filter(item => selectionKey(item) !== selectionKey(finding))
 }
 
-/** Поздний пакет, пришедший после HTTP-ответа или смены задания, не откатывает состояние. */
+/** Поздний пакет не откатывает состояние; HTTP не стирает телеметрию той же версии. */
 export function mergeProgress(summary: WorkflowSummary, update: WorkflowProgress): WorkflowSummary {
-    if (summary.id !== update.id || summary.version >= update.version) {
+    if (summary.id !== update.id || summary.version > update.version) {
         return summary
     }
 
-    return { ...summary, ...update }
+    const sameVersion = summary.version === update.version
+    const sameStage = summary.stage === update.stage
+
+    if (sameVersion && (!sameStage || summary.progress !== update.progress)) {
+        return summary
+    }
+
+    const { metrics: oldMetrics, ...previous } = summary
+    const { metrics: newMetrics, ...current } = update
+    let metrics = newMetrics
+
+    if (sameVersion && sameStage && oldMetrics) {
+        if (!newMetrics || (oldMetrics.phase === newMetrics.phase && oldMetrics.processed > newMetrics.processed)) {
+            metrics = oldMetrics
+        }
+    }
+
+    if (!isActive(update.stage)) {
+        metrics = undefined
+    }
+
+    return { ...previous, ...current, ...(metrics ? { metrics } : {}) }
+}
+
+/**
+ * Процент приходит только от сервера. Неизвестный объём работы и AV-проверка
+ * остаются неопределёнными: завершение передачи байтов не означает окончание проверки.
+ */
+export function progressPresentation(progress: WorkflowProgress) {
+    const queued = progress.stage === Stage.Queued || progress.stage === Stage.ExportQueued || progress.stage === Stage.RestoreQueued
+    const metrics = queued ? undefined : progress.metrics
+    const initialMalware = !metrics && progress.progress < 10 && (progress.stage === Stage.Scanning || progress.stage === Stage.Restoring)
+    const label = queued ? stageLabels[progress.stage] : metrics ? phaseLabels[metrics.phase]
+        : initialMalware ? phaseLabels.malware : stageLabels[progress.stage]
+    const determinate = Boolean(!queued && metrics && metrics.phase !== "malware" && metrics.total !== null && metrics.total > 0)
+
+    return {
+        label,
+        queued,
+        determinate,
+        percentage: queued || progress.progress === 0 ? null : progress.progress,
+        metrics,
+    }
 }
 
 /**

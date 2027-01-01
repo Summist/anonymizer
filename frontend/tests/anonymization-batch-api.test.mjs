@@ -30,6 +30,12 @@ test("upload status parse bounds offset, chunk size and manifest", () => {
     assert.throws(() => parseUploadStatus({ ...status, offset: 2 }))
 })
 
+test("upload manifest normalizes server hex digests for resume verification", () => {
+    const parsed = parseUploadStatus({ ...status, offset: 1024, chunks: [{ offset: 0, length: 1024, sha256: "A".repeat(64) }] })
+    assert.equal(parsed.chunks[0].sha256, "a".repeat(64))
+    assert.throws(() => parseUploadStatus({ ...status, offset: 1024, chunks: [{ offset: 0, length: 1024, sha256: "G".repeat(64) }] }))
+})
+
 test("begin sends only metadata and chunks are raw Blob with fresh CSRF and SHA-256", async t => {
     const calls = browser(t, path => path === "/api/auth/csrf" ? json({ token: "fresh" }) : json(status))
     await batchApi.begin({ fileName: "synthetic.txt", totalBytes: 1024, kind: "analysis" })

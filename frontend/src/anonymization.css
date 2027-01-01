@@ -11,7 +11,7 @@
 }
 
 .anon-workspace {
-    width: min(1440px, 100%);
+    width: 100%;
     margin-inline: auto;
     font-size: 15px;
     min-width: 0;
@@ -353,7 +353,7 @@
     height: 9px;
     border: 0;
     border-radius: 99px;
-    margin-top: 20px;
+    margin-top: 0;
     overflow: hidden;
     background: #dce0e3;
     accent-color: var(--accent);
@@ -362,6 +362,39 @@
 .anon-progress progress::-webkit-progress-bar { background: #dce0e3; }
 .anon-progress progress::-webkit-progress-value { background: var(--accent); transition: width 180ms ease-out; }
 .anon-progress progress::-moz-progress-bar { background: var(--accent); }
+
+.anon-progress-track { position: relative; margin-top: 20px; }
+.anon-progress-track:has(progress:indeterminate)::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 30%;
+    border-radius: 99px;
+    background: var(--accent);
+    animation: anon-progress-sweep 1.8s ease-in-out infinite alternate;
+}
+
+.anon-progress-track progress:indeterminate::-moz-progress-bar { background: #dce0e3; }
+.anon-progress-track progress:indeterminate::-webkit-progress-value { background: transparent; }
+
+@keyframes anon-progress-sweep {
+    from { transform: translateX(0); }
+    to { transform: translateX(233.333%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .anon-progress-track:has(progress:indeterminate)::after { animation: none; }
+}
+
+.anon-progress-count {
+    color: var(--muted);
+    font-size: 13px;
+    margin-top: 12px;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+}
+
+.anon-progress-count b { font-weight: 550; color: var(--ink); }
 
 .anon-progress-source {
     display: flex;

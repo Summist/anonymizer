@@ -3,6 +3,8 @@ import assert from "node:assert/strict"
 import {
     Stage,
     mergeProgress,
+    parseProgress,
+    progressPresentation,
     selectionKey,
     defaultSelections,
     toggleSelection,
@@ -50,6 +52,36 @@ test("progress accepts only newer versions of the same job", () => {
     assert.equal(mergeProgress(summary, { ...update, version: 4 }), summary)
     assert.equal(mergeProgress(summary, { ...update, id: "99999999-2222-4333-8444-555555555555" }), summary)
     assert.deepEqual(mergeProgress(summary, update), { ...summary, ...update })
+})
+
+test("live telemetry validates phase, bounded counters and unknown total", () => {
+    const update = { id, stage: Stage.Scanning, progress: 10, version: 6, errorCode: null }
+    const metrics = { phase: "scan", processed: 17000, total: null }
+    assert.deepEqual(parseProgress({ ...update, metrics }), { ...update, metrics })
+    assert.deepEqual(parseProgress({ ...update, metrics: null }), update)
+    assert.throws(() => parseProgress({ ...update, metrics: { ...metrics, total: 16999 } }))
+    assert.throws(() => parseProgress({ ...update, metrics: { ...metrics, processed: -1 } }))
+    assert.throws(() => parseProgress({ ...update, metrics: { ...metrics, phase: "unsupported" } }))
+})
+
+test("same version HTTP fallback preserves live counters but later checkpoints clear stale data", () => {
+    const active = { ...summary, stage: Stage.Scanning, version: 6, progress: 10, metrics: { phase: "scan", processed: 12, total: null } }
+    const { metrics, ...withoutMetrics } = active
+    assert.deepEqual(mergeProgress(active, withoutMetrics), active)
+    assert.deepEqual(mergeProgress(active, { ...withoutMetrics, metrics: { ...metrics, processed: 8 } }), active)
+    assert.deepEqual(mergeProgress(active, { ...withoutMetrics, metrics: { ...metrics, processed: 18 } }).metrics.processed, 18)
+    assert.equal(mergeProgress(active, { ...withoutMetrics, version: 7, progress: 15 }).metrics, undefined)
+    assert.equal(mergeProgress(active, { ...withoutMetrics, stage: Stage.Review, version: 9, progress: 100, metrics }).metrics, undefined)
+})
+
+test("queue and AV remain indeterminate while measured work shows real server percentage", () => {
+    const active = { ...summary, stage: Stage.Scanning, progress: 10 }
+    assert.equal(progressPresentation({ ...active, stage: Stage.Queued }).percentage, null)
+    assert.equal(progressPresentation({ ...active, progress: 0 }).determinate, false)
+    assert.equal(progressPresentation({ ...active, metrics: { phase: "malware", processed: 999, total: 999 } }).determinate, false)
+    assert.equal(progressPresentation({ ...active, metrics: { phase: "scan", processed: 123, total: null } }).determinate, false)
+    assert.equal(progressPresentation({ ...active, metrics: { phase: "scan", processed: 123, total: 456 } }).determinate, true)
+    assert.equal(progressPresentation({ ...active, metrics: { phase: "scan", processed: 123, total: 456 } }).percentage, 10)
 })
 
 test("detail parser rejects unknown categories, duplicate segment indexes and bad ranges", () => {
