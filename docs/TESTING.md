@@ -185,8 +185,7 @@ PostgreSQL. После T-0006 в нём проверяются:
 - `Authorization/AuthorizationAttributesTests`: `AttributeUsage` атрибутов
   (только класс, `Inherited = false`, `AllowMultiple` только у
   `RequirePermission`), значения разрешений;
-- `Authorization/AuthorizationPolicyTests`: состояния `Anonymous`,
-  `Authenticated`, `RequirePermissions`, неизменяемость набора разрешений и
+- `Authorization/AuthorizationPolicyTests`: анонимная политика, требование входа и разрешений, запрет конфликтов, неизменяемость набора разрешений и
   защита от `null`/изменения исходного массива;
 - `Authorization/AuthorizationPolicyResolverTests`: `Resolve<T>()`/`Resolve(Type)`,
   собственные атрибуты без наследования, запрет по умолчанию, сочетание

@@ -443,8 +443,7 @@ T-0010 сохранил оконный путь: строки длиннее 250
 - `Authorization/`: `IPermissionChecker` (`IsAuthenticated`,
   `HasPermission(string)`), `AllowAnonymousAttribute`,
   `RequireAuthenticationAttribute`, `RequirePermissionAttribute`,
-  `AuthorizationPolicy` (`Anonymous`, `Authenticated`,
-  `RequirePermissions`), `AuthorizationPolicyResolver`
+  `AuthorizationPolicy` (признак аутентификации и обязательные разрешения), `AuthorizationPolicyResolver`
   (`Resolve<TRequest>()`/`Resolve(Type)`, собственные атрибуты
   `inherit: false`, запрет по умолчанию, ошибки конфликтов/пустых имён,
   общий статический кеш только метаданных `Type → AuthorizationPolicy`).

@@ -20,8 +20,7 @@ public sealed class AuthorizationPolicyResolverTests
         // Запрашиваем политику явно анонимной команды.
         AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<AnonymousRequest>();
 
-        // Анонимная политика не требует ни личности, ни разрешений и представлена общим неизменяемым экземпляром.
-        Assert.Same(AuthorizationPolicy.Anonymous, policy);
+        // Анонимная политика не требует ни личности, ни разрешений.
         Assert.True(policy.IsAnonymous);
         Assert.False(policy.RequiresAuthentication);
         Assert.Empty(policy.RequiredPermissions);
@@ -37,7 +36,6 @@ public sealed class AuthorizationPolicyResolverTests
         AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<AuthenticatedRequest>();
 
         // Политика не анонимна, требует аутентификацию и не добавляет системных разрешений.
-        Assert.Same(AuthorizationPolicy.Authenticated, policy);
         Assert.False(policy.IsAnonymous);
         Assert.True(policy.RequiresAuthentication);
         Assert.Empty(policy.RequiredPermissions);
@@ -56,7 +54,6 @@ public sealed class AuthorizationPolicyResolverTests
         Assert.False(policy.IsAnonymous);
         Assert.True(policy.RequiresAuthentication);
         Assert.Equal("Documents.Read", Assert.Single(policy.RequiredPermissions));
-        Assert.NotSame(AuthorizationPolicy.Authenticated, policy);
     }
 
     /// <summary>
@@ -272,7 +269,9 @@ public sealed class AuthorizationPolicyResolverTests
         AuthorizationPolicy policy = AuthorizationPolicyResolver.Resolve<ExplicitAnonymousDerivedRequest>();
 
         // Явно объявленный анонимный доступ наследника не отменяется атрибутом базового типа.
-        Assert.Same(AuthorizationPolicy.Anonymous, policy);
+        Assert.True(policy.IsAnonymous);
+        Assert.False(policy.RequiresAuthentication);
+        Assert.Empty(policy.RequiredPermissions);
     }
 
     /// <summary>

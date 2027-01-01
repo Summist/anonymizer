@@ -107,7 +107,7 @@ public static class AuthorizationPolicyResolver
         // Явно разрешённый анонимный доступ без ограничений даёт анонимную политику.
         if (allowAnonymous)
         {
-            return AuthorizationPolicy.Anonymous;
+            return new AuthorizationPolicy(requiresAuthentication: false, []);
         }
 
         // Пустое или пробельное имя разрешения делает конфигурацию невалидной и никогда не открывает доступ.
@@ -124,13 +124,13 @@ public static class AuthorizationPolicyResolver
         // Несколько атрибутов [RequirePermission] задают логическое И: обязательны все перечисленные разрешения.
         if (permissions.Count > 0)
         {
-            return AuthorizationPolicy.RequirePermissions([.. permissions]);
+            return new AuthorizationPolicy(requiresAuthentication: true, permissions);
         }
 
         // Атрибут [RequireAuthentication] без разрешений требует только подтверждённую личность.
         if (requireAuthentication)
         {
-            return AuthorizationPolicy.Authenticated;
+            return new AuthorizationPolicy(requiresAuthentication: true, []);
         }
 
         // Отсутствие правила запрещает доступ по умолчанию; сообщение объясняет, как объявить политику явно.

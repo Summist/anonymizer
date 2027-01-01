@@ -5,44 +5,52 @@ using Xunit;
 namespace Anonymizer.BuildingBlocks.Tests.Authorization;
 
 /// <summary>
-/// Проверяет неизменяемую модель политики авторизации и фабрику политики с разрешениями.
+/// Проверяет допустимые состояния и неизменяемость политики авторизации.
 /// </summary>
 public sealed class AuthorizationPolicyTests
 {
     /// <summary>
-    /// Проверяет, что фабрика разрешений требует аутентификацию и сохраняет все разрешения в порядке объявления.
+    /// Проверяет политики без системных разрешений.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Constructor_NoPermissions_CreatesPolicy(bool requiresAuthentication)
+    {
+        var policy = new AuthorizationPolicy(requiresAuthentication, []);
+
+        Assert.Equal(requiresAuthentication, policy.RequiresAuthentication);
+        Assert.Equal(!requiresAuthentication, policy.IsAnonymous);
+        Assert.Empty(policy.RequiredPermissions);
+    }
+
+    /// <summary>
+    /// Проверяет, что политика требует аутентификацию и сохраняет порядок разрешений.
     /// </summary>
     [Fact]
-    public void RequirePermissions_ValidPermissions_CreatesAuthenticatedPolicyWithAllPermissions()
+    public void Constructor_ValidPermissions_CreatesAuthenticatedPolicyWithAllPermissions()
     {
-        // Передаём два разрешения, чтобы политика выражала обязательность каждого из них.
-        var policy = AuthorizationPolicy.RequirePermissions("Documents.Read", "Documents.Export");
+        var policy = new AuthorizationPolicy(true, ["Documents.Read", "Documents.Export"]);
 
-        // Такая политика не анонимна, требует личность и хранит оба разрешения в исходном порядке.
         Assert.False(policy.IsAnonymous);
         Assert.True(policy.RequiresAuthentication);
         Assert.Collection(
             policy.RequiredPermissions,
             permission => Assert.Equal("Documents.Read", permission),
             permission => Assert.Equal("Documents.Export", permission));
-        Assert.NotSame(AuthorizationPolicy.Authenticated, policy);
     }
 
     /// <summary>
-    /// Проверяет, что фабрика копирует исходный массив и политика не меняется после его изменения вызывающим кодом.
+    /// Проверяет, что изменение исходного массива не меняет политику.
     /// </summary>
     [Fact]
-    public void RequirePermissions_CallerMutatesSourceArray_PolicyKeepsOriginalPermissions()
+    public void Constructor_CallerMutatesSourceArray_PolicyKeepsOriginalPermissions()
     {
-        // Фабрика обязана копировать массив, иначе вызывающий код мог бы изменить закешированную политику.
         string[] source = ["Documents.Read", "Documents.Export"];
-        var policy = AuthorizationPolicy.RequirePermissions(source);
+        var policy = new AuthorizationPolicy(true, source);
 
-        // Меняем исходный массив после создания политики.
         source[0] = "Documents.Delete";
-        source[1] = "Documents.Export";
 
-        // Политика хранит исходные значения, а не ссылку на массив вызывающего кода.
         Assert.Collection(
             policy.RequiredPermissions,
             permission => Assert.Equal("Documents.Read", permission),
@@ -50,80 +58,57 @@ public sealed class AuthorizationPolicyTests
     }
 
     /// <summary>
-    /// Проверяет, что коллекция разрешений доступна только для чтения и не позволяет изменить политику.
+    /// Проверяет, что коллекция разрешений не допускает изменения.
     /// </summary>
     [Fact]
-    public void RequirePermissions_ReturnedCollection_IsReadOnly()
+    public void Constructor_ReturnedCollection_IsReadOnly()
     {
-        // Коллекция разрешений не должна позволять изменить политику через приведение к IList.
-        var policy = AuthorizationPolicy.RequirePermissions("Documents.Read");
+        var policy = new AuthorizationPolicy(true, ["Documents.Read"]);
         IList<string> permissions = Assert.IsAssignableFrom<IList<string>>(policy.RequiredPermissions);
 
-        // Попытка изменения завершается NotSupportedException и не затрагивает исходную политику.
         Assert.True(permissions.IsReadOnly);
         Assert.Throws<NotSupportedException>(() => permissions.Add("Documents.Export"));
         Assert.Equal("Documents.Read", Assert.Single(policy.RequiredPermissions));
     }
 
     /// <summary>
-    /// Проверяет, что фабрика отклоняет отсутствующий массив разрешений.
+    /// Проверяет, что нельзя создать анонимную политику с обязательными разрешениями.
     /// </summary>
     [Fact]
-    public void RequirePermissions_NullArray_ThrowsArgumentNullException()
+    public void Constructor_AnonymousWithPermissions_ThrowsArgumentException()
     {
-        // null вместо массива разрешений является ошибкой контракта вызова.
+        ArgumentException exception = Assert.Throws<ArgumentException>(
+            () => new AuthorizationPolicy(false, ["Documents.Read"]));
+
+        Assert.Equal("permissions", exception.ParamName);
+    }
+
+    /// <summary>
+    /// Проверяет, что отсутствующая коллекция разрешений отклоняется.
+    /// </summary>
+    [Fact]
+    public void Constructor_NullPermissions_ThrowsArgumentNullException()
+    {
         ArgumentNullException exception = Assert.Throws<ArgumentNullException>(
-            () => AuthorizationPolicy.RequirePermissions(null!));
+            () => new AuthorizationPolicy(true, null!));
 
-        // Имя параметра указывает на список разрешений.
         Assert.Equal("permissions", exception.ParamName);
     }
 
     /// <summary>
-    /// Проверяет, что фабрика отклоняет пустой список разрешений.
+    /// Проверяет, что некорректное имя разрешения отклоняется.
     /// </summary>
-    [Fact]
-    public void RequirePermissions_EmptyArray_ThrowsArgumentException()
-    {
-        // Политика с разрешениями не может не содержать ни одного разрешения.
-        ArgumentException exception = Assert.Throws<ArgumentException>(
-            () => AuthorizationPolicy.RequirePermissions([]));
-
-        // Ошибка контракта указывает на список разрешений.
-        Assert.Equal("permissions", exception.ParamName);
-    }
-
-    /// <summary>
-    /// Проверяет, что фабрика отклоняет отсутствующее имя разрешения внутри списка.
-    /// </summary>
-    [Fact]
-    public void RequirePermissions_NullPermission_ThrowsArgumentException()
-    {
-        // null внутри списка разрешений недопустим так же, как пустая строка.
-        string? invalidPermission = null;
-        ArgumentException exception = Assert.Throws<ArgumentException>(
-            () => AuthorizationPolicy.RequirePermissions(invalidPermission!));
-
-        // Ошибка контракта относится к списку разрешений.
-        Assert.Equal("permissions", exception.ParamName);
-    }
-
-    /// <summary>
-    /// Проверяет, что фабрика отклоняет пустое или пробельное имя разрешения.
-    /// </summary>
-    /// <param name="permission">Проверяемое пустое или пробельное имя разрешения.</param>
     [Theory]
+    [InlineData(null)]
     [InlineData("")]
     [InlineData(" ")]
     [InlineData("   ")]
     [InlineData("\t\r\n")]
-    public void RequirePermissions_EmptyOrWhitespacePermission_ThrowsArgumentException(string permission)
+    public void Constructor_InvalidPermission_ThrowsArgumentException(string? permission)
     {
-        // Пустые и пробельные имена разрешений не могут стать частью политики.
         ArgumentException exception = Assert.Throws<ArgumentException>(
-            () => AuthorizationPolicy.RequirePermissions(permission));
+            () => new AuthorizationPolicy(true, [permission!]));
 
-        // Ошибка контракта относится к списку разрешений.
         Assert.Equal("permissions", exception.ParamName);
     }
 }

@@ -231,7 +231,7 @@ flowchart TB
 остальные сценарии, проходит `AuthorizationDecorator`, возвращает внешний
 `Result<GetCurrentUserResult, PipelineError>` и оборачивается
 `QueryHandlerAdapter`. Анонимные `Setup`/`Register`/`Login` проходят
-`AuthorizationDecorator` с политикой `Anonymous` (checker не требуется и не
+`AuthorizationDecorator` с анонимной политикой (checker не требуется и не
 вызывается).
 
 ### Выполнение валидируемой команды
