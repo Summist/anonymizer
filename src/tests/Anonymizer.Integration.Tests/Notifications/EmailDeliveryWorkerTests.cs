@@ -548,6 +548,12 @@ public sealed class EmailDeliveryWorkerTests : IdentityDatabaseTestBase, IClassF
         using HttpResponseMessage live = await client.GetAsync("/health/live", TestToken);
         Assert.Equal(HttpStatusCode.OK, resetPage.StatusCode);
         Assert.Equal(HttpStatusCode.OK, live.StatusCode);
+
+        // Попытки отправки писем не расходуют отдельный лимит входа.
+        var credentials = new { email = OwnerEmail, password = newPassword };
+        using HttpResponseMessage login = await client.PostAsJsonAsync("/api/auth/login", credentials, TestToken);
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        Assert.Single(login.Headers.GetValues("Set-Cookie"));
     }
 
     /// <summary>

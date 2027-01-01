@@ -26,8 +26,9 @@ public static class IdentityEndpointExtensions
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        // Получение токена не расходует лимит почтовых команд.
+        // Вход и получение токена запроса доступны независимо от отправки писем.
         endpoints.MapCsrfToken();
+        endpoints.MapLogin();
 
         // Ограничиваем только отправку форм. Открытие страницы не расходует лимит.
         if (emailActionsEnabled)

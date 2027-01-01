@@ -1,6 +1,5 @@
 using System.Net;
 
-using Anonymizer.Identity.Application.Features.Login;
 using Anonymizer.Identity.Contracts.Events;
 using Anonymizer.Notifications.Domain.Emails;
 
@@ -19,16 +18,20 @@ internal static class PasswordResetScenario
     private const string Path = "/account/reset-password";
 
     /// <summary>
+    /// Адрес входа через браузер.
+    /// </summary>
+    private const string LoginPath = "/api/auth/login";
+
+    /// <summary>
     /// Открывает сессию и запрашивает сброс при остановленном почтовом сервере.
     /// </summary>
     /// <param name="context">Окружение проверки.</param>
     /// <returns>Задача ожидания первой неудачной попытки.</returns>
     internal static async Task RequestAsync(ScenarioContext context)
     {
-        // До сброса должно быть что отзывать.
-        var login = new LoginCommand(ScenarioContext.Email, ScenarioContext.Password);
-        LoginResult result = await context.SendAsync<LoginCommand, LoginResult>(login);
-        ScenarioContext.Require(result.Value is LoginResult.Authenticated, "Вход до сброса отклонён.");
+        // Входим через приложение, чтобы запрос сброса выполнялся с выданной cookie.
+        var login = new { email = ScenarioContext.Email, password = ScenarioContext.Password };
+        await context.PostAsync(LoginPath, login, HttpStatusCode.OK);
 
         await context.PostAsync(Path + "/request", new { email = ScenarioContext.Email }, HttpStatusCode.Accepted);
         Guid id = await context.Identity.OutboxMessages
@@ -65,13 +68,14 @@ internal static class PasswordResetScenario
             session => session.Id == sessionId && session.RevokedAtUtc != null, context.Token);
         ScenarioContext.Require(revoked, "Старая сессия осталась активной.");
 
-        // Оба входа проходят через обычную проверку пароля.
-        var previous = new LoginCommand(ScenarioContext.Email, ScenarioContext.Password);
-        LoginResult rejected = await context.SendAsync<LoginCommand, LoginResult>(previous);
-        ScenarioContext.Require(rejected.Value is LoginResult.InvalidCredentials, "Старый пароль не отклонён.");
+        // Старый пароль отклоняется. Только новый пароль открывает действующую сессию.
+        var previous = new { email = ScenarioContext.Email, password = ScenarioContext.Password };
+        var current = new { email = ScenarioContext.Email, password = ScenarioContext.NewPassword };
+        await context.PostAsync(LoginPath, previous, HttpStatusCode.Unauthorized);
+        await context.PostAsync(LoginPath, current, HttpStatusCode.OK);
 
-        var current = new LoginCommand(ScenarioContext.Email, ScenarioContext.NewPassword);
-        LoginResult accepted = await context.SendAsync<LoginCommand, LoginResult>(current);
-        ScenarioContext.Require(accepted.Value is LoginResult.Authenticated, "Не удалось войти с новым паролем.");
+        int active = await context.Identity.Sessions.CountAsync(
+            session => session.RevokedAtUtc == null, context.Token);
+        ScenarioContext.Require(active == 1, "После повторного входа ожидалась одна активная сессия.");
     }
 }

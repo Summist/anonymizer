@@ -14,12 +14,17 @@ namespace Anonymizer.Identity.Presentation.DependencyInjection;
 public static class IdentityPresentationExtensions
 {
     /// <summary>
+    /// Отдельный лимит попыток входа с одного сетевого адреса.
+    /// </summary>
+    internal const string LoginPolicy = "identity-login";
+
+    /// <summary>
     /// Общая политика для запросов писем и применения одноразовых ссылок.
     /// </summary>
     internal const string EmailActionsPolicy = "email-actions";
 
     /// <summary>
-    /// Подключает защиту от подделки запросов и ограничение частоты отправки почтовых форм.
+    /// Подключает защиту от подделки запросов и ограничение частоты входа и отправки форм.
     /// </summary>
     /// <param name="services">Службы приложения.</param>
     /// <returns>Исходная коллекция служб.</returns>
@@ -41,22 +46,31 @@ public static class IdentityPresentationExtensions
             options.Cookie.Path = "/";
         });
 
-        // Один лимит на все четыре действия дополняет ограничение запросов для учётной записи.
+        // Вход и почтовые формы используют независимые счётчики.
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            options.AddPolicy(EmailActionsPolicy, context =>
-            {
-                string address = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-
-                return RateLimitPartition.GetFixedWindowLimiter(address, _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = 15,
-                    Window = TimeSpan.FromMinutes(1)
-                });
-            });
+            options.AddPolicy(LoginPolicy, LimitByAddress);
+            options.AddPolicy(EmailActionsPolicy, LimitByAddress);
         });
 
         return services;
+    }
+
+    /// <summary>
+    /// Ограничивает число запросов с одного сетевого адреса в течение минуты.
+    /// </summary>
+    /// <param name="context">Контекст входящего запроса.</param>
+    /// <returns>Раздел ограничителя для адреса клиента в текущей политике.</returns>
+    private static RateLimitPartition<string> LimitByAddress(HttpContext context)
+    {
+        // Используем адрес соединения, не читая заголовки клиента напрямую.
+        string address = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+        return RateLimitPartition.GetFixedWindowLimiter(address, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 15,
+            Window = TimeSpan.FromMinutes(1)
+        });
     }
 }

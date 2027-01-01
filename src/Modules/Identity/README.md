@@ -26,16 +26,16 @@
 | Первичная настройка, самостоятельная регистрация, административное создание пользователя | реализовано; доступно через `IPipeline` и реальный PostgreSQL |
 | Системные разрешения Identity (`IdentityPermissions`, `RolePermissions`) и `PermissionChecker` | реализовано; 4 разрешения используются, 4 зарезервированы |
 | Атрибуты сценариев и `AuthorizationDecorator` в общем конвейере | реализовано: `Setup`/`Register`/`Login` анонимны, `GetCurrentUser` требует личность, `CreateUser` требует `Users.Create` и условно `Users.CreateAdmin` |
-| Вход, выпуск и проверка серверной сессии (с актуальной ролью) | реализовано в `Application` и `Infrastructure`; HTTP-входа нет |
+| Вход, выпуск и проверка серверной сессии (с актуальной ролью) | реализовано в `Application` и `Infrastructure` |
 | Чтение профиля текущего пользователя | реализовано; личность и роль берутся из доверенных claims адаптера `CurrentUser` |
 | Регистрация модуля в DI (`AddIdentityModule`) | подключается в `Web.Api` независимо от настройки почты |
 | [Аутентификация HTTP-запроса](docs/AUTHENTICATION.md#аутентификация-http-запроса) | `SessionAuthenticationHandler` проверяет сессию из cookie, формирует личность и удаляет недействительную cookie |
-| [Защита от CSRF](docs/AUTHENTICATION.md#защита-от-csrf) | получение токена по HTTPS, проверка четырёх почтовых команд до вызова конвейера |
-| HTTP-вход, выдача cookie сессии и выход по HTTP | не реализовано |
+| [Защита от CSRF](docs/AUTHENTICATION.md#защита-от-csrf) | получение токена по HTTPS, проверка входа и четырёх почтовых команд до вызова конвейера |
+| [Вход по HTTP](docs/AUTHENTICATION.md#вход-по-http) | `POST /api/auth/login` выдаёт cookie сессии, лимит 15 запросов в минуту с одного IP |
 | Просмотр и завершение сессий | шесть команд и два запроса через `IPipeline`, без HTTP |
 | [Смена собственного пароля](docs/USE-CASES.md#changepassword) | реализовано через `IPipeline` с отзывом всех активных сессий |
 | Подтверждение почты и сброс пароля | [четыре команды](docs/USE-CASES.md#одноразовые-ссылки) и отправка через Notifications |
-| Аудит, ограничение частоты входа, lockout, фоновая очистка сессий | не реализовано |
+| Выход по HTTP, аудит, lockout, фоновая очистка сессий | не реализовано |
 | Сценарий смены системной роли (`ChangeRole`) | не реализовано; разрешение `Users.ChangeRole` зарезервировано |
 | Проектные и документные разрешения, `IProjectPermissionChecker`, `IDocumentPermissionChecker`, будущие атрибуты | не реализовано (только план в общем [AUTHORIZATION.md](../../../docs/AUTHORIZATION.md)) |
 | [Контракты событий](Contracts/Anonymizer.Identity.Contracts.csproj) | Успешная смена пароля сохраняет [PasswordChanged](Contracts/Events/PasswordChanged.cs) в Outbox |

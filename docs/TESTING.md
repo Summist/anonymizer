@@ -544,10 +544,12 @@ xUnit-коллекцию `PostgresWebApiCollectionDefinition` и делят од
 
 [Проверки CSRF](../src/Modules/Identity/docs/TESTING.md#защита-от-csrf)
 охватывают выдачу токена и привязку к браузеру и текущей личности.
+[Вход через Web.Api](../src/Modules/Identity/docs/TESTING.md#вход-по-http)
+проверяется с PostgreSQL. В Docker этот маршрут вызывается до и после сброса пароля.
 
 ### Что не покрыто
 
-- HTTP-эндпоинты входа, выхода, `/me` и регистрации. Для проверки
+- HTTP-эндпоинты выхода, `/me` и регистрации. Для проверки
   [аутентификации по cookie](../src/Modules/Identity/docs/TESTING.md#аутентификация-http-запроса)
   тесты получают токен через прикладную команду входа.
   `IdentityAuthenticationTests` и `IdentityAuthorizationTests` проверяют

@@ -43,18 +43,45 @@ internal static class SessionCookie
     }
 
     /// <summary>
+    /// Передаёт токен браузеру до абсолютного момента истечения сессии.
+    /// </summary>
+    /// <param name="response">Ответ на успешный вход.</param>
+    /// <param name="token">Токен выданной серверной сессии.</param>
+    /// <param name="expiresAtUtc">Срок действия сессии в хранилище.</param>
+    /// <param name="now">Момент подготовки ответа.</param>
+    internal static void Write(HttpResponse response, string token, DateTimeOffset expiresAtUtc, DateTimeOffset now)
+    {
+        // Учитываем время, прошедшее с момента создания сессии в базе.
+        CookieOptions options = CreateOptions();
+        options.Expires = expiresAtUtc;
+        options.MaxAge = expiresAtUtc - now;
+
+        response.Cookies.Append(Name, token, options);
+    }
+
+    /// <summary>
     /// Удаляет недействительный токен из браузера.
     /// </summary>
     /// <param name="response">Ответ текущего запроса.</param>
     internal static void Delete(HttpResponse response)
     {
-        // Для удаления сохраняем исходный путь и ограничения префикса __Host-.
-        response.Cookies.Delete(Name, new CookieOptions
+        // Удаляем cookie на том же пути, на котором её выдал сервер.
+        response.Cookies.Delete(Name, CreateOptions());
+    }
+
+    /// <summary>
+    /// Задаёт общие параметры выдачи и удаления cookie сессии.
+    /// </summary>
+    /// <returns>Отдельные параметры для текущего ответа.</returns>
+    private static CookieOptions CreateOptions()
+    {
+        // Префикс __Host- требует HTTPS, корневой путь и отсутствие домена.
+        return new CookieOptions
         {
             HttpOnly = true,
             Secure = true,
             SameSite = Microsoft.AspNetCore.Http.SameSiteMode.Strict,
             Path = "/"
-        });
+        };
     }
 }

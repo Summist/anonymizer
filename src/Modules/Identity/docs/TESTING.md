@@ -495,9 +495,18 @@ dotnet run -c Release --project src/benchmarks/Anonymizer.Identity.Benchmarks/An
 создаёт одноразового токена, события в Outbox или письма. Уже выданная
 ссылка после отказа по CSRF по-прежнему применима.
 
+## Вход по HTTP
+
+[LoginEndpointTests](../../../tests/Anonymizer.Integration.Tests/Identity/LoginEndpointTests.cs)
+проверяют вход через Web.Api с PostgreSQL, поля ответа, параметры cookie и её срок,
+смену личности для CSRF и повторный вход. Роль из тела и заголовка игнорируется.
+Тесты сравнивают ответы для разных причин отказа, проверяют журнал, ошибки полей,
+лимит и OpenAPI. В `EmailDeliveryWorkerTests` вход остаётся доступным после
+исчерпания лимита почтовых форм.
+
 ## Что не покрыто
 
-- Выдача cookie сессии при входе, выход и `/me` по HTTP.
+- Выход и `/me` по HTTP.
 - Защищённые HTTP-сценарии с проверкой полномочий конкретного пользователя.
 - Производственного сценария смены системной роли (`ChangeRole`) нет: в
   `IdentityAuthorizationTests` роль меняется прямым SQL. Четыре

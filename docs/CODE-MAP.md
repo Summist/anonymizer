@@ -441,7 +441,8 @@ SessionAuthenticationHandler (Infrastructure/Authentication)
 `Web.Api` всегда вызывает `AddIdentityModule`, `AddIdentityAuthentication` и `AddIdentityPresentation`.
 Метод `MapIdentityEndpoints` подключает [почтовые формы](../src/Modules/Identity/docs/ARCHITECTURE.md#почтовые-формы)
 при настроенных доставке и публичном адресе. [Токен CSRF](../src/Modules/Identity/docs/AUTHENTICATION.md#защита-от-csrf)
-доступен по HTTPS независимо от почты. HTTP-вход и выдача cookie сессии остаются в плане.
+и [вход](../src/Modules/Identity/Identity/Presentation/Endpoints/Authentication/LoginEndpoint.cs)
+доступны по HTTPS независимо от почты.
 Проектные/документные проверки, таблицы `projects.*` и будущие контракты —
 только план в [AUTHORIZATION.md](AUTHORIZATION.md). Подробности — в
 документации модуля.

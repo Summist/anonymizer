@@ -27,7 +27,7 @@
 | Домен | `Domain/` | сущности `User`, `Role`, `Session`, правила email, username, ФИО и пароля, коды ошибок | `Anonymizer.BuildingBlocks.Results`; для `User` и `Role` — базовые типы ASP.NET Core Identity (`IdentityUser<Guid>`, `IdentityRole<Guid>`) | EF Core, `DbContext`, FluentValidation, HTTP, `UserManager`, `Application` |
 | Приложение | `Application/` | команды и запросы, бизнес-обработчики, валидаторы, порты, DTO, маппер профиля, константы сессий, системные permissions и карта ролей | `Domain`, `BuildingBlocks` (`ICommand`, `IQuery`, `IPipeline`, `Result`, `OperationError`, `ValidationFailed`, `PipelineError`, `IPermissionChecker`, атрибуты доступа), FluentValidation | EF Core, Npgsql, `Infrastructure`, `HttpContext`, `ClaimsPrincipal`, `UserManager`, `IPasswordHasher` |
 | Инфраструктура | `Infrastructure/` | реализация портов средствами EF Core, Npgsql и ASP.NET Core Identity, конфигурации EF, миграции, DI, адаптер `CurrentUser` и `PermissionChecker`, исходящая очередь Outbox | `Application`, `Domain`, `BuildingBlocks`, `Anonymizer.Infrastructure`, ASP.NET Core Identity, EF Core, Npgsql, `IHttpContextAccessor` только в `Authentication` | — |
-| Представление | `Presentation/` | маршруты почтовых форм, лимит запросов, HTTP-ответы | `Application`, `IPipeline`, `BuildingBlocks.AspNetCore`, Minimal API | EF Core, хранилища и реализации служб Notifications |
+| Представление | `Presentation/` | вход, выдача cookie, почтовые формы, лимиты запросов, HTTP-ответы | `Application`, `IPipeline`, `BuildingBlocks.AspNetCore`, Minimal API, `SessionCookie` | EF Core, хранилища и реализации служб Notifications |
 
 Направление зависимостей — `Infrastructure → Application → Domain`
 и `Presentation → Application`. Слои `Application` и `Domain` не зависят
@@ -49,7 +49,7 @@ flowchart BT
     DATA["EF Core, Npgsql, PostgreSQL"]
     COMMON_INFRA["Anonymizer.Infrastructure<br/>Outbox"]
     HTTP["ASP.NET Core HTTP<br/>IHttpContextAccessor, ClaimsPrincipal"]
-    PRESENTATION["Presentation<br/>Почтовые формы"] --> APP
+    PRESENTATION["Presentation<br/>Вход и почтовые формы"] --> APP
     PRESENTATION --> HTTP
     PRESENTATION --> HTTPBLOCKS["BuildingBlocks.AspNetCore"] --> BB
     DOMAIN --> BB
@@ -124,7 +124,7 @@ flowchart BT
 ```mermaid
 flowchart TB
     subgraph Presentation["Identity.Presentation"]
-        HTTP["Четыре команды почтовых форм"]
+        HTTP["Вход и четыре команды почтовых форм"]
     end
     subgraph Application["Application"]
         PIPE["IPipeline: Setup, Register,<br/>CreateUser, Login, GetCurrentUser,<br/>ChangePassword, EmailActions, управление сессиями<br/>+ AuthorizationDecorator / ValidationDecorator"]
@@ -190,8 +190,11 @@ flowchart TB
     DI -.->|"регистрирует"| CHECKER
 ```
 
-Почтовые команды доступны анонимно. Проверка сессии подключена независимо
-от доставки. Выдача cookie при входе по HTTP остаётся в плане.
+Вход и почтовые команды доступны без сессии. Проверка сессии и
+[вход по HTTP](AUTHENTICATION.md#вход-по-http) не зависят от настройки доставки.
+`LoginEndpoint` вызывает конвейер `LoginCommand` и передаёт токен в
+`SessionCookie.Write` из `Infrastructure/Authentication`. Выдача и удаление
+cookie используют общие параметры. Для входа действует отдельный лимит запросов.
 
 ## Почтовые формы
 
@@ -396,7 +399,7 @@ return result switch
 | `GetCurrentUserResult` | `UserDto`, `GetCurrentUserResult.Unauthenticated`, `GetCurrentUserResult.ProfileUnavailable(Message)` |
 
 `InvalidCredentials.Message` и `ProfileUnavailable.Message` — внутренние
-причины для лога на будущей границе Presentation; клиенту они не отдаются.
+причины для журнала. При входе их скрывает от клиента `LoginEndpoint`.
 Тексты не содержат email, пароля, ФИО или токена.
 
 ## Репозитории и единица работы
@@ -561,9 +564,8 @@ sequenceDiagram
   проверяет версию, активность, роль и текущую сессию, сохраняет через
   `IdentityUnitOfWork` изменения пользователя и отзыв сессий.
   [Последовательность и конкуренция со входом](USE-CASES.md#changepassword).
-- Технические сбои и отмена не маскируются бизнес-результатом. Исключения
-  фиксируются логгером на границе Presentation в будущем; в текущем модуле
-  логгера нет.
+- Технические сбои и отмена передаются вызывающему коду.
+  При отказе во входе `LoginEndpoint` записывает только причину без полей команды.
 
 ## Обработка ошибок и безопасность
 

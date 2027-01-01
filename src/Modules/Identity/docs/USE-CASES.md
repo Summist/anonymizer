@@ -707,8 +707,8 @@ sequenceDiagram
 **Назначение.** Проверить email и пароль, убедиться в активности учётной
 записи и согласованности её ролей и профиля, затем выпустить новую
 непрозрачную серверную сессию. Сырой токен возвращается вызывающему коду в
-`LoginResult.Authenticated`. Установка cookie и HTTP-ответ остаются задачей
-будущего маршрута входа.
+`LoginResult.Authenticated`. [Маршрут входа](AUTHENTICATION.md#вход-по-http)
+устанавливает cookie и возвращает идентификатор, адрес и роль.
 
 **Входные данные.** `LoginCommand` (файл
 [LoginCommand.cs](../Identity/Application/Features/Login/LoginCommand.cs)):
@@ -849,8 +849,8 @@ sequenceDiagram
 
 | Вариант | Данные и когда возвращается |
 |---|---|
-| `LoginResult.Authenticated(UserDto User, string SessionToken, DateTimeOffset ExpiresAtUtc)` | пароль верен, запись активна, профиль согласован, сессия зафиксирована. `SessionToken` — сырой токен для будущей cookie; в БД хранится только хеш. `ToString()` не выводит токен, email, username и ФИО |
-| `LoginResult.InvalidCredentials(string Message)` | неизвестный email, неверный пароль, деактивированная запись, нарушение профиля или ролей, `CredentialsChanged`. `Message` — внутренняя причина без email, пароля и ФИО; будущий HTTP-слой показывает всем причинам одинаковый ответ `401 identity.invalid_credentials` без cookie |
+| `LoginResult.Authenticated(UserDto User, string SessionToken, DateTimeOffset ExpiresAtUtc)` | пароль верен, запись активна, профиль согласован, сессия зафиксирована. `SessionToken` — сырой токен для cookie; в БД хранится только хеш. `ToString()` не выводит токен, email, username и ФИО |
+| `LoginResult.InvalidCredentials(string Message)` | неизвестный email, неверный пароль, деактивированная запись, нарушение профиля или ролей, `CredentialsChanged`. `Message` — внутренняя причина без email, пароля и ФИО; HTTP-слой для всех причин возвращает `401 identity.invalid_credentials` без выдачи сессии |
 
 **Ошибки валидации.** Валидатор — `LoginCommandValidator`.
 
