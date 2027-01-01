@@ -17,7 +17,7 @@ internal sealed class SpreadsheetDocument : ParsedDocument
     /// <summary>
     /// Предел развёртывания общих строк в ячейки.
     /// </summary>
-    private const int MaximumInlineExpansion = 16 * 1024 * 1024;
+    private const int MaximumInlineExpansion = 32 * 1024 * 1024;
 
     /// <summary>
     /// XML-пространство SpreadsheetML.
@@ -28,14 +28,6 @@ internal sealed class SpreadsheetDocument : ParsedDocument
     /// XML-пространство связей OOXML.
     /// </summary>
     private static readonly XNamespace _relationship = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-
-    /// <summary>
-    /// Формат закодированных управляющих символов Excel.
-    /// </summary>
-    private static readonly Regex _encodedControl = new(
-        "_x[0-9A-Fa-f]{4}_",
-        RegexOptions.CultureInvariant,
-        TimeSpan.FromSeconds(1));
 
     /// <summary>
     /// Допустимые форматы чисел без скрытых текстовых значений.
@@ -53,7 +45,22 @@ internal sealed class SpreadsheetDocument : ParsedDocument
     /// <summary>
     /// Накопленный объём развёрнутых строк Excel.
     /// </summary>
-    private int _inlineExpansion;
+    private long _inlineExpansion;
+
+    /// <summary>
+    /// Число обработанных ячеек всей книги, включая пустые значения.
+    /// </summary>
+    private int _cellCount;
+
+    /// <summary>
+    /// Таблицы всех листов в порядке обхода книги.
+    /// </summary>
+    private readonly List<SpreadsheetTable> _tables = [];
+
+    /// <summary>
+    /// Уже обработанные части структурированных таблиц.
+    /// </summary>
+    private readonly HashSet<string> _visitedTables = new(StringComparer.Ordinal);
 
     internal SpreadsheetDocument(
         byte[] content,
@@ -74,8 +81,10 @@ internal sealed class SpreadsheetDocument : ParsedDocument
         CheckWorkbook(workbook);
         CheckStyles();
 
-        XElement[] shared = ReadSharedStrings();
-        IReadOnlyDictionary<string, string> relationshipTargets = _package.Relationships("xl/workbook.xml");
+        SharedString[] shared = ReadSharedStrings();
+        IReadOnlyDictionary<string, string> relationshipTargets = _package.Relationships(
+            "xl/workbook.xml",
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet");
         var visited = new HashSet<string>(StringComparer.Ordinal);
         XElement[]? sheets = workbook.Root.Element(_spreadsheet + "sheets")?.Elements(_spreadsheet + "sheet").ToArray();
 
@@ -107,6 +116,7 @@ internal sealed class SpreadsheetDocument : ParsedDocument
             XDocument document = _package.GetPart(target);
 
             ReadSheet(
+                target,
                 document,
                 shared,
                 cancellationToken);
@@ -117,8 +127,10 @@ internal sealed class SpreadsheetDocument : ParsedDocument
                 "Sheet" + (++sheetNumber).ToString(CultureInfo.InvariantCulture));
         }
 
-        if (_package.Names.Any(name => name.StartsWith("xl/worksheets/", StringComparison.Ordinal) &&
-                    name.EndsWith(".xml", StringComparison.Ordinal) && !visited.Contains(name)))
+        if (_package.Names.Any(name => (name.StartsWith("xl/worksheets/", StringComparison.Ordinal) &&
+                    name.EndsWith(".xml", StringComparison.Ordinal) && !visited.Contains(name)) ||
+                    (name.StartsWith("xl/tables/", StringComparison.Ordinal) &&
+                    name.EndsWith(".xml", StringComparison.Ordinal) && !_visitedTables.Contains(name))))
         {
             throw new InvalidDataException("Книга содержит неподдерживаемые скрытые части.");
         }
@@ -145,13 +157,45 @@ internal sealed class SpreadsheetDocument : ParsedDocument
             }
         }
 
+        foreach (SpreadsheetTable table in _tables)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            table.UpdateHeaders();
+        }
+
+        foreach (string name in _package.Names.Where(name => name.StartsWith(
+            "xl/worksheets/",
+            StringComparison.Ordinal) && name.EndsWith(
+                ".xml",
+                StringComparison.Ordinal)))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            XDocument sheet = _package.GetPart(name);
+
+            foreach (XElement node in sheet.Descendants(_spreadsheet + "t"))
+            {
+                EncodeTextNode(node);
+            }
+
+            foreach (XElement cell in sheet.Descendants(_spreadsheet + "c").Where(cell =>
+                         (string?)cell.Attribute("t") == "str"))
+            {
+                if (cell.Element(_spreadsheet + "v") is XElement value)
+                {
+                    EncodeTextNode(value);
+                }
+            }
+        }
+
         return _package.Write(cancellationToken);
     }
 
     /// <summary>
     /// Читает общие строки Excel перед развёртыванием.
     /// </summary>
-    private XElement[] ReadSharedStrings()
+    private SharedString[] ReadSharedStrings()
     {
         if (!_package.Names.Contains("xl/sharedStrings.xml", StringComparer.Ordinal))
         {
@@ -170,6 +214,7 @@ internal sealed class SpreadsheetDocument : ParsedDocument
         foreach (XElement entry in entries)
         {
             CheckRichText(entry);
+            DecodeRichText(entry);
         }
 
         if (entries.Length > DocumentAdapter.MaximumSegments)
@@ -177,15 +222,20 @@ internal sealed class SpreadsheetDocument : ParsedDocument
             throw new InvalidDataException("Превышено допустимое число строк XLSX.");
         }
 
-        return entries;
+        return entries
+            .Select(entry => new SharedString(
+                entry,
+                entry.ToString(SaveOptions.DisableFormatting).Length))
+            .ToArray();
     }
 
     /// <summary>
     /// Извлекает поддерживаемые ячейки листа.
     /// </summary>
     private void ReadSheet(
+        string part,
         XDocument document,
-        XElement[] sharedStrings,
+        SharedString[] sharedStrings,
         CancellationToken cancellationToken)
     {
         if (document.Root?.Name != _spreadsheet + "worksheet")
@@ -196,7 +246,7 @@ internal sealed class SpreadsheetDocument : ParsedDocument
         if (document.Descendants().Any(element => element.Name.Namespace == _spreadsheet &&
                 element.Name.LocalName is "f" or "formula" or "formula1" or "formula2" or "hyperlinks" or
                     "externalLinks" or "drawing" or "legacyDrawing" or "oleObjects" or "extLst" or
-                    "headerFooter" or "dataValidations" or "conditionalFormatting" or "autoFilter" or "tableParts"))
+                    "dataValidations" or "conditionalFormatting"))
         {
             throw new InvalidDataException("Формулы, ссылки и активное содержимое XLSX не поддерживаются.");
         }
@@ -210,8 +260,41 @@ internal sealed class SpreadsheetDocument : ParsedDocument
             throw new InvalidDataException("Некорректная структура листа XLSX.");
         }
 
+        SanitizeSheetFilters(document);
+
         document.Descendants(_spreadsheet + "sheetPr").Attributes("codeName").Remove();
 
+        var cells = new Dictionary<SpreadsheetCellAddress, XElement>();
+        bool hasTables = document.Root.Element(_spreadsheet + "tableParts") is not null;
+
+        foreach (XElement cell in data.Elements(_spreadsheet + "row").Elements(_spreadsheet + "c"))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (++_cellCount > DocumentAdapter.MaximumSegments)
+            {
+                throw new InvalidDataException("Превышено допустимое число ячеек XLSX.");
+            }
+
+            if (hasTables && cell.Attribute("r") is XAttribute reference &&
+                !cells.TryAdd(
+                    SpreadsheetCellAddress.Parse(reference.Value),
+                    cell))
+            {
+                throw new InvalidDataException("Повторяющийся адрес ячейки XLSX.");
+            }
+
+        }
+
+        ReadTables(
+            part,
+            document,
+            cells,
+            sharedStrings,
+            cancellationToken);
+
+        // Заголовки таблиц нормализуются до извлечения фрагментов:
+        // даже созданное нейтральное имя получит тот же индекс после повторного чтения файла.
         foreach (XElement cell in data.Elements(_spreadsheet + "row").Elements(_spreadsheet + "c"))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -223,13 +306,222 @@ internal sealed class SpreadsheetDocument : ParsedDocument
     }
 
     /// <summary>
-    /// Разбирает одну ячейку с проверкой допустимого содержимого.
+    /// Убирает потенциально чувствительные критерии фильтра и оставляет его диапазон.
     /// </summary>
-    private void ReadCell(
-        XElement cell,
-        XElement[] sharedStrings)
+    private static void SanitizeSheetFilters(XDocument document)
     {
+        XElement root = document.Root!;
+        XElement[] headerFooters = document.Descendants(_spreadsheet + "headerFooter").ToArray();
+
+        foreach (XElement headerFooter in headerFooters)
+        {
+            if (headerFooter.Parent != root || !string.IsNullOrWhiteSpace(headerFooter.Value))
+            {
+                throw new InvalidDataException("Текстовые колонтитулы XLSX не поддерживаются.");
+            }
+
+            headerFooter.Remove();
+        }
+
+        XElement[] filters = root.Elements(_spreadsheet + "autoFilter").ToArray();
+
+        if (filters.Length > 1 || document.Descendants(_spreadsheet + "autoFilter").Count() != filters.Length)
+        {
+            throw new InvalidDataException("Некорректный фильтр листа XLSX.");
+        }
+
+        if (filters.Length == 1)
+        {
+            var range = SpreadsheetRange.Parse(OfficePackage.RequiredAttribute(
+                filters[0],
+                "ref"));
+
+            filters[0].ReplaceWith(SpreadsheetTable.CreateFilter(range));
+        }
+
+        root.Elements(_spreadsheet + "sortState").Remove();
+
+        if (document.Descendants(_spreadsheet + "sortState").Any())
+        {
+            throw new InvalidDataException("Некорректная сортировка листа XLSX.");
+        }
+    }
+
+    /// <summary>
+    /// Связывает таблицы листа с исходными ячейками, проверяет полноту и непересечение диапазонов.
+    /// </summary>
+    private void ReadTables(
+        string part,
+        XDocument document,
+        IReadOnlyDictionary<SpreadsheetCellAddress, XElement> cells,
+        SharedString[] sharedStrings,
+        CancellationToken cancellationToken)
+    {
+        XElement[] containers = document.Root!.Elements(_spreadsheet + "tableParts").ToArray();
+
+        if (containers.Length > 1 || document.Descendants(_spreadsheet + "tableParts").Count() != containers.Length)
+        {
+            throw new InvalidDataException("Некорректные ссылки на таблицы XLSX.");
+        }
+
+        IReadOnlyDictionary<string, string> allTargets = _package.Relationships(part);
+        IReadOnlyDictionary<string, string> targets = _package.Relationships(
+            part,
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships/table");
+        string[] tableTargets = targets.Values
+            .Where(name => name.StartsWith(
+                "xl/tables/",
+                StringComparison.Ordinal))
+            .ToArray();
+
+        int allTableTargets = allTargets.Values.Count(name => name.StartsWith(
+            "xl/tables/",
+            StringComparison.Ordinal));
+
+        if (targets.Count != tableTargets.Length || allTableTargets != tableTargets.Length ||
+            allTargets.Count != targets.Count)
+        {
+            throw new InvalidDataException("Некорректный тип связи таблицы XLSX.");
+        }
+
+        if (containers.Length == 0)
+        {
+            if (tableTargets.Length != 0)
+            {
+                throw new InvalidDataException("Книга содержит неиспользуемые части таблиц.");
+            }
+
+            return;
+        }
+
+        XElement original = containers[0];
+        XElement[] links = original.Elements(_spreadsheet + "tablePart").ToArray();
+
+        if (original.Elements().Count() != links.Length || links.Length != tableTargets.Length ||
+            (original.Attribute("count") is not null &&
+             (string?)original.Attribute("count") != links.Length.ToString(CultureInfo.InvariantCulture)))
+        {
+            throw new InvalidDataException("Некорректный набор таблиц листа XLSX.");
+        }
+
+        var ranges = new List<SpreadsheetRange>();
+        var sanitizedTargets = new List<string>(links.Length);
+        var sanitized = new XElement(
+            _spreadsheet + "tableParts",
+            new XAttribute("count", links.Length));
+
+        foreach (XElement link in links)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            string id = OfficePackage.RequiredAttribute(
+                link,
+                _relationship + "id");
+
+            if (!targets.TryGetValue(
+                    id,
+                    out string? target) ||
+                !target.StartsWith(
+                    "xl/tables/",
+                    StringComparison.Ordinal) ||
+                !_visitedTables.Add(target))
+            {
+                throw new InvalidDataException("Некорректная связь с таблицей XLSX.");
+            }
+
+            var table = new SpreadsheetTable(
+                _package.GetPart(target),
+                cells,
+                _tables.Count + 1,
+                cell => PrepareHeaderCell(
+                    cell,
+                    sharedStrings));
+
+            if (ranges.Any(range => range.Overlaps(table.Range)))
+            {
+                throw new InvalidDataException("Диапазоны таблиц XLSX пересекаются.");
+            }
+
+            ranges.Add(table.Range);
+            _tables.Add(table);
+            sanitizedTargets.Add(target);
+
+            sanitized.Add(new XElement(
+                _spreadsheet + "tablePart",
+                new XAttribute(
+                    _relationship + "id",
+                    "rId" + sanitizedTargets.Count.ToString(CultureInfo.InvariantCulture))));
+        }
+
+        original.ReplaceWith(sanitized);
+        if (sanitizedTargets.Count > 0)
+        {
+            _package.RewriteTableRelationships(
+                part,
+                sanitizedTargets);
+        }
+    }
+
+    /// <summary>
+    /// Разворачивает текст заголовка до построения таблицы, не создавая текстовый фрагмент.
+    /// </summary>
+    private void PrepareHeaderCell(
+        XElement cell,
+        SharedString[] sharedStrings)
+    {
+        ValidateCell(cell);
+
         string? type = (string?)cell.Attribute("t");
+        XElement? value = cell.Element(_spreadsheet + "v");
+
+        if (type == "s")
+        {
+            ConvertSharedCell(
+                cell,
+                value,
+                sharedStrings);
+
+            return;
+        }
+
+        if (type == "inlineStr")
+        {
+            if (value is not null)
+            {
+                throw new InvalidDataException("Некорректная строковая ячейка XLSX.");
+            }
+
+            // Пустая строковая ячейка, в том числе без is, нормализуется таблицей.
+            XElement? inline = cell.Element(_spreadsheet + "is");
+
+            if (inline is not null)
+            {
+                CheckRichText(inline);
+                DecodeRichText(inline);
+            }
+
+            return;
+        }
+
+        if (cell.Element(_spreadsheet + "is") is not null ||
+            (type is not null && type is not ("n" or "b" or "e" or "str" or "d")))
+        {
+            throw new InvalidDataException("Неподдерживаемый тип ячейки XLSX.");
+        }
+
+        if (type == "str" && value is not null)
+        {
+            XmlRunFragment.SetText(
+                value,
+                SpreadsheetTextEncoding.Decode(value.Value));
+        }
+    }
+
+    /// <summary>
+    /// Проверяет допустимую структуру ячейки до извлечения любого её значения.
+    /// </summary>
+    private static void ValidateCell(XElement cell)
+    {
         XElement? value = cell.Element(_spreadsheet + "v");
 
         if ((value is not null && value.HasElements) || HasDirectText(cell) ||
@@ -240,35 +532,65 @@ internal sealed class SpreadsheetDocument : ParsedDocument
         {
             throw new InvalidDataException("Некорректная структура ячейки XLSX.");
         }
+    }
 
-        if (type == "s")
-        {
-            if (value is null || cell.Element(_spreadsheet + "is") is not null || !int.TryParse(
+    /// <summary>
+    /// Разворачивает общую строку в независимую строковую ячейку.
+    /// </summary>
+    private XElement ConvertSharedCell(
+        XElement cell,
+        XElement? value,
+        SharedString[] sharedStrings)
+    {
+        if (value is null || cell.Element(_spreadsheet + "is") is not null || !int.TryParse(
                 value.Value,
                 NumberStyles.None,
                 CultureInfo.InvariantCulture,
                 out int index) || index < 0 || index >= sharedStrings.Length)
-            {
-                throw new InvalidDataException("Некорректная ссылка на общую строку XLSX.");
-            }
+        {
+            throw new InvalidDataException("Некорректная ссылка на общую строку XLSX.");
+        }
 
-            XElement entry = sharedStrings[index];
-            _inlineExpansion += entry.ToString(SaveOptions.DisableFormatting).Length;
+        SharedString entry = sharedStrings[index];
+        _inlineExpansion += entry.ExpandedLength;
 
-            if (_inlineExpansion > MaximumInlineExpansion)
-            {
-                throw new InvalidDataException("Превышен допустимый объём строк XLSX.");
-            }
+        if (_inlineExpansion > MaximumInlineExpansion)
+        {
+            throw new InvalidDataException("Превышен допустимый объём строк XLSX.");
+        }
 
-            var inline = new XElement(
-                _spreadsheet + "is",
-                entry.Elements().Select(element => new XElement(element)));
+        var inline = new XElement(
+            _spreadsheet + "is",
+            entry.Element.Elements().Select(element => new XElement(element)));
 
-            value.Remove();
-            cell.SetAttributeValue(
-                "t",
-                "inlineStr");
-            cell.Add(inline);
+        value.Remove();
+        cell.SetAttributeValue(
+            "t",
+            "inlineStr");
+
+        cell.Add(inline);
+
+        return inline;
+    }
+
+    /// <summary>
+    /// Разбирает одну ячейку с проверкой допустимого содержимого.
+    /// </summary>
+    private void ReadCell(
+        XElement cell,
+        SharedString[] sharedStrings)
+    {
+        string? type = (string?)cell.Attribute("t");
+        XElement? value = cell.Element(_spreadsheet + "v");
+
+        ValidateCell(cell);
+
+        if (type == "s")
+        {
+            XElement inline = ConvertSharedCell(
+                cell,
+                value,
+                sharedStrings);
 
             ReadInline(inline);
             return;
@@ -321,6 +643,14 @@ internal sealed class SpreadsheetDocument : ParsedDocument
             return;
         }
 
+        if (type == "str")
+        {
+            text = SpreadsheetTextEncoding.Decode(text);
+            XmlRunFragment.SetText(
+                value,
+                text);
+        }
+
         CheckText(text);
 
         AddFragment(new TextFragment(
@@ -355,6 +685,7 @@ internal sealed class SpreadsheetDocument : ParsedDocument
     private void ReadInline(XElement inline)
     {
         CheckRichText(inline);
+        DecodeRichText(inline);
 
         TextFragment fragment = XmlRunFragment.Create(inline.Descendants(_spreadsheet + "t"));
 
@@ -362,6 +693,39 @@ internal sealed class SpreadsheetDocument : ParsedDocument
         {
             CheckText(fragment.Text);
             AddFragment(fragment);
+        }
+    }
+
+    /// <summary>
+    /// Декодирует исходные текстовые узлы до вычисления диапазонов.
+    /// </summary>
+    private static void DecodeRichText(XElement element)
+    {
+        foreach (XElement node in element.Descendants(_spreadsheet + "t"))
+        {
+            string text = SpreadsheetTextEncoding.Decode(node.Value);
+
+            if (text != node.Value)
+            {
+                XmlRunFragment.SetText(
+                    node,
+                    text);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Возвращает допустимые управляющие символы к формату SpreadsheetML перед сохранением.
+    /// </summary>
+    private static void EncodeTextNode(XElement node)
+    {
+        string encoded = SpreadsheetTextEncoding.Encode(node.Value);
+
+        if (encoded != node.Value)
+        {
+            XmlRunFragment.SetText(
+                node,
+                encoded);
         }
     }
 
@@ -427,6 +791,29 @@ internal sealed class SpreadsheetDocument : ParsedDocument
                 "Style" + number.ToString(CultureInfo.InvariantCulture));
         }
 
+        foreach (XElement original in styles.Descendants(_spreadsheet + "tableStyles").ToArray())
+        {
+            string? defaultStyle = (string?)original.Attribute("defaultTableStyle");
+
+            if (defaultStyle is not null && !SpreadsheetTable.IsBuiltInStyle(defaultStyle))
+            {
+                throw new InvalidDataException("Пользовательские стили таблиц XLSX не поддерживаются.");
+            }
+
+            var sanitized = new XElement(
+                _spreadsheet + "tableStyles",
+                new XAttribute("count", 0));
+
+            if (defaultStyle is not null)
+            {
+                sanitized.SetAttributeValue(
+                    "defaultTableStyle",
+                    defaultStyle);
+            }
+
+            original.ReplaceWith(sanitized);
+        }
+
         foreach (XElement format in styles.Descendants(_spreadsheet + "numFmt"))
         {
             string code = OfficePackage.RequiredAttribute(
@@ -447,7 +834,7 @@ internal sealed class SpreadsheetDocument : ParsedDocument
     /// </summary>
     private static void CheckText(string text)
     {
-        if (text.Length > MaximumCellLength || _encodedControl.IsMatch(text))
+        if (text.Length > MaximumCellLength || SpreadsheetTextEncoding.HasEscape(text))
         {
             throw new InvalidDataException("Неподдерживаемая длина или кодирование строки XLSX.");
         }
@@ -467,4 +854,11 @@ internal sealed class SpreadsheetDocument : ParsedDocument
             throw new InvalidDataException("Именованные диапазоны и внешние связи XLSX не поддерживаются.");
         }
     }
+
+    /// <summary>
+    /// Общая строка и заранее вычисленный объём её XML-представления.
+    /// </summary>
+    private readonly record struct SharedString(
+        XElement Element,
+        int ExpandedLength);
 }

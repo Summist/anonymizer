@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -24,7 +25,7 @@ internal sealed class OfficePackage
     /// <summary>
     /// Ограничение размера распакованной части.
     /// </summary>
-    private const int MaximumPartSize = 16 * 1024 * 1024;
+    private const int MaximumPartSize = 32 * 1024 * 1024;
 
     /// <summary>
     /// Ограничение глубины XML.
@@ -53,7 +54,7 @@ internal sealed class OfficePackage
     /// Допустимые имена поддерживаемых частей XLSX.
     /// </summary>
     private static readonly Regex _excelPart = new(
-        @"^xl/(?:workbook|sharedStrings|styles|worksheets/sheet[0-9]{1,6}|theme/theme[0-9]{1,6})\.xml$",
+        @"^xl/(?:workbook|sharedStrings|styles|worksheets/sheet[0-9]{1,6}|tables/table[0-9]{1,6}|theme/theme[0-9]{1,6})\.xml$",
         RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(1));
 
@@ -64,7 +65,7 @@ internal sealed class OfficePackage
     {
         "officeDocument", "styles", "stylesWithEffects", "numbering", "settings", "webSettings",
         "fontTable", "theme", "header", "footer", "footnotes", "endnotes", "comments",
-        "worksheet", "sharedStrings", "core-properties", "extended-properties", "custom-properties", "thumbnail", "customXml", "customXmlProps"
+        "worksheet", "table", "sharedStrings", "core-properties", "extended-properties", "custom-properties", "thumbnail", "customXml", "customXmlProps"
     };
 
     /// <summary>
@@ -120,7 +121,9 @@ internal sealed class OfficePackage
     /// <summary>
     /// Читает разрешённые внутренние связи части.
     /// </summary>
-    internal IReadOnlyDictionary<string, string> Relationships(string source)
+    internal IReadOnlyDictionary<string, string> Relationships(
+        string source,
+        string? type = null)
     {
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
         string relationshipPart = GetRelationshipPart(source);
@@ -134,6 +137,13 @@ internal sealed class OfficePackage
 
         foreach (XElement element in document.Root!.Elements(_relationship + "Relationship"))
         {
+            if (type is not null && RequiredAttribute(
+                    element,
+                    "Type") != type)
+            {
+                continue;
+            }
+
             string id = RequiredAttribute(
                     element,
                     "Id");
@@ -154,6 +164,34 @@ internal sealed class OfficePackage
     /// <summary>
     /// Исключает часть и её метаданные из выходного пакета.
     /// </summary>
+    /// <summary>
+    /// Пересоздаёт связи листа с поддерживаемыми таблицами без исходных имён связей.
+    /// </summary>
+    internal void RewriteTableRelationships(
+        string source,
+        IReadOnlyList<string> tableParts)
+    {
+        XDocument document = GetPart(GetRelationshipPart(source));
+        var root = new XElement(_relationship + "Relationships");
+
+        for (int index = 0; index < tableParts.Count; index++)
+        {
+            root.Add(new XElement(
+                _relationship + "Relationship",
+                new XAttribute(
+                    "Id",
+                    "rId" + (index + 1).ToString(CultureInfo.InvariantCulture)),
+                new XAttribute(
+                    "Type",
+                    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/table"),
+                new XAttribute(
+                    "Target",
+                    "/" + tableParts[index])));
+        }
+
+        document.Root!.ReplaceWith(root);
+    }
+
     internal void RemovePart(string name)
     {
         if (!_parts.Remove(name) && !_discarded.Remove(name))
@@ -537,6 +575,11 @@ internal sealed class OfficePackage
         if (name.StartsWith("word/footer", StringComparison.Ordinal))
         {
             return type == word + "footer+xml";
+        }
+
+        if (name.StartsWith("xl/tables/", StringComparison.Ordinal))
+        {
+            return type == sheet + "table+xml";
         }
 
         if (name.StartsWith("xl/worksheets/", StringComparison.Ordinal))

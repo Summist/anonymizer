@@ -24,7 +24,7 @@ public sealed class DocumentAdapter : IDocumentAdapter
     internal const int MaximumFileSize = 20 * 1024 * 1024;
     internal const int MaximumSegmentLength = 1_000_000;
     internal const int MaximumTotalTextLength = 8_000_000;
-    internal const int MaximumSegments = 100_000;
+    internal const int MaximumSegments = 250_000;
 
     /// <summary>
     /// Извлекает текст документа без раскрытия его содержимого в отказах.
