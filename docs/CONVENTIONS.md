@@ -67,8 +67,8 @@
   `ValidationFailedExtensions.cs`, `PipelineError.cs`, `Unauthenticated.cs`,
   `Forbidden.cs`. Контракты авторизации лежат отдельными файлами в
   `BuildingBlocks/Authorization` (`IPermissionChecker.cs`,
-  `AllowAnonymousAttribute.cs`, `RequireAuthenticationAttribute.cs`,
-  `RequirePermissionAttribute.cs`, `AuthorizationPolicy.cs`,
+  `Attributes/AllowAnonymousAttribute.cs`, `Attributes/RequireAuthenticationAttribute.cs`,
+  `Attributes/RequirePermissionAttribute.cs`, `AuthorizationPolicy.cs`,
   `AuthorizationPolicyResolver.cs`). Общие кейсы `RegistrationConflict` и
   `RegistrationRoleUnavailable` для union регистрации — отдельные
   `sealed record` в `Application/Users/Creation` модуля `Identity`; `UserDto`,

@@ -89,6 +89,7 @@ public sealed class AuthorizationDecorator<TRequest, TResult>
     {
         // Проверяем контракт вызова и предотмену до любых обращений к checker-у и следующему этапу.
         ArgumentNullException.ThrowIfNull(request);
+
         cancellationToken.ThrowIfCancellationRequested();
 
         // Контравариантность интерфейса не должна переносить политику базового типа на другую операцию.

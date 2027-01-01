@@ -21,9 +21,17 @@ public static class RetryDelay
         ArgumentOutOfRangeException.ThrowIfLessThan(maximum, initial);
 
         long ticks = initial.Ticks;
+
         for (int attempt = 1; attempt < attemptNumber && ticks < maximum.Ticks; attempt++)
         {
-            ticks = ticks > maximum.Ticks / 2 ? maximum.Ticks : ticks * 2;
+            // Проверяем предел до удвоения, чтобы избежать переполнения.
+            if (ticks > maximum.Ticks / 2)
+            {
+                ticks = maximum.Ticks;
+                break;
+            }
+
+            ticks *= 2;
         }
 
         return TimeSpan.FromTicks(ticks);
