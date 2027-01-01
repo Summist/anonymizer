@@ -94,6 +94,13 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 }
 
+// Публичные файлы WebUI входят в Docker-образ; локальная сборка API может работать без них.
+if (Directory.Exists(app.Environment.WebRootPath))
+{
+    app.UseDefaultFiles();
+    app.UseStaticFiles();
+}
+
 // Ограничение частоты применяется только к маршрутам с назначенной политикой.
 app.UseRateLimiter();
 

@@ -1,4 +1,4 @@
-# Передаём в контекст сборки только исходники и настройки .NET.
+# Передаём в контекст сборки только исходники и настройки .NET и WebUI.
 **
 !global.json
 !Directory.Build.props
@@ -6,6 +6,15 @@
 !.editorconfig
 !src/
 !src/**
+!frontend/
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/index.html
+!frontend/tsconfig.json
+!frontend/src/
+!frontend/src/**
+!frontend/public/
+!frontend/public/**
 
 # Исключаем локальные данные и результаты сборки.
 **/bin
