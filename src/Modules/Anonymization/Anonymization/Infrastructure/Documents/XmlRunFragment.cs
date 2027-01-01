@@ -52,8 +52,12 @@ internal static class XmlRunFragment
         {
             DocumentReplacement replacement = replacements[i];
             int end = replacement.Start + replacement.Length;
-            int first = FindNode(starts, replacement.Start);
-            int last = FindNode(starts, end - 1);
+            int first = FindNode(
+                starts,
+                replacement.Start);
+            int last = FindNode(
+                starts,
+                end - 1);
             int localStart = replacement.Start - starts[first];
             int localEnd = end - starts[last];
 
@@ -109,7 +113,9 @@ internal static class XmlRunFragment
         int[] starts,
         int position)
     {
-        int index = Array.BinarySearch(starts, position);
+        int index = Array.BinarySearch(
+            starts,
+            position);
 
         if (index >= 0)
         {

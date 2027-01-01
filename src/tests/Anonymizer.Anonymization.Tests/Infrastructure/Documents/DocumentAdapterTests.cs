@@ -498,6 +498,107 @@ public sealed class DocumentAdapterTests
     }
 
 
+    /// <summary>
+    /// Пользовательские имена стилей и закладок удаляются без потери ссылок на оформление.
+    /// </summary>
+    [Fact]
+    public void Rewrite_Docx_SanitizesStyleMetadata()
+    {
+        const string main = """
+            <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+              <w:body><w:p><w:pPr><w:pStyle w:val="syntheticSecret"/></w:pPr>
+                <w:bookmarkStart w:id="1" w:name="syntheticSecret"/>
+                <w:r><w:t>content</w:t></w:r>
+                <w:bookmarkEnd w:id="1"/></w:p></w:body>
+            </w:document>
+            """;
+
+        const string styles = """
+            <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+              <w:style w:type="paragraph" w:styleId="syntheticSecret">
+                <w:name w:val="syntheticSecret"/><w:aliases w:val="syntheticSecret"/>
+                <w:rPr><w:b/></w:rPr>
+              </w:style>
+            </w:styles>
+            """;
+
+        var adapter = new DocumentAdapter();
+
+        byte[] source = WordFile(
+            main,
+            ("word/styles.xml", styles));
+
+        byte[] result = Assert.IsType<byte[]>(adapter.Rewrite(
+            source,
+            ".docx",
+            [],
+            CancellationToken.None).Value);
+
+        string rewrittenMain = GetEntry(
+            result,
+            "word/document.xml");
+
+        string rewrittenStyles = GetEntry(
+            result,
+            "word/styles.xml");
+
+        Assert.DoesNotContain("syntheticSecret", rewrittenMain);
+        Assert.DoesNotContain("syntheticSecret", rewrittenStyles);
+
+        XNamespace word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+
+        var document = XDocument.Parse(rewrittenMain);
+        var styleDocument = XDocument.Parse(rewrittenStyles);
+
+        Assert.Single(styleDocument.Descendants(word + "b"));
+        Assert.Equal(
+            styleDocument.Descendants(word + "style").Single().Attribute(word + "styleId")?.Value,
+            document.Descendants(word + "pStyle").Single().Attribute(word + "val")?.Value);
+    }
+
+    /// <summary>
+    /// Подписи нумерации и форматы чисел с пользовательским текстом не экспортируются молча.
+    /// </summary>
+    [Fact]
+    public void Read_OfficeFormattingWithLiteralText_FailsClosed()
+    {
+        const string main = """
+            <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+              <w:body><w:p><w:r><w:t>content</w:t></w:r></w:p></w:body>
+            </w:document>
+            """;
+
+        var adapter = new DocumentAdapter();
+
+        OperationError word = Assert.IsType<OperationError>(adapter.Read(
+            WordFile(
+                main,
+                ("word/numbering.xml", """
+                    <w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+                      <w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:lvlText w:val="sample@example.test %1"/></w:lvl></w:abstractNum>
+                    </w:numbering>
+                    """)),
+            ".docx",
+            CancellationToken.None).Value);
+
+        Assert.Equal("anonymization.invalid_document", word.Code);
+
+        OperationError excel = Assert.IsType<OperationError>(adapter.Read(
+            ExcelFile(
+                "<c r=\"A1\" s=\"1\"><v>1</v></c>",
+                "<si><t>unused</t></si>",
+                ("xl/styles.xml", """
+                    <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+                      <numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;sample@example.test&quot;0"/></numFmts>
+                    </styleSheet>
+                    """)),
+            ".xlsx",
+            CancellationToken.None).Value);
+
+        Assert.Equal("anonymization.invalid_document", excel.Code);
+    }
+
+
     private static byte[] WordFile(
         string xml,
         params (string Name, string Content)[] extra)
@@ -522,7 +623,8 @@ public sealed class DocumentAdapterTests
 
     private static byte[] ExcelFile(
         string cells,
-        string sharedStrings)
+        string sharedStrings,
+        params (string Name, string Content)[] extra)
     {
         return Zip([
             ("[Content_Types].xml", """
@@ -558,7 +660,8 @@ public sealed class DocumentAdapterTests
                 """),
             ("xl/sharedStrings.xml", $"""
                 <sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">{sharedStrings}</sst>
-                """)
+                """),
+            .. extra
         ]);
     }
 

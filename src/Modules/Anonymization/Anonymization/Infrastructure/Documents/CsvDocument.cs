@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace Anonymizer.Anonymization.Infrastructure.Documents;
@@ -291,7 +292,7 @@ internal sealed class CsvDocument : ParsedDocument
 
         int index = 0;
 
-        while (index < value.Length && (char.IsWhiteSpace(value[index]) || value[index] == '\uFEFF'))
+        while (index < value.Length && (char.IsWhiteSpace(value[index]) || char.GetUnicodeCategory(value[index]) == UnicodeCategory.Format))
         {
             index++;
         }

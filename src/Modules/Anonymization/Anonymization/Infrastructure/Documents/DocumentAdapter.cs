@@ -195,6 +195,11 @@ public sealed class DocumentAdapter : IDocumentAdapter
         IReadOnlyList<DocumentReplacement> replacements,
         CancellationToken cancellationToken)
     {
+        if (replacements.Count > MaximumSegments)
+        {
+            throw new InvalidDataException("Превышено допустимое число замен.");
+        }
+
         var grouped = new Dictionary<int, List<DocumentReplacement>>();
         long total = fragments.Sum(fragment => (long)fragment.Text.Length);
 
@@ -213,7 +218,11 @@ public sealed class DocumentAdapter : IDocumentAdapter
             int length = replacement.Length;
 
             if (start < 0 || length <= 0 || start > text.Length - length ||
-                SplitsSurrogatePair(text, start) || SplitsSurrogatePair(text, start + length))
+                SplitsSurrogatePair(
+                    text,
+                    start) || SplitsSurrogatePair(
+                    text,
+                    start + length))
             {
                 throw new InvalidDataException("Указан недопустимый диапазон замены.");
             }
@@ -230,10 +239,14 @@ public sealed class DocumentAdapter : IDocumentAdapter
                 throw new InvalidDataException("Объём подставленного текста превышает допустимый предел.");
             }
 
-            if (!grouped.TryGetValue(replacement.SegmentIndex, out List<DocumentReplacement>? group))
+            if (!grouped.TryGetValue(
+                replacement.SegmentIndex,
+                out List<DocumentReplacement>? group))
             {
                 group = [];
-                grouped.Add(replacement.SegmentIndex, group);
+                grouped.Add(
+                    replacement.SegmentIndex,
+                    group);
             }
 
             group.Add(replacement);

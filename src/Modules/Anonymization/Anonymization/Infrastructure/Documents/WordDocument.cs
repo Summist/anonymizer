@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Xml.Linq;
 
 namespace Anonymizer.Anonymization.Infrastructure.Documents;
@@ -13,7 +14,14 @@ internal sealed class WordDocument : ParsedDocument
     {
         "instrText", "fldSimple", "fldChar", "altChunk", "object", "drawing", "pict",
         "del", "delText", "ins", "moveFrom", "moveTo", "docVars", "mailMerge",
-        "attachedTemplate", "subDoc", "control", "dataBinding", "delInstrText", "customXml", "sdt", "smartTag"
+        "attachedTemplate", "subDoc", "control", "dataBinding", "delInstrText", "customXml", "sdt", "smartTag",
+        "documentProtection", "writeProtection", "permStart", "hyperlink", "cellMerge", "cellIns", "cellDel", "ruby"
+    };
+
+    private static readonly HashSet<string> _styleReferences = new(StringComparer.Ordinal)
+    {
+        "pStyle", "rStyle", "tblStyle", "basedOn", "next", "link", "styleLink", "numStyleLink",
+        "defaultTableStyle", "styleRef"
     };
 
     private readonly OfficePackage _package;
@@ -34,6 +42,8 @@ internal sealed class WordDocument : ParsedDocument
             throw new InvalidDataException("Некорректная структура DOCX.");
         }
 
+        SanitizeStyles();
+
         foreach (string part in _package.Names.Where(name => name.StartsWith("word/", StringComparison.Ordinal) &&
                      name.EndsWith(".xml", StringComparison.Ordinal)).OrderBy(PartOrder).ThenBy(name => name, StringComparer.Ordinal))
         {
@@ -42,8 +52,8 @@ internal sealed class WordDocument : ParsedDocument
             XDocument document = _package.GetPart(part);
 
             if (document.Descendants().Any(element => (element.Name.Namespace == _word &&
-                    _unsupportedElements.Contains(element.Name.LocalName)) ||
-                    element.Name.LocalName == "AlternateContent"))
+                    (_unsupportedElements.Contains(element.Name.LocalName) || element.Name.LocalName.EndsWith("PrChange", StringComparison.Ordinal))) ||
+                    element.Name.LocalName is "AlternateContent" or "oMath" or "oMathPara"))
             {
                 throw new InvalidDataException("Документ содержит поля, изображения или редактирование, которые не поддерживаются.");
             }
@@ -56,6 +66,17 @@ internal sealed class WordDocument : ParsedDocument
                 }
 
                 continue;
+            }
+
+            // Имена закладок и описания таблиц не являются видимым текстом.
+            document.Descendants().Where(element => element.Name.Namespace == _word &&
+                element.Name.LocalName is "bookmarkStart" or "bookmarkEnd" or "tblCaption" or "tblDescription")
+                .Remove();
+
+            if (document.Descendants().Any(element => element.Name.Namespace != _word &&
+                 element.Nodes().OfType<XText>().Any(node => !string.IsNullOrWhiteSpace(node.Value))))
+            {
+                throw new InvalidDataException("Текст находится в неподдерживаемой части DOCX.");
             }
 
             foreach (XElement paragraph in document.Descendants(_word + "p"))
@@ -73,9 +94,15 @@ internal sealed class WordDocument : ParsedDocument
             // Метаданные примечаний могут содержать ФИО автора, не относящиеся к тексту.
             foreach (XElement comment in document.Descendants(_word + "comment"))
             {
-                comment.SetAttributeValue(_word + "author", "Anonymous");
-                comment.SetAttributeValue(_word + "initials", null);
-                comment.SetAttributeValue(_word + "date", null);
+                comment.SetAttributeValue(
+                    _word + "author",
+                    "Anonymous");
+                comment.SetAttributeValue(
+                    _word + "initials",
+                    null);
+                comment.SetAttributeValue(
+                    _word + "date",
+                    null);
             }
         }
     }
@@ -83,6 +110,145 @@ internal sealed class WordDocument : ParsedDocument
     internal override byte[] Write(CancellationToken cancellationToken)
     {
         return _package.Write(cancellationToken);
+    }
+
+    private void SanitizeStyles()
+    {
+        XDocument[] documents = _package.Names
+            .Where(name => name.StartsWith("word/", StringComparison.Ordinal) &&
+                           name.EndsWith(".xml", StringComparison.Ordinal))
+            .Select(_package.GetPart)
+            .ToArray();
+
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (XDocument document in documents)
+        {
+            document.Descendants(_word + "latentStyles").Remove();
+
+            var defined = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (XElement style in document.Descendants(_word + "style"))
+            {
+                string original = OfficePackage.RequiredAttribute(
+                    style,
+                    _word + "styleId");
+
+                if (!defined.Add(original))
+                {
+                    throw new InvalidDataException("Некорректное описание стилей DOCX.");
+                }
+
+                string safe = GetStyleName(
+                    names,
+                    original);
+
+                style.SetAttributeValue(
+                    _word + "styleId",
+                    safe);
+
+                XElement? name = style.Element(_word + "name");
+
+                if (name is not null)
+                {
+                    name.SetAttributeValue(
+                        _word + "val",
+                        safe);
+                }
+
+                style.Elements(_word + "aliases").Remove();
+            }
+        }
+
+        // Все ссылки на определённые стили должны использовать тот же новый идентификатор.
+        // Остальное оформление (цвета, шрифты, отступы) сохраняется.
+        foreach (XDocument document in documents)
+        {
+            foreach (XElement element in document.Descendants().Where(element =>
+                         element.Name.Namespace == _word && _styleReferences.Contains(element.Name.LocalName)))
+            {
+                XAttribute? reference = element.Attribute(_word + "val");
+
+                if (reference is not null)
+                {
+                    reference.Value = GetStyleName(
+                        names,
+                        reference.Value);
+                }
+            }
+
+            foreach (XElement label in document.Descendants(_word + "lvlText"))
+            {
+                string? value = (string?)label.Attribute(_word + "val");
+
+                if (!IsSafeNumberingLabel(value ?? string.Empty))
+                {
+                    throw new InvalidDataException("Пользовательские текстовые подписи нумерации DOCX не поддерживаются.");
+                }
+            }
+
+            if (document.Descendants(_word + "numFmt").Any(format =>
+                    (string?)format.Attribute(_word + "val") == "custom" ||
+                    format.Attribute(_word + "format") is not null))
+            {
+                throw new InvalidDataException("Пользовательские форматы нумерации DOCX не поддерживаются.");
+            }
+        }
+    }
+
+    private static string GetStyleName(
+        Dictionary<string, string> names,
+        string original)
+    {
+        if (names.TryGetValue(
+            original,
+            out string? safe))
+        {
+            return safe;
+        }
+
+        safe = "AnonStyle" + (names.Count + 1).ToString(CultureInfo.InvariantCulture);
+        names.Add(
+            original,
+            safe);
+
+        return safe;
+    }
+
+    private static bool IsSafeNumberingLabel(string value)
+    {
+        if (value.Length > 64)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < value.Length; i++)
+        {
+            char current = value[i];
+
+            if (current == '%')
+            {
+                if (++i == value.Length || value[i] < '1' || value[i] > '9')
+                {
+                    return false;
+                }
+
+                continue;
+            }
+
+            if (!char.IsWhiteSpace(current) && char.GetUnicodeCategory(current) is not
+                (UnicodeCategory.ConnectorPunctuation or UnicodeCategory.DashPunctuation or
+                 UnicodeCategory.OpenPunctuation or UnicodeCategory.ClosePunctuation or
+                 UnicodeCategory.InitialQuotePunctuation or UnicodeCategory.FinalQuotePunctuation or
+                 UnicodeCategory.OtherPunctuation or UnicodeCategory.MathSymbol or
+                 UnicodeCategory.CurrencySymbol or UnicodeCategory.ModifierSymbol or UnicodeCategory.OtherSymbol or
+                 UnicodeCategory.PrivateUse))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private void ReadParagraph(XElement paragraph)

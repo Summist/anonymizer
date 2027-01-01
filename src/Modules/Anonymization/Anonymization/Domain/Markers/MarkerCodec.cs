@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Collections.Frozen;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -226,6 +227,24 @@ internal sealed class MarkerCodec
         return CryptographicOperations.FixedTimeEquals(
             expected,
             provided);
+    }
+
+    /// <summary>
+    /// Сравнивает подпись вхождения с уже проверенной подписью каталога.
+    /// </summary>
+    internal static bool CheckCatalogSignature(
+        ParsedMarker marker,
+        MarkerEntry entry)
+    {
+        // Каталог предварительно проверил HMAC оригинала, номера, категории и тега.
+        // Повторная проверка не должна зависеть от размера подставляемого текста.
+        ReadOnlySpan<char> expected = entry.Marker.AsSpan(
+            entry.Marker.Length - 1 - ChecksumLength * 2,
+            ChecksumLength * 2);
+
+        return CryptographicOperations.FixedTimeEquals(
+            MemoryMarshal.AsBytes(expected),
+            MemoryMarshal.AsBytes(marker.Signature.AsSpan()));
     }
 
     private static void WriteChecksum(

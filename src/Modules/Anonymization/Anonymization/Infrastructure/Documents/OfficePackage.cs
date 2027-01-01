@@ -66,7 +66,9 @@ internal sealed class OfficePackage
 
     internal XDocument GetPart(string name)
     {
-        if (!_parts.TryGetValue(name, out XDocument? document))
+        if (!_parts.TryGetValue(
+            name,
+            out XDocument? document))
         {
             throw new InvalidDataException("В офисном документе отсутствует обязательная часть.");
         }
@@ -79,19 +81,27 @@ internal sealed class OfficePackage
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
         string relationshipPart = GetRelationshipPart(source);
 
-        if (!_parts.TryGetValue(relationshipPart, out XDocument? document))
+        if (!_parts.TryGetValue(
+            relationshipPart,
+            out XDocument? document))
         {
             return result;
         }
 
         foreach (XElement element in document.Root!.Elements(_relationship + "Relationship"))
         {
-            string id = RequiredAttribute(element, "Id");
+            string id = RequiredAttribute(
+                    element,
+                    "Id");
             string target = ResolvePart(
                 source,
-                RequiredAttribute(element, "Target"));
+                RequiredAttribute(
+                    element,
+                    "Target"));
 
-            result.Add(id, target);
+            result.Add(
+                id,
+                target);
         }
 
         return result;
@@ -120,7 +130,9 @@ internal sealed class OfficePackage
             document.Root!.Elements(_relationship + "Relationship")
                 .Where(item => ResolvePart(
                     source,
-                    RequiredAttribute(item, "Target")) == name)
+                    RequiredAttribute(
+                        item,
+                        "Target")) == name)
                 .Remove();
         }
     }
@@ -193,7 +205,9 @@ internal sealed class OfficePackage
             string name = entry.FullName;
             bool directory = name.EndsWith('/');
 
-            if (!ValidName(name, directory) || !names.Add(name))
+            if (!ValidName(
+                    name,
+                    directory) || !names.Add(name))
             {
                 throw new InvalidDataException("Недопустимый путь части офисного документа.");
             }
@@ -208,9 +222,13 @@ internal sealed class OfficePackage
                 continue;
             }
 
-            if (!AllowedPart(name, word) || entry.Length > MaximumPartSize ||
-                entry.Length < 0 || entry.CompressedLength < 0 ||
-                entry.Length > Math.Max(1L, entry.CompressedLength) * 1000L)
+            if (!AllowedPart(
+                    name,
+                    word) || entry.Length > MaximumPartSize ||
+                entry.Length < 0 || entry.CompressedLength < 0 || entry.CompressedLength > content.Length ||
+                entry.Length > Math.Max(
+                    1L,
+                    entry.CompressedLength) * 1000L)
             {
                 throw new InvalidDataException("Неподдерживаемая часть офисного документа.");
             }
@@ -237,7 +255,9 @@ internal sealed class OfficePackage
                 cancellationToken);
 
             document.DescendantNodes().OfType<XComment>().Remove();
-            _parts.Add(name, document);
+            _parts.Add(
+                name,
+                document);
         }
     }
 
@@ -261,14 +281,19 @@ internal sealed class OfficePackage
 
         foreach (XElement item in types.Root.Elements())
         {
-            string type = RequiredAttribute(item, "ContentType");
-
+            string type = RequiredAttribute(
+                item,
+                "ContentType");
 
             if (item.Name == _contentTypes + "Override")
             {
-                string name = RequiredAttribute(item, "PartName");
+                string name = RequiredAttribute(
+                    item,
+                    "PartName");
 
-                if (!name.StartsWith('/') || !HasPart(name[1..]) || !distinct.Add(name) || !AllowedContentType(name[1..], type))
+                if (!name.StartsWith('/') || !HasPart(name[1..]) || !distinct.Add(name) || !AllowedContentType(
+                        name[1..],
+                        type))
                 {
                     throw new InvalidDataException("Некорректное описание частей офисного документа.");
                 }
@@ -280,7 +305,9 @@ internal sealed class OfficePackage
             }
             else if (item.Name == _contentTypes + "Default")
             {
-                string extension = RequiredAttribute(item, "Extension");
+                string extension = RequiredAttribute(
+                    item,
+                    "Extension");
 
                 if (!defaults.Add(extension) ||
                     (extension == "xml" && type != "application/xml" && type != "text/xml") ||
@@ -332,8 +359,12 @@ internal sealed class OfficePackage
                 }
 
                 string? mode = (string?)element.Attribute("TargetMode");
-                string id = RequiredAttribute(element, "Id");
-                string type = RequiredAttribute(element, "Type");
+                string id = RequiredAttribute(
+                    element,
+                    "Id");
+                string type = RequiredAttribute(
+                    element,
+                    "Type");
 
                 if ((mode is not null && mode != "Internal") ||
                     !ids.Add(id) || !AllowedRelationship(type) || !_allowedRelationships.Contains(type[(type.LastIndexOf('/') + 1)..]))
@@ -343,7 +374,9 @@ internal sealed class OfficePackage
 
                 string target = ResolvePart(
                     source,
-                    RequiredAttribute(element, "Target"));
+                    RequiredAttribute(
+                    element,
+                    "Target"));
 
                 if (!HasPart(target))
                 {
@@ -355,12 +388,18 @@ internal sealed class OfficePackage
         XDocument root = GetPart("_rels/.rels");
         string main = word ? "word/document.xml" : "xl/workbook.xml";
         XElement[] officeLinks = root.Root!.Elements(_relationship + "Relationship")
-            .Where(item => RequiredAttribute(item, "Type") ==
+            .Where(item => RequiredAttribute(
+                item,
+                "Type") ==
                 "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument")
             .ToArray();
 
         if (officeLinks.Length != 1 ||
-            ResolvePart(string.Empty, RequiredAttribute(officeLinks[0], "Target")) != main)
+            ResolvePart(
+                string.Empty,
+                RequiredAttribute(
+                    officeLinks[0],
+                    "Target")) != main)
         {
             throw new InvalidDataException("Отсутствует главная часть офисного документа.");
         }
@@ -380,7 +419,9 @@ internal sealed class OfficePackage
     {
         if (IsThumbnail(name))
         {
-            return name.EndsWith(".png", StringComparison.Ordinal) ? type == "image/png" : type == "image/jpeg";
+            return name.EndsWith(
+                ".png",
+                StringComparison.Ordinal) ? type == "image/png" : type == "image/jpeg";
         }
 
         if (name.StartsWith("customXml/itemProps", StringComparison.Ordinal))
@@ -618,9 +659,13 @@ internal sealed class OfficePackage
             }
         }
 
-        string result = string.Join('/', segments);
+        string result = string.Join(
+            '/',
+            segments);
 
-        if (!ValidName(result, false))
+        if (!ValidName(
+            result,
+            false))
         {
             throw new InvalidDataException("Недопустимая цель связи офисного документа.");
         }
@@ -684,7 +729,9 @@ internal sealed class OfficePackage
 
         using var stream = new MemoryStream(content);
 
-        using (var reader = XmlReader.Create(stream, settings))
+        using (var reader = XmlReader.Create(
+            stream,
+            settings))
         {
             while (reader.Read())
             {
@@ -700,7 +747,9 @@ internal sealed class OfficePackage
 
         stream.Position = 0;
 
-        using var boundedReader = XmlReader.Create(stream, settings);
+        using var boundedReader = XmlReader.Create(
+            stream,
+            settings);
 
         return XDocument.Load(
             boundedReader,
@@ -713,11 +762,15 @@ internal sealed class OfficePackage
 
         var settings = new XmlWriterSettings
         {
-            Encoding = new UTF8Encoding(false, true),
-            NewLineHandling = NewLineHandling.None
+            Encoding = new UTF8Encoding(
+                false,
+                true),
+            NewLineHandling = NewLineHandling.Entitize
         };
 
-        using (var writer = XmlWriter.Create(stream, settings))
+        using (var writer = XmlWriter.Create(
+            stream,
+            settings))
         {
             document.Save(writer);
         }

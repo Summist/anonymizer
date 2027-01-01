@@ -20,6 +20,11 @@ internal sealed class SpreadsheetDocument : ParsedDocument
         RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(1));
 
+    private static readonly Regex _safeNumberFormat = new(
+        @"\A(?:[0#?.,%/:+\-() _*@\$€£¥₽;]|d+|m+|y+|h+|s+|e|am/pm|a/p|\[(?:h+|m+|s+|black|blue|cyan|green|magenta|red|white|yellow|color[1-9][0-9]?)\])*\z",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.NonBacktracking,
+        TimeSpan.FromSeconds(1));
+
     private readonly OfficePackage _package;
     private int _inlineExpansion;
 
@@ -40,13 +45,15 @@ internal sealed class SpreadsheetDocument : ParsedDocument
         }
 
         CheckWorkbook(workbook);
+        CheckStyles();
 
         XElement[] shared = ReadSharedStrings();
         IReadOnlyDictionary<string, string> relationshipTargets = _package.Relationships("xl/workbook.xml");
         var visited = new HashSet<string>(StringComparer.Ordinal);
         XElement[]? sheets = workbook.Root.Element(_spreadsheet + "sheets")?.Elements(_spreadsheet + "sheet").ToArray();
 
-        if (sheets is null || sheets.Length == 0)
+        if (sheets is null || sheets.Length == 0 ||
+            workbook.Root.Element(_spreadsheet + "sheets")!.Elements().Count() != sheets.Length)
         {
             throw new InvalidDataException("В книге отсутствуют листы.");
         }
@@ -61,7 +68,9 @@ internal sealed class SpreadsheetDocument : ParsedDocument
                 sheet,
                 _relationship + "id");
 
-            if (!relationshipTargets.TryGetValue(id, out string? target) ||
+            if (!relationshipTargets.TryGetValue(
+                    id,
+                    out string? target) ||
                 !target.StartsWith("xl/worksheets/", StringComparison.Ordinal) ||
                 !visited.Add(target))
             {
@@ -100,12 +109,9 @@ internal sealed class SpreadsheetDocument : ParsedDocument
 
             foreach (XElement inline in _package.GetPart(name).Descendants(_spreadsheet + "is"))
             {
-                int length = inline.Descendants(_spreadsheet + "t").Sum(element => element.Value.Length);
+                string text = string.Concat(inline.Descendants(_spreadsheet + "t").Select(element => element.Value));
 
-                if (length > MaximumCellLength)
-                {
-                    throw new InvalidDataException("Результат превышает допустимую длину ячейки XLSX.");
-                }
+                CheckText(text);
             }
         }
 
@@ -161,10 +167,14 @@ internal sealed class SpreadsheetDocument : ParsedDocument
 
         XElement? data = document.Root.Element(_spreadsheet + "sheetData");
 
-        if (data is null)
+        if (data is null || data.Elements().Any(element => element.Name != _spreadsheet + "row") ||
+            data.Elements(_spreadsheet + "row").SelectMany(row => row.Elements()).Any(element => element.Name != _spreadsheet + "c") ||
+            document.Descendants(_spreadsheet + "c").Count() != data.Elements(_spreadsheet + "row").Elements(_spreadsheet + "c").Count())
         {
             throw new InvalidDataException("Некорректная структура листа XLSX.");
         }
+
+        document.Descendants(_spreadsheet + "sheetPr").Attributes("codeName").Remove();
 
         foreach (XElement cell in data.Elements(_spreadsheet + "row").Elements(_spreadsheet + "c"))
         {
@@ -183,7 +193,8 @@ internal sealed class SpreadsheetDocument : ParsedDocument
         string? type = (string?)cell.Attribute("t");
         XElement? value = cell.Element(_spreadsheet + "v");
 
-        if (cell.Elements().Any(element => element.Name != _spreadsheet + "v" &&
+        if ((value is not null && value.HasElements) || HasDirectText(cell) ||
+            cell.Elements().Any(element => element.Name != _spreadsheet + "v" &&
                     element.Name != _spreadsheet + "is") ||
             cell.Elements(_spreadsheet + "v").Skip(1).Any() ||
             cell.Elements(_spreadsheet + "is").Skip(1).Any())
@@ -215,7 +226,9 @@ internal sealed class SpreadsheetDocument : ParsedDocument
                 entry.Elements().Select(element => new XElement(element)));
 
             value.Remove();
-            cell.SetAttributeValue("t", "inlineStr");
+            cell.SetAttributeValue(
+                "t",
+                "inlineStr");
             cell.Add(inline);
 
             ReadInline(inline);
@@ -288,7 +301,9 @@ internal sealed class SpreadsheetDocument : ParsedDocument
                     replacement);
 
                 value.Remove();
-                cell.SetAttributeValue("t", "inlineStr");
+                cell.SetAttributeValue(
+                "t",
+                "inlineStr");
                 cell.Add(new XElement(
                     _spreadsheet + "is",
                     node));
@@ -310,10 +325,69 @@ internal sealed class SpreadsheetDocument : ParsedDocument
 
     private static void CheckRichText(XElement element)
     {
-        if (element.Descendants(_spreadsheet + "rPh").Any() ||
-            element.Descendants(_spreadsheet + "phoneticPr").Any())
+        if (HasDirectText(element) || element.Elements().Any(child => child.Name != _spreadsheet + "t" &&
+                child.Name != _spreadsheet + "r"))
         {
-            throw new InvalidDataException("Фонетические примечания XLSX не поддерживаются.");
+            throw new InvalidDataException("Необрабатываемое строковое содержимое XLSX.");
+        }
+
+        foreach (XElement run in element.Elements(_spreadsheet + "r"))
+        {
+            if (HasDirectText(run) ||
+                run.Elements().Any(child => child.Name != _spreadsheet + "rPr" && child.Name != _spreadsheet + "t") ||
+                run.Elements(_spreadsheet + "t").Count() != 1 ||
+                run.Elements(_spreadsheet + "rPr").Count() > 1 ||
+                run.Elements(_spreadsheet + "rPr").DescendantNodes().OfType<XText>()
+                    .Any(text => !string.IsNullOrWhiteSpace(text.Value)))
+            {
+                throw new InvalidDataException("Необрабатываемое строковое содержимое XLSX.");
+            }
+        }
+    }
+
+    private static bool HasDirectText(XElement element)
+    {
+        return element.Nodes().OfType<XText>().Any(text => !string.IsNullOrWhiteSpace(text.Value));
+    }
+
+    private void CheckStyles()
+    {
+        if (!_package.Names.Contains("xl/styles.xml", StringComparer.Ordinal))
+        {
+            return;
+        }
+
+        XDocument styles = _package.GetPart("xl/styles.xml");
+
+        int number = 0;
+
+        foreach (XElement style in styles.Descendants(_spreadsheet + "cellStyle"))
+        {
+            number++;
+
+            if ((string?)style.Attribute("builtinId") == "0" &&
+                (string?)style.Attribute("name") == "Normal")
+            {
+                continue;
+            }
+
+            style.SetAttributeValue(
+                "name",
+                "Style" + number.ToString(CultureInfo.InvariantCulture));
+        }
+
+        foreach (XElement format in styles.Descendants(_spreadsheet + "numFmt"))
+        {
+            string code = OfficePackage.RequiredAttribute(
+                format,
+                "formatCode");
+
+            // Именованные текстовые вставки из пользовательского формата не входят
+            // в исходное значение ячейки и могли бы остаться без обработки.
+            if (code.Length > 256 || !_safeNumberFormat.IsMatch(code))
+            {
+                throw new InvalidDataException("Пользовательские текстовые форматы XLSX не поддерживаются.");
+            }
         }
     }
 
@@ -327,6 +401,8 @@ internal sealed class SpreadsheetDocument : ParsedDocument
 
     private static void CheckWorkbook(XDocument workbook)
     {
+        workbook.Descendants(_spreadsheet + "workbookPr").Attributes("codeName").Remove();
+
         if (workbook.Descendants().Any(element => element.Name.Namespace == _spreadsheet &&
                (element.Name.LocalName is "externalReferences" or "pivotCaches" or "extLst" or "customWorkbookViews" ||
                 element.Name.LocalName == "definedNames" && element.HasElements)))

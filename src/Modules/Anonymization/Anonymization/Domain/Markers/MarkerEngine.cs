@@ -181,7 +181,7 @@ public sealed class MarkerEngine
 
         var matches = new List<MarkerRestoreMatch>();
 
-        long outputLength = source.Length;
+        long outputLength = 0;
 
         int cursor = 0;
 
@@ -225,22 +225,30 @@ public sealed class MarkerEngine
                     MarkerErrorCodes.Unknown);
             }
 
-            if (marker.Category != entry.Category || !MarkerCodec.CheckSignature(
+            if (marker.Category != entry.Category || !MarkerCodec.CheckCatalogSignature(
                 marker,
-                entry.Original,
-                key))
+                entry))
             {
                 return Failure(
                     source,
                     MarkerErrorCodes.InvalidChecksum);
             }
 
+            // Уже сформированный результат может только увеличиваться.
+            // Проверяем лимит каждого вхождения до накопления следующей замены.
+            outputLength += start - cursor + (long)entry.Original.Length;
+
+            if (outputLength > MaximumTextLength)
+            {
+                return Failure(
+                    source,
+                    MarkerErrorCodes.OutputTooLarge);
+            }
+
             matches.Add(new MarkerRestoreMatch(
                 start,
                 length,
                 entry.Original));
-
-            outputLength += (long)entry.Original.Length - length;
 
             cursor = start + length;
         }
@@ -252,6 +260,8 @@ public sealed class MarkerEngine
                 0,
                 []);
         }
+
+        outputLength += source.Length - cursor;
 
         if (outputLength > MaximumTextLength)
         {

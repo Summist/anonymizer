@@ -700,6 +700,51 @@ public sealed class MarkerEngineTests
     }
 
     /// <summary>
+    /// Ограничивает работу над повторными вхождениями большого оригинала до отказа.
+    /// </summary>
+    [Fact]
+    public void Restore_RepeatedVeryLargeOriginal_RejectsWithBoundedAllocations()
+    {
+        string original = new string(
+            'x',
+            500_000);
+
+        MarkerExportResult exported = ExportSingle(original);
+
+        string source = string.Concat(Enumerable.Repeat(
+            exported.Text,
+            100));
+
+        // Учитываем только восстановление, а не создание входа и каталога.
+        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+
+        MarkerRestoreResult restored = _engine.Restore(
+            source,
+            ProjectTag,
+            _key,
+            exported.Entries);
+
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+
+        Assert.Contains(
+            MarkerErrorCodes.OutputTooLarge,
+            restored.Errors);
+        Assert.Equal(
+            source,
+            restored.Text);
+        Assert.Equal(
+            0,
+            restored.RestoredCount);
+        Assert.Empty(restored.Matches);
+
+        // Старый вариант повторно выделял около 100 МБ для HMAC одного оригинала.
+        Assert.InRange(
+            allocated,
+            0,
+            16 * 1024 * 1024);
+    }
+
+    /// <summary>
     /// Отклоняет экспорт с избыточным увеличением выходного текста.
     /// </summary>
     [Fact]
