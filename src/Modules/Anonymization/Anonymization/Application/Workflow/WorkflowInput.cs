@@ -8,7 +8,9 @@ namespace Anonymizer.Anonymization.Application.Workflow;
 internal static class WorkflowInput
 {
     internal const int MaxFileBytes = 4 * 1024 * 1024;
-    internal const int MaxTextLength = 1_000_000;
+    internal const int MaxTextLength = 4_000_000;
+    internal const int MaxMarkedTextLength = 7_500_000;
+    internal const int MaxCachedScanResults = 16_000;
     internal const int MaxFindings = 30_000;
 
     /// <summary>

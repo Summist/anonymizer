@@ -356,6 +356,124 @@ public sealed class WorkflowProcessorTests
             CancellationToken.None)).Value);
     }
 
+    /// <summary>
+    /// Проверяет большой документ и отдельные координаты повторяющихся значений.
+    /// </summary>
+    [Fact]
+    public async Task PrivateWorkflow_LargeRepeatedCells_ReusesDetectionAndPreservesPositions()
+    {
+        const string repeatedValue = "synthetic repeated table value";
+        const string email = "sample@example.test";
+
+        string text = string.Join(
+            '\n',
+            Enumerable.Repeat(
+                repeatedValue,
+                50_000).Append(email).Append(email));
+
+        byte[] source = Encoding.UTF8.GetBytes(text);
+
+        var store = new TestJobStore();
+        var publisher = new RecordingPublisher();
+        var scanner = new TestMalwareScanner();
+        var detector = new CountingContactDetector();
+        var service = new AnonymizationWorkflowService(store, publisher);
+        var processor = new WorkflowProcessor(
+            store,
+            publisher,
+            new DocumentAdapter(),
+            scanner,
+            new MarkerEngine(),
+            [detector]);
+
+        WorkflowJobSummary created = Assert.IsType<WorkflowJobSummary>((await service.CreateAsync(
+            _ownerId,
+            "large.csv",
+            source,
+            CancellationToken.None)).Value);
+
+        Assert.True(await processor.ProcessNextAsync(CancellationToken.None));
+
+        WorkflowJobDetail detail = await ReadDetailAsync(
+            service,
+            created.Id);
+
+        Assert.Equal(WorkflowStage.Review, detail.Summary.Stage);
+        Assert.Equal(50_002, detail.Segments.Count);
+        Assert.Equal(2, detector.CallCount);
+        Assert.Equal(2, detail.Findings.Count);
+        Assert.Equal(2, detail.Findings.Select(finding => finding.SegmentIndex).Distinct().Count());
+        Assert.All(detail.Findings, finding => Assert.Equal(EntityCategory.Email, finding.Category));
+
+        Assert.IsType<WorkflowJobSummary>((await service.QueueExportAsync(
+            _ownerId,
+            created.Id,
+            detail.Summary.Version,
+            detail.Findings,
+            CancellationToken.None)).Value);
+
+        Assert.True(await processor.ProcessNextAsync(CancellationToken.None));
+
+        detail = await ReadDetailAsync(
+            service,
+            created.Id);
+
+        Assert.Equal(WorkflowStage.Exported, detail.Summary.Stage);
+
+        WorkflowDownload exported = Assert.IsType<WorkflowDownload>((await service.DownloadAsync(
+            _ownerId,
+            created.Id,
+            "export",
+            CancellationToken.None)).Value);
+
+        Assert.DoesNotContain(email, Encoding.UTF8.GetString(exported.Content));
+
+        Assert.IsType<WorkflowJobSummary>((await service.QueueRestoreAsync(
+            _ownerId,
+            created.Id,
+            detail.Summary.Version,
+            exported.FileName,
+            exported.Content,
+            CancellationToken.None)).Value);
+
+        Assert.True(await processor.ProcessNextAsync(CancellationToken.None));
+
+        detail = await ReadDetailAsync(
+            service,
+            created.Id);
+
+        Assert.Equal(WorkflowStage.Restored, detail.Summary.Stage);
+
+        WorkflowDownload restored = Assert.IsType<WorkflowDownload>((await service.DownloadAsync(
+            _ownerId,
+            created.Id,
+            "restored",
+            CancellationToken.None)).Value);
+
+        Assert.Equal(text, Encoding.UTF8.GetString(restored.Content));
+    }
+
+    /// <summary>
+    /// Считает вызовы детектора при повторной обработке одинакового текста.
+    /// </summary>
+    private sealed class CountingContactDetector : IEntityDetector
+    {
+        private readonly ContactDetector _detector = new();
+
+        internal int CallCount { get; private set; }
+
+        public Task<IReadOnlyList<Finding>> DetectAsync(
+            SourceText text,
+            CancellationToken cancellationToken)
+        {
+            CallCount++;
+
+            return _detector.DetectAsync(
+                text,
+                cancellationToken);
+        }
+    }
+
     private static WorkflowProcessor CreateProcessor(
         TestJobStore store,
         RecordingPublisher publisher,

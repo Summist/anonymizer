@@ -190,6 +190,7 @@ internal sealed class WorkflowProcessor
 
         Result<IReadOnlyList<DocumentTextSegment>, OperationError> parsed = ReadDocument(
             payload.Source,
+            WorkflowInput.MaxTextLength,
             cancellationToken);
 
         if (parsed.Value is OperationError parseError)
@@ -205,6 +206,7 @@ internal sealed class WorkflowProcessor
 
         int totalLength = Math.Max(1, segments.Sum(segment => segment.Text.Length));
         int processedLength = 0;
+        var scanResults = new Dictionary<string, ScannedTextDto>(StringComparer.Ordinal);
 
         foreach (DocumentTextSegment segment in segments)
         {
@@ -213,6 +215,7 @@ internal sealed class WorkflowProcessor
             IReadOnlyList<WorkflowSelection> candidates = await DetectAsync(
                 segment.Index,
                 segment.Text,
+                scanResults,
                 cancellationToken).ConfigureAwait(false);
 
             payload.Findings.AddRange(candidates);
@@ -319,6 +322,7 @@ internal sealed class WorkflowProcessor
 
         Result<IReadOnlyList<DocumentTextSegment>, OperationError> parsed = ReadDocument(
             exportedDocument,
+            WorkflowInput.MaxMarkedTextLength,
             cancellationToken);
 
         if (parsed.Value is OperationError parseError)
@@ -423,6 +427,7 @@ internal sealed class WorkflowProcessor
 
         Result<IReadOnlyList<DocumentTextSegment>, OperationError> parsed = ReadDocument(
             source,
+            WorkflowInput.MaxMarkedTextLength,
             cancellationToken);
 
         if (parsed.Value is OperationError parseError)
@@ -558,6 +563,7 @@ internal sealed class WorkflowProcessor
         var additionalFindings = new List<WorkflowSelection>();
         bool hasUnexpectedCandidates = false;
         int processed = 0;
+        var scanResults = new Dictionary<string, ScannedTextDto>(StringComparer.Ordinal);
 
         foreach (DocumentTextSegment segment in outputSegments)
         {
@@ -582,6 +588,7 @@ internal sealed class WorkflowProcessor
             IReadOnlyList<WorkflowSelection> candidates = await DetectAsync(
                 segment.Index,
                 text,
+                scanResults,
                 cancellationToken).ConfigureAwait(false);
 
             int rangeIndex = 0;
@@ -711,6 +718,7 @@ internal sealed class WorkflowProcessor
     /// </summary>
     private Result<IReadOnlyList<DocumentTextSegment>, OperationError> ReadDocument(
         WorkflowDocument document,
+        int maximumTextLength,
         CancellationToken cancellationToken)
     {
         // Каждая операция заново проверяет структуру формата.
@@ -726,7 +734,7 @@ internal sealed class WorkflowProcessor
 
         var segments = (IReadOnlyList<DocumentTextSegment>)result.Value;
 
-        if (segments.Sum(segment => (long)segment.Text.Length) > WorkflowInput.MaxTextLength ||
+        if (segments.Sum(segment => (long)segment.Text.Length) > maximumTextLength ||
             segments.Select(segment => segment.Index).Distinct().Count() != segments.Count)
         {
             return WorkflowErrors.Input("anonymization.text_too_large");
@@ -741,6 +749,7 @@ internal sealed class WorkflowProcessor
     private async Task<IReadOnlyList<WorkflowSelection>> DetectAsync(
         int segmentIndex,
         string text,
+        Dictionary<string, ScannedTextDto> scanResults,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(text))
@@ -748,9 +757,24 @@ internal sealed class WorkflowProcessor
             return [];
         }
 
-        ScannedTextDto result = await _scanHandler.HandleAsync(
-            new ScanTextQuery(text),
-            cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // Повторяющиеся значения ячеек имеют одинаковые локальные координаты. Кэш ограничен этапом задания.
+        if (!scanResults.TryGetValue(
+                text,
+                out ScannedTextDto? result))
+        {
+            result = await _scanHandler.HandleAsync(
+                new ScanTextQuery(text),
+                cancellationToken).ConfigureAwait(false);
+
+            if (scanResults.Count < WorkflowInput.MaxCachedScanResults)
+            {
+                scanResults.Add(
+                    text,
+                    result);
+            }
+        }
 
         return result.Findings.Select(finding => new WorkflowSelection(
             segmentIndex,
