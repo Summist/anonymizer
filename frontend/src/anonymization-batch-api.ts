@@ -41,6 +41,23 @@ export type BatchMetadata = {
     restoreCount: number
     supportsPagedReview: boolean
     review: ReviewState | null
+    residualReviewAddedCount?: number
+    residualIssuesTruncated?: boolean
+    residualReviewStartId?: number | null
+}
+
+export type ResidualReviewRange = { start: number; end: number }
+
+/** Диапазон новых предложений остаётся стабильным после добавления ручных находок. */
+export function residualReviewRange(metadata: BatchMetadata): ResidualReviewRange | null {
+    const start = metadata.residualReviewStartId
+    const count = metadata.residualReviewAddedCount
+
+    if (start === null || start === undefined || !count) {
+        return null
+    }
+
+    return { start, end: start + count }
 }
 
 export type ReviewItem = {
@@ -301,6 +318,18 @@ export function parseMetadata(value: unknown): BatchMetadata {
         return malformed()
     }
 
+    const review = data.review === null ? null : parseReview(data.review)
+    const added = data.residualReviewAddedCount
+    const truncated = data.residualIssuesTruncated
+    const start = data.residualReviewStartId
+
+    if ((added !== undefined && (!number(added) || (review !== null && added > review.candidateCount))) ||
+        (truncated !== undefined && typeof truncated !== "boolean") ||
+        (start !== undefined && start !== null && (!number(start) || !number(added) || added === 0 ||
+            !Number.isSafeInteger(start + added) || (review !== null && start + added > review.candidateCount)))) {
+        return malformed()
+    }
+
     return {
         summary: parseSummary(data.summary),
         fileName: data.fileName,
@@ -309,7 +338,10 @@ export function parseMetadata(value: unknown): BatchMetadata {
         canRestore: data.canRestore,
         restoreCount: data.restoreCount,
         supportsPagedReview: data.supportsPagedReview,
-        review: data.review === null ? null : parseReview(data.review),
+        review,
+        ...(typeof added === "number" ? { residualReviewAddedCount: added } : {}),
+        ...(typeof truncated === "boolean" ? { residualIssuesTruncated: truncated } : {}),
+        ...(start === null || typeof start === "number" ? { residualReviewStartId: start } : {}),
     }
 }
 

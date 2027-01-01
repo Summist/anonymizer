@@ -2,6 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import {
     Stage,
+    canReview,
     mergeProgress,
     parseProgress,
     progressPresentation,
@@ -189,6 +190,16 @@ test("job mutation rejects mismatched IDs, download rejects unexpected target", 
     await assert.rejects(() => anonymizationApi.export(id, 5, [wide]), error => error.code === "client.invalid_response")
     await assert.rejects(() => anonymizationApi.download(id, "../private"), error => error.code === "client.invalid_result")
     assert.equal(calls.length, 2)
+})
+
+test("residual safety failures explain why the result was not published", () => {
+    assert.match(workflowErrorMessage("anonymization.residual_candidates"), /файл не опубликован/)
+    assert.match(workflowErrorMessage("anonymization.residual_review_required"), /Проверьте/)
+    assert.match(workflowErrorMessage("anonymization.residual_limit"), /не опубликован/)
+    assert.match(workflowErrorMessage("anonymization.residual_selection_conflict"), /пересекающиеся диапазоны/)
+    assert.match(workflowErrorMessage("anonymization.review_required"), /этапе проверки/)
+    assert.equal(canReview(Stage.NeedsReview), true)
+    assert.equal(canReview(Stage.Failed), false)
 })
 
 test("known server error codes map to safe, actionable messages", () => {

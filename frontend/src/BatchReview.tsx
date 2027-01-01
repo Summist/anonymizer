@@ -3,6 +3,7 @@ import { ApiProblem } from "./identity-api"
 import {
     batchApi,
     reviewTextLength,
+    type ResidualReviewRange,
     type ReviewItem,
     type ReviewPage,
     type ReviewState,
@@ -74,6 +75,7 @@ function CandidatePreview({ item }: { item: ReviewItem }) {
 export default function BatchReview({
     jobId,
     initial,
+    residualRange,
     disabled,
     onChanged,
     onExpired,
@@ -81,6 +83,7 @@ export default function BatchReview({
 }: {
     jobId: string
     initial: ReviewState
+    residualRange?: ResidualReviewRange | null
     disabled: boolean
     onChanged: () => void
     onExpired: () => void
@@ -274,6 +277,17 @@ export default function BatchReview({
 
     function resetPage() {
         setFindingTrail([null])
+    }
+
+    function jumpToResidual() {
+        if (!residualRange) {
+            return
+        }
+
+        setFilter("all")
+        setCategory(null)
+        setSegmentOnly(false)
+        setFindingTrail([residualRange.start === 0 ? null : residualRange.start - 1])
     }
 
     function chooseSegment(index: number, start = 0) {
@@ -515,6 +529,11 @@ export default function BatchReview({
                     <h4>Кандидаты</h4>
                     <span>{findings ? count(findings.totalCount) + " по фильтру" : "Страницы"}</span>
                 </div>
+                {residualRange && <div className="anon-residual-jump">
+                    <p>Дополнительные находки выделены в списке. Проверьте их перед повторной обработкой.</p>
+                    <button className="anon-outline" type="button" disabled={busy || findingsLoading}
+                        onClick={jumpToResidual}>К новым находкам ({count(residualRange.end - residualRange.start)})</button>
+                </div>}
                 <div className="anon-batch-filters">
                     <label>
                         <span>Выбор</span>
@@ -569,6 +588,8 @@ export default function BatchReview({
                             <div className="anon-finding-copy">
                                 <CandidatePreview item={item}/>
                                 <span>{categoryLabels[item.category]} · фрагмент {count(item.segmentIndex + 1)}</span>
+                                {residualRange && item.id >= residualRange.start && item.id < residualRange.end &&
+                                    <small className="anon-residual-tag">Дополнительная находка</small>}
                                 {item.overlapsSelected && !item.selected && <small>Пересекается с выбранной находкой</small>}
                             </div>
                             <button type="button" className="anon-outline anon-reveal"

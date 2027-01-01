@@ -612,6 +612,8 @@
 .anon-alert, .anon-field-error { color: #982818; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .anon-alert { padding: 12px 15px; border: 1px solid #e4b7ac; background: #fff0ec; border-radius: 9px; margin: 0 0 15px; }
 .anon-workspace > .anon-alert, .anon-job-detail > .anon-alert { margin-top: 16px; }
+.anon-alert p + p, .anon-residual-warning strong + p { margin-top: 6px; }
+.anon-residual-warning strong { display: block; font-size: 14px; }
 .anon-field-error { margin-top: 10px; }
 .anon-upload .anon-field-error { color: #982818; }
 
@@ -862,6 +864,18 @@
     gap: 8px;
 }
 .anon-segment-filter input { width: 16px; height: 16px; accent-color: #a43811; }
+
+.anon-residual-jump {
+    display: grid;
+    justify-items: start;
+    gap: 8px;
+    padding: 12px;
+    border-bottom: 1px solid #e6d3c8;
+    background: #fff3ec;
+}
+.anon-residual-jump p { font-size: 13px; line-height: 1.45; color: #773311; }
+.anon-residual-jump button { min-height: 37px; padding: 7px 12px; font-size: 13px; white-space: normal; }
+.anon-finding-copy .anon-residual-tag { color: #91360e; font-weight: 600; }
 
 .anon-category-actions {
     display: grid;

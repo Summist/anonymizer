@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { batchApi, parseUploadStatus, parseReviewPage, parseReviewText, parseReview } from "../src/anonymization-batch-api.ts"
+import { batchApi, parseUploadStatus, parseReviewPage, parseReviewText, parseReview, parseMetadata, residualReviewRange } from "../src/anonymization-batch-api.ts"
 
 const id = "11111111-2222-4333-8444-555555555555"
 const jobId = "99999999-2222-4333-8444-555555555555"
@@ -58,6 +58,19 @@ test("complete returns validated summary and endpoint uses CSRF", async t => {
     assert.deepEqual(await batchApi.complete(id), summary)
     assert.equal(calls[1].path, "/api/anonymization/uploads/" + id + "/complete")
     assert.equal(calls[1].init.method, "POST")
+})
+
+test("residual metadata keeps an exact stable finding range after new manual additions", () => {
+    const value = { summary, fileName: "synthetic.txt", hasExport: false, hasRestore: false, canRestore: false, restoreCount: 0, supportsPagedReview: true, review }
+    assert.equal(residualReviewRange(parseMetadata(value)), null)
+    const residual = { ...value, residualReviewAddedCount: 5, residualReviewStartId: 122999990, residualIssuesTruncated: true }
+    assert.deepEqual(residualReviewRange(parseMetadata(residual)), { start: 122999990, end: 122999995 })
+    assert.deepEqual(residualReviewRange(parseMetadata({ ...residual, review: { ...review, candidateCount: 123000003 } })), { start: 122999990, end: 122999995 })
+    assert.deepEqual(residualReviewRange(parseMetadata({ ...residual, residualReviewStartId: 0 })), { start: 0, end: 5 })
+    assert.equal(residualReviewRange(parseMetadata({ ...residual, residualReviewStartId: null })), null)
+    assert.throws(() => parseMetadata({ ...residual, residualReviewStartId: 123000000 }))
+    assert.throws(() => parseMetadata({ ...residual, residualReviewAddedCount: -1 }))
+    assert.throws(() => parseMetadata({ ...residual, residualIssuesTruncated: "true" }))
 })
 
 test("server review pages accept many counts without allocating candidates", () => {

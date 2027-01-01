@@ -9,7 +9,7 @@ import {
 } from "react"
 import { ApiProblem, type UserProfile } from "./identity-api"
 import { anonymizationApi } from "./anonymization-api"
-import { batchApi, type BatchMetadata, type ReviewState } from "./anonymization-batch-api"
+import { batchApi, residualReviewRange, type BatchMetadata, type ReviewState } from "./anonymization-batch-api"
 import type { UploadSession } from "./upload-stream"
 import ChunkUpload from "./ChunkUpload"
 import BatchReview from "./BatchReview"
@@ -599,7 +599,7 @@ function stageDescription(summary: WorkflowSummary): string {
         case Stage.Review:
             return "Анализ завершён. Документ ещё не обезличен."
         case Stage.NeedsReview:
-            return "При проверке результата обнаружены дополнительные кандидаты. Проверьте исходные фрагменты снова: новый файл ещё не готов."
+            return "При защитной проверке результата обнаружены возможные необезличенные данные. Требуется повторная проверка находок."
         case Stage.Exported:
             return "Обезличенная копия сформирована. Скачайте файл и проверьте его перед передачей."
         case Stage.Restored:
@@ -1059,6 +1059,11 @@ function Workspace({ onSessionExpired }: { onSessionExpired: () => void }) {
     const pagedDetail = currentDetail && "supportsPagedReview" in currentDetail && currentDetail.supportsPagedReview ? currentDetail : null
     const legacyDetail = currentDetail && "findings" in currentDetail ? currentDetail : null
     const detailReady = Boolean(selected && currentDetail && currentDetail.summary.version >= selected.version)
+    const reviewStateMatches = Boolean(selected && currentDetail && currentDetail.summary.stage === selected.stage)
+    const reviewReady = reviewStateMatches && Boolean(selected && currentDetail && currentDetail.summary.version === selected.version)
+    const residualMetadata = selected?.stage === Stage.NeedsReview && reviewStateMatches ? pagedDetail : null
+    const residualRange = residualMetadata ? residualReviewRange(residualMetadata) : null
+    const residualAddedCount = residualMetadata?.residualReviewAddedCount ?? 0
     const canRestore = Boolean(selected && currentDetail?.hasExport && currentDetail.canRestore !== false && (
         selected.stage === Stage.Exported ||
         selected.stage === Stage.Restored ||
@@ -1118,7 +1123,20 @@ function Workspace({ onSessionExpired }: { onSessionExpired: () => void }) {
                         <p className="anon-stage-description">{stageDescription(selected)}</p>
                         {active && <ProgressView summary={selected} connection={connection}/>}
                         {selected.stage === Stage.Failed && selected.errorCode &&
-                            <p className="anon-field-error" role="alert">{workflowErrorMessage(selected.errorCode) ?? ("Код ошибки: " + selected.errorCode)}</p>}
+                            <div className="anon-alert" role="alert">
+                                <p>{workflowErrorMessage(selected.errorCode) ?? ("Код ошибки: " + selected.errorCode)}</p>
+                                {selected.errorCode === "anonymization.residual_candidates" &&
+                                    <p>Повторная проверка недоступна в текущем состоянии задания. Загрузите исходный документ заново, чтобы проверить находки.</p>}
+                            </div>}
+                        {selected.stage === Stage.NeedsReview &&
+                            <div className="anon-alert anon-residual-warning" role="alert">
+                                <strong>Новый файл не опубликован.</strong>
+                                {residualAddedCount > 0 &&
+                                    <p>Добавлено предложений для проверки: <b>{residualAddedCount.toLocaleString("ru-RU")}</b>. Часть из них могла быть предварительно выбрана согласно текущим правилам.</p>}
+                                <p>Проверьте обновлённые находки, при необходимости добавьте свои диапазоны и повторите обезличивание.</p>
+                                {residualMetadata?.residualIssuesTruncated &&
+                                    <p>Новые предложения ограничены для одной проверки. При следующем обезличивании могут быть обнаружены дополнительные данные.</p>}
+                            </div>}
                         {detailError && <div className="anon-alert" role="alert">
                             <p>{detailError}</p>
                             <button className="anon-text-button" type="button" onClick={refresh}>Повторить запрос</button>
@@ -1126,19 +1144,19 @@ function Workspace({ onSessionExpired }: { onSessionExpired: () => void }) {
 
                         {!currentDetail && !detailError && <p className="anon-detail-loading" role="status">Загружаем состояние документа…</p>}
 
-                        {canReview(selected.stage) && pagedDetail?.review &&
+                        {canReview(selected.stage) && pagedDetail?.review && reviewStateMatches &&
                             <BatchReview key={selected.id + ":" + pagedDetail.review.revision}
-                                jobId={selected.id} initial={pagedDetail.review} disabled={pending || Boolean(listError) || !detailReady}
+                                jobId={selected.id} initial={pagedDetail.review} residualRange={residualRange} disabled={pending || Boolean(listError) || !reviewReady}
                                 onChanged={refreshReviewMetadata} onExpired={onSessionExpired} onExport={queueBatchExport}/>}
 
-                        {canReview(selected.stage) && legacyDetail && detailReady &&
+                        {canReview(selected.stage) && legacyDetail && reviewReady &&
                             <ReviewEditor key={selected.id + ":" + legacyDetail.summary.version}
                                 detail={legacyDetail} pending={pending || Boolean(listError)} onExport={queueExport}/>}
 
-                        {canReview(selected.stage) && pagedDetail && !pagedDetail.review && detailReady &&
+                        {canReview(selected.stage) && pagedDetail && !pagedDetail.review && reviewReady &&
                             <p className="anon-detail-loading" role="status">Ревью ещё недоступно. Обновите состояние задания.</p>}
 
-                        {canReview(selected.stage) && currentDetail && !pagedDetail?.review && !detailReady &&
+                        {canReview(selected.stage) && currentDetail && (!reviewStateMatches || (!pagedDetail?.review && !reviewReady)) &&
                             <p className="anon-detail-loading" role="status">Обновляем находки…</p>}
 
                         {!active && currentDetail && detailReady && (currentDetail.hasExport || currentDetail.hasRestore) &&
@@ -1146,7 +1164,7 @@ function Workspace({ onSessionExpired }: { onSessionExpired: () => void }) {
                                 <h3>Результаты</h3>
                                 {currentDetail.hasExport && <div className="anon-result-row">
                                     <Icon name="file" size={22}/>
-                                    <div><strong>Обезличенная копия</strong><span>Документ с маркерами вместо выбранных данных</span></div>
+                                    <div><strong>{selected.stage === Stage.NeedsReview ? "Предыдущая обезличенная копия" : "Обезличенная копия"}</strong><span>Документ с маркерами вместо выбранных данных</span></div>
                                     {pagedDetail ? <a href={batchApi.downloadHref(selected.id, "export")} download className="anon-outline">
                                         <Icon name="download"/>Скачать
                                     </a> : <button type="button" className="anon-outline" disabled={pending} onClick={() => save("export")}>
