@@ -16,7 +16,7 @@ partial class AnonymizationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101220100_InitialAnonymizationWorkflow";
+    public override string LastMigrationId => "20270101225546_AddWorkflowBatches";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -27,6 +27,75 @@ partial class AnonymizationDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("Anonymizer.Anonymization.Infrastructure.Persistence.WorkflowBatchRow", b =>
+            {
+                b.Property<Guid>("JobId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("job_id");
+
+                b.Property<Guid>("BatchSetId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("batch_set_id");
+
+                b.Property<int>("Kind")
+                    .HasColumnType("integer")
+                    .HasColumnName("kind");
+
+                b.Property<long>("StartIndex")
+                    .HasColumnType("bigint")
+                    .HasColumnName("start_index");
+
+                b.Property<int>("ItemCount")
+                    .HasColumnType("integer")
+                    .HasColumnName("item_count");
+
+                b.Property<byte[]>("ProtectedPayload")
+                    .IsRequired()
+                    .HasColumnType("bytea")
+                    .HasColumnName("protected_payload");
+
+                b.HasKey("JobId", "BatchSetId", "Kind", "StartIndex");
+
+                b.ToTable("workflow_batches", "anonymization", t =>
+                    {
+                        t.HasCheckConstraint("ck_workflow_batches_kind", "kind BETWEEN 1 AND 5");
+
+                        t.HasCheckConstraint("ck_workflow_batches_payload", "octet_length(protected_payload) BETWEEN 1 AND 4195328");
+
+                        t.HasCheckConstraint("ck_workflow_batches_range", "start_index >= 0 AND item_count BETWEEN 1 AND 65536 AND start_index <= 9223372036854775807 - item_count");
+                    });
+            });
+
+        modelBuilder.Entity("Anonymizer.Anonymization.Infrastructure.Persistence.WorkflowBatchSetRow", b =>
+            {
+                b.Property<Guid>("JobId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("job_id");
+
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<bool>("IsPublished")
+                    .HasColumnType("boolean")
+                    .HasColumnName("is_published");
+
+                b.Property<long>("StoredBytes")
+                    .HasColumnType("bigint")
+                    .HasColumnName("stored_bytes");
+
+                b.HasKey("JobId", "Id");
+
+                b.ToTable("workflow_batch_sets", "anonymization", t =>
+                    {
+                        t.HasCheckConstraint("ck_workflow_batch_sets_bytes", "stored_bytes BETWEEN 0 AND 8589934592");
+                    });
+            });
 
         modelBuilder.Entity("Anonymizer.Anonymization.Infrastructure.Persistence.WorkflowJobRow", b =>
             {
@@ -43,9 +112,25 @@ partial class AnonymizationDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(80)")
                     .HasColumnName("error_code");
 
+                b.Property<Guid?>("LeaseId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("lease_id");
+
                 b.Property<DateTimeOffset?>("LeaseUntil")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("lease_until");
+
+                b.Property<long>("MarkerBytes")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasDefaultValue(0L)
+                    .HasColumnName("marker_bytes");
+
+                b.Property<long>("NextMarkerId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasDefaultValue(1L)
+                    .HasColumnName("next_marker_id");
 
                 b.Property<Guid>("OwnerId")
                     .HasColumnType("uuid")
@@ -91,6 +176,12 @@ partial class AnonymizationDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("ck_workflow_jobs_lease", "(stage IN (2, 5, 8)) = (lease_until IS NOT NULL)");
 
+                        t.HasCheckConstraint("ck_workflow_jobs_lease_id", "(stage IN (2, 5, 8)) = (lease_id IS NOT NULL)");
+
+                        t.HasCheckConstraint("ck_workflow_jobs_marker_bytes", "marker_bytes BETWEEN 0 AND 8589934592");
+
+                        t.HasCheckConstraint("ck_workflow_jobs_marker_id", "next_marker_id >= 1");
+
                         t.HasCheckConstraint("ck_workflow_jobs_owner", "owner_id <> '00000000-0000-0000-0000-000000000000'::uuid");
 
                         t.HasCheckConstraint("ck_workflow_jobs_payload", "octet_length(protected_payload) BETWEEN 1 AND 67109888");
@@ -101,6 +192,147 @@ partial class AnonymizationDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("ck_workflow_jobs_version", "version >= 1");
                     });
+            });
+
+        modelBuilder.Entity("Anonymizer.Anonymization.Infrastructure.Persistence.WorkflowMarkerMembershipRow", b =>
+            {
+                b.Property<Guid>("JobId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("job_id");
+
+                b.Property<Guid>("BatchSetId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("batch_set_id");
+
+                b.Property<long>("MarkerId")
+                    .HasColumnType("bigint")
+                    .HasColumnName("marker_id");
+
+                b.HasKey("JobId", "BatchSetId", "MarkerId");
+
+                b.HasIndex("JobId", "MarkerId");
+
+                b.ToTable("workflow_marker_memberships", "anonymization");
+            });
+
+        modelBuilder.Entity("Anonymizer.Anonymization.Infrastructure.Persistence.WorkflowMarkerRow", b =>
+            {
+                b.Property<Guid>("JobId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("job_id");
+
+                b.Property<long>("Id")
+                    .HasColumnType("bigint")
+                    .HasColumnName("id");
+
+                b.Property<byte[]>("BlindIndex")
+                    .IsRequired()
+                    .HasColumnType("bytea")
+                    .HasColumnName("blind_index");
+
+                b.Property<byte[]>("ProtectedPayload")
+                    .IsRequired()
+                    .HasColumnType("bytea")
+                    .HasColumnName("protected_payload");
+
+                b.HasKey("JobId", "Id");
+
+                b.HasIndex("JobId", "BlindIndex")
+                    .IsUnique()
+                    .HasDatabaseName("ux_workflow_markers_blind_index");
+
+                b.ToTable("workflow_markers", "anonymization", t =>
+                    {
+                        t.HasCheckConstraint("ck_workflow_markers_blind_index", "octet_length(blind_index) = 32");
+
+                        t.HasCheckConstraint("ck_workflow_markers_id", "id > 0");
+
+                        t.HasCheckConstraint("ck_workflow_markers_payload", "octet_length(protected_payload) BETWEEN 1 AND 4195328");
+                    });
+            });
+
+        modelBuilder.Entity("Anonymizer.Anonymization.Infrastructure.Persistence.WorkflowReviewBatchRow", b =>
+            {
+                b.Property<Guid>("JobId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("job_id");
+
+                b.Property<Guid>("BatchSetId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("batch_set_id");
+
+                b.Property<long>("StartIndex")
+                    .HasColumnType("bigint")
+                    .HasColumnName("start_index");
+
+                b.Property<int>("ItemCount")
+                    .HasColumnType("integer")
+                    .HasColumnName("item_count");
+
+                b.Property<byte[]>("ProtectedPayload")
+                    .IsRequired()
+                    .HasColumnType("bytea")
+                    .HasColumnName("protected_payload");
+
+                b.HasKey("JobId", "BatchSetId", "StartIndex");
+
+                b.ToTable("workflow_review_batches", "anonymization", t =>
+                    {
+                        t.HasCheckConstraint("ck_workflow_review_batches_payload", "octet_length(protected_payload) BETWEEN 1 AND 4195328");
+
+                        t.HasCheckConstraint("ck_workflow_review_batches_range", "start_index >= 0 AND item_count BETWEEN 1 AND 65536 AND start_index <= 9223372036854775807 - item_count");
+                    });
+            });
+
+        modelBuilder.Entity("Anonymizer.Anonymization.Infrastructure.Persistence.WorkflowBatchRow", b =>
+            {
+                b.HasOne("Anonymizer.Anonymization.Infrastructure.Persistence.WorkflowBatchSetRow", null)
+                    .WithMany()
+                    .HasForeignKey("JobId", "BatchSetId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Anonymizer.Anonymization.Infrastructure.Persistence.WorkflowBatchSetRow", b =>
+            {
+                b.HasOne("Anonymizer.Anonymization.Infrastructure.Persistence.WorkflowJobRow", null)
+                    .WithMany()
+                    .HasForeignKey("JobId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Anonymizer.Anonymization.Infrastructure.Persistence.WorkflowMarkerMembershipRow", b =>
+            {
+                b.HasOne("Anonymizer.Anonymization.Infrastructure.Persistence.WorkflowBatchSetRow", null)
+                    .WithMany()
+                    .HasForeignKey("JobId", "BatchSetId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Anonymizer.Anonymization.Infrastructure.Persistence.WorkflowMarkerRow", null)
+                    .WithMany()
+                    .HasForeignKey("JobId", "MarkerId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Anonymizer.Anonymization.Infrastructure.Persistence.WorkflowMarkerRow", b =>
+            {
+                b.HasOne("Anonymizer.Anonymization.Infrastructure.Persistence.WorkflowJobRow", null)
+                    .WithMany()
+                    .HasForeignKey("JobId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Anonymizer.Anonymization.Infrastructure.Persistence.WorkflowReviewBatchRow", b =>
+            {
+                b.HasOne("Anonymizer.Anonymization.Infrastructure.Persistence.WorkflowBatchSetRow", null)
+                    .WithMany()
+                    .HasForeignKey("JobId", "BatchSetId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 #pragma warning restore 612, 618
     }

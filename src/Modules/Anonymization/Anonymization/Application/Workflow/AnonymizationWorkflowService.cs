@@ -17,19 +17,22 @@ internal sealed class AnonymizationWorkflowService : IAnonymizationWorkflowServi
     /// Канал публикации сохранённого состояния.
     /// </summary>
     private readonly IWorkflowProgressPublisher _progressPublisher;
+    private readonly IWorkflowArtifactStore? _artifacts;
 
     /// <summary>
     /// Создаёт координатор приватных пользовательских операций.
     /// </summary>
     public AnonymizationWorkflowService(
         IWorkflowJobStore store,
-        IWorkflowProgressPublisher progressPublisher)
+        IWorkflowProgressPublisher progressPublisher,
+        IWorkflowArtifactStore? artifacts = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(progressPublisher);
 
         _store = store;
         _progressPublisher = progressPublisher;
+        _artifacts = artifacts;
     }
 
     /// <summary>
@@ -103,6 +106,22 @@ internal sealed class AnonymizationWorkflowService : IAnonymizationWorkflowServi
             return WorkflowErrors.NotFound();
         }
 
+        if (LargeWorkflowManifest.IsLarge(job.Payload))
+        {
+            var manifest = LargeWorkflowManifest.Read(job.Payload);
+
+            return new WorkflowJobDetail(
+                WorkflowPayload.Summarize(job),
+                manifest.FileName,
+                [],
+                [],
+                manifest.ExportId is not null,
+                manifest.RestoreIds.Count > 0,
+                null,
+                manifest.ExportId is not null && manifest.SelectedCount > 0 && manifest.RestoreIds.Count < 3,
+                manifest.RestoreIds.Count);
+        }
+
         var payload = WorkflowPayload.Read(job.Payload);
 
         return new WorkflowJobDetail(
@@ -145,6 +164,11 @@ internal sealed class AnonymizationWorkflowService : IAnonymizationWorkflowServi
         if (job.Stage is not (WorkflowStage.Review or WorkflowStage.NeedsReview))
         {
             return WorkflowErrors.Conflict("anonymization.review_required");
+        }
+
+        if (LargeWorkflowManifest.IsLarge(job.Payload))
+        {
+            return WorkflowErrors.Input("anonymization.batch_required");
         }
 
         var payload = WorkflowPayload.Read(job.Payload);
@@ -193,6 +217,11 @@ internal sealed class AnonymizationWorkflowService : IAnonymizationWorkflowServi
         if (version != job.Version)
         {
             return WorkflowErrors.Conflict("anonymization.version_conflict");
+        }
+
+        if (LargeWorkflowManifest.IsLarge(job.Payload))
+        {
+            return WorkflowErrors.Input("anonymization.batch_required");
         }
 
         var payload = WorkflowPayload.Read(job.Payload);
@@ -246,6 +275,11 @@ internal sealed class AnonymizationWorkflowService : IAnonymizationWorkflowServi
         if (job is null)
         {
             return WorkflowErrors.NotFound();
+        }
+
+        if (LargeWorkflowManifest.IsLarge(job.Payload))
+        {
+            return WorkflowErrors.Input("anonymization.batch_required");
         }
 
         var payload = WorkflowPayload.Read(job.Payload);
@@ -316,6 +350,8 @@ internal sealed class AnonymizationWorkflowService : IAnonymizationWorkflowServi
     {
         EnsureOwner(ownerId);
 
+        WorkflowJob? job = await _store.GetAsync(ownerId, id, token).ConfigureAwait(false);
+
         bool deleted = await _store.DeleteAsync(
             ownerId,
             id,
@@ -324,6 +360,30 @@ internal sealed class AnonymizationWorkflowService : IAnonymizationWorkflowServi
         if (!deleted)
         {
             return WorkflowErrors.NotFound();
+        }
+
+        if (_artifacts is not null && job is not null && LargeWorkflowManifest.IsLarge(job.Payload))
+        {
+            var manifest = LargeWorkflowManifest.Read(job.Payload);
+            var ids = new HashSet<Guid> { manifest.SourceId };
+
+            if (manifest.ExportId is Guid exportId)
+            {
+                ids.Add(exportId);
+            }
+
+            if (manifest.PendingRestoreId is Guid pendingId)
+            {
+                ids.Add(pendingId);
+            }
+
+            ids.UnionWith(manifest.RestoreIds);
+            ids.UnionWith(manifest.RestoreSourceIds);
+
+            foreach (Guid artifactId in ids)
+            {
+                await _artifacts.DeleteAsync(ownerId, artifactId, token).ConfigureAwait(false);
+            }
         }
 
         return true;

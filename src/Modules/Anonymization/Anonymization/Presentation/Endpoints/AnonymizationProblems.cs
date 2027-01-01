@@ -42,7 +42,20 @@ internal static class AnonymizationProblems
                 or "anonymization.not_processing"
                 or "anonymization.restore_revision_limit"
                 or "anonymization.pending_jobs_limit"
-                or "anonymization.jobs_limit" => Problem(
+                or "anonymization.jobs_limit"
+                or "anonymization.upload_offset_conflict"
+                or "anonymization.chunk_conflict"
+                or "anonymization.upload_incomplete"
+                or "anonymization.upload_completed"
+                or "anonymization.upload_expired"
+                or "anonymization.upload_limit"
+                or "anonymization.storage_quota"
+                or "anonymization.artifact_quota"
+                or "anonymization.review_conflict"
+                or "anonymization.selection_conflict"
+                or "anonymization.request_conflict"
+                or "anonymization.artifact_not_ready"
+                or "anonymization.batch_required" => Problem(
                     StatusCodes.Status409Conflict,
                     "Состояние задания изменилось или операция недоступна.",
                     code),

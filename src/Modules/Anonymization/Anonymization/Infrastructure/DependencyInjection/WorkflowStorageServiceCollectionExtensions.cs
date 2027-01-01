@@ -42,6 +42,8 @@ public static class WorkflowStorageServiceCollectionExtensions
                     AnonymizationDbContext.Schema));
         });
         services.TryAddSingleton<IWorkflowJobStore, PostgresWorkflowJobStore>();
+        services.TryAddSingleton<IWorkflowBatchStore, PostgresWorkflowBatchStore>();
+        services.TryAddSingleton<IWorkflowMarkerCatalog, PostgresWorkflowMarkerCatalog>();
 
         return services;
     }

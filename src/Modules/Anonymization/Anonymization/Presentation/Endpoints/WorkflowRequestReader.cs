@@ -3,6 +3,7 @@ using System.Buffers;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 using Anonymizer.BuildingBlocks.Results;
 
@@ -29,6 +30,18 @@ internal static class WorkflowRequestReader
     /// Параметры чтения JSON веб-контракта.
     /// </summary>
     private static readonly JsonSerializerOptions _jsonOptions = new(JsonSerializerDefaults.Web);
+
+    /// <summary>
+    /// Параметры новых команд с обязательными полями и запретом неоднозначного JSON.
+    /// </summary>
+    private static readonly JsonSerializerOptions _strictJsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        RespectRequiredConstructorParameters = true,
+        AllowDuplicateProperties = false,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        PropertyNameCaseInsensitive = false,
+        NumberHandling = JsonNumberHandling.Strict
+    };
 
     /// <summary>
     /// Строгое декодирование UTF-8 без замены ошибочных символов.
@@ -157,8 +170,39 @@ internal static class WorkflowRequestReader
     /// <summary>
     /// Читает JSON в ограниченный буфер и возвращает безопасный отказ при повреждённых данных.
     /// </summary>
-    internal static async Task<Result<T, OperationError>> ReadJsonAsync<T>(
+    internal static Task<Result<T, OperationError>> ReadJsonAsync<T>(
         HttpRequest request,
+        CancellationToken cancellationToken) where T : class
+    {
+        return ReadJsonCoreAsync<T>(
+            request,
+            MaxJsonBytes,
+            _jsonOptions,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Читает JSON с более узким лимитом отдельного маршрута.
+    /// </summary>
+    internal static Task<Result<T, OperationError>> ReadJsonAsync<T>(
+        HttpRequest request,
+        int maxBytes,
+        CancellationToken cancellationToken) where T : class
+    {
+        return ReadJsonCoreAsync<T>(
+            request,
+            maxBytes,
+            _strictJsonOptions,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Читает ограниченное тело и применяет назначенные правила сериализации команды.
+    /// </summary>
+    private static async Task<Result<T, OperationError>> ReadJsonCoreAsync<T>(
+        HttpRequest request,
+        int maxBytes,
+        JsonSerializerOptions jsonOptions,
         CancellationToken cancellationToken) where T : class
     {
         if (!request.HasJsonContentType())
@@ -170,7 +214,7 @@ internal static class WorkflowRequestReader
 
         byte[]? bytes = await ReadBytesAsync(
             request.Body,
-            MaxJsonBytes,
+            maxBytes,
             cancellationToken).ConfigureAwait(false);
 
         if (bytes is null)
@@ -184,7 +228,7 @@ internal static class WorkflowRequestReader
         {
             body = JsonSerializer.Deserialize<T>(
                 bytes,
-                _jsonOptions);
+                jsonOptions);
         }
         catch (JsonException)
         {

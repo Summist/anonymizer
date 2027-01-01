@@ -20,6 +20,15 @@ public interface IWorkflowJobStore
         CancellationToken token);
 
     /// <summary>
+    /// Создаёт задание с заранее выделенным идентификатором либо возвращает сохранённый снимок владельца.
+    /// </summary>
+    Task<Result<WorkflowJob, OperationError>> CreateAsync(
+        Guid ownerId,
+        Guid id,
+        byte[] payload,
+        CancellationToken token);
+
+    /// <summary>
     /// Получает снимок только при совпадении владельца.
     /// </summary>
     /// <param name="ownerId">Идентификатор владельца.</param>

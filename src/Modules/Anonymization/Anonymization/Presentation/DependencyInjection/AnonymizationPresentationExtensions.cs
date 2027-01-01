@@ -66,6 +66,23 @@ public static class AnonymizationPresentationExtensions
 
         AnonymizationEndpoints.Map(group);
 
+        // Прежний малый API остаётся совместимым; новые маршруты включаются с соответствующими сервисами.
+        IServiceProviderIsService registrations = endpoints.ServiceProvider.GetRequiredService<IServiceProviderIsService>();
+
+        if (registrations.IsService(typeof(IWorkflowTransferService)))
+        {
+            RouteGroupBuilder uploads = endpoints.MapGroup(WorkflowTransferEndpoints.Path)
+                .WithTags("Anonymization")
+                .RequireAuthorization();
+
+            WorkflowTransferEndpoints.Map(uploads);
+        }
+
+        if (registrations.IsService(typeof(IWorkflowReviewService)))
+        {
+            WorkflowReviewEndpoints.Map(group);
+        }
+
         endpoints.MapHub<AnonymizationProgressHub>(
             HubPath,
             options => options.Transports = HttpTransportType.WebSockets)

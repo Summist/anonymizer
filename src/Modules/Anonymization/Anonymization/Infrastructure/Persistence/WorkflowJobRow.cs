@@ -21,6 +21,12 @@ internal sealed class WorkflowJobRow
 
     internal DateTimeOffset? LeaseUntil { get; set; }
 
+    internal Guid? LeaseId { get; set; }
+
+    internal long NextMarkerId { get; set; } = 1;
+
+    internal long MarkerBytes { get; set; }
+
     internal byte[] ProtectedPayload { get; set; } = [];
 
     internal string? ErrorCode { get; set; }

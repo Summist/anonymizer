@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.AspNetCore.Http;
 using Anonymizer.Anonymization.Presentation.Endpoints;
 using Anonymizer.Anonymization.Presentation.DependencyInjection;
+using System.Globalization;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 
@@ -96,11 +97,17 @@ internal sealed partial class AnonymizationRequestProtection
             return;
         }
 
-        using RateLimitLease requestLease = _limiter.AcquireRequest(ownerId);
+        bool chunk = context.GetEndpoint()?.Metadata.GetMetadata<WorkflowChunkEndpointMetadata>() is not null;
+
+        using RateLimitLease requestLease = chunk
+            ? _limiter.AcquireChunk(ownerId)
+            : _limiter.AcquireRequest(ownerId);
 
         if (!requestLease.IsAcquired)
         {
-            await AnonymizationProblems.RateLimited().ExecuteAsync(context).ConfigureAwait(false);
+            await RejectThrottledAsync(
+                context,
+                requestLease).ConfigureAwait(false);
             return;
         }
 
@@ -120,13 +127,20 @@ internal sealed partial class AnonymizationRequestProtection
                 }
             }
 
+            if (api && (IsEmptyRouteId(request, "id") || IsEmptyRouteId(request, "uploadId")))
+            {
+                await AnonymizationProblems.NotFound().ExecuteAsync(context).ConfigureAwait(false);
+                return;
+            }
+
             bool upload = context.GetEndpoint()?.Metadata.GetMetadata<WorkflowUploadEndpointMetadata>() is not null;
 
             if (api)
             {
-                long maxLength = upload
+                WorkflowBodyLimitMetadata? customLimit = context.GetEndpoint()?.Metadata.GetMetadata<WorkflowBodyLimitMetadata>();
+                long maxLength = customLimit?.MaxBytes ?? (upload
                     ? WorkflowRequestReader.MaxMultipartBytes
-                    : WorkflowRequestReader.MaxJsonBytes;
+                    : WorkflowRequestReader.MaxJsonBytes);
 
                 if (!SetRequestLimit(
                     context,
@@ -141,7 +155,19 @@ internal sealed partial class AnonymizationRequestProtection
 
             if (upload && uploadLease?.IsAcquired != true)
             {
-                await AnonymizationProblems.RateLimited().ExecuteAsync(context).ConfigureAwait(false);
+                await RejectThrottledAsync(
+                    context,
+                    uploadLease).ConfigureAwait(false);
+                return;
+            }
+
+            using RateLimitLease? chunkSlot = chunk ? _limiter.AcquireChunkSlot(ownerId) : null;
+
+            if (chunk && chunkSlot?.IsAcquired != true)
+            {
+                await RejectThrottledAsync(
+                    context,
+                    chunkSlot).ConfigureAwait(false);
                 return;
             }
 
@@ -154,7 +180,9 @@ internal sealed partial class AnonymizationRequestProtection
 
             if (heavy && (ownerSlot?.IsAcquired != true || globalSlot?.IsAcquired != true))
             {
-                await AnonymizationProblems.RateLimited().ExecuteAsync(context).ConfigureAwait(false);
+                await RejectThrottledAsync(
+                    context,
+                    ownerSlot?.IsAcquired != true ? ownerSlot : globalSlot).ConfigureAwait(false);
                 return;
             }
 
@@ -192,6 +220,30 @@ internal sealed partial class AnonymizationRequestProtection
     }
 
     /// <summary>
+    /// Возвращает безопасный лимит и время повтора для возобновляемого клиента.
+    /// </summary>
+    private static Task RejectThrottledAsync(
+        HttpContext context,
+        RateLimitLease? lease)
+    {
+        int seconds = 1;
+
+        if (lease is not null && lease.TryGetMetadata(
+            MetadataName.RetryAfter,
+            out TimeSpan retry))
+        {
+            seconds = (int)Math.Clamp(
+                Math.Ceiling(retry.TotalSeconds),
+                1,
+                60);
+        }
+
+        context.Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
+
+        return AnonymizationProblems.RateLimited().ExecuteAsync(context);
+    }
+
+    /// <summary>
     /// Устанавливает заголовки запрета кэширования и утечки содержимого.
     /// </summary>
     private static void ApplyPrivateHeaders(HttpResponse response)
@@ -199,6 +251,18 @@ internal sealed partial class AnonymizationRequestProtection
         response.Headers.CacheControl = "no-store";
         response.Headers["X-Content-Type-Options"] = "nosniff";
         response.Headers["Referrer-Policy"] = "no-referrer";
+    }
+
+    /// <summary>
+    /// Отклоняет пустой идентификатор ресурса до обращения к прикладному слою.
+    /// </summary>
+    private static bool IsEmptyRouteId(
+        HttpRequest request,
+        string name)
+    {
+        return request.RouteValues.TryGetValue(name, out object? value) &&
+            Guid.TryParse(value?.ToString(), out Guid id) &&
+            id == Guid.Empty;
     }
 
     /// <summary>

@@ -12,6 +12,7 @@ namespace Anonymizer.Anonymization.Application.Abstractions.Workflow;
 /// <param name="UpdatedAt">Время последнего изменения UTC.</param>
 /// <param name="Payload">Внутреннее содержимое для авторизованной операции.</param>
 /// <param name="ErrorCode">Безопасный машинный код ошибки.</param>
+/// <param name="LeaseId">Идентификатор рабочего поколения, стабильный при продлении аренды.</param>
 public sealed record WorkflowJob(
     Guid Id,
     Guid OwnerId,
@@ -21,7 +22,8 @@ public sealed record WorkflowJob(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     byte[] Payload,
-    string? ErrorCode)
+    string? ErrorCode,
+    Guid? LeaseId = null)
 {
     /// <summary>
     /// Возвращает название типа, не раскрывая содержимое или идентификаторы.

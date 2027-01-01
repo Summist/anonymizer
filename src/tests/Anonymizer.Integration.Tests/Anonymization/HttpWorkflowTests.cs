@@ -31,7 +31,7 @@ namespace Anonymizer.Integration.Tests.Anonymization;
 /// Проверяет границы HTTP и SignalR рабочего процесса на настоящем сервере тестирования.
 /// </summary>
 [Trait("Category", "Integration")]
-public sealed class HttpWorkflowTests
+public sealed partial class HttpWorkflowTests
 {
     private const string SessionCookie = "__Host-anonymizer.session";
     private const string JobsPath = "/api/anonymization/jobs";
@@ -632,7 +632,8 @@ public sealed class HttpWorkflowTests
 
     private static async Task<WebApplication> CreateHostAsync(
         WorkflowFake workflow,
-        SessionFake? session = null)
+        SessionFake? session = null,
+        LargeWorkflowFake? large = null)
     {
         WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -647,6 +648,12 @@ public sealed class HttpWorkflowTests
         builder.Services.AddAnonymizationPresentation();
         builder.Services.AddSingleton<ISessionValidator>(session ?? new SessionFake());
         builder.Services.AddSingleton<IAnonymizationWorkflowService>(workflow);
+
+        if (large is not null)
+        {
+            builder.Services.AddSingleton<IWorkflowTransferService>(large);
+            builder.Services.AddSingleton<IWorkflowReviewService>(large);
+        }
 
         WebApplication app = builder.Build();
         app.UseRouting();

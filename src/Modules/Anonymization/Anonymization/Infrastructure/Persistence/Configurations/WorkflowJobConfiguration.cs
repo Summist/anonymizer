@@ -44,6 +44,15 @@ internal sealed class WorkflowJobConfiguration : IEntityTypeConfiguration<Workfl
                 table.HasCheckConstraint(
                     "ck_workflow_jobs_lease",
                     "(stage IN (2, 5, 8)) = (lease_until IS NOT NULL)");
+                table.HasCheckConstraint(
+                    "ck_workflow_jobs_lease_id",
+                    "(stage IN (2, 5, 8)) = (lease_id IS NOT NULL)");
+                table.HasCheckConstraint(
+                    "ck_workflow_jobs_marker_id",
+                    "next_marker_id >= 1");
+                table.HasCheckConstraint(
+                    "ck_workflow_jobs_marker_bytes",
+                    "marker_bytes BETWEEN 0 AND 8589934592");
             });
 
         builder.HasKey(job => job.Id);
@@ -72,6 +81,17 @@ internal sealed class WorkflowJobConfiguration : IEntityTypeConfiguration<Workfl
 
         builder.Property(job => job.LeaseUntil)
             .HasColumnName("lease_until");
+
+        builder.Property(job => job.LeaseId)
+            .HasColumnName("lease_id");
+
+        builder.Property(job => job.NextMarkerId)
+            .HasColumnName("next_marker_id")
+            .HasDefaultValue(1L);
+
+        builder.Property(job => job.MarkerBytes)
+            .HasColumnName("marker_bytes")
+            .HasDefaultValue(0L);
 
         builder.Property(job => job.ProtectedPayload)
             .HasColumnName("protected_payload")

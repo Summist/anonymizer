@@ -464,7 +464,7 @@ internal sealed class OfficePackage
                     "Type");
 
                 if ((mode is not null && mode != "Internal") ||
-                    !ids.Add(id) || !AllowedRelationship(type) || !_allowedRelationships.Contains(type[(type.LastIndexOf('/') + 1)..]))
+                    !ids.Add(id) || !IsSupportedRelationship(type))
                 {
                     throw new InvalidDataException("Внешние или активные связи офисного документа не поддерживаются.");
                 }
@@ -505,6 +505,15 @@ internal sealed class OfficePackage
     /// <summary>
     /// Определяет допустимость типа внутренней связи.
     /// </summary>
+    /// <summary>
+    /// Проверяет тип внутренней связи по общему закрытому списку Office.
+    /// </summary>
+    internal static bool IsSupportedRelationship(string type)
+    {
+        return AllowedRelationship(type) &&
+               _allowedRelationships.Contains(type[(type.LastIndexOf('/') + 1)..]);
+    }
+
     private static bool AllowedRelationship(string type)
     {
         return type.StartsWith("http://schemas.openxmlformats.org/officeDocument/2006/relationships/", StringComparison.Ordinal) ||
@@ -516,7 +525,7 @@ internal sealed class OfficePackage
     /// <summary>
     /// Определяет допустимость типа содержимого Office-части.
     /// </summary>
-    private static bool AllowedContentType(
+    internal static bool AllowedContentType(
         string name,
         string type)
     {
@@ -612,7 +621,7 @@ internal sealed class OfficePackage
     /// <summary>
     /// Проверяет безопасное имя внутренней части архива.
     /// </summary>
-    private static bool ValidName(
+    internal static bool ValidName(
         string name,
         bool directory)
     {
@@ -642,7 +651,7 @@ internal sealed class OfficePackage
     /// <summary>
     /// Проверяет, относится ли часть к поддерживаемому формату.
     /// </summary>
-    private static bool AllowedPart(
+    internal static bool AllowedPart(
         string name,
         bool word)
     {
@@ -688,7 +697,7 @@ internal sealed class OfficePackage
     /// <summary>
     /// Распознаёт метаданные, не нужные для обезличенной копии.
     /// </summary>
-    private static bool IsMetadataPart(string name)
+    internal static bool IsMetadataPart(string name)
     {
         return name.StartsWith("docProps/", StringComparison.Ordinal) ||
                name.StartsWith("customXml/", StringComparison.Ordinal);
@@ -697,7 +706,7 @@ internal sealed class OfficePackage
     /// <summary>
     /// Распознаёт вложенное изображение предварительного просмотра.
     /// </summary>
-    private static bool IsThumbnail(string name)
+    internal static bool IsThumbnail(string name)
     {
         return name is "docProps/thumbnail.jpeg" or "docProps/thumbnail.jpg" or "docProps/thumbnail.png";
     }
@@ -705,7 +714,7 @@ internal sealed class OfficePackage
     /// <summary>
     /// Распознаёт XML-часть внутренних связей.
     /// </summary>
-    private static bool IsRelationshipPart(string name)
+    internal static bool IsRelationshipPart(string name)
     {
         return name.EndsWith(".rels", StringComparison.Ordinal);
     }
@@ -713,7 +722,7 @@ internal sealed class OfficePackage
     /// <summary>
     /// Определяет путь к части связей исходной XML-части.
     /// </summary>
-    private static string GetRelationshipPart(string source)
+    internal static string GetRelationshipPart(string source)
     {
         if (source.Length == 0)
         {
@@ -728,7 +737,7 @@ internal sealed class OfficePackage
     /// <summary>
     /// Определяет исходную часть по имени файла связей.
     /// </summary>
-    private static string GetRelationshipSource(string relationshipPart)
+    internal static string GetRelationshipSource(string relationshipPart)
     {
         if (relationshipPart == "_rels/.rels")
         {
@@ -749,7 +758,7 @@ internal sealed class OfficePackage
     /// <summary>
     /// Разрешает относительную внутреннюю ссылку без выхода за пакет.
     /// </summary>
-    private static string ResolvePart(
+    internal static string ResolvePart(
         string source,
         string target)
     {

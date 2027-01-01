@@ -45,6 +45,10 @@ internal sealed class WorkflowProcessor
     /// </summary>
     private readonly ScanTextQueryHandler _scanHandler;
 
+    private readonly LargeWorkflowScanner? _largeScanner;
+    private readonly LargeWorkflowWriter? _largeWriter;
+    private readonly IWorkflowArtifactStore? _artifactStore;
+
     /// <summary>
     /// Создаёт исполнитель для анализа, экспорта и восстановления файла.
     /// </summary>
@@ -54,7 +58,10 @@ internal sealed class WorkflowProcessor
         IDocumentAdapter documentAdapter,
         IWorkflowMalwareScanner malwareScanner,
         MarkerEngine markerEngine,
-        IEnumerable<IEntityDetector> detectors)
+        IEnumerable<IEntityDetector> detectors,
+        LargeWorkflowScanner? largeScanner = null,
+        LargeWorkflowWriter? largeWriter = null,
+        IWorkflowArtifactStore? artifactStore = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(progressPublisher);
@@ -69,6 +76,9 @@ internal sealed class WorkflowProcessor
         _malwareScanner = malwareScanner;
         _markerEngine = markerEngine;
         _scanHandler = new ScanTextQueryHandler(detectors);
+        _largeScanner = largeScanner;
+        _largeWriter = largeWriter;
+        _artifactStore = artifactStore;
     }
 
     /// <summary>
@@ -101,15 +111,25 @@ internal sealed class WorkflowProcessor
 
         try
         {
-            var payload = WorkflowPayload.Read(job.Payload);
-
-            result = job.Stage switch
+            if (LargeWorkflowManifest.IsLarge(job.Payload))
             {
-                WorkflowStage.Scanning => await ScanAsync(payload, progress, processingCancellation.Token).ConfigureAwait(false),
-                WorkflowStage.Exporting => await ExportAsync(payload, progress, processingCancellation.Token).ConfigureAwait(false),
-                WorkflowStage.Restoring => await RestoreAsync(payload, progress, processingCancellation.Token).ConfigureAwait(false),
-                _ => WorkflowErrors.Conflict("anonymization.invalid_stage")
-            };
+                result = await ProcessLargeAsync(
+                    job,
+                    progress,
+                    processingCancellation.Token).ConfigureAwait(false);
+            }
+            else
+            {
+                var payload = WorkflowPayload.Read(job.Payload);
+
+                result = job.Stage switch
+                {
+                    WorkflowStage.Scanning => await ScanAsync(payload, progress, processingCancellation.Token).ConfigureAwait(false),
+                    WorkflowStage.Exporting => await ExportAsync(payload, progress, processingCancellation.Token).ConfigureAwait(false),
+                    WorkflowStage.Restoring => await RestoreAsync(payload, progress, processingCancellation.Token).ConfigureAwait(false),
+                    _ => WorkflowErrors.Conflict("anonymization.invalid_stage")
+                };
+            }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -129,6 +149,11 @@ internal sealed class WorkflowProcessor
 
         if (processingCancellation.IsCancellationRequested)
         {
+            if (result.Value is WorkflowOutcome cancelledOutcome)
+            {
+                await CleanupUnpublishedArtifactAsync(job, cancelledOutcome).ConfigureAwait(false);
+            }
+
             cancellationToken.ThrowIfCancellationRequested();
 
             return true;
@@ -139,13 +164,18 @@ internal sealed class WorkflowProcessor
             OperationError? completionError = await progress.SaveAsync(
                 outcome.Stage,
                 100,
-                outcome.Payload.Serialize(),
+                outcome.Payload,
                 outcome.ErrorCode,
                 cancellationToken).ConfigureAwait(false);
 
-            if (completionError is not null && completionError.Code != "anonymization.version_conflict")
+            if (completionError is not null)
             {
-                await FailAsync(progress, completionError.Code, cancellationToken).ConfigureAwait(false);
+                await CleanupUnpublishedArtifactAsync(job, outcome).ConfigureAwait(false);
+
+                if (completionError.Code != "anonymization.version_conflict")
+                {
+                    await FailAsync(progress, completionError.Code, cancellationToken).ConfigureAwait(false);
+                }
             }
         }
         else
@@ -159,6 +189,85 @@ internal sealed class WorkflowProcessor
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Запускает рабочий этап над неизменяемым артефактом и порциями данных.
+    /// </summary>
+    private async Task<Result<WorkflowOutcome, OperationError>> ProcessLargeAsync(
+        WorkflowJob job,
+        WorkflowProgress progress,
+        CancellationToken cancellationToken)
+    {
+        if (_largeScanner is null || _largeWriter is null)
+        {
+            return WorkflowErrors.Input("anonymization.processing_failed");
+        }
+
+        var manifest = LargeWorkflowManifest.Read(job.Payload);
+
+        Result<LargeWorkflowOutcome, OperationError> result = job.Stage switch
+        {
+            WorkflowStage.Scanning => await _largeScanner.ScanAsync(manifest, progress, cancellationToken).ConfigureAwait(false),
+            WorkflowStage.Exporting => await _largeWriter.ExportAsync(manifest, progress, cancellationToken).ConfigureAwait(false),
+            WorkflowStage.Restoring => await _largeWriter.RestoreAsync(manifest, progress, cancellationToken).ConfigureAwait(false),
+            _ => WorkflowErrors.Conflict("anonymization.invalid_stage")
+        };
+
+        if (result.Value is OperationError error)
+        {
+            return error;
+        }
+
+        var outcome = (LargeWorkflowOutcome)result.Value;
+
+        return new WorkflowOutcome(outcome.Stage, outcome.Payload, outcome.ErrorCode);
+    }
+
+    /// <summary>
+    /// Удаляет новый артефакт только после проверки, что он не опубликован заданием.
+    /// </summary>
+    private async Task CleanupUnpublishedArtifactAsync(
+        WorkflowJob job,
+        WorkflowOutcome outcome)
+    {
+        if (_artifactStore is null || !LargeWorkflowManifest.IsLarge(outcome.Payload))
+        {
+            return;
+        }
+
+        try
+        {
+            var previous = LargeWorkflowManifest.Read(job.Payload);
+            var proposed = LargeWorkflowManifest.Read(outcome.Payload);
+
+            Guid? newArtifact = proposed.ExportId != previous.ExportId
+                ? proposed.ExportId
+                : proposed.RestoreIds.Count > previous.RestoreIds.Count ? proposed.RestoreIds[^1] : null;
+
+            if (newArtifact is not Guid id)
+            {
+                return;
+            }
+
+            WorkflowJob? actual = await _store.GetAsync(job.OwnerId, job.Id, CancellationToken.None).ConfigureAwait(false);
+
+            if (actual is not null && LargeWorkflowManifest.IsLarge(actual.Payload))
+            {
+                var stored = LargeWorkflowManifest.Read(actual.Payload);
+
+                if (stored.ExportId == id || stored.RestoreIds.Contains(id))
+                {
+                    return;
+                }
+            }
+
+            await _artifactStore.DeleteAsync(job.OwnerId, id, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // При недоступности БД сохраняем закрытый артефакт, чтобы не удалить опубликованный файл.
+        }
     }
 
     /// <summary>
@@ -237,7 +346,7 @@ internal sealed class WorkflowProcessor
 
         return new WorkflowOutcome(
             WorkflowStage.Review,
-            payload,
+            payload.Serialize(),
             null);
     }
 
@@ -365,7 +474,7 @@ internal sealed class WorkflowProcessor
 
             return new WorkflowOutcome(
                 WorkflowStage.NeedsReview,
-                payload,
+                payload.Serialize(),
                 "anonymization.residual_candidates");
         }
 
@@ -387,7 +496,7 @@ internal sealed class WorkflowProcessor
 
         return new WorkflowOutcome(
             WorkflowStage.Exported,
-            payload,
+            payload.Serialize(),
             null);
     }
 
@@ -515,7 +624,7 @@ internal sealed class WorkflowProcessor
 
         return new WorkflowOutcome(
             WorkflowStage.Restored,
-            payload,
+            payload.Serialize(),
             null);
     }
 
@@ -841,7 +950,7 @@ internal sealed class WorkflowProcessor
     /// <summary>
     /// Содержит итог обработки и снимок для сохранения.
     /// </summary>
-    private sealed record WorkflowOutcome(WorkflowStage Stage, WorkflowPayload Payload, string? ErrorCode);
+    private sealed record WorkflowOutcome(WorkflowStage Stage, byte[] Payload, string? ErrorCode);
 
     /// <summary>
     /// Содержит результат повторного анализа и новые кандидаты.

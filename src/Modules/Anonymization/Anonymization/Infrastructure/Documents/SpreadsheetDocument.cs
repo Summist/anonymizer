@@ -520,7 +520,7 @@ internal sealed class SpreadsheetDocument : ParsedDocument
     /// <summary>
     /// Проверяет допустимую структуру ячейки до извлечения любого её значения.
     /// </summary>
-    private static void ValidateCell(XElement cell)
+    internal static void ValidateCell(XElement cell)
     {
         XElement? value = cell.Element(_spreadsheet + "v");
 
@@ -699,7 +699,7 @@ internal sealed class SpreadsheetDocument : ParsedDocument
     /// <summary>
     /// Декодирует исходные текстовые узлы до вычисления диапазонов.
     /// </summary>
-    private static void DecodeRichText(XElement element)
+    internal static void DecodeRichText(XElement element)
     {
         foreach (XElement node in element.Descendants(_spreadsheet + "t"))
         {
@@ -717,7 +717,7 @@ internal sealed class SpreadsheetDocument : ParsedDocument
     /// <summary>
     /// Возвращает допустимые управляющие символы к формату SpreadsheetML перед сохранением.
     /// </summary>
-    private static void EncodeTextNode(XElement node)
+    internal static void EncodeTextNode(XElement node)
     {
         string encoded = SpreadsheetTextEncoding.Encode(node.Value);
 
@@ -732,7 +732,7 @@ internal sealed class SpreadsheetDocument : ParsedDocument
     /// <summary>
     /// Проверяет поддерживаемые элементы форматированного текста.
     /// </summary>
-    private static void CheckRichText(XElement element)
+    internal static void CheckRichText(XElement element)
     {
         if (HasDirectText(element) || element.Elements().Any(child => child.Name != _spreadsheet + "t" &&
                 child.Name != _spreadsheet + "r"))
@@ -773,6 +773,14 @@ internal sealed class SpreadsheetDocument : ParsedDocument
         }
 
         XDocument styles = _package.GetPart("xl/styles.xml");
+        SanitizeStyles(styles);
+    }
+
+    /// <summary>
+    /// Проверяет и нейтрализует метаданные стилей как для обычной, так и потоковой обработки.
+    /// </summary>
+    internal static void SanitizeStyles(XDocument styles)
+    {
 
         int number = 0;
 
@@ -832,7 +840,7 @@ internal sealed class SpreadsheetDocument : ParsedDocument
     /// <summary>
     /// Проверяет допустимость текстового значения.
     /// </summary>
-    private static void CheckText(string text)
+    internal static void CheckText(string text)
     {
         if (text.Length > MaximumCellLength || SpreadsheetTextEncoding.HasEscape(text))
         {
@@ -843,7 +851,7 @@ internal sealed class SpreadsheetDocument : ParsedDocument
     /// <summary>
     /// Проверяет поддерживаемую структуру книги Excel.
     /// </summary>
-    private static void CheckWorkbook(XDocument workbook)
+    internal static void CheckWorkbook(XDocument workbook)
     {
         workbook.Descendants(_spreadsheet + "workbookPr").Attributes("codeName").Remove();
 

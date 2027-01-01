@@ -32,6 +32,30 @@ internal sealed class WorkflowRequestLimiter : IDisposable
             }));
 
     /// <summary>
+    /// Частота частей возобновляемой загрузки с отдельным бюджетом от открытия загрузки.
+    /// </summary>
+    private readonly PartitionedRateLimiter<Guid> _chunks = PartitionedRateLimiter.Create<Guid, Guid>(ownerId =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            ownerId,
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 300,
+                Window = TimeSpan.FromMinutes(1)
+            }));
+
+    /// <summary>
+    /// Не позволяет владельцу одновременно присылать несколько частей одной или разных загрузок.
+    /// </summary>
+    private readonly PartitionedRateLimiter<Guid> _chunkConcurrency = PartitionedRateLimiter.Create<Guid, Guid>(ownerId =>
+        RateLimitPartition.GetConcurrencyLimiter(
+            ownerId,
+            _ => new ConcurrencyLimiterOptions
+            {
+                PermitLimit = 1,
+                QueueLimit = 0
+            }));
+
+    /// <summary>
     /// Ограничение параллельных тяжёлых запросов владельца.
     /// </summary>
     private readonly PartitionedRateLimiter<Guid> _ownerConcurrency = PartitionedRateLimiter.Create<Guid, Guid>(ownerId =>
@@ -69,6 +93,22 @@ internal sealed class WorkflowRequestLimiter : IDisposable
     }
 
     /// <summary>
+    /// Ограничивает частоту передаваемых частей отдельно от открытия загрузки и запросов ревью.
+    /// </summary>
+    internal RateLimitLease AcquireChunk(Guid ownerId)
+    {
+        return _chunks.AttemptAcquire(ownerId);
+    }
+
+    /// <summary>
+    /// Ограничивает активную передачу одной частью на владельца.
+    /// </summary>
+    internal RateLimitLease AcquireChunkSlot(Guid ownerId)
+    {
+        return _chunkConcurrency.AttemptAcquire(ownerId);
+    }
+
+    /// <summary>
     /// Не допускает захвата всех ресурсов одним владельцем при расшифровке документов.
     /// </summary>
     internal RateLimitLease AcquireHeavyOwner(Guid ownerId)
@@ -91,6 +131,8 @@ internal sealed class WorkflowRequestLimiter : IDisposable
     {
         _requests.Dispose();
         _uploads.Dispose();
+        _chunks.Dispose();
+        _chunkConcurrency.Dispose();
         _ownerConcurrency.Dispose();
         _heavyConcurrency.Dispose();
     }

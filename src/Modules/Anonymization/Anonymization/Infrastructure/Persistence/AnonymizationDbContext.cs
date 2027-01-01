@@ -23,6 +23,16 @@ public sealed class AnonymizationDbContext : DbContext
 
     internal DbSet<WorkflowJobRow> Jobs => Set<WorkflowJobRow>();
 
+    internal DbSet<WorkflowBatchSetRow> BatchSets => Set<WorkflowBatchSetRow>();
+
+    internal DbSet<WorkflowBatchRow> Batches => Set<WorkflowBatchRow>();
+
+    internal DbSet<WorkflowReviewBatchRow> ReviewBatches => Set<WorkflowReviewBatchRow>();
+
+    internal DbSet<WorkflowMarkerRow> Markers => Set<WorkflowMarkerRow>();
+
+    internal DbSet<WorkflowMarkerMembershipRow> MarkerMemberships => Set<WorkflowMarkerMembershipRow>();
+
     /// <summary>
     /// Настраивает таблицу заданий и ограничения хранилища.
     /// </summary>
@@ -37,6 +47,11 @@ public sealed class AnonymizationDbContext : DbContext
 
         modelBuilder.HasDefaultSchema(Schema);
         modelBuilder.ApplyConfiguration(new WorkflowJobConfiguration());
+        modelBuilder.ApplyConfiguration(new WorkflowBatchSetConfiguration());
+        modelBuilder.ApplyConfiguration(new WorkflowBatchConfiguration());
+        modelBuilder.ApplyConfiguration(new WorkflowReviewBatchConfiguration());
+        modelBuilder.ApplyConfiguration(new WorkflowMarkerConfiguration());
+        modelBuilder.ApplyConfiguration(new WorkflowMarkerMembershipConfiguration());
     }
 
     /// <summary>

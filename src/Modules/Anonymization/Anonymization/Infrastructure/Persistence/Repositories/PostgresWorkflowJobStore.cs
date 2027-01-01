@@ -57,11 +57,12 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
             version = job.version + 1,
             updated_at = GREATEST(job.updated_at, stamp.now),
             lease_until = stamp.now + interval '5 minutes',
+            lease_id = @lease_id,
             error_code = NULL
         FROM candidate, stamp
         WHERE job.id = candidate.id
         RETURNING job.id, job.owner_id, job.stage, job.progress, job.version, job.created_at, job.updated_at,
-                  job.error_code, job.protected_payload
+                  job.error_code, job.protected_payload, job.lease_id
         """;
 
     /// <summary>
@@ -93,21 +94,32 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
     /// <summary>
     /// Создаёт задание под транзакционной блокировкой квоты владельца.
     /// </summary>
-    public async Task<Result<WorkflowJob, OperationError>> CreateAsync(
+    public Task<Result<WorkflowJob, OperationError>> CreateAsync(
         Guid ownerId,
         byte[] payload,
         CancellationToken token)
     {
+        return CreateAsync(
+            ownerId,
+            Guid.NewGuid(),
+            payload,
+            token);
+    }
+
+    /// <summary>
+    /// Идемпотентно создаёт заранее выделенное задание приватного владельца.
+    /// </summary>
+    public async Task<Result<WorkflowJob, OperationError>> CreateAsync(
+        Guid ownerId,
+        Guid id,
+        byte[] payload,
+        CancellationToken token)
+    {
         ValidateId(ownerId);
+        ValidateId(id);
+        ArgumentNullException.ThrowIfNull(payload);
 
         token.ThrowIfCancellationRequested();
-
-        OperationError? payloadError = ValidatePayload(payload);
-
-        if (payloadError is not null)
-        {
-            return payloadError;
-        }
 
         await using AnonymizationDbContext dbContext = await _dbContextFactory.CreateDbContextAsync(token);
         await using IDbContextTransaction transaction = await dbContext.Database.BeginTransactionAsync(token);
@@ -116,6 +128,32 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
             dbContext,
             ownerId,
             token);
+
+        WorkflowJobRow? existing = await dbContext.Jobs
+            .AsNoTracking()
+            .SingleOrDefaultAsync(
+                row => row.OwnerId == ownerId && row.Id == id,
+                token);
+
+        if (existing is not null)
+        {
+            return ReadProtectedJob(existing);
+        }
+
+        // UUID чужого задания не даёт прочитать его содержимое и не создаёт вторую запись.
+        if (await dbContext.Jobs.AnyAsync(
+                row => row.Id == id,
+                token))
+        {
+            return NotFound();
+        }
+
+        OperationError? payloadError = ValidatePayload(payload);
+
+        if (payloadError is not null)
+        {
+            return payloadError;
+        }
 
         OperationError? quotaError = await CheckQuotaAsync(
             dbContext,
@@ -128,7 +166,6 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
             return quotaError;
         }
 
-        var id = Guid.NewGuid();
         byte[] protectedPayload = Protect(
             ownerId,
             id,
@@ -154,7 +191,31 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
 
         dbContext.Jobs.Add(row);
 
-        await dbContext.SaveChangesAsync(token);
+        try
+        {
+            await dbContext.SaveChangesAsync(token);
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException
+            {
+                SqlState: PostgresErrorCodes.UniqueViolation
+            })
+        {
+            // Разные владельцы могут одновременно предоставить один UUID. PK защищает запись.
+            await transaction.RollbackAsync(token);
+
+            WorkflowJob? raced = await GetAsync(
+                ownerId,
+                id,
+                token);
+
+            if (raced is null)
+            {
+                return NotFound();
+            }
+
+            return raced;
+        }
+
         await transaction.CommitAsync(token);
 
         return ReadJob(
@@ -188,21 +249,7 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
             return null;
         }
 
-        try
-        {
-            byte[] payload = Unprotect(
-                row.OwnerId,
-                row.Id,
-                row.ProtectedPayload);
-
-            return ReadJob(
-                row,
-                payload);
-        }
-        catch (CryptographicException)
-        {
-            throw new InvalidOperationException("Не удалось открыть содержимое задания.");
-        }
+        return ReadProtectedJob(row);
     }
 
     /// <summary>
@@ -247,37 +294,64 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
         try
         {
             await using AnonymizationDbContext dbContext = await _dbContextFactory.CreateDbContextAsync(token);
-
-            await dbContext.Database.OpenConnectionAsync(token);
+            await using IDbContextTransaction transaction = await dbContext.Database.BeginTransactionAsync(token);
 
             var connection = (NpgsqlConnection)dbContext.Database.GetDbConnection();
+            var databaseTransaction = (NpgsqlTransaction)transaction.GetDbTransaction();
+            var leaseId = Guid.NewGuid();
+            byte[] protectedPayload;
 
-            await using var command = new NpgsqlCommand(
+            await using (var command = new NpgsqlCommand(
                 ClaimSql,
-                connection);
-            await using NpgsqlDataReader reader = await command.ExecuteReaderAsync(token);
-
-            if (!await reader.ReadAsync(token))
+                connection,
+                databaseTransaction))
             {
-                return null;
+                command.Parameters.AddWithValue(
+                    "lease_id",
+                    leaseId);
+
+                await using NpgsqlDataReader reader = await command.ExecuteReaderAsync(token);
+
+                if (!await reader.ReadAsync(token))
+                {
+                    return null;
+                }
+
+                claimed = new WorkflowJob(
+                    reader.GetGuid(0),
+                    reader.GetGuid(1),
+                    (WorkflowStage)reader.GetInt32(2),
+                    reader.GetInt32(3),
+                    reader.GetInt64(4),
+                    reader.GetFieldValue<DateTimeOffset>(5),
+                    reader.GetFieldValue<DateTimeOffset>(6),
+                    [],
+                    ReadErrorCode(reader),
+                    reader.GetGuid(9));
+
+                protectedPayload = reader.GetFieldValue<byte[]>(8);
             }
 
-            // Сохраняем идентификаторы аренды даже при недоступном содержимом.
-            claimed = new WorkflowJob(
-                reader.GetGuid(0),
-                reader.GetGuid(1),
-                (WorkflowStage)reader.GetInt32(2),
-                reader.GetInt32(3),
-                reader.GetInt64(4),
-                reader.GetFieldValue<DateTimeOffset>(5),
-                reader.GetFieldValue<DateTimeOffset>(6),
-                [],
-                ReadErrorCode(reader));
+            // Новый идентификатор аренды ограждает запись от старого исполнителя.
+            // Чистим только незавершённые поколения; опубликованные остаются доступными.
+            await dbContext.BatchSets
+                .Where(set => set.JobId == claimed.Id && !set.IsPublished && set.Id != leaseId)
+                .ExecuteDeleteAsync(token);
+
+            dbContext.BatchSets.Add(new WorkflowBatchSetRow
+            {
+                JobId = claimed.Id,
+                Id = leaseId,
+                CreatedAt = TimeProvider.System.GetUtcNow()
+            });
+
+            await dbContext.SaveChangesAsync(token);
+            await transaction.CommitAsync(token);
 
             byte[] payload = Unprotect(
                 claimed.OwnerId,
                 claimed.Id,
-                reader.GetFieldValue<byte[]>(8));
+                protectedPayload);
 
             return claimed with { Payload = payload };
         }
@@ -410,6 +484,13 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
                 setters.SetProperty(
                     row => row.LeaseUntil,
                     _ => working ? AnonymizationDbContext.GetServerTime().AddMinutes(5) : (DateTimeOffset?)null);
+                if (!working)
+                {
+                    setters.SetProperty(
+                        row => row.LeaseId,
+                        (Guid?)null);
+                }
+
                 setters.SetProperty(
                     row => row.ErrorCode,
                     errorCode);
@@ -426,6 +507,25 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
         if (affected != 1)
         {
             return VersionConflict();
+        }
+
+        if (!working && IsWorking(job.Stage) && job.LeaseId is Guid leaseId)
+        {
+            IQueryable<WorkflowBatchSetRow> generation = dbContext.BatchSets
+                .Where(set => set.JobId == job.Id && set.Id == leaseId && !set.IsPublished);
+
+            if (PublishesGeneration(job.Stage, stage))
+            {
+                await generation.ExecuteUpdateAsync(
+                    setters => setters.SetProperty(
+                        set => set.IsPublished,
+                        true),
+                    token);
+            }
+            else
+            {
+                await generation.ExecuteDeleteAsync(token);
+            }
         }
 
         // Транзакция удерживает блокировку строки до чтения новой версии.
@@ -454,7 +554,8 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
             summary.CreatedAt,
             summary.UpdatedAt,
             payload,
-            summary.ErrorCode);
+            summary.ErrorCode,
+            working ? job.LeaseId : null);
     }
 
     /// <summary>
@@ -493,8 +594,9 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
         CancellationToken token)
     {
         await using AnonymizationDbContext dbContext = await _dbContextFactory.CreateDbContextAsync(token);
+        await using IDbContextTransaction transaction = await dbContext.Database.BeginTransactionAsync(token);
 
-        await CurrentJob(
+        int affected = await CurrentJob(
                 dbContext,
                 claimed)
             .Where(row => row.LeaseUntil > AnonymizationDbContext.GetServerTime())
@@ -513,9 +615,21 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
                         row => row.LeaseUntil,
                         (DateTimeOffset?)null)
                     .SetProperty(
+                        row => row.LeaseId,
+                        (Guid?)null)
+                    .SetProperty(
                         row => row.ErrorCode,
                         "anonymization.payload_unreadable"),
                 token);
+
+        if (affected == 1 && claimed.LeaseId is Guid leaseId)
+        {
+            await dbContext.BatchSets
+                .Where(set => set.JobId == claimed.Id && set.Id == leaseId && !set.IsPublished)
+                .ExecuteDeleteAsync(token);
+        }
+
+        await transaction.CommitAsync(token);
     }
 
     /// <summary>
@@ -528,7 +642,8 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
         return dbContext.Jobs.Where(row => row.OwnerId == job.OwnerId
             && row.Id == job.Id
             && row.Version == job.Version
-            && row.Stage == (int)job.Stage);
+            && row.Stage == (int)job.Stage
+            && row.LeaseId == job.LeaseId);
     }
 
     /// <summary>
@@ -642,6 +757,54 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
     }
 
     /// <summary>
+    /// Открывает только предварительно проверенную строку владельца.
+    /// </summary>
+    private WorkflowJob ReadProtectedJob(WorkflowJobRow row)
+    {
+        try
+        {
+            byte[] payload = Unprotect(
+                row.OwnerId,
+                row.Id,
+                row.ProtectedPayload);
+
+            return ReadJob(
+                row,
+                payload);
+        }
+        catch (CryptographicException)
+        {
+            throw new InvalidOperationException("Не удалось открыть содержимое задания.");
+        }
+    }
+
+    /// <summary>
+    /// Определяет успешный переход, публикующий рабочее поколение.
+    /// </summary>
+    private static bool PublishesGeneration(
+        WorkflowStage previous,
+        WorkflowStage next)
+    {
+        return previous switch
+        {
+            WorkflowStage.Scanning => next is WorkflowStage.Review or WorkflowStage.NeedsReview,
+            WorkflowStage.Exporting => next is WorkflowStage.Exported or WorkflowStage.Review or WorkflowStage.NeedsReview,
+            WorkflowStage.Restoring => next == WorkflowStage.Restored,
+            _ => false
+        };
+    }
+
+    /// <summary>
+    /// Возвращает одинаковый отказ отсутствующего и чужого задания.
+    /// </summary>
+    private static OperationError NotFound()
+    {
+        return new OperationError(
+            "anonymization.not_found",
+            "Задание или результат не найден.");
+    }
+
+    /// <summary>
     /// Материализует сохранённое состояние рабочего задания.
     /// </summary>
     private static WorkflowJob ReadJob(
@@ -657,7 +820,8 @@ internal sealed class PostgresWorkflowJobStore : IWorkflowJobStore
             row.CreatedAt,
             row.UpdatedAt,
             payload,
-            row.ErrorCode);
+            row.ErrorCode,
+            row.LeaseId);
     }
 
     /// <summary>

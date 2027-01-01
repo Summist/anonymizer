@@ -582,6 +582,15 @@ public sealed class WorkflowProcessorTests
         internal int CallCount { get; private set; }
 
         public Task<Result<bool, OperationError>> ScanAsync(
+            Stream content,
+            CancellationToken cancellationToken)
+        {
+            return ScanAsync(
+                [],
+                cancellationToken);
+        }
+
+        public Task<Result<bool, OperationError>> ScanAsync(
             byte[] content,
             CancellationToken cancellationToken)
         {
@@ -604,10 +613,19 @@ public sealed class WorkflowProcessorTests
             byte[] payload,
             CancellationToken token)
         {
+            return CreateAsync(ownerId, Guid.NewGuid(), payload, token);
+        }
+
+        public Task<Result<WorkflowJob, OperationError>> CreateAsync(
+            Guid ownerId,
+            Guid id,
+            byte[] payload,
+            CancellationToken token)
+        {
             DateTimeOffset now = DateTimeOffset.UtcNow;
 
             _job = new WorkflowJob(
-                Guid.NewGuid(),
+                id,
                 ownerId,
                 WorkflowStage.Queued,
                 0,
