@@ -200,9 +200,29 @@ public sealed class PrimitiveEquivalenceTests
             EntityCategory.Phone,
             EntityCategory.Email,
             EntityCategory.Inn,
+            EntityCategory.Snils,
+            EntityCategory.Ogrn,
+            EntityCategory.Ogrnip,
+            EntityCategory.Passport,
+            EntityCategory.BankAccount,
+            EntityCategory.Bik,
+            EntityCategory.BankCard,
+            EntityCategory.DateOfBirth,
+            EntityCategory.IpAddress,
+            EntityCategory.DocumentNumber,
+            EntityCategory.Vehicle,
+            EntityCategory.OrgCode,
+            EntityCategory.Date,
+            EntityCategory.Secret,
+            EntityCategory.CloudLink,
+            EntityCategory.Cadastral,
+            EntityCategory.Login,
+            EntityCategory.Person,
+            EntityCategory.Organization,
+            EntityCategory.Address,
             (EntityCategory)0,
             (EntityCategory)(-1),
-            (EntityCategory)4,
+            (EntityCategory)24,
             (EntityCategory)999,
             (EntityCategory)int.MinValue,
             (EntityCategory)int.MaxValue,
@@ -791,7 +811,7 @@ public sealed class PrimitiveEquivalenceTests
         // Оракул отдельно проверяет инварианты диапазона и объявленный числовой набор категорий.
         bool rangeIsValid = range.Start >= 0L && range.Length > 0L && range.Length <= long.MaxValue - range.Start;
         int categoryValue = (int)category;
-        bool categoryIsDefined = categoryValue is 1 or 2 or 3;
+        bool categoryIsDefined = categoryValue is >= 1 and <= 23;
         bool expectsSuccess = rangeIsValid && categoryIsDefined;
         string expectedCode = string.Empty;
         string expectedMessage = string.Empty;

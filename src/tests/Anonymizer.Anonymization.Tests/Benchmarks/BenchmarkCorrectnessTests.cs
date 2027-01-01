@@ -526,14 +526,33 @@ public sealed class BenchmarkCorrectnessTests
         Assert.Equal(ScanTextReference.Normalize(input), result.Findings);
     }
 
-    /// <summary>Проверяет, что все категории помещаются в младшие биты ключа смешанной выдачи.</summary>
+    /// <summary>
+    /// Проверяет точность смешанной выдачи для расширенного набора категорий.
+    /// </summary>
     [Fact]
-    public void ScanText_AllDeclaredCategories_FitMixedKey()
+    public async Task ScanText_AllDeclaredCategories_PreservesDistinctFindings()
     {
-        // Расширение набора категорий требует пересмотра раскладки до выпуска новой версии.
-        Assert.All(
-            Enum.GetValues<EntityCategory>(),
-            category => Assert.InRange((int)category, 0, 3));
+        EntityCategory[] categories = Enum.GetValues<EntityCategory>();
+        Assert.Equal(23, categories.Length);
+
+        Finding[] input = categories
+            .Reverse()
+            .SelectMany(category => new[]
+            {
+                PrimitiveInputs.CreateFinding(2, 1, category),
+                PrimitiveInputs.CreateFinding(0, 3, category),
+                PrimitiveInputs.CreateFinding(2, 1, category)
+            })
+            .ToArray();
+
+        var handler = new ScanTextQueryHandler([SyntheticEntityDetector.FromReadyFindings(input)]);
+
+        ScannedTextDto result = await handler.HandleAsync(
+            new ScanTextQuery("abc"),
+            CancellationToken.None);
+
+        Assert.Equal(ScanTextReference.Normalize(input), result.Findings);
+        Assert.Equal(46, result.Findings.Count);
     }
 
     /// <summary>Сверяет выдачу и число обработанных частей при ограниченном числе исполнителей.</summary>

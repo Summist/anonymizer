@@ -286,7 +286,7 @@ internal static class PrimitiveCandidates
     internal static bool IsCategoryDefinedBySwitch(EntityCategory category)
     {
         // Объявленный набор мал и фиксирован, поэтому явное сопоставление не требует отражения.
-        return category is EntityCategory.Phone or EntityCategory.Email or EntityCategory.Inn;
+        return Enum.IsDefined(category);
     }
 
     /// <summary>
