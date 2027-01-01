@@ -11,6 +11,7 @@ using Anonymizer.BuildingBlocks.Results;
 using FluentValidation;
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 using Xunit;
 
@@ -205,6 +206,7 @@ public sealed class AnonymizationServiceCollectionExtensionsTests
         var services = new ServiceCollection();
         services.AddSingleton<IPermissionChecker>(new FakePermissionChecker { IsAuthenticated = true });
         services.AddAnonymizationModule();
+        services.RemoveAll<IEntityDetector>();
         using ServiceProvider provider = CreateProvider(services);
         using IServiceScope scope = provider.CreateScope();
 
