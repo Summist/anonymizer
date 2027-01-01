@@ -1,0 +1,76 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Builder;
+using Anonymizer.Anonymization.Presentation.Filters;
+using Anonymizer.Anonymization.Presentation.Hubs;
+using Anonymizer.Anonymization.Presentation.Endpoints;
+using Anonymizer.Anonymization.Application.Workflow;
+
+using Microsoft.AspNetCore.Http.Connections;
+
+namespace Anonymizer.Anonymization.Presentation.DependencyInjection;
+
+/// <summary>
+/// Подключает HTTP-границу и безопасные оповещения о ходе приватных заданий.
+/// </summary>
+public static class AnonymizationPresentationExtensions
+{
+    internal const string ApiPath = "/api/anonymization/jobs";
+    internal const string ApiPrefix = "/api/anonymization";
+    internal const string HubPath = "/hubs/anonymization";
+
+    /// <summary>
+    /// Регистрирует ограничители, реестр подключений и SignalR при включённом модуле.
+    /// </summary>
+    public static IServiceCollection AddAnonymizationPresentation(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.AddAuthorization();
+        services.AddSignalR(options =>
+        {
+            options.EnableDetailedErrors = false;
+            options.MaximumReceiveMessageSize = 4096;
+            options.MaximumParallelInvocationsPerClient = 1;
+            options.ClientTimeoutInterval = TimeSpan.FromSeconds(30);
+        });
+
+        services.AddSingleton<WorkflowRequestLimiter>();
+        services.AddSingleton<WorkflowConnectionRegistry>();
+        services.AddSingleton<IWorkflowProgressPublisher, SignalRWorkflowProgressPublisher>();
+
+        return services;
+    }
+
+    /// <summary>
+    /// Устанавливает защиту до обработки тела запроса и до вызова хаба.
+    /// </summary>
+    public static IApplicationBuilder UseAnonymizationRequestProtection(this IApplicationBuilder app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+
+        return app.UseMiddleware<AnonymizationRequestProtection>();
+    }
+
+    /// <summary>
+    /// Публикует маршруты владельца и единственный WebSocket-канал прогресса.
+    /// </summary>
+    public static IEndpointRouteBuilder MapAnonymizationEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        ArgumentNullException.ThrowIfNull(endpoints);
+
+        RouteGroupBuilder group = endpoints.MapGroup(ApiPath)
+            .WithTags("Anonymization")
+            .RequireAuthorization();
+
+        AnonymizationEndpoints.Map(group);
+
+        endpoints.MapHub<AnonymizationProgressHub>(
+            HubPath,
+            options => options.Transports = HttpTransportType.WebSockets)
+            .RequireAuthorization();
+
+        return endpoints;
+    }
+}

@@ -1,3 +1,4 @@
+using Anonymizer.Anonymization.Infrastructure.DependencyInjection;
 using Anonymizer.Identity.Infrastructure.DependencyInjection;
 using Anonymizer.Identity.Presentation.DependencyInjection;
 using Anonymizer.Infrastructure.DependencyInjection;
@@ -8,6 +9,7 @@ using Anonymizer.Notifications.Infrastructure.Emails.Smtp;
 using Anonymizer.Notifications.Infrastructure.Workers;
 using Anonymizer.Web.Api.Configuration;
 using Anonymizer.Web.Api.Endpoints.Account;
+using Anonymizer.Anonymization.Presentation.DependencyInjection;
 using Anonymizer.Web.Api.Endpoints.Health;
 
 // Создаём построитель хоста: он объединяет конфигурацию, логирование и DI.
@@ -37,9 +39,24 @@ builder.Services.AddIdentityPresentation();
 bool notificationsEnabled = builder.Configuration.GetValue<bool>("Notifications:Enabled");
 string? publicOrigin = builder.Configuration["Notifications:PublicOrigin"];
 bool emailActionsEnabled = notificationsEnabled && publicOrigin is not null;
+bool anonymizationEnabled = builder.Configuration.GetValue<bool>("Anonymization:Enabled");
 
 // Ключи принадлежат хосту и могут использоваться разными модулями.
-builder.AddApplicationDataProtection(emailActionsEnabled);
+if (anonymizationEnabled && string.IsNullOrWhiteSpace(builder.Configuration["DataProtection:KeysPath"]))
+{
+    throw new InvalidOperationException("Для Anonymization требуется постоянное хранилище ключей DataProtection.");
+}
+
+builder.AddApplicationDataProtection(emailActionsEnabled || anonymizationEnabled);
+
+if (anonymizationEnabled)
+{
+    builder.Services.AddAnonymizationModule();
+    builder.Services.AddAnonymizationWorkflowStorage(connectionString);
+    builder.Services.AddAnonymizationPresentation();
+    builder.Services.AddAnonymizationWorkflowModule(
+        builder.Configuration);
+}
 
 if (notificationsEnabled)
 {
@@ -112,6 +129,13 @@ app.UseRateLimiter();
 
 // Устанавливаем личность запроса до обращения к конвейерам модулей.
 app.UseAuthentication();
+
+if (anonymizationEnabled)
+{
+    app.UseAnonymizationRequestProtection();
+    app.UseAuthorization();
+    app.MapAnonymizationEndpoints();
+}
 
 app.MapHealthEndpoints();
 app.MapIdentityEndpoints(emailActionsEnabled);

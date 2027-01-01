@@ -172,20 +172,45 @@ public sealed class AnonymizationAuthorizationArchitectureTests
     /// Проверяет, что Anonymization не ссылается на сборки других бизнес-модулей или хоста.
     /// </summary>
     [Fact]
-    public void AnonymizationAssembly_DoesNotReferenceOtherModules()
+    public void AnonymizationAssembly_ReferencesOnlyAllowedContracts()
     {
-        // Единственная допустимая ссылка на сборку репозитория — общий BuildingBlocks.
+        // Допустимы только BuildingBlocks и публичный контракт Identity; реализация Identity недоступна.
         string[] moduleReferences = typeof(ScanTextQuery).Assembly.GetReferencedAssemblies()
             .Select(reference => reference.Name)
             .OfType<string>()
             .Where(name => name.StartsWith(
                 "Anonymizer.",
                 StringComparison.Ordinal))
+            .Order(StringComparer.Ordinal)
             .ToArray();
 
         Assert.Equal(
-            ["Anonymizer.BuildingBlocks"],
+            ["Anonymizer.BuildingBlocks", "Anonymizer.Identity.Contracts"],
             moduleReferences);
+    }
+
+
+    /// <summary>
+    /// Проверяет, что приложение и домен не используют внешний контракт личности.
+    /// </summary>
+    [Fact]
+    public void ApplicationAndDomain_DoNotReferenceIdentityContractInSignatures()
+    {
+        Type[] types = typeof(ScanTextQuery).Assembly.GetTypes()
+            .Where(type =>
+                IsNamespaceOrDescendant(type.Namespace, "Anonymizer.Anonymization.Application") ||
+                IsNamespaceOrDescendant(type.Namespace, "Anonymizer.Anonymization.Domain"))
+            .ToArray();
+
+        foreach (Type type in types)
+        {
+            foreach (Type reference in FindSignatureTypes(type).SelectMany(FlattenType))
+            {
+                Assert.NotEqual(
+                    "Anonymizer.Identity.Contracts",
+                    reference.Assembly.GetName().Name);
+            }
+        }
     }
 
     /// <summary>

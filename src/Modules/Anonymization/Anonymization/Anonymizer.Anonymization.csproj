@@ -15,9 +15,11 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\BuildingBlocks\Anonymizer.BuildingBlocks\Anonymizer.BuildingBlocks.csproj" />
+    <ProjectReference Include="..\..\Identity\Contracts\Anonymizer.Identity.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Anonymizer.Anonymization.Benchmarks" />
     <InternalsVisibleTo Include="Anonymizer.Anonymization.Tests" />
+    <InternalsVisibleTo Include="Anonymizer.Integration.Tests" />
   </ItemGroup>
 </Project>
