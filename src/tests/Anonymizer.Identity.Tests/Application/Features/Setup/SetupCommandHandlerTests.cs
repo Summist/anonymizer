@@ -44,8 +44,8 @@ public sealed class SetupCommandHandlerTests
             "  correct-horse-battery  ",
             "  Иван  ",
             "  Иванов  ",
-            "  Иванович  ",
-            setupSecret: "  setup-value  ");
+            setupSecret: "  setup-value  ",
+            patronymic: "  Иванович  ");
         using var cancellation = new CancellationTokenSource();
 
         // Выполняем команду с отдельным токеном, чтобы проверить его передачу в сервис.
@@ -297,6 +297,21 @@ public sealed class SetupCommandHandlerTests
     }
 
     /// <summary>
+    /// Проверяет нормализацию отсутствующего секрета при прямом вызове обработчика.
+    /// </summary>
+    [Fact]
+    public async Task HandleAsync_NullSecret_PassesEmptyStringToSetupService()
+    {
+        var setup = new FakeInitialSetupService();
+        SetupCommandHandler handler = CreateHandler(setup);
+        var command = new SetupCommand(ValidEmail, ValidUsername, ValidPassword, ValidFirstName, ValidLastName, null!);
+
+        await handler.HandleAsync(command, CancellationToken.None);
+
+        Assert.Equal(string.Empty, setup.RequestedSetupSecret);
+    }
+
+    /// <summary>
     /// Создаёт корректную команду первичной настройки с фиксированными значениями.
     /// </summary>
     /// <returns>Команда, проходящая валидацию.</returns>
@@ -309,7 +324,8 @@ public sealed class SetupCommandHandlerTests
             ValidPassword,
             ValidFirstName,
             ValidLastName,
-            ValidPatronymic);
+            setupSecret: new string('A', 64),
+            patronymic: ValidPatronymic);
     }
 
     /// <summary>

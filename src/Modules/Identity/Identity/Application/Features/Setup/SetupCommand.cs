@@ -12,7 +12,7 @@ namespace Anonymizer.Identity.Application.Features.Setup;
 /// Команда нормализует email и username (удаляет пробелы по краям), ФИО (удаляет пробелы<br/>
 /// по краям и схлопывает повторные пробелы) и заменяет отсутствующие значения пустыми строками,<br/>
 /// кроме необязательного отчества, которое становится <see langword="null"/>.<br/>
-/// Пароль и секрет настройки передаются без изменений. Строковое представление скрывает все данные.
+/// Пароль и секрет настройки не обрезаются; отсутствующее значение становится пустой строкой. Строковое представление скрывает все данные.
 /// </remarks>
 [AllowAnonymous]
 public sealed record SetupCommand : UserAccountInput, ICommand<SetupResult>
@@ -30,23 +30,23 @@ public sealed record SetupCommand : UserAccountInput, ICommand<SetupResult>
     /// </param>
     /// <param name="setupSecret">Одноразовый секрет настройки. Без него создание администратора запрещено.</param>
     public SetupCommand(
-        string? email,
-        string? username,
-        string? password,
-        string? firstName,
-        string? lastName,
-        string? patronymic = null,
-        string? setupSecret = null)
+        string email,
+        string username,
+        string password,
+        string firstName,
+        string lastName,
+        string setupSecret,
+        string? patronymic = null)
         : base(email, username, password, firstName, lastName, patronymic)
     {
         // Секрет принадлежит только первичной настройке и не участвует в нормализации профиля.
-        SetupSecret = setupSecret;
+        SetupSecret = setupSecret ?? string.Empty;
     }
 
     /// <summary>
     /// Предъявленный секрет доступен обработчику внутри модуля.
     /// </summary>
-    internal string? SetupSecret { get; }
+    internal string SetupSecret { get; }
 }
 
 /// <summary>

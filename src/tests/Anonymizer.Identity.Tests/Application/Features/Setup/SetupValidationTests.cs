@@ -31,7 +31,7 @@ public sealed class SetupValidationTests
             "short",
             "Иван",
             "Иванов",
-            "Иванович");
+            setupSecret: new string('A', 64), patronymic: "Иванович");
 
         // Вызываем конвейер с ошибками email и пароля.
         Result<SetupResult, PipelineError> outer =
@@ -71,7 +71,7 @@ public sealed class SetupValidationTests
             "correct-horse-battery",
             "Иван",
             "Иванов",
-            "Иванович");
+            setupSecret: new string('A', 64), patronymic: "Иванович");
 
         // Конвейер успешно валидирует ввод и один раз вызывает бизнес-обработчик.
         Result<SetupResult, PipelineError> outer =

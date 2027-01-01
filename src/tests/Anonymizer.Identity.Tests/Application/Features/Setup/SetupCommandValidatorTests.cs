@@ -12,6 +12,36 @@ namespace Anonymizer.Identity.Tests.Application.Features.Setup;
 /// </summary>
 public sealed class SetupCommandValidatorTests
 {
+    /// <summary>
+    /// Проверяет, что отсутствующий секрет отклоняется до вызова сервиса.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Validate_MissingSetupSecret_ReturnsFieldError(string? secret)
+    {
+        ValidationResult result = Validate(new SetupCommand(
+            ValidEmail, ValidUsername, ValidPassword, ValidFirstName, ValidLastName, setupSecret: secret!));
+
+        ValidationFailure error = Assert.Single(result.Errors);
+        Assert.Equal("SetupSecret", error.PropertyName);
+    }
+
+    /// <summary>
+    /// Проверяет, что непустой секрет передаётся сервису независимо от формата.
+    /// </summary>
+    [Theory]
+    [InlineData("short")]
+    [InlineData(" some-secret ")]
+    public void Validate_NonEmptySetupSecret_LeavesFormatCheckToService(string secret)
+    {
+        ValidationResult result = Validate(new SetupCommand(
+            ValidEmail, ValidUsername, ValidPassword, ValidFirstName, ValidLastName, setupSecret: secret!));
+
+        Assert.True(result.IsValid);
+    }
+
     private const string ValidEmail = "admin@example.test";
     private const string ValidUsername = "admin";
     private const string ValidPassword = "correct-horse-battery";
@@ -519,7 +549,7 @@ public sealed class SetupCommandValidatorTests
         string? patronymic = ValidPatronymic)
     {
         // Передаём все поля явно, чтобы тест менял только проверяемое значение.
-        return new SetupCommand(email, username, password, firstName, lastName, patronymic);
+        return new SetupCommand(email!, username!, password!, firstName!, lastName!, new string('A', 64), patronymic);
     }
 
     /// <summary>

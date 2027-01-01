@@ -40,7 +40,7 @@ public sealed class IdentityServiceCollectionExtensionsTests
         "Host=127.0.0.1;Port=1;Database=anonymizer_identity_registration_tests;Username=unused;Password=unused;Timeout=1";
 
     /// <summary>
-    /// Проверяет единый отказ до открытия соединения для отсутствующего или неверного секрета с обеих сторон.
+    /// Проверяет отказ до открытия соединения для отсутствующего или неверного секрета.
     /// </summary>
     /// <returns>Задача проверки настоящего конвейера первичной настройки без доступной базы.</returns>
     [Fact]
@@ -71,13 +71,29 @@ public sealed class IdentityServiceCollectionExtensionsTests
             IPipeline<SetupCommand, Result<SetupResult, PipelineError>> pipeline =
                 scope.ServiceProvider.GetRequiredService<IPipeline<SetupCommand, Result<SetupResult, PipelineError>>>();
             var command = new SetupCommand(
-                "owner@example.test", "owner", "owner-test-password", "Иван", "Тестов", setupSecret: provided);
+                "owner@example.test", "owner", "owner-test-password", "Иван", "Тестов", setupSecret: provided!);
 
             // Попытка открыть транзакцию приведёт к ошибке подключения вместо ожидаемого отказа.
             Result<SetupResult, PipelineError> outer = await pipeline.ExecuteAsync(command, CancellationToken.None);
-            SetupResult result = Assert.IsType<SetupResult>(outer.Value);
-            InitialSetupFailed failure = Assert.IsType<InitialSetupFailed>(result.Value);
-            Assert.Equal(InitialSetupFailureReason.InvalidSetupSecret, failure.Reason);
+            if (string.IsNullOrWhiteSpace(provided))
+            {
+                PipelineError error = Assert.IsType<PipelineError>(outer.Value);
+                ValidationFailed failed = Assert.IsType<ValidationFailed>(error.Value);
+                Assert.Equal("setupSecret", Assert.Single(failed.Errors).Field);
+            }
+            else
+            {
+                SetupResult result = Assert.IsType<SetupResult>(outer.Value);
+                InitialSetupFailed failure = Assert.IsType<InitialSetupFailed>(result.Value);
+                Assert.Equal(InitialSetupFailureReason.InvalidSetupSecret, failure.Reason);
+            }
+
+            // Прямой вызов порта тоже обязан отклонить любой неверный секрет до доступа к БД.
+            IInitialSetupService setup = scope.ServiceProvider.GetRequiredService<IInitialSetupService>();
+            InitialSetupResult direct = await setup.TryCreateAdministratorAsync(
+                "owner@example.test", "owner", "owner-test-password", "Иван", "Тестов", null, provided,
+                DateTimeOffset.UtcNow, CancellationToken.None);
+            Assert.Equal(InitialSetupFailureReason.InvalidSetupSecret, Assert.IsType<InitialSetupFailed>(direct.Value).Reason);
         }
     }
 
@@ -104,7 +120,7 @@ public sealed class IdentityServiceCollectionExtensionsTests
 
         // Невалидный ввод останавливается декоратором с PipelineError.ValidationFailed и не доходит до БД.
         Result<SetupResult, PipelineError> outer = await pipeline.ExecuteAsync(
-            new SetupCommand("not-an-email", "admin", "short", "Иван", "Иванов"),
+            new SetupCommand("not-an-email", "admin", "short", "Иван", "Иванов", setupSecret: new string('A', 64)),
             CancellationToken.None);
         PipelineError error = Assert.IsType<PipelineError>(outer.Value);
         ValidationFailed failed = Assert.IsType<ValidationFailed>(error.Value);

@@ -70,13 +70,13 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
             scope.ServiceProvider.GetRequiredService<IPipeline<SetupCommand, Result<SetupResult, PipelineError>>>();
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         Result<SetupResult, PipelineError> outer = await pipeline.ExecuteAsync(
-            new SetupCommand(AdminEmail, AdminUsername, AdminPassword, AdminFirstName, AdminLastName),
+            new SetupCommand(AdminEmail, AdminUsername, AdminPassword, AdminFirstName, AdminLastName, setupSecret: string.Empty),
             limit.Token);
 
-        // Отказ должен остаться бизнес-результатом без пользователя и назначения роли.
-        SetupResult result = Assert.IsType<SetupResult>(outer.Value);
-        InitialSetupFailed failure = Assert.IsType<InitialSetupFailed>(result.Value);
-        Assert.Equal(InitialSetupFailureReason.InvalidSetupSecret, failure.Reason);
+        // Отсутствие секрета отклоняется валидатором до вызова сервиса.
+        PipelineError error = Assert.IsType<PipelineError>(outer.Value);
+        ValidationFailed failed = Assert.IsType<ValidationFailed>(error.Value);
+        Assert.Equal("setupSecret", Assert.Single(failed.Errors).Field);
         IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         Assert.False(await dbContext.Users.AnyAsync(limit.Token));
         Assert.False(await dbContext.UserRoles.AnyAsync(limit.Token));
@@ -583,7 +583,7 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
                 invalidScope.ServiceProvider.GetRequiredService<
                     IPipeline<SetupCommand, Result<SetupResult, PipelineError>>>();
             Result<SetupResult, PipelineError> invalidOuter = await pipeline.ExecuteAsync(
-                new SetupCommand("not-an-email", AdminUsername, "short", AdminFirstName, AdminLastName),
+                new SetupCommand("not-an-email", AdminUsername, "short", AdminFirstName, AdminLastName, setupSecret: _setupSecret),
                 CancellationToken.None);
             PipelineError error = Assert.IsType<PipelineError>(invalidOuter.Value);
             ValidationFailed failed = Assert.IsType<ValidationFailed>(error.Value);
@@ -615,8 +615,8 @@ public sealed class IdentityInitialSetupTests : IClassFixture<PostgresDatabaseFi
                     AdminPassword,
                     AdminFirstName,
                     AdminLastName,
-                    AdminPatronymic,
-                    setupSecret: _setupSecret),
+                    setupSecret: _setupSecret,
+                    patronymic: AdminPatronymic),
                 CancellationToken.None);
             SetupResult business = Assert.IsType<SetupResult>(validOuter.Value);
             UserDto dto = Assert.IsType<UserDto>(business.Value);

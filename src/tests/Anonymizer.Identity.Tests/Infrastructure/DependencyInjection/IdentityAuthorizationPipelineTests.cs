@@ -65,7 +65,7 @@ public sealed class IdentityAuthorizationPipelineTests
 
         // Выполняем невалидную команду от имени анонимного пользователя.
         Result<SetupResult, PipelineError> outer = await pipeline.ExecuteAsync(
-            new SetupCommand("not-an-email", "admin", "short", "Иван", "Иванов"),
+            new SetupCommand("not-an-email", "admin", "short", "Иван", "Иванов", setupSecret: new string('A', 64)),
             CancellationToken.None);
 
         // Отказ валидации находится в PipelineError, а порт setup не вызывается.
@@ -96,7 +96,7 @@ public sealed class IdentityAuthorizationPipelineTests
 
         // Анонимная политика пропускает валидную команду к обработчику и порту.
         Result<SetupResult, PipelineError> outer = await pipeline.ExecuteAsync(
-            new SetupCommand("owner@example.test", "owner", ValidPassword, "Иван", "Иванов", "Иванович"),
+            new SetupCommand("owner@example.test", "owner", ValidPassword, "Иван", "Иванов", setupSecret: new string('A', 64), patronymic: "Иванович"),
             CancellationToken.None);
 
         // Внешний успех содержит бизнес-результат SetupResult с UserDto администратора.
