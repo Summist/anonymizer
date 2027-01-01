@@ -250,7 +250,7 @@ sequenceDiagram
 1. Проверить `user` на `null` и отмену. При `ChangeTracker.HasChanges()`
    выбросить `InvalidOperationException` до выпуска токена и открытия
    транзакции. Несохранённые изменения остаются у вызывающего кода.
-2. Получить `createdAtUtc = _clock.GetUtcNow()`.
+2. Получить `createdAtUtc = _timeProvider.GetUtcNow()`.
 3. Выпустить `rawToken = _tokens.Issue()` и вычислить
    `tokenHash = _tokens.Hash(rawToken)`.
 4. Вызвать `Session.Create(user.Id, tokenHash, createdAtUtc, SessionLifetime.Default)`.
