@@ -3,6 +3,10 @@ import { gsap } from "gsap"
 import { ScrollToPlugin } from "gsap/ScrollToPlugin"
 import { allFields, emailField, nameField, markerLines, outputValues, passage, progress, records, settled } from "./records"
 import type { Pose } from "./Installation"
+import { identityApi, ApiProblem, type UserProfile, type UserAccountInput } from "./identity-api"
+import { resolveRoute, visualRoute } from "./routes"
+import NotFound from "./NotFound"
+import Account from "./Account"
 
 gsap.registerPlugin(ScrollToPlugin)
 const prefersStill = matchMedia("(prefers-reduced-motion: reduce)")
@@ -45,116 +49,229 @@ function Brand() {
 }
 
 
-type Route = "home" | "login" | "register"
+function route() { return resolveRoute(location.pathname, location.hash) }
 
-function route(): Route {
-  if (location.hash === "#/login") return "login"
-  if (location.hash === "#/register") return "register"
-  return "home"
-}
+type AuthMode = "login" | "register" | "setup" | "forgot-password" | "request-confirmation"
 
 const fields = {
-  firstName: {label:"Имя", max:100},
-  lastName: {label:"Фамилия", max:100},
-  patronymic: {label:"Отчество", max:100},
-  username: {label:"Имя пользователя", max:50},
-  email: {label:"Электронная почта", max:320},
-  password: {label:"Пароль", max:128},
+    firstName: { label: "Имя", max: 100 },
+    lastName: { label: "Фамилия", max: 100 },
+    patronymic: { label: "Отчество", max: 100 },
+    username: { label: "Имя пользователя", max: 50 },
+    email: { label: "Электронная почта", max: 320 },
+    password: { label: "Пароль", max: 128 },
+    setupSecret: { label: "Секрет первичной настройки", max: 512 }
 }
+
 type Field = keyof typeof fields
 
-function validation(input: HTMLInputElement, register: boolean) {
-  const value = input.value.trim()
-  const key = input.id as Field
-  if (!value) {
-    if (key==="patronymic") return ""
-    return "Заполните поле «" + fields[key].label + "»."
-  }
-  if (key==="email" && input.validity.typeMismatch) return "Проверьте адрес, например name@example.org."
-  if (key==="username" && !/^[a-zA-Z0-9._-]{3,50}$/.test(value)) {
-    return "От 3 до 50 символов. Допустимы латинские буквы, цифры и знаки . _ -"
-  }
-  if (["firstName","lastName","patronymic"].includes(key) && !/^[\p{L} '-]+$/u.test(value)) {
-    return "Допустимы буквы, пробелы, апостроф и дефис."
-  }
-  if (key==="password" && register && input.value.length < 12) return "Введите не менее 12 символов."
-  return ""
+function validation(input: HTMLInputElement, creating: boolean): string {
+    const value = input.value.trim()
+    const key = input.id as Field
+
+    if (!value) {
+        if (key === "patronymic") {
+            return ""
+        }
+
+        return "Заполните поле «" + fields[key].label + "»."
+    }
+
+    if (key === "email" && input.validity.typeMismatch) {
+        return "Проверьте адрес, например name@example.org."
+    }
+
+    if (key === "username" && !/^[a-zA-Z0-9._-]{3,50}$/.test(value)) {
+        return "От 3 до 50 символов. Допустимы латинские буквы, цифры и знаки . _ -"
+    }
+
+    if (["firstName", "lastName", "patronymic"].includes(key) && !/^[\p{L} '-]+$/u.test(value)) {
+        return "Допустимы буквы, пробелы, апостроф и дефис."
+    }
+
+    if (key === "password" && creating && input.value.length < 12) {
+        return "Введите не менее 12 символов."
+    }
+
+    return ""
 }
 
-function Auth({register}: {register:boolean}) {
-  const [shown, show] = useState(false)
-  const [message,setMessage] = useState("")
-  const [errors,setErrors] = useState<Partial<Record<Field,string>>>({})
+function Auth({mode, onSignedIn}: {mode: AuthMode, onSignedIn: (profile: UserProfile) => void}) {
+    const [shown, show] = useState(false)
+    const [message, setMessage] = useState("")
+    const [success, setSuccess] = useState(false)
+    const [pending, setPending] = useState(false)
+    const [errors, setErrors] = useState<Partial<Record<Field, string>>>({})
+    const [setupRequired, setSetupRequired] = useState(false)
 
-  function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const form=e.currentTarget
-    const problems: Partial<Record<Field,string>> = {}
-    let first: HTMLInputElement | undefined
-    for (const input of form.querySelectorAll("input")) {
-      const problem=validation(input,register)
-      if (!problem) continue
-      problems[input.id as Field]=problem
-      first ??= input
+    const setup = mode === "setup"
+    const register = mode === "register"
+    const creating = setup || register
+    const request = mode === "forgot-password" || mode === "request-confirmation"
+    const claims = {
+        login: {heading: "Вход", button: "Войти"},
+        register: {heading: "Регистрация", button: "Зарегистрироваться"},
+        setup: {heading: "Первичная настройка", button: "Создать администратора"},
+        "forgot-password": {heading: "Восстановление пароля", button: "Отправить ссылку"},
+        "request-confirmation": {heading: "Подтверждение почты", button: "Отправить письмо"}
+    }[mode]
+
+    async function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault()
+
+        if (pending) {
+            return
+        }
+
+        const form = event.currentTarget
+        const problems: Partial<Record<Field, string>> = {}
+        let first: HTMLInputElement | undefined
+
+        for (const input of form.querySelectorAll("input")) {
+            const problem = validation(input, creating)
+
+            if (problem) {
+                problems[input.id as Field] = problem
+                first ??= input
+            }
+        }
+
+        setErrors(problems)
+        setMessage("")
+        setSuccess(false)
+        setSetupRequired(false)
+
+        if (first) {
+            first.focus()
+            return
+        }
+
+        const data = (id: Field) => form.querySelector<HTMLInputElement>("#" + id)?.value ?? ""
+        setPending(true)
+
+        try {
+            if (mode === "login") {
+                const profile = await identityApi.login(data("email").trim(), data("password"))
+                form.reset()
+                onSignedIn(profile)
+                return
+            }
+
+            if (request) {
+                if (mode === "forgot-password") {
+                    await identityApi.requestPasswordReset(data("email").trim())
+                } else {
+                    await identityApi.requestEmailConfirmation(data("email").trim())
+                }
+
+                setMessage("Если запрос допустим, письмо будет отправлено на указанный адрес.")
+            } else {
+                const input: UserAccountInput = {
+                    email: data("email").trim(),
+                    username: data("username").trim(),
+                    password: data("password"),
+                    firstName: data("firstName").trim(),
+                    lastName: data("lastName").trim(),
+                    patronymic: data("patronymic").trim() || null
+                }
+
+                if (setup) {
+                    await identityApi.setup(input, data("setupSecret"))
+                    setMessage("Первый администратор создан. Теперь можно войти в систему.")
+                } else {
+                    await identityApi.register(input)
+                    setMessage("Учётная запись создана. Подтвердите адрес электронной почты перед входом.")
+                }
+            }
+
+            form.reset()
+            show(false)
+            setSuccess(true)
+        } catch (error) {
+            if (error instanceof ApiProblem) {
+                const mapped: Partial<Record<Field, string>> = {}
+
+                for (const [serverField, messages] of Object.entries(error.errors)) {
+                    const local = (Object.keys(fields) as Field[]).find(key => key.toLowerCase() === serverField.toLowerCase())
+
+                    if (local && messages.length) {
+                        mapped[local] = messages[0]
+                    }
+                }
+
+                setErrors(mapped)
+                setSetupRequired(error.code === "identity.setup_required")
+                setMessage(error.message)
+
+                if (error.code === "identity.setup_already_completed") {
+                    setMessage("Первичная настройка уже завершена. Войдите в систему.")
+                }
+            } else {
+                setMessage("Не удалось выполнить запрос. Проверьте подключение и повторите попытку.")
+            }
+        } finally {
+            setPending(false)
+        }
     }
 
-    setErrors(problems)
-    if (first) {
-      first.focus()
-      return
+    function field(key: Field) {
+        const password = key === "password"
+        const secret = key === "setupSecret"
+        const error = errors[key]
+        const help = password && creating && !error
+        const type = (password && !shown) || secret ? "password" : key === "email" ? "email" : "text"
+        const autoComplete = secret ? "off" : password ? creating ? "new-password" : "current-password" : key === "email" ? "email" : key === "username" ? "username" : "off"
+
+        return <div className={"field field-" + key}>
+            <label htmlFor={key}>
+                {fields[key].label}
+                {key === "patronymic" && <span> (необязательно)</span>}
+            </label>
+            <div className="input-wrap">
+                <input id={key} type={type}
+                    autoComplete={autoComplete} maxLength={fields[key].max} required={key !== "patronymic"}
+                    disabled={pending} spellCheck={false}
+                    autoCapitalize={key === "username" || key === "email" || password || secret ? "none" : "words"}
+                    placeholder={key === "email" ? "name@example.org" : key === "username" ? "user_01" : undefined}
+                    aria-invalid={!!error} aria-describedby={error || help ? key + "-hint" : undefined}
+                    onChange={event => {
+                        setMessage("")
+                        setSuccess(false)
+                        if (error) {
+                            setErrors({...errors, [key]: validation(event.target, creating)})
+                        }
+                    }}/>
+                {password && <button type="button" disabled={pending} onClick={() => show(!shown)} aria-label={shown ? "Скрыть пароль" : "Показать пароль"}>
+                    <Icon name={shown ? "hide" : "show"}/>
+                </button>}
+            </div>
+            {(error || help) && <small className={error ? "error" : ""} id={key + "-hint"}>{error || "От 12 до 128 символов"}</small>}
+        </div>
     }
 
-    form.reset()
-    show(false)
-    setMessage(register
-      ? "Поля проверены и очищены. Данные не отправлены, учётная запись не создана."
-      : "Вход пока недоступен. Данные не отправлены.")
-  }
+    return <form className={creating ? "auth register" : "auth"} aria-labelledby="heading"
+        aria-describedby="hint" aria-busy={pending} onSubmit={submit} noValidate>
+        <h1 id="heading" tabIndex={-1}>{claims.heading}<span>.</span></h1>
+        {mode === "login" && <p className="alternate">Нет учётной записи? <a href="#/register">Зарегистрироваться</a></p>}
+        {register && <p className="alternate">Есть учётная запись? <a href="#/login">Войти</a></p>}
+        {setup && <p className="alternate">Создайте первую учётную запись администратора.</p>}
+        {request && <p className="alternate">Укажите адрес электронной почты вашей учётной записи.</p>}
+        {creating && <>
+            <div className="pair">{field("firstName")}{field("lastName")}</div>
+            {field("patronymic")}
+            {field("username")}
+        </>}
+        {field("email")}
+        {!request && field("password")}
+        {setup && field("setupSecret")}
 
-  function field(key:Field) {
-    const secret=key==="password"
-    const error=errors[key]
-    const help=secret && register && !error
-    return <div className={"field field-"+key}>
-      <label htmlFor={key}>
-        {fields[key].label}
-        {key==="patronymic" && <span> (необязательно)</span>}
-      </label>
-      <div className="input-wrap">
-        <input id={key} type={secret && !shown?"password":key==="email"?"email":"text"}
-          autoComplete="off" maxLength={fields[key].max} required={key!=="patronymic"}
-          spellCheck={false} autoCapitalize={key==="username"||key==="email"||secret?"none":"words"}
-          placeholder={key==="email"?"name@example.org":key==="username"?"user_01":undefined}
-          aria-invalid={!!error} aria-describedby={error||help?key+"-hint":undefined}
-          onChange={event=>{
-            setMessage("")
-            if (error) setErrors({...errors,[key]:validation(event.target,register)})
-          }}/>
-        {secret && <button type="button" onClick={()=>show(!shown)} aria-label={shown?"Скрыть пароль":"Показать пароль"}>
-          <Icon name={shown?"hide":"show"}/>
-        </button>}
-      </div>
-      {(error||help) && <small className={error?"error":""} id={key+"-hint"}>{error||"От 12 до 128 символов"}</small>}
-    </div>
-  }
-
-  return <form className={register?"auth register":"auth"} aria-labelledby="heading"
-      aria-describedby="hint" onSubmit={submit} autoComplete="off" noValidate>
-    <h1 id="heading" tabIndex={-1}>{register?"Регистрация":"Вход"}<span>.</span></h1>
-    <p className="alternate">
-      {register?"Есть учётная запись? ":"Нет учётной записи? "}
-      <a href={register?"#/login":"#/register"}>{register?"Войти":"Зарегистрироваться"}</a>
-    </p>
-    {register && <>
-      <div className="pair">{field("firstName")}{field("lastName")}</div>
-      {field("patronymic")}
-      {field("username")}
-    </>}
-    {field("email")}
-    {field("password")}
-    <button className="primary" type="submit">{register?"Зарегистрироваться":"Войти"}<Icon name="arrow"/></button>
-    <p id="hint" role="status">{message}</p>
-  </form>
+        {mode === "login" && <div className="auth-links"><a href="#/forgot-password">Забыли пароль?</a><a href="#/request-confirmation">Подтвердить почту</a></div>}
+        <button className="primary" type="submit" disabled={pending || success && creating}>{pending ? "Подождите…" : claims.button}<Icon name="arrow"/></button>
+        <p id="hint" className={success ? "auth-success" : message ? "auth-error" : ""} role="status">{message}</p>
+        {setupRequired && <p className="alternate"><a href="#/setup">Первичная настройка</a></p>}
+        {(setup || request || success && register) && <p className="alternate"><a href="#/login">Перейти ко входу</a></p>}
+        {mode === "login" && <p className="auth-setup-link"><a href="#/setup">Первичная настройка системы</a></p>}
+    </form>
 }
 
 function Column({label, checked, onChange, locked}:{
@@ -191,7 +308,7 @@ function saveExample(selection:number) {
 function useInstallation() {
   const canvas=useRef<HTMLCanvasElement>(null)
   const pose=useRef<Pose>({
-    flow:"loop",position:.22,fields:allFields,detail:0,focus:0,yaw:0,pitch:0,view:route(),assembly:1,scroll:0,
+    flow:"loop",position:.22,fields:allFields,detail:0,focus:0,yaw:0,pitch:0,view:visualRoute(route()) ?? "login",assembly:1,scroll:0,
   })
   const drag=useRef<{id:number,x:number,y:number} | null>(null)
   const target=useRef({yaw:0,pitch:0})
@@ -200,6 +317,7 @@ function useInstallation() {
   const [running,setRunning]=useState(!prefersStill.matches)
   const [reading,report]=useState(()=>progress(pose.current))
   const [page,setPage]=useState(route)
+  const visual = visualRoute(page) !== null
   const [selection,setSelection]=useState(allFields)
   const [detail,setDetail]=useState(false)
   const [focused,setFocused]=useState(false)
@@ -302,7 +420,10 @@ function useInstallation() {
   useEffect(()=>{
     let alive = true
     let dispose=()=>{}
-    const el=canvas.current!
+    const current = canvas.current
+    if (!current) return
+    const el: HTMLCanvasElement = current
+    setPoster(true)
 
     async function init() {
       const ctx=el.getContext("webgl2",{alpha:true,antialias:false})
@@ -353,13 +474,13 @@ function useInstallation() {
       alive=false
       dispose()
     }
-  },[])
+  },[visual])
 
   useEffect(()=>{
     const state=pose.current
     const work=page==="home"
-    state.view=page
-    document.title=({home:"Обезличивание данных",login:"Вход",register:"Регистрация"})[page]+" — Anonymizer"
+    state.view=visualRoute(page) ?? "login"
+    document.title=({home:"Обезличивание данных",login:"Вход",register:"Регистрация",setup:"Первичная настройка",account:"Мой аккаунт","forgot-password":"Восстановление пароля","request-confirmation":"Подтверждение почты","not-found":"Страница не найдена"})[page]+" — Anonymizer"
     update()
     const context=gsap.context(()=>{
       if (!work) {
@@ -568,27 +689,72 @@ function Monitor({workspace:w}:{workspace:Workspace}) {
 }
 
 export default function App() {
-  const w=useInstallation()
-  const home=w.page==="home"
-  return <div ref={w.holder} className={"frame "+w.page}>
-    <header>
-      <div className="identity">
-        <a className="brand-link" href="#/" aria-label="Anonymizer, на главную" onClick={()=>{if(home) w.reset()}}><Brand/></a>
+    const w = useInstallation()
+    const [profile, setProfile] = useState<UserProfile | null>(null)
+    const [loadingProfile, setLoadingProfile] = useState(true)
+    const profileEpoch = useRef(0)
 
-      </div>
-      <nav aria-label="Учётная запись">
-        {home ? <>
-          <a href="#/login" className="login-link">Войти</a>
-          <a href="#/register" className="register-link">Регистрация</a>
-        </> : <a className="back" href="#/"><Icon name="back" size={18}/>На главную</a>}
-      </nav>
-    </header>
-    <main>
-      <div className="panel">
-        {home?<Preview workspace={w}/>:<Auth key={w.page} register={w.page==="register"}/>}
-      </div>
-      {w.model}
-    </main>
-    {home && <Monitor workspace={w}/>}
-  </div>
+    useEffect(() => {
+        let alive = true
+        const epoch = profileEpoch.current
+
+        identityApi.me()
+            .then(value => {
+                if (alive && epoch === profileEpoch.current) setProfile(value)
+            })
+            .catch(() => {
+                if (alive && epoch === profileEpoch.current) setProfile(null)
+            })
+            .finally(() => {
+                if (alive && epoch === profileEpoch.current) setLoadingProfile(false)
+            })
+
+        return () => { alive = false }
+    }, [])
+
+    function signedIn(value: UserProfile) {
+        profileEpoch.current++
+        setProfile(value)
+        setLoadingProfile(false)
+        location.hash = "#/account"
+    }
+
+    function signedOut() {
+        profileEpoch.current++
+        setLoadingProfile(false)
+        setProfile(null)
+        location.hash = "#/login"
+    }
+
+    const home = w.page === "home"
+    const missing = w.page === "not-found"
+    const visual = visualRoute(w.page) !== null
+    const mainHref = missing && location.pathname !== "/" ? "/#/" : "#/"
+
+    return <div ref={w.holder} className={"frame " + (missing ? "not-found-page" : w.page)}>
+        <header>
+            <div className="identity">
+                <a className="brand-link" href={mainHref} aria-label="Anonymizer, на главную" onClick={() => { if (home) w.reset() }}><Brand/></a>
+            </div>
+            <nav aria-label="Учётная запись">
+                {home ? profile
+                    ? <a href="#/account" className="register-link">Мой аккаунт</a>
+                    : <>
+                        <a href="#/login" className="login-link">Войти</a>
+                        <a href="#/register" className="register-link">Регистрация</a>
+                    </>
+                    : <a className="back" href={mainHref}><Icon name="back" size={18}/>На главную</a>}
+            </nav>
+        </header>
+        <main>
+            <div className="panel">
+                {w.page === "home" ? <Preview workspace={w}/>
+                    : w.page === "not-found" ? <NotFound/>
+                    : w.page === "account" ? <Account profile={profile} loading={loadingProfile} onSignedOut={signedOut}/>
+                    : <Auth key={w.page} mode={w.page} onSignedIn={signedIn}/>}
+            </div>
+            {visual && w.model}
+        </main>
+        {home && <Monitor workspace={w}/>}
+    </div>
 }

@@ -1,7 +1,7 @@
 # Docker: локальная разработка
 
 Текущий dev-стенд запускает `Web.Api` с WebUI, PostgreSQL 18 и Mailpit.
-Production-развёртывание, TLS, отдельные Worker и Migrator, MinIO и ClamAV
+Production-развёртывание с TLS, отдельные Worker и Migrator, MinIO и ClamAV
 пока не реализованы. Mailpit перехватывает тестовые письма; реальные адресаты
 не получают эти сообщения.
 
@@ -49,7 +49,86 @@ Mailpit — только в сети `mail`; обе сети internal и не и
 Откройте `http://localhost:5080/` для WebUI. Проверьте `GET /health/live`,
 `GET /health/ready` и `GET /openapi/v1.json` (только Development).
 Identity HTTP API доступен; миграции применяются отдельно.
-Формы прототипа пока не отправляют запросы в API.
+Для защищённых операций Identity используйте HTTPS-режим ниже.
+
+## HTTPS для Identity
+
+Изменяющие запросы Identity и проверка сессии требуют HTTPS: браузер
+должен доверять локальному сертификату, иначе защищённые cookie и CSRF
+не работают. Дополнительный [Compose-файл](docker-compose.https.yml)
+даёт WebUI и API один HTTPS-origin (по умолчанию `https://localhost:5443/`).
+HTTP-порт 8080 остаётся только внутри контейнера для health-check.
+Базовый HTTP-режим и его smoke-тест не меняются.
+
+### Сертификат и настройки
+
+Подготовьте сертификат для `localhost` за пределами репозитория и
+доверьте его своей операционной системе. На Windows и macOS можно
+использовать сертификат разработки .NET. Команда `--trust` выдаст
+системный запрос подтверждения: примите его только для собственного
+сертификата разработки.
+
+Пример (PowerShell 7.4+, из корня репозитория):
+
+```powershell
+dotnet dev-certs https --trust
+$directory = Join-Path $HOME '.aspnet/https'
+New-Item -ItemType Directory -Force -Path $directory | Out-Null
+$env:DEV_HTTPS_CERT_PATH = Join-Path $directory 'anonymizer-dev.pfx'
+$env:DEV_HTTPS_CERT_PASSWORD = Read-Host 'Пароль для PFX' -MaskInput
+dotnet dev-certs https -ep $env:DEV_HTTPS_CERT_PATH -p $env:DEV_HTTPS_CERT_PASSWORD
+```
+
+Сертификат (PFX с закрытым ключом) монтируется только в API для чтения.
+Имя в сертификате должно совпадать с `localhost`. Не отключайте проверку
+TLS и не публикуйте сертификат, его пароль или файл с секретами.
+У контейнера (не root) должен быть доступ к файлу PFX для чтения.
+При необходимости используйте другой свободный фиксированный порт
+(`HTTPS_HOST_PORT`); ссылки почтовых уведомлений используют тот же origin.
+Динамический порт (`0`) предназначен только для прежнего HTTP-режима.
+
+Для новой базы и страницы первичной настройки сгенерируйте собственный
+[одноразовый секрет Identity](../src/Modules/Identity/README.md#одноразовый-секрет-первичной-настройки)
+и установите его в окружении:
+
+```powershell
+$env:IDENTITY_SETUP_SECRET = Read-Host '64-значный одноразовый секрет' -MaskInput
+$env:NOTIFICATIONS_ENABLED = 'true'
+```
+
+Секрет требуется только при создании первого администратора новой базы.
+Храните его отдельно от пароля пользователя; после успешной настройки
+удалите из окружения и пересоздайте API. Mailpit перехватывает все письма
+этого dev-стенда, в том числе запросы подтверждения и сброса пароля.
+
+### Миграции и запуск
+
+Миграции применяются явно через [migrate-dev.ps1](../scripts/migrate-dev.ps1),
+а не при запуске Web.Api. Скрипт работает с контейнером PostgreSQL
+указанного Compose-проекта, проверяет, что API остановлен, генерирует
+идемпотентный SQL штатным EF Core и применяет обе схемы через `psql`
+внутри приватной сети. Данные и тома не удаляются. Для существующей базы
+сначала сделайте резервную копию.
+
+```powershell
+docker compose -f deploy/docker-compose.dev.yml -f deploy/docker-compose.https.yml stop api
+docker compose -f deploy/docker-compose.dev.yml -f deploy/docker-compose.https.yml up -d --wait postgres mailpit
+pwsh ./scripts/migrate-dev.ps1
+pwsh ./scripts/dev.ps1 -Https
+```
+
+Откройте `https://localhost:5443/` (или значение `HTTPS_HOST_PORT`).
+Для просмотра тестовых писем не публикуйте Mailpit: запросите их из
+контейнера через его локальный HTTP API, как описано ниже.
+При использовании отдельного проекта или `--env-file` указывайте ту же
+конфигурацию в `migrate-dev.ps1 -ProjectName <имя> -EnvFile <файл>`;
+оба параметра также доступны в `dev.ps1`.
+
+Остановка HTTPS-стенда не удаляет данные:
+
+```powershell
+docker compose -f deploy/docker-compose.dev.yml -f deploy/docker-compose.https.yml down
+```
 
 ## Настройки
 
@@ -100,9 +179,8 @@ docker compose -f deploy/docker-compose.dev.yml exec -T mailpit wget -qO- http:/
 для остальных сред требуют защищённого канала.
 Почтовый веб-интерфейс с хоста намеренно закрыт.
 
-Базовый стенд публикует только HTTP. Для проверки [страниц действий по почте](../src/Hosts/Anonymizer.Web.Api/README.md#одноразовые-ссылки)
-нужны внешний адрес HTTPS и передача `Notifications__PublicOrigin`
-в окружение сервиса `api` через дополнительную конфигурацию Compose.
+Базовый стенд публикует только HTTP. Для [страниц действий по почте](../src/Hosts/Anonymizer.Web.Api/README.md#одноразовые-ссылки)
+запускайте HTTPS-режим: он задаёт `Notifications__PublicOrigin` в окружении API.
 Сквозной тест использует собственные контейнеры и не требует изменения стенда.
 
 ## Проверка и остановка

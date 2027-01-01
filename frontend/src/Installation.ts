@@ -6,7 +6,7 @@ export type Pose = Process & {
   focus: number
   yaw: number
   pitch: number
-  view: "home" | "login" | "register"
+  view: "home" | "login" | "register" | "setup"
   assembly: number
   scroll: number
 }
@@ -492,10 +492,11 @@ function identityScene() {
   scene.add(shadow)
 
   function draw(renderer: T.WebGLRenderer, state: Pose, ratio: number) {
-    const register = state.view === "register"
+    const setup = state.view === "setup"
+    const register = state.view === "register" || setup
     const size = Math.max(7.5, 6.35 * ratio)
     const remaining = 1 - state.assembly
-    const azimuth = (register ? .48 : -.43) + state.yaw + remaining*.21
+    const azimuth = (setup ? .12 : register ? .48 : -.43) + state.yaw + remaining*.21
     camera.left = -size/2
     camera.right = size/2
     camera.top = size/(ratio*2)
@@ -511,7 +512,7 @@ function identityScene() {
       mesh.position.x = (index-1)*separation*.57
       mesh.position.y = separation*(2-index)*.36
       mesh.position.z = [-.43,-.11,.09][layer] + (layer-1)*separation*.78
-      const accent = index === (register ? 1 : 2)
+      const accent = index === (setup ? 0 : register ? 1 : 2)
       finish.value = register || layer===0 ? 2 : 0
       if (accent || layer===1) finish.value = 1
     }

@@ -1,0 +1,125 @@
+/* The 404 surface uses the same canvas and visual language as the account forms. */
+.frame:has(.not-found) main {
+  display:block;
+  flex:1;
+  min-width:0;
+}
+.frame:has(.not-found) .panel {
+  display:grid;
+  align-items:center;
+  width:100%;
+  max-width:none;
+  min-height:calc(100svh - clamp(78px,10.6svh,112px));
+  padding:clamp(34px,6svh,90px) 0;
+}
+.frame:has(.not-found) .model {
+  display:none;
+}
+.not-found {
+  display:grid;
+  grid-template-columns:minmax(0, .8fr) minmax(0,1.2fr);
+  align-items:center;
+  gap:clamp(36px,4.2vw,92px);
+  width:100%;
+  min-width:0;
+}
+.not-found-copy {
+  max-width:520px;
+  padding-left:clamp(0px,1vw,18px);
+}
+.not-found h1 {
+  font-size:clamp(38px,4vw,70px);
+  line-height:1.04;
+  letter-spacing:-.04em;
+  text-wrap:balance;
+}
+.not-found-description {
+  max-width:38ch;
+  margin:22px 0 32px;
+  font-size:clamp(16px,1.24vw,22px);
+  line-height:1.55;
+  color:var(--muted);
+}
+.not-found-action {
+  min-height:3.35em;
+  padding-inline:1.65em;
+}
+.not-found-art {
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  min-width:0;
+  position:relative;
+}
+.not-found-sculpture {
+  display:block;
+  width:100%;
+  max-width:850px;
+  height:auto;
+  overflow:hidden;
+  animation:not-found-arrive 650ms cubic-bezier(.15,.83,.3,1) both;
+}
+.not-found-caption {
+  color:var(--muted);
+  font-size:14px;
+  font-variant-numeric:tabular-nums;
+  letter-spacing:-.01em;
+  margin-top:-28px;
+}
+@keyframes not-found-arrive {
+  from { transform:translateY(12px); }
+  to { transform:translateY(0); }
+}
+@media (max-width:950px) {
+  .frame:has(.not-found) .panel {
+    min-height:calc(100svh - 76px);
+    padding:32px 0;
+  }
+  .not-found {
+    grid-template-columns:minmax(0,1fr);
+    max-width:650px;
+    margin-inline:auto;
+    gap:0;
+  }
+  .not-found-copy {
+    padding:0;
+  }
+  .not-found-art {
+    grid-row:1;
+    width:min(100%,520px);
+    justify-self:center;
+  }
+  .not-found-caption {
+    margin-top:-30px;
+    margin-bottom:36px;
+  }
+  .not-found h1 {
+    font-size:clamp(36px,6vw,51px);
+  }
+  .not-found-description {
+    margin:15px 0 23px;
+  }
+}
+@media (max-width:560px) {
+  .frame:has(.not-found) .panel {
+    min-height:calc(100svh - 66px);
+    padding:24px 0 38px;
+  }
+  .not-found-art {
+    width:min(100%,380px);
+  }
+  .not-found-caption {
+    margin-top:-20px;
+    margin-bottom:28px;
+    font-size:13px;
+  }
+  .not-found-action {
+    width:100%;
+    min-height:48px;
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  .not-found-sculpture {
+    animation:none;
+  }
+}

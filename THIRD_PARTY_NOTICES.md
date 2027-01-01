@@ -23,9 +23,8 @@ _Пока нет runtime-зависимостей NuGet._
 | [Three.js](https://github.com/mrdoob/three.js) | 0.188.0 | MIT |
 | [GSAP](https://gsap.com/) | 3.15.1 | [GSAP Standard License](https://gsap.com/standard-license/) |
 
-В прототипе и витрине используются локальные шрифты. Тексты лицензий SIL OFL
-1.1: [WebUI](frontend/public/fonts/FONT-LICENSES.txt) и
-[витрина](design/fonts/FONT-LICENSES.txt).
+В WebUI используются локальные шрифты. Тексты лицензий SIL OFL 1.1:
+[WebUI](frontend/public/fonts/FONT-LICENSES.txt).
 
 ### Образы контейнеров и инструменты
 
