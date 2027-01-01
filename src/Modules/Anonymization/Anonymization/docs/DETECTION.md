@@ -11,7 +11,7 @@
 | [IdentifierDetector](../Infrastructure/Detection/IdentifierDetector.cs) | Inn, Snils, Ogrn, Ogrnip, OrgCode | Контрольные цифры идентификаторов, подписи и форматы КПП, ОКПО, ОКТМО |
 | [BankDetector](../Infrastructure/Detection/BankDetector.cs) | BankAccount, Bik, BankCard | Подпись и форма счёта/БИК, алгоритм Луна для карт |
 | [DocumentDetector](../Infrastructure/Detection/DocumentDetector.cs) | Passport, DateOfBirth, Date, DocumentNumber, Vehicle, Cadastral | Подписанные документы, проверка календаря, российский госномер, подписанный VIN, кадастровый формат |
-| [ContextualDetector](../Infrastructure/Detection/ContextualDetector.cs) | Person, Organization, Address | Подписанные ФИО и адреса, подписи организаций и юридические формы с кавычками |
+| [ContextualDetector](../Infrastructure/Detection/ContextualDetector.cs) | Person, Organization, Address | Подписанные ФИО и адреса, подписи организаций, юридические формы до и после названия, варианты с кавычками и запятыми |
 
 ## Общий механизм
 

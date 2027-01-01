@@ -53,6 +53,82 @@ public sealed class ContextualDetectorTests
         "адрес регистрации: ул. Синтетическая, дом 8.\r\n",
         "ул. Синтетическая, дом 8",
         EntityCategory.Address)]
+    [InlineData(
+        "ООО «Деловые линии»",
+        "ООО «Деловые линии»",
+        EntityCategory.Organization)]
+    [InlineData(
+        "«Деловые линии» ООО",
+        "«Деловые линии» ООО",
+        EntityCategory.Organization)]
+    [InlineData(
+        "АЙТИСИСТЕМС ООО",
+        "АЙТИСИСТЕМС ООО",
+        EntityCategory.Organization)]
+    [InlineData(
+        "ООО АЙТИСИСТЕМС",
+        "ООО АЙТИСИСТЕМС",
+        EntityCategory.Organization)]
+    [InlineData(
+        "ооо\u00A0АЙТИ СИСТЕМС",
+        "ооо\u00A0АЙТИ СИСТЕМС",
+        EntityCategory.Organization)]
+    [InlineData(
+        "ООО Деловые линии",
+        "ООО Деловые линии",
+        EntityCategory.Organization)]
+    [InlineData(
+        "АйтиСистемс ооо",
+        "АйтиСистемс ооо",
+        EntityCategory.Organization)]
+    [InlineData(
+        "ООО “Деловые линии”",
+        "ООО “Деловые линии”",
+        EntityCategory.Organization)]
+    [InlineData(
+        "„Деловые линии“\u202FоОо",
+        "„Деловые линии“\u202FоОо",
+        EntityCategory.Organization)]
+    [InlineData(
+        "\"Пример\" АО",
+        "\"Пример\" АО",
+        EntityCategory.Organization)]
+    [InlineData(
+        "ПОЛУЧАТЕЛЬ АЙТИ СИСТЕМС ООО КПП",
+        "АЙТИ СИСТЕМС ООО",
+        EntityCategory.Organization)]
+    [InlineData(
+        "ООО АЙТИСИСТЕМС ИНН 7701234567",
+        "ООО АЙТИСИСТЕМС",
+        EntityCategory.Organization)]
+    [InlineData(
+        "Организация: ООО АЙТИСИСТЕМС, ИНН 7701234567;",
+        "ООО АЙТИСИСТЕМС",
+        EntityCategory.Organization)]
+    [InlineData(
+        "ООО АЙТИ-СИСТЕМС ДОГОВОР 42",
+        "ООО АЙТИ-СИСТЕМС",
+        EntityCategory.Organization)]
+    [InlineData(
+        "ООО 1С",
+        "ООО 1С",
+        EntityCategory.Organization)]
+    [InlineData(
+        "Деловые линии, ООО",
+        "Деловые линии, ООО",
+        EntityCategory.Organization)]
+    [InlineData(
+        "ООО, Деловые линии",
+        "ООО, Деловые линии",
+        EntityCategory.Organization)]
+    [InlineData(
+        "АЙТИСИСТЕМС, ооо",
+        "АЙТИСИСТЕМС, ооо",
+        EntityCategory.Organization)]
+    [InlineData(
+        "«Деловые линии», ООО",
+        "«Деловые линии», ООО",
+        EntityCategory.Organization)]
     public async Task DetectAsync_ContextualValue_ReturnsExactRange(
         string input,
         string expected,
@@ -91,6 +167,16 @@ public sealed class ContextualDetectorTests
     [InlineData("ФИО: не указано;")]
     [InlineData("Организация: Нет;")]
     [InlineData("Поставщик ООО;")]
+    [InlineData("Организация: ООО;")]
+    [InlineData("ООО")]
+    [InlineData("ООО ИНН 7701234567")]
+    [InlineData("ИНН ООО 7701234567")]
+    [InlineData("ООО 12345")]
+    [InlineData("суперООО АЙТИСИСТЕМС")]
+    [InlineData("АЙТИСИСТЕМС ООО123")]
+    [InlineData("ООО Ромашка оплатило поставку")]
+    [InlineData("ДОГОВОР ООО НДС")]
+    [InlineData("ПРИМЕР ООО ТЕСТ")]
     [InlineData("Идентификатор суперООО «Пример»;")]
     [InlineData("Адрес: неизвестен;")]
     [InlineData("IP-адрес: 192.0.2.1;")]

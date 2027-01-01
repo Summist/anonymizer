@@ -38,18 +38,132 @@ internal sealed class ContextualDetector : RegexEntityDetector
     /// </summary>
     private const string NamePart = NameWord + @"(?:-" + NameWord + @")?";
 
-    // Без подписи ищем только узнаваемую организационно-правовую форму с названием в парных кавычках.
+    /// <summary>
+    /// Максимальная область поиска названия рядом с организационно-правовой формой.
+    /// </summary>
+    private const int MaximumOrganizationContext = 384;
+
+    /// <summary>
+    /// Узнаваемые российские организационно-правовые формы с независимым от регистра написанием.
+    /// </summary>
+    private const string LegalForm = @"(?i:ООО|ПАО|ЗАО|ОАО|АО|НКО)";
+
+    /// <summary>
+    /// Разделитель формы и названия, включая неразрывные пробелы офисных документов.
+    /// </summary>
+    private const string OrganizationSeparator = @"[\p{Zs}\t]{1,8}";
+
+    /// <summary>
+    /// Разделитель названия и формы в целиком ограниченном поле, включая запись через запятую.
+    /// </summary>
+    private const string OrganizationFieldSeparator =
+        @"(?:[\p{Zs}]{0,2},[\p{Zs}]{0,8}|" + OrganizationSeparator + @")";
+
     /// <summary>
     /// Ограниченное название организации в парных кавычках.
     /// </summary>
     private const string QuotedOrganizationName =
-        @"(?:«[\p{L}\p{N}][^«»;\r\n]{0,126}»|""[\p{L}\p{N}][^"";\r\n]{0,126}"")";
+        @"(?:«[\p{Zs}]{0,2}[\p{L}\p{N}][^«»;\r\n]{0,126}»|" +
+        @"""[\p{Zs}]{0,2}[\p{L}\p{N}][^"";\r\n]{0,126}""|" +
+        @"“[\p{Zs}]{0,2}[\p{L}\p{N}][^“”;\r\n]{0,126}”|" +
+        @"„[\p{Zs}]{0,2}[\p{L}\p{N}][^„“;\r\n]{0,126}“|" +
+        @"'[\p{Zs}]{0,2}[\p{L}\p{N}][^';\r\n]{0,126}'|" +
+        @"‘[\p{Zs}]{0,2}[\p{L}\p{N}][^‘’;\r\n]{0,126}’)";
 
     /// <summary>
-    /// Форма организации с названием в кавычках.
+    /// Служебные слова реквизитов и полей, не принадлежащие соседнему названию без кавычек.
     /// </summary>
-    private const string LegalOrganization =
-        @"(?:ООО|АО|ПАО|ЗАО|ОАО|НКО)[ \t]{1,8}" + QuotedOrganizationName;
+    private const string OrganizationStopWord =
+        @"(?i:ООО|ПАО|ЗАО|ОАО|АО|НКО|ИНН|КПП|ОГРН|ОГРНИП|БИК|СНИЛС|ОКПО|ОКТМО|ОКВЭД|" +
+        @"НДС|АДРЕС|ФИО|ТЕЛЕФОН|ПАСПОРТ|НОМЕР|ДАТА|КОД|СУММА|ВСЕГО|ИТОГО|ДОГОВОР|КОНТРАКТ|" +
+        @"СЧ[ЕЁ]Т|НАКЛАДНАЯ|ПЛАТ[ЕЁ]Ж|ОПЛАТА|ПОСТАВЩИК|ПОЛУЧАТЕЛЬ|ПЛАТЕЛЬЩИК|КОНТРАГЕНТ|" +
+        @"НАЗНАЧЕНИЕ|НАИМЕНОВАНИЕ|ОРГАНИЗАЦИЯ|УСЛУГИ|УСЛУГ|ТОВАРЫ|ТОВАР|БЕЗ|ЗА|ПО|ОТ|ДЛЯ|" +
+        @"СОГЛАСНО|ОСНОВАНИИ|ОПЛАТИЛО|ОКАЗАЛО|ЗАКЛЮЧИЛО|ЗАРЕГИСТРИРОВАНО|ПРЕДОСТАВИЛО|" +
+        @"ПОСТАВИЛО|ВЫПОЛНИЛО|СООБЩИЛО|ПЕРЕЧИСЛИЛО)";
+
+    /// <summary>
+    /// Слово названия без кавычек: прописные буквы с допустимыми цифрами и дефисами.
+    /// </summary>
+    private const string UpperOrganizationWord =
+        @"(?!" + OrganizationStopWord + @"(?![\p{L}\p{N}_-]))" +
+        @"(?:[А-ЯЁA-Z][А-ЯЁA-Z0-9&-]{1,39}|[0-9]{1,4}[А-ЯЁA-Z][А-ЯЁA-Z0-9&-]{0,35})" +
+        @"(?![\p{L}\p{N}_-])";
+
+    /// <summary>
+    /// Короткая последовательность прописных слов с безопасной границей соседнего текстового поля.
+    /// </summary>
+    private const string UpperOrganizationName =
+        UpperOrganizationWord + @"(?:[\p{Zs}]{1,8}" + UpperOrganizationWord + @"){0,7}";
+
+    /// <summary>
+    /// Слово названия смешанного регистра, допустимое только в целиком ограниченном поле.
+    /// </summary>
+    private const string MixedOrganizationWord =
+        @"(?!" + OrganizationStopWord + @"(?![\p{L}\p{N}_-]))" +
+        @"(?:[\p{L}][\p{L}\p{N}&-]{1,39}|[0-9]{1,4}[\p{L}][\p{L}\p{N}&-]{0,35})" +
+        @"(?![\p{L}\p{N}_-])";
+
+    /// <summary>
+    /// Короткое название с прописной начальной буквой, целиком занимающее поле рядом с формой.
+    /// </summary>
+    private const string MixedOrganizationName =
+        @"(?=[А-ЯЁA-Z0-9])" + MixedOrganizationWord +
+        @"(?:[\p{Zs}]{1,8}" + MixedOrganizationWord + @"){0,3}";
+
+    /// <summary>
+    /// Находит только целую правовую форму, не совпадая с частью другого слова.
+    /// </summary>
+    private static readonly Regex _legalFormPattern = CreateRegex(
+        LabelBoundary + LegalForm + @"(?![\p{L}\p{N}_-])");
+
+    /// <summary>
+    /// Определяет отдельно стоящую правовую форму без названия.
+    /// </summary>
+    private static readonly Regex _bareLegalFormPattern = CreateRegex(
+        @"\A" + LegalForm + @"\z");
+
+    /// <summary>
+    /// Читает название в кавычках непосредственно после найденной формы.
+    /// </summary>
+    private static readonly Regex _quotedAfter = CreateRegex(
+        @"\A" + OrganizationSeparator + QuotedOrganizationName + @"(?![\p{L}\p{N}_-])");
+
+    /// <summary>
+    /// Читает название в кавычках непосредственно перед найденной формой.
+    /// </summary>
+    private static readonly Regex _quotedBefore = CreateRegex(
+        LabelBoundary + QuotedOrganizationName + OrganizationFieldSeparator + @"\z");
+
+    /// <summary>
+    /// Читает прописное название после формы, не обрезая более длинную последовательность слов.
+    /// </summary>
+    private static readonly Regex _upperAfter = CreateRegex(
+        @"\A" + OrganizationSeparator + UpperOrganizationName +
+        @"(?![\p{Zs}]{1,8}" + UpperOrganizationWord + @")");
+
+    /// <summary>
+    /// Читает прописное название перед формой, не захватывая служебные подписи полей.
+    /// </summary>
+    private static readonly Regex _upperBefore = CreateRegex(
+        LabelBoundary + UpperOrganizationName + OrganizationSeparator + @"\z");
+
+    /// <summary>
+    /// Читает всё ограниченное поле после формы, включая допустимый смешанный регистр.
+    /// </summary>
+    private static readonly Regex _mixedAfter = CreateRegex(
+        @"\A" + OrganizationFieldSeparator + MixedOrganizationName + @"\z");
+
+    /// <summary>
+    /// Читает всё ограниченное поле перед формой, включая допустимый смешанный регистр.
+    /// </summary>
+    private static readonly Regex _mixedBefore = CreateRegex(
+        LabelBoundary + MixedOrganizationName + OrganizationFieldSeparator + @"\z");
+
+    /// <summary>
+    /// Обнаруживает предшествующее непрерывное прописное слово при ограничении длины названия.
+    /// </summary>
+    private static readonly Regex _upperTokenBefore = CreateRegex(
+        LabelBoundary + UpperOrganizationWord + @"[\p{Zs}]{1,8}\z");
 
     /// <summary>
     /// Контекстное правило явно подписанного ФИО.
@@ -63,10 +177,9 @@ internal sealed class ContextualDetector : RegexEntityDetector
     /// Контекстное правило названия организации.
     /// </summary>
     private static readonly Regex _organizationPattern = CreateRegex(
-        LabelBoundary + @"(?:(?i:организация|наименование[ \t]{1,8}организации|работодатель)" +
-        FieldSeparator + @"(?<value>(?:" + LegalOrganization + "|" + QuotedOrganizationName +
-        @"|[А-ЯЁA-Z][\p{L}\p{N}., /()'ёЁ\t-]{1,127}))" + FieldEnd +
-        @"|(?<value>" + LegalOrganization + @"))");
+        LabelBoundary + @"(?i:организация|наименование[ \t]{1,8}организации|работодатель)" +
+        FieldSeparator + @"(?<value>(?:" + QuotedOrganizationName +
+        @"|[А-ЯЁA-Z][\p{L}\p{N}., /()'ёЁ\t-]{1,127}))" + FieldEnd);
 
     /// <summary>
     /// Контекстное правило подписанного адреса.
@@ -98,12 +211,18 @@ internal sealed class ContextualDetector : RegexEntityDetector
             EntityCategory.Person,
             cancellationToken);
 
+        HashSet<int> legalStarts = AddLegalOrganizations(
+            text,
+            findings,
+            cancellationToken);
+
         AddMatches(
             text,
             findings,
             _organizationPattern,
             EntityCategory.Organization,
-            cancellationToken);
+            cancellationToken,
+            legalStarts);
 
         AddMatches(
             text,
@@ -114,6 +233,130 @@ internal sealed class ContextualDetector : RegexEntityDetector
     }
 
     /// <summary>
+    /// Проверяет небольшой контекст только рядом с найденной правовой формой.
+    /// </summary>
+    private static HashSet<int> AddLegalOrganizations(
+        SourceText text,
+        List<Finding> findings,
+        CancellationToken cancellationToken)
+    {
+        var starts = new HashSet<int>();
+
+        foreach (Match form in _legalFormPattern.Matches(text.Value))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            int formEnd = form.Index + form.Length;
+            int leftStart = Math.Max(
+                0,
+                form.Index - MaximumOrganizationContext);
+
+            int rightLength = Math.Min(
+                MaximumOrganizationContext,
+                (int)text.Length - formEnd);
+
+            string before = text.Value.Substring(
+                leftStart,
+                form.Index - leftStart);
+
+            string after = text.Value.Substring(
+                formEnd,
+                rightLength);
+
+            Match left = _quotedBefore.Match(before);
+            Match right = _quotedAfter.Match(after);
+
+            bool boundedUpperName = false;
+
+            if (!left.Success && !right.Success)
+            {
+                // Смешанный регистр разрешён только когда форма и название целиком
+                // занимают сегмент. В свободном тексте сохраняем более строгий поиск.
+                if (leftStart == 0 &&
+                    formEnd + rightLength == text.Length &&
+                    after.AsSpan().IsWhiteSpace())
+                {
+                    left = _mixedBefore.Match(before);
+
+                    if (left.Success && !before.AsSpan(0, left.Index).IsWhiteSpace())
+                    {
+                        left = Match.Empty;
+                    }
+                }
+
+                if (!left.Success &&
+                    leftStart == 0 &&
+                    formEnd + rightLength == text.Length &&
+                    before.AsSpan().IsWhiteSpace())
+                {
+                    right = _mixedAfter.Match(after.TrimEnd());
+                }
+
+                if (!left.Success && !right.Success)
+                {
+                    left = _upperBefore.Match(before);
+                    right = _upperAfter.Match(after);
+
+                    boundedUpperName = true;
+                }
+            }
+
+            bool leftValid = left.Success &&
+                (left.Index > 0 || leftStart == 0 || !IsWordCharacter(text.Value[leftStart - 1]));
+
+            bool rightValid = right.Success &&
+                (formEnd + right.Length == text.Length ||
+                 !IsWordCharacter(text.Value[formEnd + right.Length]));
+
+            if (boundedUpperName && leftValid &&
+                _upperTokenBefore.IsMatch(before.AsSpan(0, left.Index)))
+            {
+                // Не принимаем хвост длинной прописной последовательности за полное название.
+                leftValid = false;
+            }
+
+            // Два названия по обе стороны одной формы без структурной границы
+            // неоднозначны. Не объединяем соседние организации в одну находку.
+            if (leftValid == rightValid)
+            {
+                continue;
+            }
+
+            int start = form.Index;
+            int end = formEnd;
+
+            if (leftValid)
+            {
+                start = leftStart + left.Index;
+            }
+            else
+            {
+                end += right.Length;
+            }
+
+            if (starts.Add(start))
+            {
+                AddFinding(
+                    text,
+                    findings,
+                    start,
+                    end - start,
+                    EntityCategory.Organization);
+            }
+        }
+
+        return starts;
+    }
+
+    /// <summary>
+    /// Не позволяет принять искусственную границу ограниченного контекста за начало или конец слова.
+    /// </summary>
+    private static bool IsWordCharacter(char character)
+    {
+        return char.IsLetterOrDigit(character) || character is '_' or '-';
+    }
+
+    /// <summary>
     /// Выделяет значение из именованной группы, проверяет контекст и добавляет находку без подписи поля.
     /// </summary>
     private static void AddMatches(
@@ -121,7 +364,8 @@ internal sealed class ContextualDetector : RegexEntityDetector
         List<Finding> findings,
         Regex pattern,
         EntityCategory category,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        HashSet<int>? legalStarts = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -140,6 +384,15 @@ internal sealed class ContextualDetector : RegexEntityDetector
             }
 
             if (candidate.IsEmpty || IsPlaceholder(candidate))
+            {
+                continue;
+            }
+
+            // Точная правовая форма с названием уже найдена. Широкое контекстное
+            // правило подписанного поля не должно добавлять дубликат или включать реквизиты.
+            if (category == EntityCategory.Organization &&
+                (_bareLegalFormPattern.IsMatch(candidate) ||
+                 legalStarts?.Contains(value.Index) is true))
             {
                 continue;
             }
