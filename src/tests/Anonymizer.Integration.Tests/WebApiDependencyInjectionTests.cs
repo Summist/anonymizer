@@ -25,6 +25,7 @@ public sealed class WebApiDependencyInjectionTests
     {
         // Проверяем зависимость и сохраняем ссылку для строки подключения.
         ArgumentNullException.ThrowIfNull(fixture);
+
         _fixture = fixture;
     }
 
@@ -82,7 +83,9 @@ public sealed class WebApiDependencyInjectionTests
 
         // Открываем соединение и выполняем простой запрос, как health-check готовности.
         await using NpgsqlConnection connection = await dataSource.OpenConnectionAsync();
-        await using var command = new NpgsqlCommand("SELECT 1", connection);
+        await using var command = new NpgsqlCommand(
+            "SELECT 1",
+            connection);
         object? result = await command.ExecuteScalarAsync();
 
         // Сервер должен вернуть единицу, подтверждая работоспособность зарегистрированного источника данных.

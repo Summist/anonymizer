@@ -55,14 +55,23 @@ internal static class Program
             using HttpClient api = CreateClient(certificate);
             using var mailpit = new HttpClient { BaseAddress = new Uri("http://mailpit:8025") };
 
-            var context = new ScenarioContext(scope.ServiceProvider, api, mailpit, timeout.Token);
-            await RunAsync(args[0], context, secret);
+            var context = new ScenarioContext(
+                scope.ServiceProvider,
+                api,
+                mailpit,
+                timeout.Token);
+            await RunAsync(
+                args[0],
+                context,
+                secret);
+
             return 0;
         }
         catch (Exception exception)
         {
             // Сообщения внешних служб могут содержать значения из письма или запроса.
             Console.Error.WriteLine($"Проверка прервана ({exception.GetType().Name}).");
+
             return 1;
         }
     }
@@ -99,20 +108,29 @@ internal static class Program
     /// <param name="secret">Секрет первичной настройки.</param>
     /// <returns>Задача выполнения этапа.</returns>
     /// <exception cref="ArgumentException">Неизвестный этап проверки.</exception>
-    private static async Task RunAsync(string stage, ScenarioContext context, string secret)
+    private static async Task RunAsync(
+        string stage,
+        ScenarioContext context,
+        string secret)
     {
         // Состояние между запусками сохраняется только в службах стенда.
         switch (stage)
         {
             case "prepare":
                 await QueueChecks.PrepareAsync(context);
-                await EmailConfirmationScenario.RegisterAsync(context, secret);
+                await EmailConfirmationScenario.RegisterAsync(
+                    context,
+                    secret);
                 break;
             case "issued":
-                await EmailConfirmationScenario.VerifyAsync(context, confirm: false);
+                await EmailConfirmationScenario.VerifyAsync(
+                    context,
+                    confirm: false);
                 break;
             case "confirm":
-                await EmailConfirmationScenario.VerifyAsync(context, confirm: true);
+                await EmailConfirmationScenario.VerifyAsync(
+                    context,
+                    confirm: true);
                 break;
             case "request-reset":
                 await PasswordResetScenario.RequestAsync(context);
@@ -125,7 +143,9 @@ internal static class Program
                 await QueueChecks.VerifyAsync(context);
                 break;
             default:
-                throw new ArgumentException("Неизвестный этап.", nameof(stage));
+                throw new ArgumentException(
+                    "Неизвестный этап.",
+                    nameof(stage));
         }
     }
 }

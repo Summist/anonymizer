@@ -26,11 +26,18 @@ internal static class PasswordResetScenario
     internal static async Task RequestAsync(ScenarioContext context)
     {
         // До сброса должно быть что отзывать.
-        var login = new LoginCommand(ScenarioContext.Email, ScenarioContext.Password);
+        var login = new LoginCommand(
+            ScenarioContext.Email,
+            ScenarioContext.Password);
         LoginResult result = await context.SendAsync<LoginCommand, LoginResult>(login);
-        ScenarioContext.Require(result.Value is LoginResult.Authenticated, "Вход до сброса отклонён.");
+        ScenarioContext.Require(
+            result.Value is LoginResult.Authenticated,
+            "Вход до сброса отклонён.");
 
-        await context.PostAsync(Path + "/request", new { email = ScenarioContext.Email }, HttpStatusCode.Accepted);
+        await context.PostAsync(
+            Path + "/request",
+            new { email = ScenarioContext.Email },
+            HttpStatusCode.Accepted);
         Guid id = await context.Identity.OutboxMessages
             .Where(item => item.EventType == PasswordResetRequested.EventType)
             .Select(item => item.Id)
@@ -51,27 +58,47 @@ internal static class PasswordResetScenario
     internal static async Task VerifyAsync(ScenarioContext context)
     {
         // Запоминаем именно ту сессию, которая существовала до смены пароля.
-        string token = await context.ReadLinkAsync(2, "Сброс пароля", Path);
+        string token = await context.ReadLinkAsync(
+            2,
+            "Сброс пароля",
+            Path);
         Guid sessionId = await context.Identity.Sessions
             .Where(session => session.RevokedAtUtc == null)
             .Select(session => session.Id)
             .SingleAsync(context.Token);
 
         var request = new { token, newPassword = ScenarioContext.NewPassword };
-        await context.PostAsync(Path, request, HttpStatusCode.NoContent);
-        await context.PostAsync(Path, request, HttpStatusCode.BadRequest);
+        await context.PostAsync(
+            Path,
+            request,
+            HttpStatusCode.NoContent);
+        await context.PostAsync(
+            Path,
+            request,
+            HttpStatusCode.BadRequest);
 
         bool revoked = await context.Identity.Sessions.AnyAsync(
-            session => session.Id == sessionId && session.RevokedAtUtc != null, context.Token);
-        ScenarioContext.Require(revoked, "Старая сессия осталась активной.");
+            session => session.Id == sessionId && session.RevokedAtUtc != null,
+            context.Token);
+        ScenarioContext.Require(
+            revoked,
+            "Старая сессия осталась активной.");
 
         // Оба входа проходят через обычную проверку пароля.
-        var previous = new LoginCommand(ScenarioContext.Email, ScenarioContext.Password);
+        var previous = new LoginCommand(
+            ScenarioContext.Email,
+            ScenarioContext.Password);
         LoginResult rejected = await context.SendAsync<LoginCommand, LoginResult>(previous);
-        ScenarioContext.Require(rejected.Value is LoginResult.InvalidCredentials, "Старый пароль не отклонён.");
+        ScenarioContext.Require(
+            rejected.Value is LoginResult.InvalidCredentials,
+            "Старый пароль не отклонён.");
 
-        var current = new LoginCommand(ScenarioContext.Email, ScenarioContext.NewPassword);
+        var current = new LoginCommand(
+            ScenarioContext.Email,
+            ScenarioContext.NewPassword);
         LoginResult accepted = await context.SendAsync<LoginCommand, LoginResult>(current);
-        ScenarioContext.Require(accepted.Value is LoginResult.Authenticated, "Не удалось войти с новым паролем.");
+        ScenarioContext.Require(
+            accepted.Value is LoginResult.Authenticated,
+            "Не удалось войти с новым паролем.");
     }
 }

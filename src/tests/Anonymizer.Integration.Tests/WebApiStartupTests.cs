@@ -25,8 +25,17 @@ public sealed class WebApiStartupTests
         });
 
         // Текст ошибки называет ключ настройки и не содержит значения строки подключения.
-        Assert.Contains("ConnectionStrings:Postgres", exception.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("Host=", exception.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("Password=", exception.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(
+            "ConnectionStrings:Postgres",
+            exception.Message,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "Host=",
+            exception.Message,
+            StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(
+            "Password=",
+            exception.Message,
+            StringComparison.OrdinalIgnoreCase);
     }
 }

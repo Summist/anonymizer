@@ -29,6 +29,7 @@ public sealed class EmailMessageCleanupTests : IClassFixture<PostgresDatabaseFix
     {
         // Рабочие строки подключения в проверках не используются.
         ArgumentNullException.ThrowIfNull(fixture);
+
         _fixture = fixture;
     }
 
@@ -51,6 +52,7 @@ public sealed class EmailMessageCleanupTests : IClassFixture<PostgresDatabaseFix
         EmailMessage expired = CreateMessage();
         EmailMessage boundary = CreateMessage();
         EmailMessage recent = CreateMessage();
+
         Assert.Same(expired, expired.MarkAsSent(cutoff.AddSeconds(-1)).Value);
         Assert.Same(boundary, boundary.MarkAsSent(cutoff).Value);
         Assert.Same(recent, recent.MarkAsSent(cutoff.AddSeconds(1)).Value);
@@ -59,26 +61,59 @@ public sealed class EmailMessageCleanupTests : IClassFixture<PostgresDatabaseFix
         EmailMessage pending = CreateMessage();
         EmailMessage delayed = CreateMessage();
         EmailMessage leased = CreateMessage();
-        Assert.Same(delayed, delayed.RegisterFailure(cutoff, cutoff.AddDays(10)).Value);
-        leased.AcquireLease(Guid.CreateVersion7(), cutoff.AddDays(10));
 
-        var receipt = InboxMessage.Create(expired.Id, "test.receiver", DateTimeOffset.UnixEpoch);
+        Assert.Same(
+            delayed,
+            delayed.RegisterFailure(
+                cutoff,
+                cutoff.AddDays(10)).Value);
+
+        leased.AcquireLease(
+            Guid.CreateVersion7(),
+            cutoff.AddDays(10));
+
+        var receipt = InboxMessage.Create(
+            expired.Id,
+            "test.receiver",
+            DateTimeOffset.UnixEpoch);
         dbContext.InboxMessages.Add(receipt);
-        dbContext.EmailMessages.AddRange(expired, boundary, recent, pending, delayed, leased);
+        dbContext.EmailMessages.AddRange(
+            expired,
+            boundary,
+            recent,
+            pending,
+            delayed,
+            leased);
         await dbContext.SaveChangesAsync(token);
 
         var cleanup = new EmailMessageCleanup(factory);
-        Assert.Equal(1, await cleanup.DeleteBatchAsync(EmailMessageStatus.Sent, cutoff, 500, token));
-        Assert.Equal(0, await cleanup.DeleteBatchAsync(EmailMessageStatus.Sent, cutoff, 500, token));
+
+        Assert.Equal(
+            1,
+            await cleanup.DeleteBatchAsync(
+                EmailMessageStatus.Sent,
+                cutoff,
+                500,
+                token));
+        Assert.Equal(
+            0,
+            await cleanup.DeleteBatchAsync(
+                EmailMessageStatus.Sent,
+                cutoff,
+                500,
+                token));
 
         List<Guid> ids = await dbContext.EmailMessages.Select(mail => mail.Id).ToListAsync(token);
+
         Assert.DoesNotContain(expired.Id, ids);
         Assert.Contains(boundary.Id, ids);
         Assert.Contains(recent.Id, ids);
         Assert.Contains(pending.Id, ids);
         Assert.Contains(delayed.Id, ids);
         Assert.Contains(leased.Id, ids);
-        Assert.True(await dbContext.InboxMessages.AnyAsync(item => item.EventId == receipt.EventId, token));
+        Assert.True(await dbContext.InboxMessages.AnyAsync(
+            item => item.EventId == receipt.EventId,
+            token));
     }
 
     /// <summary>
@@ -97,14 +132,29 @@ public sealed class EmailMessageCleanupTests : IClassFixture<PostgresDatabaseFix
         await dbContext.Database.MigrateAsync(token);
 
         DateTimeOffset cutoff = DateTimeOffset.UnixEpoch.AddDays(10);
-        var oldest = EmailMessage.ScheduleAction(Guid.CreateVersion7(), Guid.CreateVersion7(), DateTimeOffset.UnixEpoch);
-        Assert.Same(oldest, oldest.RegisterFailure(cutoff.AddDays(-2), null).Value);
+        var oldest = EmailMessage.ScheduleAction(
+            Guid.CreateVersion7(),
+            Guid.CreateVersion7(),
+            DateTimeOffset.UnixEpoch);
+
+        Assert.Same(
+            oldest,
+            oldest.RegisterFailure(
+                cutoff.AddDays(-2),
+                null).Value);
+
         dbContext.EmailMessages.Add(oldest);
 
         foreach (int days in new[] { -1, -1, -1, 0, 1 })
         {
             EmailMessage mail = CreateMessage();
-            Assert.Same(mail, mail.RegisterFailure(cutoff.AddDays(days), null).Value);
+
+            Assert.Same(
+                mail,
+                mail.RegisterFailure(
+                    cutoff.AddDays(days),
+                    null).Value);
+
             dbContext.EmailMessages.Add(mail);
         }
 
@@ -113,22 +163,61 @@ public sealed class EmailMessageCleanupTests : IClassFixture<PostgresDatabaseFix
 
         // До подтверждённого удаления отмена и неподходящий статус не меняют очередь.
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            cleanup.DeleteBatchAsync(EmailMessageStatus.Failed, cutoff, 1, new CancellationToken(true)));
+            cleanup.DeleteBatchAsync(
+                EmailMessageStatus.Failed,
+                cutoff,
+                1,
+                new CancellationToken(true)));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            cleanup.DeleteBatchAsync(EmailMessageStatus.Pending, cutoff, 1, token));
+            cleanup.DeleteBatchAsync(
+                EmailMessageStatus.Pending,
+                cutoff,
+                1,
+                token));
 
-        Assert.Equal(1, await cleanup.DeleteBatchAsync(EmailMessageStatus.Failed, cutoff, 1, token));
-        Assert.False(await dbContext.EmailMessages.AnyAsync(mail => mail.Id == oldest.Id, token));
+        Assert.Equal(
+            1,
+            await cleanup.DeleteBatchAsync(
+                EmailMessageStatus.Failed,
+                cutoff,
+                1,
+                token));
+        Assert.False(await dbContext.EmailMessages.AnyAsync(
+            mail => mail.Id == oldest.Id,
+            token));
 
         // При совпадении выборок оставшиеся строки заберёт следующая пачка.
         int[] counts = await Task.WhenAll(
-            cleanup.DeleteBatchAsync(EmailMessageStatus.Failed, cutoff, 2, token),
-            cleanup.DeleteBatchAsync(EmailMessageStatus.Failed, cutoff, 2, token));
+            cleanup.DeleteBatchAsync(
+                EmailMessageStatus.Failed,
+                cutoff,
+                2,
+                token),
+            cleanup.DeleteBatchAsync(
+                EmailMessageStatus.Failed,
+                cutoff,
+                2,
+                token));
 
-        Assert.All(counts, count => Assert.InRange(count, 0, 2));
-        int remaining = await cleanup.DeleteBatchAsync(EmailMessageStatus.Failed, cutoff, 2, token);
+        Assert.All(
+            counts,
+            count => Assert.InRange(
+                count,
+                0,
+                2));
+
+        int remaining = await cleanup.DeleteBatchAsync(
+            EmailMessageStatus.Failed,
+            cutoff,
+            2,
+            token);
+
         Assert.Equal(3, counts.Sum() + remaining);
-        Assert.Equal(2, await dbContext.EmailMessages.CountAsync(mail => mail.Status == EmailMessageStatus.Failed, token));
+        Assert.Equal(
+            2,
+            await dbContext.EmailMessages.CountAsync(
+                mail => mail.Status == EmailMessageStatus.Failed,
+                token));
     }
 
     /// <summary>
@@ -155,10 +244,22 @@ public sealed class EmailMessageCleanupTests : IClassFixture<PostgresDatabaseFix
               AND indexname = 'ix_email_messages_completed'
             """).SingleAsync(token);
 
-        Assert.Contains("(status, completed_at_utc, id) WHERE", definition, StringComparison.Ordinal);
-        Assert.Contains("'Sent'", definition, StringComparison.Ordinal);
-        Assert.Contains("'Failed'", definition, StringComparison.Ordinal);
-        Assert.DoesNotContain("'Pending'", definition, StringComparison.Ordinal);
+        Assert.Contains(
+            "(status, completed_at_utc, id) WHERE",
+            definition,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "'Sent'",
+            definition,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "'Failed'",
+            definition,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "'Pending'",
+            definition,
+            StringComparison.Ordinal);
         Assert.False(dbContext.Database.HasPendingModelChanges());
     }
 
@@ -171,6 +272,7 @@ public sealed class EmailMessageCleanupTests : IClassFixture<PostgresDatabaseFix
         // Используем регистрацию модуля без запуска фоновых служб.
         var services = new ServiceCollection();
         services.AddNotificationsModule(_fixture.ConnectionString);
+
         return services.BuildServiceProvider();
     }
 
@@ -182,6 +284,10 @@ public sealed class EmailMessageCleanupTests : IClassFixture<PostgresDatabaseFix
     {
         // Для всех проверок достаточно синтетического адреса.
         return Assert.IsType<EmailMessage>(
-            EmailMessage.Create("test@example.test", "Тема", "Текст", DateTimeOffset.UnixEpoch).Value);
+            EmailMessage.Create(
+                "test@example.test",
+                "Тема",
+                "Текст",
+                DateTimeOffset.UnixEpoch).Value);
     }
 }

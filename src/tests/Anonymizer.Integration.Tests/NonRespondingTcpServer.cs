@@ -8,7 +8,9 @@ namespace Anonymizer.Integration.Tests;
 /// </summary>
 internal sealed class NonRespondingTcpServer : IAsyncDisposable
 {
-    private readonly TcpListener _listener = new TcpListener(IPAddress.Loopback, 0);
+    private readonly TcpListener _listener = new TcpListener(
+        IPAddress.Loopback,
+        0);
     private readonly List<TcpClient> _clients = new List<TcpClient>();
     private readonly CancellationTokenSource _stopSource = new CancellationTokenSource();
     private Task? _acceptLoop;

@@ -54,54 +54,96 @@ public sealed class PasswordChangedInboxTests : IdentityDatabaseTestBase
         await using ServiceProvider provider = CreateReceiver();
         await using AsyncServiceScope scope = provider.CreateAsyncScope();
         IServiceProvider services = scope.ServiceProvider;
+
         Assert.IsType<PostgresInboxEventHandler<PasswordChanged>>(
             Assert.Single(services.GetServices<IIntegrationEventHandler<PasswordChanged>>()));
+
         IdentityDbContext dbContext = services.GetRequiredService<IdentityDbContext>();
-        NotificationsDbContext notifications = services.GetRequiredService<NotificationsDbContext>();
-        await notifications.Database.MigrateAsync(TestToken);
+        NotificationsDbContext notificationsDbContext = services.GetRequiredService<NotificationsDbContext>();
+        await notificationsDbContext.Database.MigrateAsync(TestToken);
+
         if (confirmed)
         {
-            await ConfirmEmailAsync(dbContext, owner.Id);
+            await ConfirmEmailAsync(
+                dbContext,
+                owner.Id);
         }
 
         // Выполняем один шаг обработки очереди без запуска фоновой службы.
         var dispatcher = new IntegrationEventDispatcher(services);
         IIntegrationEventSerializer serializer = services.GetRequiredService<IIntegrationEventSerializer>();
-        var processor = new OutboxProcessor(services.GetRequiredKeyedService<IOutboxStore>("identity"),
-            serializer, dispatcher, TimeProvider.System,
-            new OutboxOptions(3, 1, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1),
-                TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15)));
+        var processor = new OutboxProcessor(
+            services.GetRequiredKeyedService<IOutboxStore>("identity"),
+            serializer,
+            dispatcher,
+            TimeProvider.System,
+            new OutboxOptions(
+                3,
+                1,
+                TimeSpan.FromSeconds(1),
+                TimeSpan.FromSeconds(1),
+                TimeSpan.FromSeconds(5),
+                TimeSpan.FromSeconds(15)));
+
         Assert.True(await processor.ProcessNextAsync(TestToken));
+
         OutboxMessage message = await dbContext.OutboxMessages.AsNoTracking().SingleAsync(TestToken);
+
         Assert.NotNull(message.ProcessedAtUtc);
 
         // Даже подтверждение после пропуска не должно приводить к отправке старого уведомления.
         if (!confirmed)
         {
-            await ConfirmEmailAsync(dbContext, owner.Id);
+            await ConfirmEmailAsync(
+                dbContext,
+                owner.Id);
         }
 
-        PasswordChanged change = Assert.IsType<PasswordChanged>(serializer.Deserialize(message.EventType, message.Payload));
-        await dispatcher.DispatchAsync(change, TestToken);
-        InboxMessage receipt = await notifications.InboxMessages.AsNoTracking().SingleAsync(TestToken);
+        PasswordChanged change = Assert.IsType<PasswordChanged>(serializer.Deserialize(
+            message.EventType,
+            message.Payload));
+        await dispatcher.DispatchAsync(
+            change,
+            TestToken);
+        InboxMessage receipt = await notificationsDbContext.InboxMessages.AsNoTracking().SingleAsync(TestToken);
+
         Assert.Equal(message.Id, receipt.EventId);
         Assert.Equal("notifications.password-changed.v1", receipt.ConsumerId);
+
         if (!confirmed)
         {
-            Assert.False(await notifications.EmailMessages.AnyAsync(TestToken));
+            Assert.False(await notificationsDbContext.EmailMessages.AnyAsync(TestToken));
+
             return;
         }
 
         // Обе версии письма содержат имя и время исходного события.
-        EmailMessage email = await notifications.EmailMessages.AsNoTracking().SingleAsync(TestToken);
+        EmailMessage email = await notificationsDbContext.EmailMessages.AsNoTracking().SingleAsync(TestToken);
+
         Assert.Equal(EmailMessageStatus.Pending, email.Status);
         Assert.Equal(OwnerEmail, email.Recipient);
         Assert.Equal("Пароль изменён", email.Subject);
-        string time = change.OccurredAtUtc.ToString("dd.MM.yyyy HH:mm 'UTC'", CultureInfo.InvariantCulture);
-        Assert.Contains("Иван", email.TextBody, StringComparison.Ordinal);
-        Assert.Contains(time, email.TextBody, StringComparison.Ordinal);
-        Assert.Contains("Иван", email.HtmlBody, StringComparison.Ordinal);
-        Assert.Contains(time, email.HtmlBody, StringComparison.Ordinal);
+
+        string time = change.OccurredAtUtc.ToString(
+            "dd.MM.yyyy HH:mm 'UTC'",
+            CultureInfo.InvariantCulture);
+
+        Assert.Contains(
+            "Иван",
+            email.TextBody,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            time,
+            email.TextBody,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "Иван",
+            email.HtmlBody,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            time,
+            email.HtmlBody,
+            StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -115,27 +157,42 @@ public sealed class PasswordChangedInboxTests : IdentityDatabaseTestBase
         UserDto owner = await SetupAsync();
         await using ServiceProvider provider = CreateReceiver();
         await using AsyncServiceScope scope = provider.CreateAsyncScope();
-        await ConfirmEmailAsync(scope.ServiceProvider.GetRequiredService<IdentityDbContext>(), owner.Id);
-        NotificationsDbContext db = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
-        await db.Database.MigrateAsync(TestToken);
-        await db.Database.ExecuteSqlRawAsync("""
+        await ConfirmEmailAsync(
+            scope.ServiceProvider.GetRequiredService<IdentityDbContext>(),
+            owner.Id);
+        NotificationsDbContext dbContext = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+        await dbContext.Database.MigrateAsync(TestToken);
+        await dbContext.Database.ExecuteSqlRawAsync(
+            """
             CREATE FUNCTION notifications.skip_completion() RETURNS trigger LANGUAGE plpgsql
             AS $$ BEGIN RETURN NULL; END; $$;
             CREATE TRIGGER skip_completion BEFORE UPDATE ON notifications.inbox_messages
             FOR EACH ROW EXECUTE FUNCTION notifications.skip_completion();
-            """, TestToken);
+            """,
+            TestToken);
 
         var dispatcher = new IntegrationEventDispatcher(scope.ServiceProvider);
-        var change = new PasswordChanged(Guid.CreateVersion7(), DateTimeOffset.UtcNow, owner.Id);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => dispatcher.DispatchAsync(change, TestToken));
-        Assert.False(await db.InboxMessages.AnyAsync(TestToken));
-        Assert.False(await db.EmailMessages.AnyAsync(TestToken));
+        var change = new PasswordChanged(
+            Guid.CreateVersion7(),
+            DateTimeOffset.UtcNow,
+            owner.Id);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => dispatcher.DispatchAsync(
+            change,
+            TestToken));
+
+        Assert.False(await dbContext.InboxMessages.AnyAsync(TestToken));
+        Assert.False(await dbContext.EmailMessages.AnyAsync(TestToken));
 
         // Повторная доставка того же события после устранения сбоя проходит полностью.
-        await db.Database.ExecuteSqlRawAsync("DROP TRIGGER skip_completion ON notifications.inbox_messages", TestToken);
-        await dispatcher.DispatchAsync(change, TestToken);
-        Assert.Equal(change.Id, (await db.InboxMessages.AsNoTracking().SingleAsync(TestToken)).EventId);
-        Assert.Equal(OwnerEmail, (await db.EmailMessages.AsNoTracking().SingleAsync(TestToken)).Recipient);
+        await dbContext.Database.ExecuteSqlRawAsync(
+            "DROP TRIGGER skip_completion ON notifications.inbox_messages",
+            TestToken);
+        await dispatcher.DispatchAsync(
+            change,
+            TestToken);
+
+        Assert.Equal(change.Id, (await dbContext.InboxMessages.AsNoTracking().SingleAsync(TestToken)).EventId);
+        Assert.Equal(OwnerEmail, (await dbContext.EmailMessages.AsNoTracking().SingleAsync(TestToken)).Recipient);
     }
 
     /// <summary>
@@ -151,19 +208,32 @@ public sealed class PasswordChangedInboxTests : IdentityDatabaseTestBase
         await using AsyncServiceScope scope = provider.CreateAsyncScope();
         IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await dbContext.Database.ExecuteSqlAsync(
-            $"UPDATE identity.users SET email_confirmed = true, email = 'broken-address' WHERE id = {owner.Id}", TestToken);
-        NotificationsDbContext db = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
-        await db.Database.MigrateAsync(TestToken);
+            $"UPDATE identity.users SET email_confirmed = true, email = 'broken-address' WHERE id = {owner.Id}",
+            TestToken);
+        NotificationsDbContext notificationsDbContext = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+        await notificationsDbContext.Database.MigrateAsync(TestToken);
 
         // На границу доставки выходит только безопасный код причины отказа.
         var dispatcher = new IntegrationEventDispatcher(scope.ServiceProvider);
-        var change = new PasswordChanged(Guid.CreateVersion7(), DateTimeOffset.UtcNow, owner.Id);
+        var change = new PasswordChanged(
+            Guid.CreateVersion7(),
+            DateTimeOffset.UtcNow,
+            owner.Id);
         InvalidOperationException error = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => dispatcher.DispatchAsync(change, TestToken));
-        Assert.Contains(NotificationErrorCodes.InvalidRecipient, error.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("broken-address", error.Message, StringComparison.Ordinal);
-        Assert.False(await db.InboxMessages.AnyAsync(TestToken));
-        Assert.False(await db.EmailMessages.AnyAsync(TestToken));
+            () => dispatcher.DispatchAsync(
+                change,
+                TestToken));
+
+        Assert.Contains(
+            NotificationErrorCodes.InvalidRecipient,
+            error.Message,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "broken-address",
+            error.Message,
+            StringComparison.Ordinal);
+        Assert.False(await notificationsDbContext.InboxMessages.AnyAsync(TestToken));
+        Assert.False(await notificationsDbContext.EmailMessages.AnyAsync(TestToken));
     }
 
     /// <summary>
@@ -178,16 +248,24 @@ public sealed class PasswordChangedInboxTests : IdentityDatabaseTestBase
         using var delivery = CancellationTokenSource.CreateLinkedTokenSource(TestToken);
         await using ServiceProvider provider = CreateReceiver(new CancelAfterSave(delivery));
         await using AsyncServiceScope scope = provider.CreateAsyncScope();
-        await ConfirmEmailAsync(scope.ServiceProvider.GetRequiredService<IdentityDbContext>(), owner.Id);
-        NotificationsDbContext db = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
-        await db.Database.MigrateAsync(TestToken);
+        await ConfirmEmailAsync(
+            scope.ServiceProvider.GetRequiredService<IdentityDbContext>(),
+            owner.Id);
+        NotificationsDbContext dbContext = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+        await dbContext.Database.MigrateAsync(TestToken);
 
         var dispatcher = new IntegrationEventDispatcher(scope.ServiceProvider);
-        var change = new PasswordChanged(Guid.CreateVersion7(), DateTimeOffset.UtcNow, owner.Id);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => dispatcher.DispatchAsync(change, delivery.Token));
+        var change = new PasswordChanged(
+            Guid.CreateVersion7(),
+            DateTimeOffset.UtcNow,
+            owner.Id);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => dispatcher.DispatchAsync(
+            change,
+            delivery.Token));
+
         Assert.True(delivery.IsCancellationRequested);
-        Assert.False(await db.InboxMessages.AnyAsync(TestToken));
-        Assert.False(await db.EmailMessages.AnyAsync(TestToken));
+        Assert.False(await dbContext.InboxMessages.AnyAsync(TestToken));
+        Assert.False(await dbContext.EmailMessages.AnyAsync(TestToken));
     }
 
     /// <summary>
@@ -219,13 +297,17 @@ public sealed class PasswordChangedInboxTests : IdentityDatabaseTestBase
         /// <param name="cancellationToken">Токен текущей доставки.</param>
         /// <returns>Число записанных объектов.</returns>
         public override ValueTask<int> SavedChangesAsync(
-            SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
+            SaveChangesCompletedEventData eventData,
+            int result,
+            CancellationToken cancellationToken = default)
         {
             // Сначала убеждаемся, что сохранение действительно выполнилось в нужной транзакции.
             Assert.NotNull(eventData.Context?.Database.CurrentTransaction);
             Assert.Equal(1, result);
             Assert.Equal(_delivery.Token, cancellationToken);
+
             _delivery.Cancel();
+
             return ValueTask.FromResult(result);
         }
     }
@@ -242,13 +324,16 @@ public sealed class PasswordChangedInboxTests : IdentityDatabaseTestBase
         services.AddSingleton(Services.GetRequiredService<IConfiguration>());
         services.AddIdentityModule(ConnectionString);
         services.AddNotificationsModule(ConnectionString);
+
         if (interceptor is not null)
         {
             services.ConfigureDbContext<NotificationsDbContext>(
-                options => options.AddInterceptors(interceptor), ServiceLifetime.Singleton);
+                options => options.AddInterceptors(interceptor),
+                ServiceLifetime.Singleton);
         }
 
         services.AddIntegrationEvents();
+
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
     }
 
@@ -258,9 +343,13 @@ public sealed class PasswordChangedInboxTests : IdentityDatabaseTestBase
     /// <param name="dbContext">Контекст владельца адреса.</param>
     /// <param name="userId">Идентификатор пользователя.</param>
     /// <returns>Число изменённых записей.</returns>
-    private Task<int> ConfirmEmailAsync(IdentityDbContext dbContext, Guid userId)
+    private Task<int> ConfirmEmailAsync(
+        IdentityDbContext dbContext,
+        Guid userId)
     {
         // Сценарий подтверждения почты пока отсутствует.
-        return dbContext.Database.ExecuteSqlAsync($"UPDATE identity.users SET email_confirmed = true WHERE id = {userId}", TestToken);
+        return dbContext.Database.ExecuteSqlAsync(
+            $"UPDATE identity.users SET email_confirmed = true WHERE id = {userId}",
+            TestToken);
     }
 }

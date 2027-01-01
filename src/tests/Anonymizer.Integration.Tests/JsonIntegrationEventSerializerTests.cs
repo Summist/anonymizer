@@ -23,15 +23,23 @@ public sealed class JsonIntegrationEventSerializerTests
         {
             ["test.event.v1"] = typeof(TestEvent)
         });
-        var integrationEvent = new TestEvent(Guid.CreateVersion7(), DateTimeOffset.UnixEpoch, "sample");
+        var integrationEvent = new TestEvent(
+            Guid.CreateVersion7(),
+            DateTimeOffset.UnixEpoch,
+            "sample");
 
         SerializedIntegrationEvent serialized = serializer.Serialize(integrationEvent);
-        IIntegrationEvent restored = serializer.Deserialize(serialized.EventType, serialized.Payload);
+        IIntegrationEvent restored = serializer.Deserialize(
+            serialized.EventType,
+            serialized.Payload);
 
         // Имя типа стабильно, данные сохранены полностью.
         Assert.Equal("test.event.v1", serialized.EventType);
         Assert.Equal(integrationEvent, Assert.IsType<TestEvent>(restored));
-        Assert.DoesNotContain("sample", serialized.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "sample",
+            serialized.ToString(),
+            StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -42,7 +50,10 @@ public sealed class JsonIntegrationEventSerializerTests
     {
         // Пустая карта не разрешает произвольные типы.
         var serializer = new JsonIntegrationEventSerializer(new Dictionary<string, Type>());
-        var integrationEvent = new TestEvent(Guid.CreateVersion7(), DateTimeOffset.UnixEpoch, "sample");
+        var integrationEvent = new TestEvent(
+            Guid.CreateVersion7(),
+            DateTimeOffset.UnixEpoch,
+            "sample");
 
         Assert.Throws<InvalidOperationException>(() => serializer.Serialize(integrationEvent));
     }
@@ -60,7 +71,9 @@ public sealed class JsonIntegrationEventSerializerTests
         });
 
         Assert.Throws<InvalidOperationException>(() =>
-            serializer.Deserialize(typeof(TestEvent).AssemblyQualifiedName!, "{}"));
+            serializer.Deserialize(
+                typeof(TestEvent).AssemblyQualifiedName!,
+                "{}"));
     }
 
     /// <summary>
@@ -84,7 +97,9 @@ public sealed class JsonIntegrationEventSerializerTests
             ["test.event.v1"] = typeof(TestEvent)
         });
 
-        Assert.Throws<JsonException>(() => serializer.Deserialize("test.event.v1", payload));
+        Assert.Throws<JsonException>(() => serializer.Deserialize(
+            "test.event.v1",
+            payload));
     }
 
     /// <summary>
@@ -102,7 +117,9 @@ public sealed class JsonIntegrationEventSerializerTests
         var serializer = new JsonIntegrationEventSerializer(new Dictionary<string, Type> { ["test.event.v1"] = typeof(TestEvent) });
         string payload = $$"""{"id":"00000000-0000-0000-0000-000000000001","occurredAtUtc":"2026-12-28T12:00:00{{suffix}}","value":"sample"}""";
 
-        Assert.Throws<JsonException>(() => serializer.Deserialize("test.event.v1", payload));
+        Assert.Throws<JsonException>(() => serializer.Deserialize(
+            "test.event.v1",
+            payload));
     }
 
     /// <summary>
@@ -118,8 +135,19 @@ public sealed class JsonIntegrationEventSerializerTests
         var serializer = new JsonIntegrationEventSerializer(new Dictionary<string, Type> { ["test.event.v1"] = typeof(TestEvent) });
         string payload = $$"""{"id":"00000000-0000-0000-0000-000000000001","OccurredAtUtc":"2026-12-28T12:00:00.123{{suffix}}","value":"sample"}""";
 
-        Assert.Equal(new DateTimeOffset(2026, 12, 28, 12, 0, 0, 123, TimeSpan.Zero),
-            serializer.Deserialize("test.event.v1", payload).OccurredAtUtc);
+        Assert.Equal(
+            new DateTimeOffset(
+                2026,
+                12,
+                28,
+                12,
+                0,
+                0,
+                123,
+                TimeSpan.Zero),
+            serializer.Deserialize(
+                "test.event.v1",
+                payload).OccurredAtUtc);
     }
 
     /// <summary>
@@ -130,7 +158,10 @@ public sealed class JsonIntegrationEventSerializerTests
     {
         // Момент корректен, но в исходном событии указано ненулевое смещение.
         var serializer = new JsonIntegrationEventSerializer(new Dictionary<string, Type> { ["test.event.v1"] = typeof(TestEvent) });
-        var item = new TestEvent(Guid.CreateVersion7(), DateTimeOffset.UnixEpoch.ToOffset(TimeSpan.FromHours(5)), "sample");
+        var item = new TestEvent(
+            Guid.CreateVersion7(),
+            DateTimeOffset.UnixEpoch.ToOffset(TimeSpan.FromHours(5)),
+            "sample");
 
         Assert.Throws<JsonException>(() => serializer.Serialize(item));
     }
@@ -147,7 +178,10 @@ public sealed class JsonIntegrationEventSerializerTests
             ["test.event.v1"] = typeof(TestEvent)
         });
 
-        Assert.Throws<JsonException>(() => serializer.Serialize(new TestEvent(Guid.CreateVersion7(), default, "sample")));
+        Assert.Throws<JsonException>(() => serializer.Serialize(new TestEvent(
+            Guid.CreateVersion7(),
+            default,
+            "sample")));
     }
 
     /// <summary>
@@ -157,10 +191,18 @@ public sealed class JsonIntegrationEventSerializerTests
     public void Constructor_WithEventNameAtStorageLimit_RejectsOnlyLongerName()
     {
         // Проверяем границы при запуске, до первой бизнес-транзакции.
-        string name = new('a', 200);
+        string name = new(
+            'a',
+            200);
         var registry = new Dictionary<string, Type> { [name] = typeof(TestEvent) };
         var serializer = new JsonIntegrationEventSerializer(registry);
-        Assert.Equal(name, serializer.Serialize(new TestEvent(Guid.CreateVersion7(), DateTimeOffset.UnixEpoch, "sample")).EventType);
+
+        Assert.Equal(
+            name,
+            serializer.Serialize(new TestEvent(
+                Guid.CreateVersion7(),
+                DateTimeOffset.UnixEpoch,
+                "sample")).EventType);
 
         Assert.Throws<ArgumentOutOfRangeException>(() => new JsonIntegrationEventSerializer(
             new Dictionary<string, Type> { [name + "a"] = typeof(TestEvent) }));
@@ -177,7 +219,10 @@ public sealed class JsonIntegrationEventSerializerTests
         var serializer = new JsonIntegrationEventSerializer(registrations);
         registrations.Clear();
 
-        var integrationEvent = new TestEvent(Guid.CreateVersion7(), DateTimeOffset.UnixEpoch, "sample");
+        var integrationEvent = new TestEvent(
+            Guid.CreateVersion7(),
+            DateTimeOffset.UnixEpoch,
+            "sample");
 
         Assert.Equal("test.event.v1", serializer.Serialize(integrationEvent).EventType);
     }
@@ -213,5 +258,8 @@ public sealed class JsonIntegrationEventSerializerTests
     /// <summary>
     /// Синтетическое событие для проверки сохранения данных.
     /// </summary>
-    private sealed record TestEvent(Guid Id, DateTimeOffset OccurredAtUtc, string Value) : IIntegrationEvent;
+    private sealed record TestEvent(
+        Guid Id,
+        DateTimeOffset OccurredAtUtc,
+        string Value) : IIntegrationEvent;
 }

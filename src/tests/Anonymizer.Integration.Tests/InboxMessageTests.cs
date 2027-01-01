@@ -16,9 +16,19 @@ public sealed class InboxMessageTests
     public void Create_WithValidData_CreatesReceipt()
     {
         var eventId = Guid.CreateVersion7();
-        var processedAtUtc = new DateTimeOffset(2026, 12, 28, 12, 0, 0, TimeSpan.Zero);
+        var processedAtUtc = new DateTimeOffset(
+            2026,
+            12,
+            28,
+            12,
+            0,
+            0,
+            TimeSpan.Zero);
 
-        var message = InboxMessage.Create(eventId, "notifications.email-verification.v1", processedAtUtc);
+        var message = InboxMessage.Create(
+            eventId,
+            "notifications.email-verification.v1",
+            processedAtUtc);
 
         Assert.Equal(eventId, message.EventId);
         Assert.Equal("notifications.email-verification.v1", message.ConsumerId);
@@ -33,7 +43,10 @@ public sealed class InboxMessageTests
     public void Create_WithEmptyEventId_Throws()
     {
         Assert.Throws<ArgumentException>(() =>
-            InboxMessage.Create(Guid.Empty, "notifications.email-verification.v1", DateTimeOffset.UnixEpoch));
+            InboxMessage.Create(
+                Guid.Empty,
+                "notifications.email-verification.v1",
+                DateTimeOffset.UnixEpoch));
     }
 
     /// <summary>
@@ -50,7 +63,10 @@ public sealed class InboxMessageTests
     public void Create_WithInvalidConsumerId_Throws(string consumerId)
     {
         Assert.Throws<ArgumentException>(() =>
-            InboxMessage.Create(Guid.CreateVersion7(), consumerId, DateTimeOffset.UnixEpoch));
+            InboxMessage.Create(
+                Guid.CreateVersion7(),
+                consumerId,
+                DateTimeOffset.UnixEpoch));
     }
 
     /// <summary>
@@ -60,7 +76,10 @@ public sealed class InboxMessageTests
     public void Create_WithNullConsumerId_Throws()
     {
         Assert.Throws<ArgumentNullException>(() =>
-            InboxMessage.Create(Guid.CreateVersion7(), null!, DateTimeOffset.UnixEpoch));
+            InboxMessage.Create(
+                Guid.CreateVersion7(),
+                null!,
+                DateTimeOffset.UnixEpoch));
     }
 
     /// <summary>
@@ -70,11 +89,21 @@ public sealed class InboxMessageTests
     public void Create_WithConsumerIdAtStorageLimit_ValidatesLength()
     {
         var eventId = Guid.CreateVersion7();
-        string consumerId = new('a', 200);
+        string consumerId = new(
+            'a',
+            200);
 
-        Assert.Equal(consumerId, InboxMessage.Create(eventId, consumerId, DateTimeOffset.UnixEpoch).ConsumerId);
+        Assert.Equal(
+            consumerId,
+            InboxMessage.Create(
+                eventId,
+                consumerId,
+                DateTimeOffset.UnixEpoch).ConsumerId);
         Assert.Throws<ArgumentOutOfRangeException>(() =>
-            InboxMessage.Create(eventId, consumerId + "a", DateTimeOffset.UnixEpoch));
+            InboxMessage.Create(
+                eventId,
+                consumerId + "a",
+                DateTimeOffset.UnixEpoch));
     }
 
     /// <summary>
@@ -83,9 +112,19 @@ public sealed class InboxMessageTests
     [Fact]
     public void Create_WithNonUtcTime_NormalizesOffset()
     {
-        var processedAt = new DateTimeOffset(2026, 12, 28, 15, 0, 0, TimeSpan.FromHours(3));
+        var processedAt = new DateTimeOffset(
+            2026,
+            12,
+            28,
+            15,
+            0,
+            0,
+            TimeSpan.FromHours(3));
 
-        var message = InboxMessage.Create(Guid.CreateVersion7(), "notifications.email-verification.v1", processedAt);
+        var message = InboxMessage.Create(
+            Guid.CreateVersion7(),
+            "notifications.email-verification.v1",
+            processedAt);
 
         Assert.Equal(processedAt.ToUniversalTime(), message.ProcessedAtUtc);
         Assert.Equal(TimeSpan.Zero, message.ProcessedAtUtc.Offset);
@@ -98,6 +137,9 @@ public sealed class InboxMessageTests
     public void Create_WithDefaultTime_Throws()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
-            InboxMessage.Create(Guid.CreateVersion7(), "notifications.email-verification.v1", default));
+            InboxMessage.Create(
+                Guid.CreateVersion7(),
+                "notifications.email-verification.v1",
+                default));
     }
 }

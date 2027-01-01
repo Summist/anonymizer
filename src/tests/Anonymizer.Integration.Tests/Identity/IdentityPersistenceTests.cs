@@ -29,16 +29,25 @@ namespace Anonymizer.Integration.Tests.Identity;
 [Trait("Category", "Integration")]
 public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
 {
-    private static readonly DateTimeOffset _initialTimeUtc = new(2026, 12, 26, 11, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset _initialTimeUtc = new(
+        2026,
+        12,
+        26,
+        11,
+        0,
+        0,
+        TimeSpan.Zero);
 
-    private readonly AdjustableTimeProvider _clock;
+    private readonly AdjustableTimeProvider _timeProvider;
 
     /// <summary>
     /// Создаёт тест с управляемыми часами и отдельной базой для одного сценария.
     /// </summary>
     /// <param name="fixture">Общий для класса экземпляр PostgreSQL.</param>
     public IdentityPersistenceTests(PostgresDatabaseFixture fixture)
-        : this(fixture, new AdjustableTimeProvider(_initialTimeUtc))
+        : this(
+            fixture,
+            new AdjustableTimeProvider(_initialTimeUtc))
     {
         // Публичный конструктор создаёт для каждого теста собственные часы и изолированную базу.
     }
@@ -47,16 +56,20 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
     /// Создаёт тест с заранее созданными управляемыми часами.
     /// </summary>
     /// <param name="fixture">Общий для класса экземпляр PostgreSQL.</param>
-    /// <param name="clock">Часы, возвращающие заданный тестом момент времени.</param>
-    private IdentityPersistenceTests(PostgresDatabaseFixture fixture, AdjustableTimeProvider clock)
-        : base(fixture, services =>
+    /// <param name="timeProvider">Часы, возвращающие заданный тестом момент времени.</param>
+    private IdentityPersistenceTests(
+        PostgresDatabaseFixture fixture,
+        AdjustableTimeProvider timeProvider)
+        : base(
+            fixture,
+            services =>
         {
             // Последняя регистрация TimeProvider заменяет системные часы модуля управляемыми часами теста.
-            services.AddSingleton<TimeProvider>(clock);
+            services.AddSingleton<TimeProvider>(timeProvider);
         })
     {
         // Сохраняем часы, чтобы моменты создания и отзыва сессий были детерминированными.
-        _clock = clock;
+        _timeProvider = timeProvider;
     }
 
     /// <summary>
@@ -75,7 +88,7 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
         ISessionTokenService tokens = services.GetRequiredService<ISessionTokenService>();
         IIdentityUnitOfWork unitOfWork = services.GetRequiredService<IIdentityUnitOfWork>();
         string rawToken = tokens.Issue();
-        DateTimeOffset createdAtUtc = _clock.GetUtcNow();
+        DateTimeOffset createdAtUtc = _timeProvider.GetUtcNow();
         Session session = Assert.IsType<Session>(Session.Create(
             owner.Id,
             tokens.Hash(rawToken),
@@ -83,23 +96,31 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
             SessionLifetime.Default).Value);
 
         // После AddAsync сущность отслеживается как добавленная, но независимый контекст её не видит.
-        await sessions.AddAsync(session, TestToken);
+        await sessions.AddAsync(
+            session,
+            TestToken);
         EntityEntry<Session> entry = Assert.Single(dbContext.ChangeTracker.Entries<Session>());
+
         Assert.Same(session, entry.Entity);
         Assert.Equal(EntityState.Added, entry.State);
+
         await using (AsyncServiceScope observerScope = Services.CreateAsyncScope())
         {
             IdentityDbContext observerDbContext = observerScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+
             Assert.Equal(0, await observerDbContext.Sessions.AsNoTracking().CountAsync(TestToken));
         }
 
         // Единица работы фиксирует подготовленную сессию, сохраняя в БД только хеш токена и точные моменты.
         await unitOfWork.SaveChangesAsync(TestToken);
+
         Assert.Equal(EntityState.Unchanged, Assert.Single(dbContext.ChangeTracker.Entries<Session>()).State);
+
         await using (AsyncServiceScope verificationScope = Services.CreateAsyncScope())
         {
             IdentityDbContext verificationDbContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
             Session stored = await verificationDbContext.Sessions.AsNoTracking().SingleAsync(TestToken);
+
             Assert.Equal(session.Id, stored.Id);
             Assert.Equal(owner.Id, stored.UserId);
             Assert.Equal(tokens.Hash(rawToken), stored.TokenHash);
@@ -130,44 +151,63 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
         string firstHash = tokens.Hash(firstLogin.SessionToken);
         string secondHash = tokens.Hash(secondLogin.SessionToken);
         List<Session> loaded = await dbContext.Sessions.AsNoTracking().ToListAsync(TestToken);
+
         Assert.Equal(2, loaded.Count);
+
         Session firstStored = Assert.Single(loaded, session => session.TokenHash == firstHash);
         Session secondStored = Assert.Single(loaded, session => session.TokenHash == secondHash);
+
         Assert.NotEqual(firstStored.Id, secondStored.Id);
         Assert.Empty(dbContext.ChangeTracker.Entries<Session>());
 
         // FindByIdAsync возвращает именно отслеживаемую сущность в состоянии Unchanged.
-        Session tracked = Assert.IsType<Session>(await sessions.FindByIdAsync(firstStored.Id, TestToken));
+        Session tracked = Assert.IsType<Session>(await sessions.FindByIdAsync(
+            firstStored.Id,
+            TestToken));
         EntityEntry<Session> entry = Assert.Single(dbContext.ChangeTracker.Entries<Session>());
+
         Assert.Same(tracked, entry.Entity);
         Assert.Equal(EntityState.Unchanged, entry.State);
 
         // Доменный отзыв меняет сущность в памяти, но независимый контекст до SaveChangesAsync видит null.
-        DateTimeOffset firstRevocation = _clock.GetUtcNow().AddMinutes(5);
-        _clock.SetUtcNow(firstRevocation);
+        DateTimeOffset firstRevocation = _timeProvider.GetUtcNow().AddMinutes(5);
+        _timeProvider.SetUtcNow(firstRevocation);
         Result<Session, OperationError> revokeResult = tracked.Revoke(firstRevocation);
+
         Assert.Same(tracked, Assert.IsType<Session>(revokeResult.Value));
         Assert.Equal(firstRevocation, tracked.RevokedAtUtc);
+
         await using (AsyncServiceScope observerScope = Services.CreateAsyncScope())
         {
             IdentityDbContext observerDbContext = observerScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
             Session beforeSave = await observerDbContext.Sessions.AsNoTracking()
-                .SingleAsync(session => session.Id == firstStored.Id, TestToken);
+                .SingleAsync(
+                    session => session.Id == firstStored.Id,
+                    TestToken);
             Session otherBeforeSave = await observerDbContext.Sessions.AsNoTracking()
-                .SingleAsync(session => session.Id == secondStored.Id, TestToken);
+                .SingleAsync(
+                    session => session.Id == secondStored.Id,
+                    TestToken);
+
             Assert.Null(beforeSave.RevokedAtUtc);
             Assert.Null(otherBeforeSave.RevokedAtUtc);
         }
 
         // После SaveChangesAsync повторная загрузка подтверждает отзыв только первой сессии.
         await unitOfWork.SaveChangesAsync(TestToken);
+
         await using (AsyncServiceScope verificationScope = Services.CreateAsyncScope())
         {
             IdentityDbContext verificationDbContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
             Session afterSave = await verificationDbContext.Sessions.AsNoTracking()
-                .SingleAsync(session => session.Id == firstStored.Id, TestToken);
+                .SingleAsync(
+                    session => session.Id == firstStored.Id,
+                    TestToken);
             Session otherAfterSave = await verificationDbContext.Sessions.AsNoTracking()
-                .SingleAsync(session => session.Id == secondStored.Id, TestToken);
+                .SingleAsync(
+                    session => session.Id == secondStored.Id,
+                    TestToken);
+
             Assert.Equal(firstRevocation, afterSave.RevokedAtUtc);
             Assert.False(afterSave.IsActiveAt(firstRevocation));
             Assert.Null(otherAfterSave.RevokedAtUtc);
@@ -178,14 +218,20 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
         // Повторный отзыв другим моментом идемпотентен и не переписывает сохранённое время первого отзыва.
         DateTimeOffset repeatedRevocation = firstRevocation.AddMinutes(10);
         Result<Session, OperationError> repeatedResult = tracked.Revoke(repeatedRevocation);
+
         Assert.Same(tracked, Assert.IsType<Session>(repeatedResult.Value));
         Assert.Equal(firstRevocation, tracked.RevokedAtUtc);
+
         await unitOfWork.SaveChangesAsync(TestToken);
+
         await using (AsyncServiceScope repeatedScope = Services.CreateAsyncScope())
         {
             IdentityDbContext repeatedDbContext = repeatedScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
             Session reloaded = await repeatedDbContext.Sessions.AsNoTracking()
-                .SingleAsync(session => session.Id == firstStored.Id, TestToken);
+                .SingleAsync(
+                    session => session.Id == firstStored.Id,
+                    TestToken);
+
             Assert.Equal(firstRevocation, reloaded.RevokedAtUtc);
         }
     }
@@ -206,13 +252,16 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
         Session session = Assert.IsType<Session>(Session.Create(
             Guid.NewGuid(),
             tokens.Hash(tokens.Issue()),
-            _clock.GetUtcNow(),
+            _timeProvider.GetUtcNow(),
             SessionLifetime.Default).Value);
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
 
         // Отмена проверяется до изменения состояния контекста.
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sessions.AddAsync(session, cancellation.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sessions.AddAsync(
+            session,
+            cancellation.Token));
+
         Assert.Empty(dbContext.ChangeTracker.Entries());
     }
 
@@ -226,13 +275,18 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
         // В пустой базе отсутствующая сессия должна вернуть null без исключения.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         ISessionRepository sessions = scope.ServiceProvider.GetRequiredService<ISessionRepository>();
-        Assert.Null(await sessions.FindByIdAsync(Guid.NewGuid(), TestToken));
+
+        Assert.Null(await sessions.FindByIdAsync(
+            Guid.NewGuid(),
+            TestToken));
 
         // С предотменённым токеном поиск обязан завершиться исключением отмены.
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => sessions.FindByIdAsync(Guid.NewGuid(), cancellation.Token));
+            () => sessions.FindByIdAsync(
+                Guid.NewGuid(),
+                cancellation.Token));
     }
 
     /// <summary>
@@ -248,8 +302,11 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
         IServiceProvider services = scope.ServiceProvider;
         IdentityDbContext dbContext = services.GetRequiredService<IdentityDbContext>();
         IUserRepository users = services.GetRequiredService<IUserRepository>();
-        User? found = await users.FindByEmailAsync("  OWNER@EXAMPLE.TEST  ", TestToken);
+        User? found = await users.FindByEmailAsync(
+            "  OWNER@EXAMPLE.TEST  ",
+            TestToken);
         User user = Assert.IsType<User>(found);
+
         Assert.Equal(owner.Id, user.Id);
         Assert.Equal(OwnerEmail, user.Email);
         Assert.Equal("owner", user.UserName);
@@ -263,7 +320,9 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
         Assert.Empty(dbContext.ChangeTracker.Entries<User>());
 
         // Неизвестный email не является ошибкой: порт возвращает null.
-        Assert.Null(await users.FindByEmailAsync("missing@example.test", TestToken));
+        Assert.Null(await users.FindByEmailAsync(
+            "missing@example.test",
+            TestToken));
     }
 
     /// <summary>
@@ -275,17 +334,27 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
     {
         // Администратор получает роль Admin при настройке, второму пользователю назначаем роль User.
         UserDto owner = await SetupAsync();
-        User member = await CreateUserAsync("member@example.test", "member-role", nameof(UserRole.User));
+        User member = await CreateUserAsync(
+            "member@example.test",
+            "member-role",
+            nameof(UserRole.User));
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IServiceProvider services = scope.ServiceProvider;
         IdentityDbContext dbContext = services.GetRequiredService<IdentityDbContext>();
         IUserRepository users = services.GetRequiredService<IUserRepository>();
 
         // Возвращаются исходные имена ролей (Admin/User), а не нормализованные значения Identity (ADMIN/USER).
-        IReadOnlyList<string> ownerRoles = await users.GetRoleNamesAsync(owner.Id, TestToken);
+        IReadOnlyList<string> ownerRoles = await users.GetRoleNamesAsync(
+            owner.Id,
+            TestToken);
+
         Assert.Equal(new[] { nameof(UserRole.Admin) }, ownerRoles);
         Assert.Empty(dbContext.ChangeTracker.Entries());
-        IReadOnlyList<string> memberRoles = await users.GetRoleNamesAsync(member.Id, TestToken);
+
+        IReadOnlyList<string> memberRoles = await users.GetRoleNamesAsync(
+            member.Id,
+            TestToken);
+
         Assert.Equal(new[] { nameof(UserRole.User) }, memberRoles);
         Assert.Empty(dbContext.ChangeTracker.Entries());
     }
@@ -298,14 +367,20 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
     public async Task UserRepository_GetRoleNamesAsync_UserWithoutRoles_ReturnsEmptyList()
     {
         // Создаём пользователя через UserManager без назначения ролей.
-        User userWithoutRoles = await CreateUserAsync("no-roles@example.test", "no-roles", roleName: null);
+        User userWithoutRoles = await CreateUserAsync(
+            "no-roles@example.test",
+            "no-roles",
+            roleName: null);
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IServiceProvider services = scope.ServiceProvider;
         IdentityDbContext dbContext = services.GetRequiredService<IdentityDbContext>();
         IUserRepository users = services.GetRequiredService<IUserRepository>();
 
         // Отсутствие назначений выражается пустым списком, а контекст остаётся без отслеживаемых сущностей.
-        IReadOnlyList<string> roleNames = await users.GetRoleNamesAsync(userWithoutRoles.Id, TestToken);
+        IReadOnlyList<string> roleNames = await users.GetRoleNamesAsync(
+            userWithoutRoles.Id,
+            TestToken);
+
         Assert.Empty(roleNames);
         Assert.Empty(dbContext.ChangeTracker.Entries());
     }
@@ -323,8 +398,11 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
         IServiceProvider services = scope.ServiceProvider;
         IdentityDbContext dbContext = services.GetRequiredService<IdentityDbContext>();
         IUserProfileReader profiles = services.GetRequiredService<IUserProfileReader>();
-        UserProfile? found = await profiles.GetByIdAsync(owner.Id, TestToken);
+        UserProfile? found = await profiles.GetByIdAsync(
+            owner.Id,
+            TestToken);
         UserProfile profile = Assert.IsType<UserProfile>(found);
+
         Assert.Equal(owner.Id, profile.Id);
         Assert.Equal(OwnerEmail, profile.Email);
         Assert.Equal("owner", profile.Username);
@@ -339,10 +417,14 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
         // Модель профиля не содержит поля хеша пароля: оно не загружается в результат чтения.
         Assert.DoesNotContain(
             typeof(UserProfile).GetProperties(),
-            property => property.Name.Contains("Password", StringComparison.OrdinalIgnoreCase));
+            property => property.Name.Contains(
+                "Password",
+                StringComparison.OrdinalIgnoreCase));
 
         // Отсутствующий идентификатор возвращает null, не превращаясь в ошибку.
-        Assert.Null(await profiles.GetByIdAsync(Guid.NewGuid(), TestToken));
+        Assert.Null(await profiles.GetByIdAsync(
+            Guid.NewGuid(),
+            TestToken));
     }
 
     /// <summary>
@@ -359,7 +441,9 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => profiles.GetByIdAsync(owner.Id, cancellation.Token));
+            () => profiles.GetByIdAsync(
+                owner.Id,
+                cancellation.Token));
     }
 
     /// <summary>
@@ -375,7 +459,9 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
         IServiceProvider services = scope.ServiceProvider;
         IdentityDbContext dbContext = services.GetRequiredService<IdentityDbContext>();
         IIdentityUnitOfWork unitOfWork = services.GetRequiredService<IIdentityUnitOfWork>();
-        User trackedOwner = await dbContext.Users.SingleAsync(user => user.Id == owner.Id, TestToken);
+        User trackedOwner = await dbContext.Users.SingleAsync(
+            user => user.Id == owner.Id,
+            TestToken);
         trackedOwner.Deactivate();
 
         // Сохранение с предотменённым токеном обязано бросить исключение отмены и не записать изменение.
@@ -383,21 +469,29 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => unitOfWork.SaveChangesAsync(cancellation.Token));
+
         await using (AsyncServiceScope observerScope = Services.CreateAsyncScope())
         {
             IdentityDbContext observerDbContext = observerScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
             User beforeSave = await observerDbContext.Users.AsNoTracking()
-                .SingleAsync(user => user.Id == owner.Id, TestToken);
+                .SingleAsync(
+                    user => user.Id == owner.Id,
+                    TestToken);
+
             Assert.True(beforeSave.IsActive);
         }
 
         // Повторное сохранение с рабочим токеном фиксирует подготовленную деактивацию.
         await unitOfWork.SaveChangesAsync(TestToken);
+
         await using (AsyncServiceScope verificationScope = Services.CreateAsyncScope())
         {
             IdentityDbContext verificationDbContext = verificationScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
             User afterSave = await verificationDbContext.Users.AsNoTracking()
-                .SingleAsync(user => user.Id == owner.Id, TestToken);
+                .SingleAsync(
+                    user => user.Id == owner.Id,
+                    TestToken);
+
             Assert.False(afterSave.IsActive);
         }
     }
@@ -409,7 +503,10 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
     /// <param name="username">Синтетический username нового пользователя.</param>
     /// <param name="roleName">Имя назначаемой роли или <see langword="null"/> для пользователя без ролей.</param>
     /// <returns>Созданный пользователь, сохранённый в базе текущего теста.</returns>
-    private async Task<User> CreateUserAsync(string email, string username, string? roleName)
+    private async Task<User> CreateUserAsync(
+        string email,
+        string username,
+        string? roleName)
     {
         // Создаём пользователя в отдельной области, чтобы не влиять на контекст проверяющего сценария.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
@@ -420,13 +517,18 @@ public sealed class IdentityPersistenceTests : IdentityDatabaseTestBase
             "Анна",
             "Тестова",
             null,
-            _clock.GetUtcNow()).Value);
+            _timeProvider.GetUtcNow()).Value);
         IdentityResult created = await manager.CreateAsync(user);
+
         Assert.True(created.Succeeded);
+
         if (roleName is not null)
         {
             // Назначение роли сохраняется менеджером пользователей до возврата из helper-а.
-            IdentityResult assigned = await manager.AddToRoleAsync(user, roleName);
+            IdentityResult assigned = await manager.AddToRoleAsync(
+                user,
+                roleName);
+
             Assert.True(assigned.Succeeded);
         }
 

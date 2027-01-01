@@ -44,7 +44,9 @@ public sealed class ChangePasswordTests : IdentityDatabaseTestBase
     /// </summary>
     /// <param name="fixture">Общий контейнер с отдельной базой для каждого теста.</param>
     public ChangePasswordTests(PostgresDatabaseFixture fixture)
-        : base(fixture, services =>
+        : base(
+            fixture,
+            services =>
         {
             services.AddSingleton<CommitFailure>();
             services.ConfigureDbContext<IdentityDbContext>((provider, options) =>
@@ -63,12 +65,14 @@ public sealed class ChangePasswordTests : IdentityDatabaseTestBase
         // Проходим через обычный конвейер с действующей сессией владельца.
         UserDto owner = await SetupAsync();
         ValidatedSession current = await ValidateAsync(await LoginAsync());
+
         Assert.IsType<Unit>((await ChangeAsync(current)).Value);
 
         // Новый контекст видит только результат завершённой транзакции.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         OutboxMessage message = await dbContext.OutboxMessages.AsNoTracking().SingleAsync(TestToken);
+
         Assert.Equal(PasswordChanged.EventType, message.EventType);
         Assert.Equal(0, message.AttemptCount);
         Assert.Null(message.ProcessedAtUtc);
@@ -77,7 +81,10 @@ public sealed class ChangePasswordTests : IdentityDatabaseTestBase
 
         // Восстанавливаем событие тем же сериализатором, который использует обработчик очереди.
         IIntegrationEventSerializer serializer = scope.ServiceProvider.GetRequiredService<IIntegrationEventSerializer>();
-        PasswordChanged change = Assert.IsType<PasswordChanged>(serializer.Deserialize(message.EventType, message.Payload));
+        PasswordChanged change = Assert.IsType<PasswordChanged>(serializer.Deserialize(
+            message.EventType,
+            message.Payload));
+
         Assert.Equal(message.Id, change.Id);
         Assert.Equal(owner.Id, change.UserId);
 
@@ -86,8 +93,12 @@ public sealed class ChangePasswordTests : IdentityDatabaseTestBase
             .Where(session => session.Id == current.SessionId)
             .Select(session => session.RevokedAtUtc)
             .SingleAsync(TestToken);
+
         Assert.Equal(message.OccurredAtUtc, revokedAt);
-        Assert.InRange(change.OccurredAtUtc - message.OccurredAtUtc, TimeSpan.Zero, TimeSpan.FromTicks(9));
+        Assert.InRange(
+            change.OccurredAtUtc - message.OccurredAtUtc,
+            TimeSpan.Zero,
+            TimeSpan.FromTicks(9));
     }
 
     /// <summary>
@@ -103,6 +114,7 @@ public sealed class ChangePasswordTests : IdentityDatabaseTestBase
         LoginResult.Authenticated second = await LoginAsync();
         ValidatedSession current = await ValidateAsync(first);
         ValidatedSession other = await ValidateAsync(second);
+
         Assert.Equal(owner.Id, current.UserId);
         Assert.Equal(owner.Id, other.UserId);
         Assert.NotEqual(current.SessionId, other.SessionId);
@@ -113,15 +125,21 @@ public sealed class ChangePasswordTests : IdentityDatabaseTestBase
         // В новой области проверяем оба токена после фиксации изменений.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
+
         foreach (string token in new[] { first.SessionToken, second.SessionToken })
         {
-            Result<ValidatedSession, OperationError> result = await validator.ValidateAsync(token, TestToken);
+            Result<ValidatedSession, OperationError> result = await validator.ValidateAsync(
+                token,
+                TestToken);
+
             Assert.Equal(IdentityErrorCodes.InvalidSession, Assert.IsType<OperationError>(result.Value).Code);
         }
 
         // Старый пароль должен дать отказ, а новый — открыть доступ к той же записи.
         Assert.IsType<LoginResult.InvalidCredentials>((await TryLoginAsync()).Value);
+
         LoginResult.Authenticated accepted = await LoginAsync(password: NewPassword);
+
         Assert.Equal(owner.Id, accepted.User.Id);
     }
 
@@ -136,7 +154,12 @@ public sealed class ChangePasswordTests : IdentityDatabaseTestBase
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IPipeline<ChangePasswordCommand, Result<Change, PipelineError>> pipeline =
             scope.ServiceProvider.GetRequiredService<IPipeline<ChangePasswordCommand, Result<Change, PipelineError>>>();
-        Result<Change, PipelineError> result = await pipeline.ExecuteAsync(new ChangePasswordCommand(null, null), TestToken);
+        Result<Change, PipelineError> result = await pipeline.ExecuteAsync(
+            new ChangePasswordCommand(
+                null,
+                null),
+            TestToken);
+
         Assert.IsType<Unauthenticated>(Assert.IsType<PipelineError>(result.Value).Value);
     }
 
@@ -151,8 +174,11 @@ public sealed class ChangePasswordTests : IdentityDatabaseTestBase
         await SetupAsync();
         LoginResult.Authenticated login = await LoginAsync();
         ValidatedSession current = await ValidateAsync(login);
-        Change result = await ChangeAsync(current, "incorrect-test-password");
+        Change result = await ChangeAsync(
+            current,
+            "incorrect-test-password");
         OperationError error = Assert.IsType<OperationError>(result.Value);
+
         Assert.Equal(IdentityErrorCodes.PasswordChangeDenied, error.Code);
         Assert.DoesNotContain("incorrect-test-password", error.Message);
         Assert.DoesNotContain(NewPassword, error.Message);
@@ -160,6 +186,7 @@ public sealed class ChangePasswordTests : IdentityDatabaseTestBase
         // Отказ при проверке пароля не должен попадать в очередь успешных изменений.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+
         Assert.False(await dbContext.OutboxMessages.AnyAsync(TestToken));
         Assert.Equal(current, await ValidateAsync(login));
         Assert.Equal(current.UserId, (await LoginAsync()).User.Id);
@@ -175,17 +202,25 @@ public sealed class ChangePasswordTests : IdentityDatabaseTestBase
         // Воспроизводим старую запись без ослабления правил регистрации.
         const string legacy = "old";
         UserDto owner = await SetupAsync();
+
         await using (AsyncServiceScope scope = Services.CreateAsyncScope())
         {
             IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
             User user = await dbContext.Users.AsNoTracking().SingleAsync(TestToken);
             IPasswordHasher<User> hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher<User>>();
-            string hash = hasher.HashPassword(user, legacy);
-            await dbContext.Database.ExecuteSqlAsync($"UPDATE identity.users SET password_hash = {hash} WHERE id = {owner.Id}", TestToken);
+            string hash = hasher.HashPassword(
+                user,
+                legacy);
+            await dbContext.Database.ExecuteSqlAsync(
+                $"UPDATE identity.users SET password_hash = {hash} WHERE id = {owner.Id}",
+                TestToken);
         }
 
         ValidatedSession current = await ValidateAsync(await LoginAsync(password: legacy));
-        Assert.IsType<Unit>((await ChangeAsync(current, legacy)).Value);
+
+        Assert.IsType<Unit>((await ChangeAsync(
+            current,
+            legacy)).Value);
         Assert.IsType<LoginResult.InvalidCredentials>((await TryLoginAsync(legacy)).Value);
         Assert.Equal(owner.Id, (await LoginAsync(password: NewPassword)).User.Id);
     }
@@ -203,8 +238,15 @@ public sealed class ChangePasswordTests : IdentityDatabaseTestBase
         ValidatedSession current = await ValidateAsync(await LoginAsync());
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-        Session old = await dbContext.Sessions.SingleAsync(s => s.Id == previous.SessionId, TestToken);
-        Assert.IsType<Session>(old.Revoke(DateTimeOffset.UtcNow, previous.UserId, SessionRevocationReason.Logout).Value);
+        Session old = await dbContext.Sessions.SingleAsync(
+            s => s.Id == previous.SessionId,
+            TestToken);
+
+        Assert.IsType<Session>(old.Revoke(
+            DateTimeOffset.UtcNow,
+            previous.UserId,
+            SessionRevocationReason.Logout).Value);
+
         await dbContext.SaveChangesAsync(TestToken);
         await dbContext.Entry(old).ReloadAsync(TestToken);
 
@@ -212,11 +254,15 @@ public sealed class ChangePasswordTests : IdentityDatabaseTestBase
         Assert.IsType<OperationError>((await ChangeAsync(previous)).Value);
         Assert.False(await dbContext.OutboxMessages.AnyAsync(TestToken));
         Assert.IsType<Unit>((await ChangeAsync(current)).Value);
+
         Session[] rows = await dbContext.Sessions.AsNoTracking().ToArrayAsync(TestToken);
         Session preserved = Assert.Single(rows, row => row.Id == previous.SessionId);
+
         Assert.Equal(SessionRevocationReason.Logout, preserved.RevocationReason);
         Assert.Equal(old.RevokedAtUtc, preserved.RevokedAtUtc);
+
         Session changed = Assert.Single(rows, row => row.Id == current.SessionId);
+
         Assert.Equal(SessionRevocationReason.PasswordChanged, changed.RevocationReason);
         Assert.Equal(current.UserId, changed.RevokedByUserId);
         Assert.NotNull(changed.RevokedAtUtc);
@@ -240,11 +286,15 @@ public sealed class ChangePasswordTests : IdentityDatabaseTestBase
         await using var gate = new NpgsqlConnection(ConnectionString);
         await gate.OpenAsync(TestToken);
         await using NpgsqlTransaction transaction = await gate.BeginTransactionAsync(TestToken);
-        await using var block = new NpgsqlCommand("LOCK TABLE identity.sessions IN SHARE MODE", gate, transaction);
+        await using var block = new NpgsqlCommand(
+            "LOCK TABLE identity.sessions IN SHARE MODE",
+            gate,
+            transaction);
         await block.ExecuteNonQueryAsync(TestToken);
 
         Task<LoginResult> login;
         Task<Change> change;
+
         if (loginFirst)
         {
             login = TryLoginAsync();
@@ -261,9 +311,14 @@ public sealed class ChangePasswordTests : IdentityDatabaseTestBase
         // Вторая операция должна ждать владельца до снятия барьера записи.
         await WaitForLocksAsync(2);
         await transaction.CommitAsync(TestToken);
-        await Task.WhenAll(login, change);
+        await Task.WhenAll(
+            login,
+            change);
+
         Assert.IsType<Unit>((await change).Value);
+
         LoginResult result = await login;
+
         if (loginFirst)
         {
             Assert.IsType<LoginResult.Authenticated>(result.Value);
@@ -277,6 +332,7 @@ public sealed class ChangePasswordTests : IdentityDatabaseTestBase
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         Session[] rows = await dbContext.Sessions.AsNoTracking().ToArrayAsync(TestToken);
+
         Assert.Equal(loginFirst ? 2 : 1, rows.Length);
         Assert.All(rows, row => Assert.Equal(SessionRevocationReason.PasswordChanged, row.RevocationReason));
     }
@@ -297,18 +353,29 @@ public sealed class ChangePasswordTests : IdentityDatabaseTestBase
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await using IDbContextTransaction gate = await dbContext.Database.BeginTransactionAsync(TestToken);
-        await dbContext.Database.ExecuteSqlRawAsync("SELECT id FROM identity.users FOR UPDATE", TestToken);
+        await dbContext.Database.ExecuteSqlRawAsync(
+            "SELECT id FROM identity.users FOR UPDATE",
+            TestToken);
         Task<Change> left = ChangeAsync(first);
-        Task<Change> right = ChangeAsync(second, replacement: alternative);
+        Task<Change> right = ChangeAsync(
+            second,
+            replacement: alternative);
         await WaitForLocksAsync(2);
         await gate.CommitAsync(TestToken);
 
         // При любом порядке фиксации пароль проигравшего не должен работать.
-        Change[] results = await Task.WhenAll(left, right);
+        Change[] results = await Task.WhenAll(
+            left,
+            right);
         bool firstWon = results[0] switch { Unit => true, OperationError => false };
+
         Assert.IsType<Unit>(results[firstWon ? 0 : 1].Value);
         Assert.IsType<OperationError>(results[firstWon ? 1 : 0].Value);
-        Assert.Equal(1, await dbContext.OutboxMessages.CountAsync(m => m.EventType == PasswordChanged.EventType, TestToken));
+        Assert.Equal(
+            1,
+            await dbContext.OutboxMessages.CountAsync(
+                m => m.EventType == PasswordChanged.EventType,
+                TestToken));
         Assert.IsType<LoginResult.InvalidCredentials>((await TryLoginAsync(firstWon ? alternative : NewPassword)).Value);
         Assert.Equal(first.UserId, (await LoginAsync(password: firstWon ? NewPassword : alternative)).User.Id);
     }
@@ -330,18 +397,24 @@ public sealed class ChangePasswordTests : IdentityDatabaseTestBase
 
         // Незавершённое изменение видно только после ожидания блокировки.
         await using IDbContextTransaction gate = await dbContext.Database.BeginTransactionAsync(TestToken);
+
         if (deactivate)
         {
-            await dbContext.Database.ExecuteSqlRawAsync("UPDATE identity.users SET is_active = false", TestToken);
+            await dbContext.Database.ExecuteSqlRawAsync(
+                "UPDATE identity.users SET is_active = false",
+                TestToken);
         }
         else
         {
-            await dbContext.Database.ExecuteSqlRawAsync("UPDATE identity.users SET security_stamp = 'changed'", TestToken);
+            await dbContext.Database.ExecuteSqlRawAsync(
+                "UPDATE identity.users SET security_stamp = 'changed'",
+                TestToken);
         }
 
         Task<Change> change = ChangeAsync(current);
         await WaitForLocksAsync(1);
         await gate.CommitAsync(TestToken);
+
         Assert.IsType<OperationError>((await change).Value);
         Assert.Null((await dbContext.Sessions.AsNoTracking().SingleAsync(TestToken)).RevokedAtUtc);
     }
@@ -377,18 +450,23 @@ public sealed class ChangePasswordTests : IdentityDatabaseTestBase
                 throw new InvalidOperationException("Сбой перед фиксацией.");
             }
         };
+
         if (cancel)
         {
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ChangeAsync(current, cancellation: limit.Token));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ChangeAsync(
+                current,
+                cancellation: limit.Token));
         }
         else
         {
             InvalidOperationException error = await Assert.ThrowsAsync<InvalidOperationException>(() => ChangeAsync(current));
+
             Assert.Equal("Сбой перед фиксацией.", error.Message);
         }
 
         // Отдельный контекст должен по-прежнему видеть старые данные и активную сессию.
         User after = await dbContext.Users.AsNoTracking().SingleAsync(TestToken);
+
         Assert.Equal(before.SecurityStamp, after.SecurityStamp);
         Assert.Equal(before.PasswordHash, after.PasswordHash);
         Assert.False(await dbContext.OutboxMessages.AnyAsync(TestToken));
@@ -410,12 +488,16 @@ public sealed class ChangePasswordTests : IdentityDatabaseTestBase
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         IdentityDbContext dbContext = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await using IDbContextTransaction gate = await dbContext.Database.BeginTransactionAsync(TestToken);
-        await dbContext.Database.ExecuteSqlRawAsync("LOCK TABLE identity.outbox_messages IN ACCESS EXCLUSIVE MODE", TestToken);
+        await dbContext.Database.ExecuteSqlRawAsync(
+            "LOCK TABLE identity.outbox_messages IN ACCESS EXCLUSIVE MODE",
+            TestToken);
 
         // Операция должна получить реальную ошибку записи от PostgreSQL.
         Services.GetRequiredService<CommitFailure>().LimitLockWait = true;
         DbUpdateException error = await Assert.ThrowsAsync<DbUpdateException>(() => ChangeAsync(current));
+
         Assert.Equal(PostgresErrorCodes.LockNotAvailable, Assert.IsType<PostgresException>(error.InnerException).SqlState);
+
         await gate.RollbackAsync(TestToken);
 
         // После отката работают и текущая сессия, и вход со старым паролем.
@@ -435,10 +517,14 @@ public sealed class ChangePasswordTests : IdentityDatabaseTestBase
         await using var observer = new NpgsqlConnection(ConnectionString);
         await observer.OpenAsync(TestToken);
         await using var query = new NpgsqlCommand(
-            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'", observer);
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+            observer);
+
         while (await query.ExecuteScalarAsync(TestToken) is not long waiting || waiting < count)
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(25), TestToken);
+            await Task.Delay(
+                TimeSpan.FromMilliseconds(25),
+                TestToken);
         }
     }
 
@@ -502,7 +588,9 @@ public sealed class ChangePasswordTests : IdentityDatabaseTestBase
             Action? action = BeforeCommit;
             BeforeCommit = null;
             action?.Invoke();
+
             cancellationToken.ThrowIfCancellationRequested();
+
             return ValueTask.FromResult(result);
         }
     }
@@ -521,15 +609,31 @@ public sealed class ChangePasswordTests : IdentityDatabaseTestBase
         LoginResult.Authenticated owner = await LoginAsync();
         ValidatedSession original = await ValidateAsync(owner);
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        var command = new RegisterCommand(email, "member", password, "Анна", "Тестова");
-        RegisterResult result = await SendAsync<RegisterCommand, RegisterResult>(scope.ServiceProvider, command);
+        var command = new RegisterCommand(
+            email,
+            "member",
+            password,
+            "Анна",
+            "Тестова");
+        RegisterResult result = await SendAsync<RegisterCommand, RegisterResult>(
+            scope.ServiceProvider,
+            command);
         UserDto member = Assert.IsType<UserDto>(result.Value);
         await ConfirmMemberEmailAsync(member.Id);
 
         // Для смены собственного пароля не требуются административные разрешения.
-        ValidatedSession current = await ValidateAsync(await LoginAsync(email, password));
-        Assert.IsType<Unit>((await ChangeAsync(current, password)).Value);
-        Assert.Equal(member.Id, (await LoginAsync(email, NewPassword)).User.Id);
+        ValidatedSession current = await ValidateAsync(await LoginAsync(
+            email,
+            password));
+
+        Assert.IsType<Unit>((await ChangeAsync(
+            current,
+            password)).Value);
+        Assert.Equal(
+            member.Id,
+            (await LoginAsync(
+                email,
+                NewPassword)).User.Id);
         Assert.Equal(original, await ValidateAsync(owner));
         Assert.Equal(original.UserId, (await LoginAsync()).User.Id);
     }
@@ -544,7 +648,10 @@ public sealed class ChangePasswordTests : IdentityDatabaseTestBase
         // Доверяем только результату штатной проверки.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
         ISessionValidator validator = scope.ServiceProvider.GetRequiredService<ISessionValidator>();
-        return Assert.IsType<ValidatedSession>((await validator.ValidateAsync(login.SessionToken, TestToken)).Value);
+
+        return Assert.IsType<ValidatedSession>((await validator.ValidateAsync(
+            login.SessionToken,
+            TestToken)).Value);
     }
 
     /// <summary>
@@ -556,7 +663,12 @@ public sealed class ChangePasswordTests : IdentityDatabaseTestBase
     {
         // Для каждого параллельного входа нужен собственный контекст базы данных.
         await using AsyncServiceScope scope = Services.CreateAsyncScope();
-        return await SendAsync<LoginCommand, LoginResult>(scope.ServiceProvider, new LoginCommand(OwnerEmail, password));
+
+        return await SendAsync<LoginCommand, LoginResult>(
+            scope.ServiceProvider,
+            new LoginCommand(
+                OwnerEmail,
+                password));
     }
 
     /// <summary>
@@ -575,19 +687,31 @@ public sealed class ChangePasswordTests : IdentityDatabaseTestBase
     {
         // Формируем контекст запроса только из данных проверенной сессии.
         var identity = new ClaimsIdentity("TestSession");
-        identity.AddClaim(new Claim(IdentityClaimTypes.UserId, current.UserId.ToString()));
-        identity.AddClaim(new Claim(IdentityClaimTypes.SessionId, current.SessionId.ToString()));
-        identity.AddClaim(new Claim(IdentityClaimTypes.Role, current.Role.ToString()));
+        identity.AddClaim(new Claim(
+            IdentityClaimTypes.UserId,
+            current.UserId.ToString()));
+        identity.AddClaim(new Claim(
+            IdentityClaimTypes.SessionId,
+            current.SessionId.ToString()));
+        identity.AddClaim(new Claim(
+            IdentityClaimTypes.Role,
+            current.Role.ToString()));
         IHttpContextAccessor accessor = Services.GetRequiredService<IHttpContextAccessor>();
         accessor.HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(identity) };
+
         try
         {
             // Реальный конвейер выполняет авторизацию и валидацию.
             await using AsyncServiceScope scope = Services.CreateAsyncScope();
-            var command = new ChangePasswordCommand(password, replacement);
+            var command = new ChangePasswordCommand(
+                password,
+                replacement);
             IPipeline<ChangePasswordCommand, Result<Change, PipelineError>> pipeline =
                 scope.ServiceProvider.GetRequiredService<IPipeline<ChangePasswordCommand, Result<Change, PipelineError>>>();
-            Result<Change, PipelineError> result = await pipeline.ExecuteAsync(command, cancellation ?? TestToken);
+            Result<Change, PipelineError> result = await pipeline.ExecuteAsync(
+                command,
+                cancellation ?? TestToken);
+
             return Assert.IsType<Change>(result.Value);
         }
         finally

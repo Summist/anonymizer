@@ -47,26 +47,36 @@ public sealed class NotificationsPersistenceTests : IClassFixture<PostgresDataba
         await using ServiceProvider provider = services.BuildServiceProvider();
         DateTimeOffset now = DateTimeOffset.UnixEpoch;
         EmailMessage message = Assert.IsType<EmailMessage>(
-            EmailMessage.Create("test@example.test", "Тема", "Текст", now, "<p>Текст</p>").Value);
-        var receipt = InboxMessage.Create(Guid.CreateVersion7(), "test.receiver", now);
+            EmailMessage.Create(
+                "test@example.test",
+                "Тема",
+                "Текст",
+                now,
+                "<p>Текст</p>").Value);
+        var receipt = InboxMessage.Create(
+            Guid.CreateVersion7(),
+            "test.receiver",
+            now);
 
         await using (AsyncServiceScope scope = provider.CreateAsyncScope())
         {
-            NotificationsDbContext db = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
-            await db.Database.MigrateAsync(token);
-            db.EmailMessages.Add(message);
-            db.InboxMessages.Add(receipt);
-            await db.SaveChangesAsync(token);
+            NotificationsDbContext dbContext = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+            await dbContext.Database.MigrateAsync(token);
+            dbContext.EmailMessages.Add(message);
+            dbContext.InboxMessages.Add(receipt);
+            await dbContext.SaveChangesAsync(token);
         }
 
         // Новый контекст проверяет и модель, и данные, фактически сохранённые в базе.
         await using AsyncServiceScope verification = provider.CreateAsyncScope();
-        NotificationsDbContext check = verification.ServiceProvider.GetRequiredService<NotificationsDbContext>();
-        await check.Database.MigrateAsync(token);
-        Assert.False(check.Database.HasPendingModelChanges());
-        Assert.Empty(await check.Database.GetPendingMigrationsAsync(token));
+        NotificationsDbContext verificationDbContext = verification.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+        await verificationDbContext.Database.MigrateAsync(token);
 
-        EmailMessage stored = await check.EmailMessages.AsNoTracking().SingleAsync(token);
+        Assert.False(verificationDbContext.Database.HasPendingModelChanges());
+        Assert.Empty(await verificationDbContext.Database.GetPendingMigrationsAsync(token));
+
+        EmailMessage stored = await verificationDbContext.EmailMessages.AsNoTracking().SingleAsync(token);
+
         Assert.Equal(message.Id, stored.Id);
         Assert.Equal(message.Recipient, stored.Recipient);
         Assert.Equal(message.Subject, stored.Subject);
@@ -74,6 +84,8 @@ public sealed class NotificationsPersistenceTests : IClassFixture<PostgresDataba
         Assert.Equal(message.HtmlBody, stored.HtmlBody);
         Assert.Equal(EmailMessageStatus.Pending, stored.Status);
         Assert.Equal(now, stored.NextAttemptAtUtc);
-        Assert.Equal(receipt.EventId, (await check.InboxMessages.AsNoTracking().SingleAsync(token)).EventId);
+        Assert.Equal(
+            receipt.EventId,
+            (await verificationDbContext.InboxMessages.AsNoTracking().SingleAsync(token)).EventId);
     }
 }
