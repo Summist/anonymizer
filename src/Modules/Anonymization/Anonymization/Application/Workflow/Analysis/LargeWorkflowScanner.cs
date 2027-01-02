@@ -34,9 +34,9 @@ public sealed class LargeWorkflowScanner
     private readonly IWorkflowMalwareScanner _malwareScanner;
 
     /// <summary>
-    /// Обработчик прикладного запроса детектирования чувствительных данных.
+    /// Сканер текста для выбранных категорий.
     /// </summary>
-    private readonly ScanTextQueryHandler _scanHandler;
+    private readonly TextScanner _textScanner;
 
     /// <summary>
     /// Создаёт исполнитель анализа с прикладными портами хранения и проверки.
@@ -45,26 +45,26 @@ public sealed class LargeWorkflowScanner
     /// <param name="documentAdapter">Потоковый адаптер документов.</param>
     /// <param name="batches">Хранилище рабочих порций.</param>
     /// <param name="malwareScanner">Порт антивирусной проверки.</param>
-    /// <param name="scanHandler">Обработчик запроса анализа текста.</param>
+    /// <param name="textScanner">Сканер текста.</param>
     /// <exception cref="ArgumentNullException">Не задана одна из обязательных зависимостей.</exception>
     public LargeWorkflowScanner(
         IWorkflowArtifactStore artifacts,
         IStreamingDocumentAdapter documentAdapter,
         IWorkflowBatchStore batches,
         IWorkflowMalwareScanner malwareScanner,
-        ScanTextQueryHandler scanHandler)
+        TextScanner textScanner)
     {
         ArgumentNullException.ThrowIfNull(artifacts);
         ArgumentNullException.ThrowIfNull(documentAdapter);
         ArgumentNullException.ThrowIfNull(batches);
         ArgumentNullException.ThrowIfNull(malwareScanner);
-        ArgumentNullException.ThrowIfNull(scanHandler);
+        ArgumentNullException.ThrowIfNull(textScanner);
 
         _artifacts = artifacts;
         _documentAdapter = documentAdapter;
         _batches = batches;
         _malwareScanner = malwareScanner;
-        _scanHandler = scanHandler;
+        _textScanner = textScanner;
     }
 
     /// <summary>
@@ -176,7 +176,8 @@ public sealed class LargeWorkflowScanner
             _batches,
             job,
             leaseId,
-            _scanHandler);
+            _textScanner,
+            manifest.AnalysisOptions);
 
         OperationError? readError = await ReadAndAnalyzeAsync(
             source,

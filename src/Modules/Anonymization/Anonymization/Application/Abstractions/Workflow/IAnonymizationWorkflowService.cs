@@ -14,12 +14,14 @@ public interface IAnonymizationWorkflowService
     /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
     /// <param name="fileName">Имя исходного файла.</param>
     /// <param name="content">Полные байты исходного файла.</param>
+    /// <param name="options">Выбор категорий до анализа документа.</param>
     /// <param name="token">Токен отмены операции.</param>
     /// <returns>Сводка созданного задания либо ожидаемый отказ.</returns>
     Task<Result<WorkflowJobSummary, OperationError>> CreateAsync(
         Guid ownerId,
         string fileName,
         byte[] content,
+        WorkflowAnalysisOptions? options,
         CancellationToken token);
 
     /// <summary>

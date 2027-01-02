@@ -18,7 +18,7 @@ internal sealed class FileWorkflowArtifactStore : IWorkflowArtifactStore, IDispo
     /// <summary>
     /// Верхняя граница суммарного объёма артефактов одного владельца.
     /// </summary>
-    private const long MaximumOwnerBytes = 16L * 1024 * 1024 * 1024;
+    private const long MaximumOwnerBytes = WorkflowUploadLimits.StorageBytes;
 
     /// <summary>
     /// Максимальное число незавершённых загрузок владельца.
@@ -41,9 +41,14 @@ internal sealed class FileWorkflowArtifactStore : IWorkflowArtifactStore, IDispo
     /// <summary>
     /// Сериализует публикацию манифестов и повторные запросы записи.
     /// </summary>
-    private readonly SemaphoreSlim _writeLock = new(1, 1);
+    private readonly WorkflowUploadCoordinator _writes = new();
 
     private readonly TimeProvider _timeProvider;
+
+    /// <summary>
+    /// Суммарная длина блоков, уже принятых к записи на этот том.
+    /// </summary>
+    private long _pendingBytes;
 
     internal FileWorkflowArtifactStore(
         string root,
@@ -77,58 +82,53 @@ internal sealed class FileWorkflowArtifactStore : IWorkflowArtifactStore, IDispo
             return WorkflowErrors.Input("anonymization.invalid_file_size");
         }
 
-        await _writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        // Порядок захвата един для операций, которым нужны оба ключа.
+        using IDisposable quota = await _writes.AcquireAsync(
+            ownerId, null, cancellationToken).ConfigureAwait(false);
+
+        WorkflowArtifact[] existing = await ListCoreAsync(
+            ownerId,
+            cancellationToken).ConfigureAwait(false);
+
+        if (existing.Length >= MaximumArtifactCount ||
+            existing.Count(artifact => !artifact.IsComplete) >= MaximumIncomplete ||
+            existing.Sum(artifact => artifact.ExpectedLength ?? artifact.Length) + (expectedLength ?? 0) > MaximumOwnerBytes)
+        {
+            return WorkflowErrors.Conflict("anonymization.artifact_quota");
+        }
+
+        var artifact = new WorkflowArtifact(
+            Guid.NewGuid(),
+            expectedLength,
+            0,
+            false,
+            _timeProvider.GetUtcNow(),
+            metadata,
+            []);
+
+        string path = ArtifactPath(
+            ownerId,
+            artifact.Id);
+
+        Directory.CreateDirectory(path);
 
         try
         {
-            WorkflowArtifact[] existing = await ListCoreAsync(
+            await SaveManifestAsync(
                 ownerId,
+                artifact,
                 cancellationToken).ConfigureAwait(false);
-
-            if (existing.Length >= MaximumArtifactCount ||
-                existing.Count(artifact => !artifact.IsComplete) >= MaximumIncomplete ||
-                existing.Sum(artifact => artifact.ExpectedLength ?? artifact.Length) + (expectedLength ?? 0) > MaximumOwnerBytes)
-            {
-                return WorkflowErrors.Conflict("anonymization.artifact_quota");
-            }
-
-            var artifact = new WorkflowArtifact(
-                Guid.NewGuid(),
-                expectedLength,
-                0,
-                false,
-                _timeProvider.GetUtcNow(),
-                metadata,
-                []);
-
-            string path = ArtifactPath(
-                ownerId,
-                artifact.Id);
-
-            Directory.CreateDirectory(path);
-
-            try
-            {
-                await SaveManifestAsync(
-                    ownerId,
-                    artifact,
-                    cancellationToken).ConfigureAwait(false);
-            }
-            catch
-            {
-                Directory.Delete(
-                    path,
-                    recursive: true);
-
-                throw;
-            }
-
-            return artifact;
         }
-        finally
+        catch
         {
-            _writeLock.Release();
+            Directory.Delete(
+                path,
+                recursive: true);
+
+            throw;
         }
+
+        return artifact;
     }
 
     /// <summary>
@@ -148,89 +148,126 @@ internal sealed class FileWorkflowArtifactStore : IWorkflowArtifactStore, IDispo
             return WorkflowErrors.Input("anonymization.invalid_chunk");
         }
 
-        await _writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        // Порядок захвата един для операций, которым нужны оба ключа.
+        using IDisposable writer = await _writes.AcquireAsync(
+            ownerId, artifactId, cancellationToken).ConfigureAwait(false);
 
-        try
+        WorkflowArtifact? artifact = await GetAsync(
+            ownerId,
+            artifactId,
+            cancellationToken).ConfigureAwait(false);
+
+        if (artifact is null)
         {
-            WorkflowArtifact? artifact = await GetAsync(
-                ownerId,
-                artifactId,
-                cancellationToken).ConfigureAwait(false);
+            return WorkflowErrors.NotFound();
+        }
 
-            if (artifact is null)
-            {
-                return WorkflowErrors.NotFound();
-            }
+        string hash = Convert.ToHexString(SHA256.HashData(content));
 
-            string hash = Convert.ToHexString(SHA256.HashData(content));
-
-            if (chunkIndex < artifact.ChunkHashes.Count)
-            {
-                if (artifact.ChunkHashes[chunkIndex] != hash)
-                {
-                    return WorkflowErrors.Conflict("anonymization.chunk_conflict");
-                }
-
-                return artifact;
-            }
-
-            if (artifact.IsComplete || chunkIndex != artifact.ChunkHashes.Count ||
-                artifact.Length % WorkflowArtifact.ChunkSize != 0 ||
-                artifact.Length + content.Length > (artifact.ExpectedLength ?? WorkflowArtifact.MaximumLength))
+        if (chunkIndex < artifact.ChunkHashes.Count)
+        {
+            if (artifact.ChunkHashes[chunkIndex] != hash)
             {
                 return WorkflowErrors.Conflict("anonymization.chunk_conflict");
             }
 
-            if (artifact.ExpectedLength is long expectedLength &&
-                content.Length != Math.Min(
-                    WorkflowArtifact.ChunkSize,
-                    expectedLength - artifact.Length))
-            {
-                return WorkflowErrors.Input("anonymization.invalid_chunk");
-            }
+            return artifact;
+        }
 
+        if (artifact.IsComplete || chunkIndex != artifact.ChunkHashes.Count ||
+            artifact.Length % WorkflowArtifact.ChunkSize != 0 ||
+            artifact.Length + content.Length > (artifact.ExpectedLength ?? WorkflowArtifact.MaximumLength))
+        {
+            return WorkflowErrors.Conflict("anonymization.chunk_conflict");
+        }
+
+        if (artifact.ExpectedLength is long expectedLength &&
+            content.Length != Math.Min(
+                WorkflowArtifact.ChunkSize,
+                expectedLength - artifact.Length))
+        {
+            return WorkflowErrors.Input("anonymization.invalid_chunk");
+        }
+
+        // Объём известного файла уже зарезервирован при создании. Для растущего
+        // результата удерживаем ключ владельца до публикации нового размера.
+        using IDisposable? quota = artifact.ExpectedLength is null
+            ? await _writes.AcquireAsync(ownerId, null, cancellationToken).ConfigureAwait(false)
+            : null;
+
+        if (quota is not null)
+        {
             WorkflowArtifact[] existing = await ListCoreAsync(
                 ownerId,
                 cancellationToken).ConfigureAwait(false);
 
-            if (artifact.ExpectedLength is null &&
-                existing.Sum(item => item.ExpectedLength ?? item.Length) + content.Length > MaximumOwnerBytes)
+            if (existing.Sum(item => item.ExpectedLength ?? item.Length) + content.Length > MaximumOwnerBytes)
+            {
+                return WorkflowErrors.Conflict("anonymization.artifact_quota");
+            }
+        }
+
+        // Конкурирующие записи должны учитывать общий запас свободного места на томе.
+        Interlocked.Add(ref _pendingBytes, content.Length);
+
+        try
+        {
+            long available = new DriveInfo(Path.GetPathRoot(_root)!).AvailableFreeSpace;
+
+            if (available < MinimumFreeDiskBytes + Interlocked.Read(ref _pendingBytes))
             {
                 return WorkflowErrors.Conflict("anonymization.artifact_quota");
             }
 
-            if (new DriveInfo(Path.GetPathRoot(_root)!).AvailableFreeSpace < MinimumFreeDiskBytes + content.Length)
-            {
-                return WorkflowErrors.Conflict("anonymization.artifact_quota");
-            }
-
-            byte[] encrypted = ChunkProtector(
+            return await WriteChunkAsync(
                 ownerId,
-                artifactId,
-                chunkIndex).Protect(content);
-
-            await AtomicWriteAsync(
-                ChunkPath(ArtifactPath(ownerId, artifactId), chunkIndex),
-                encrypted,
+                artifact,
+                chunkIndex,
+                content,
+                hash,
                 cancellationToken).ConfigureAwait(false);
-
-            WorkflowArtifact updated = artifact with
-            {
-                Length = artifact.Length + content.Length,
-                ChunkHashes = [.. artifact.ChunkHashes, hash]
-            };
-
-            await SaveManifestAsync(
-                ownerId,
-                updated,
-                cancellationToken).ConfigureAwait(false);
-
-            return updated;
         }
         finally
         {
-            _writeLock.Release();
+            Interlocked.Add(ref _pendingBytes, -content.Length);
         }
+    }
+
+    /// <summary>
+    /// Записывает зашифрованный блок и только затем подтверждает его в манифесте.
+    /// </summary>
+    private async Task<WorkflowArtifact> WriteChunkAsync(
+        Guid ownerId,
+        WorkflowArtifact artifact,
+        int chunkIndex,
+        byte[] content,
+        string hash,
+        CancellationToken cancellationToken)
+    {
+        // До публикации нового манифеста клиент может безопасно повторить передачу блока.
+        Guid artifactId = artifact.Id;
+        byte[] encrypted = ChunkProtector(
+            ownerId,
+            artifactId,
+            chunkIndex).Protect(content);
+
+        await AtomicWriteAsync(
+            ChunkPath(ArtifactPath(ownerId, artifactId), chunkIndex),
+            encrypted,
+            cancellationToken).ConfigureAwait(false);
+
+        WorkflowArtifact updated = artifact with
+        {
+            Length = artifact.Length + content.Length,
+            ChunkHashes = [.. artifact.ChunkHashes, hash]
+        };
+
+        await SaveManifestAsync(
+            ownerId,
+            updated,
+            cancellationToken).ConfigureAwait(false);
+
+        return updated;
     }
 
     /// <summary>
@@ -252,43 +289,40 @@ internal sealed class FileWorkflowArtifactStore : IWorkflowArtifactStore, IDispo
         Guid artifactId,
         CancellationToken cancellationToken)
     {
-        await _writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        // Порядок захвата един для операций, которым нужны оба ключа.
+        using IDisposable writer = await _writes.AcquireAsync(
+            ownerId, artifactId, cancellationToken).ConfigureAwait(false);
+        using IDisposable quota = await _writes.AcquireAsync(
+            ownerId, null, cancellationToken).ConfigureAwait(false);
 
-        try
+        WorkflowArtifact? artifact = await GetAsync(
+            ownerId,
+            artifactId,
+            cancellationToken).ConfigureAwait(false);
+
+        if (artifact is null)
         {
-            WorkflowArtifact? artifact = await GetAsync(
-                ownerId,
-                artifactId,
-                cancellationToken).ConfigureAwait(false);
-
-            if (artifact is null)
-            {
-                return WorkflowErrors.NotFound();
-            }
-
-            if (artifact.Length == 0 || artifact.ExpectedLength is long expected && expected != artifact.Length)
-            {
-                return WorkflowErrors.Conflict("anonymization.upload_incomplete");
-            }
-
-            if (artifact.IsComplete)
-            {
-                return artifact;
-            }
-
-            WorkflowArtifact completed = artifact with { IsComplete = true };
-
-            await SaveManifestAsync(
-                ownerId,
-                completed,
-                cancellationToken).ConfigureAwait(false);
-
-            return completed;
+            return WorkflowErrors.NotFound();
         }
-        finally
+
+        if (artifact.Length == 0 || artifact.ExpectedLength is long expected && expected != artifact.Length)
         {
-            _writeLock.Release();
+            return WorkflowErrors.Conflict("anonymization.upload_incomplete");
         }
+
+        if (artifact.IsComplete)
+        {
+            return artifact;
+        }
+
+        WorkflowArtifact completed = artifact with { IsComplete = true };
+
+        await SaveManifestAsync(
+            ownerId,
+            completed,
+            cancellationToken).ConfigureAwait(false);
+
+        return completed;
     }
 
     /// <summary>
@@ -303,21 +337,32 @@ internal sealed class FileWorkflowArtifactStore : IWorkflowArtifactStore, IDispo
             ArtifactPath(ownerId, artifactId),
             "manifest");
 
-        if (!File.Exists(path))
+        // Одно открытие закрепляет версию манифеста на время чтения.
+        // Параллельная атомарная замена файла допускается и на Windows.
+        byte[] encrypted;
+
+        try
+        {
+            await using var manifest = new FileStream(
+                path,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read | FileShare.Delete,
+                bufferSize: 1,
+                useAsync: true);
+
+            if (manifest.Length is <= 0 or > 131_072)
+            {
+                throw new InvalidDataException("Недопустимый размер манифеста артефакта.");
+            }
+
+            encrypted = new byte[checked((int)manifest.Length)];
+            await manifest.ReadExactlyAsync(encrypted, cancellationToken).ConfigureAwait(false);
+        }
+        catch (IOException error) when (error is FileNotFoundException or DirectoryNotFoundException)
         {
             return null;
         }
-
-        var file = new FileInfo(path);
-
-        if (file.Length is <= 0 or > 131_072)
-        {
-            throw new InvalidDataException("Недопустимый размер манифеста артефакта.");
-        }
-
-        byte[] encrypted = await File.ReadAllBytesAsync(
-            path,
-            cancellationToken).ConfigureAwait(false);
 
         byte[] decoded = ArtifactProtector(ownerId, artifactId)
             .CreateProtector("manifest")
@@ -392,24 +437,17 @@ internal sealed class FileWorkflowArtifactStore : IWorkflowArtifactStore, IDispo
         Guid artifactId,
         CancellationToken cancellationToken)
     {
-        await _writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        // Удаление не может обогнать запись блока и проверку квоты.
+        using IDisposable writer = await _writes.AcquireAsync(
+            ownerId, artifactId, cancellationToken).ConfigureAwait(false);
+        using IDisposable quota = await _writes.AcquireAsync(
+            ownerId, null, cancellationToken).ConfigureAwait(false);
 
-        try
-        {
-            string path = ArtifactPath(
-                ownerId,
-                artifactId);
+        string path = ArtifactPath(ownerId, artifactId);
 
-            if (Directory.Exists(path))
-            {
-                Directory.Delete(
-                    path,
-                    recursive: true);
-            }
-        }
-        finally
+        if (Directory.Exists(path))
         {
-            _writeLock.Release();
+            Directory.Delete(path, recursive: true);
         }
     }
 
@@ -555,9 +593,13 @@ internal sealed class FileWorkflowArtifactStore : IWorkflowArtifactStore, IDispo
         }
     }
 
+    /// <summary>
+    /// Останавливает координатор записи после завершения работы хоста.
+    /// </summary>
     public void Dispose()
     {
-        _writeLock.Dispose();
+        // Текущие писатели освободят свои ключи при выходе из операций.
+        _writes.Dispose();
     }
 
     /// <summary>

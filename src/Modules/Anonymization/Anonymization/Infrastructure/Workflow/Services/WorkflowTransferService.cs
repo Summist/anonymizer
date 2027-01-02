@@ -17,13 +17,9 @@ namespace Anonymizer.Anonymization.Infrastructure.Workflow.Services;
 public sealed class WorkflowTransferService : IWorkflowTransferService
 {
     /// <summary>
-    /// Общий процессный семафор координации создания, завершения и отмены загрузок.
+    /// Координирует жизненный цикл загрузок одного владельца между запросами.
     /// </summary>
-    /// <remarks>
-    /// Сериализует действия в пределах процесса; проверка версии задания защищает изменение сохранённого
-    /// снимка.
-    /// </remarks>
-    private static readonly SemaphoreSlim _completionLock = new(1, 1);
+    private readonly WorkflowUploadCoordinator _coordinator;
 
     /// <summary>
     /// Хранилище зашифрованных артефактов и метаданных передачи.
@@ -49,21 +45,26 @@ public sealed class WorkflowTransferService : IWorkflowTransferService
     /// <param name="jobs">Хранилище приватных заданий.</param>
     /// <param name="publisher">Канал публикации сводок заданий.</param>
     /// <param name="timeProvider">Источник текущего времени.</param>
+    /// <param name="coordinator">Общий координатор запросов одного владельца.</param>
     public WorkflowTransferService(
         IWorkflowArtifactStore artifacts,
         IWorkflowJobStore jobs,
         IWorkflowProgressPublisher publisher,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        WorkflowUploadCoordinator coordinator)
     {
         ArgumentNullException.ThrowIfNull(artifacts);
         ArgumentNullException.ThrowIfNull(jobs);
         ArgumentNullException.ThrowIfNull(publisher);
         ArgumentNullException.ThrowIfNull(timeProvider);
+        ArgumentNullException.ThrowIfNull(coordinator);
 
+        // Жизненный цикл координируется одним экземпляром для всех запросов хоста.
         _artifacts = artifacts;
         _jobs = jobs;
         _publisher = publisher;
         _timeProvider = timeProvider;
+        _coordinator = coordinator;
     }
 
     /// <summary>
@@ -97,6 +98,14 @@ public sealed class WorkflowTransferService : IWorkflowTransferService
             return WorkflowErrors.Input("anonymization.unsupported_format");
         }
 
+        // Выбор категорий сохраняется в зашифрованных метаданных исходной загрузки.
+        WorkflowAnalysisOptions? options = request.GetAnalysisOptions();
+
+        if (options is not null && (request.Kind != "analysis" || !options.IsValid()))
+        {
+            return WorkflowErrors.Input("anonymization.invalid_selection");
+        }
+
         if (request.Kind == "restore")
         {
             if (request.JobId is not Guid id || request.Version is not long version)
@@ -127,11 +136,9 @@ public sealed class WorkflowTransferService : IWorkflowTransferService
             return WorkflowErrors.Input("anonymization.invalid_upload");
         }
 
-        await _completionLock.WaitAsync(token).ConfigureAwait(false);
-
         Result<WorkflowArtifact, OperationError> created;
 
-        try
+        using (await _coordinator.AcquireAsync(ownerId, null, token).ConfigureAwait(false))
         {
             foreach (WorkflowArtifact stale in await _artifacts.ListIncompleteAsync(ownerId, token).ConfigureAwait(false))
             {
@@ -150,21 +157,12 @@ public sealed class WorkflowTransferService : IWorkflowTransferService
                 JsonSerializer.SerializeToUtf8Bytes(request),
                 token).ConfigureAwait(false);
         }
-        finally
-        {
-            _completionLock.Release();
-        }
 
-        if (created.Value is OperationError error)
+        return created switch
         {
-            return error;
-        }
-
-        return await ToStatusAsync(
-            ownerId,
-            (WorkflowArtifact)created.Value,
-            request,
-            token).ConfigureAwait(false);
+            WorkflowArtifact artifact => await ToStatusAsync(ownerId, artifact, request, token).ConfigureAwait(false),
+            OperationError error => error
+        };
     }
 
     /// <summary>
@@ -318,12 +316,11 @@ public sealed class WorkflowTransferService : IWorkflowTransferService
                 bytes,
                 token).ConfigureAwait(false);
 
-            if (appended.Value is OperationError error)
+            return appended switch
             {
-                return error;
-            }
-
-            return await ToStatusAsync(ownerId, (WorkflowArtifact)appended.Value, request, token).ConfigureAwait(false);
+                WorkflowArtifact updated => await ToStatusAsync(ownerId, updated, request, token).ConfigureAwait(false),
+                OperationError error => error
+            };
         }
         finally
         {
@@ -348,130 +345,171 @@ public sealed class WorkflowTransferService : IWorkflowTransferService
         Guid uploadId,
         CancellationToken token)
     {
-        await _completionLock.WaitAsync(token).ConfigureAwait(false);
+        // Публикация сводки не удерживает блокировку владельца при медленном соединении.
+        Result<Completion, OperationError> result;
 
+        using (await _coordinator.AcquireAsync(ownerId, null, token).ConfigureAwait(false))
+        {
+            result = await CompleteCoreAsync(ownerId, uploadId, token).ConfigureAwait(false);
+        }
+
+        return result switch
+        {
+            OperationError error => error,
+            Completion completed when completed.Publish =>
+                await PublishAsync(ownerId, completed.Summary, token).ConfigureAwait(false),
+            Completion completed => completed.Summary
+        };
+    }
+
+    /// <summary>
+    /// Отличает новое задание от повтора ранее подтверждённой операции.
+    /// </summary>
+    private sealed record Completion(WorkflowJobSummary Summary, bool Publish);
+
+    /// <summary>
+    /// Публикует сводку после выхода из критической секции.
+    /// </summary>
+    private async Task<WorkflowJobSummary> PublishAsync(
+        Guid ownerId,
+        WorkflowJobSummary summary,
+        CancellationToken token)
+    {
         try
         {
-            WorkflowArtifact? artifact = await _artifacts.GetAsync(
-                ownerId,
-                uploadId,
-                token).ConfigureAwait(false);
-
-            WorkflowUploadStartRequest? request = ReadRequest(artifact);
-
-            if (artifact is null || request is null)
-            {
-                return WorkflowErrors.NotFound();
-            }
-
-            WorkflowJob? existing = await GetLinkedJobAsync(
-                ownerId,
-                artifact,
-                request,
-                token).ConfigureAwait(false);
-
-            if (existing is not null)
-            {
-                return WorkflowPayload.Summarize(existing);
-            }
-
-            if (Expired(artifact))
-            {
-                return WorkflowErrors.NotFound();
-            }
-
-            Result<WorkflowArtifact, OperationError> finalized = await _artifacts.CompleteAsync(
-                ownerId,
-                uploadId,
-                token).ConfigureAwait(false);
-
-            if (finalized.Value is OperationError artifactError)
-            {
-                return artifactError;
-            }
-
-            Result<WorkflowJob, OperationError> result;
-
-            if (request.Kind == "analysis")
-            {
-                var manifest = new LargeWorkflowManifest
-                {
-                    SourceId = uploadId,
-                    FileName = request.FileName,
-                    Extension = Path.GetExtension(request.FileName).ToLowerInvariant()
-                };
-
-                result = await _jobs.CreateAsync(
-                    ownerId,
-                    uploadId,
-                    manifest.Serialize(),
-                    token).ConfigureAwait(false);
-            }
-            else
-            {
-                WorkflowJob? job = await _jobs.GetAsync(
-                    ownerId,
-                    request.JobId!.Value,
-                    token).ConfigureAwait(false);
-
-                if (job is null || !LargeWorkflowManifest.IsLarge(job.Payload))
-                {
-                    return WorkflowErrors.NotFound();
-                }
-
-                var manifest = LargeWorkflowManifest.Read(job.Payload);
-
-                if (job.Version != request.Version ||
-                    job.Stage is not (WorkflowStage.Exported or WorkflowStage.Restored or WorkflowStage.Failed or WorkflowStage.Cancelled) ||
-                    manifest.ExportId is null || manifest.SelectedCount == 0 || manifest.RestoreIds.Count >= 3)
-                {
-                    return WorkflowErrors.Conflict("anonymization.version_conflict");
-                }
-
-                Guid? previousPending = manifest.PendingRestoreId;
-                manifest.PendingRestoreId = uploadId;
-                manifest.PendingRestoreExtension = Path.GetExtension(request.FileName).ToLowerInvariant();
-                manifest.LastRestoreUploadId = uploadId;
-
-                result = await _jobs.TryUpdateAsync(
-                    job,
-                    WorkflowStage.RestoreQueued,
-                    0,
-                    manifest.Serialize(),
-                    null,
-                    token).ConfigureAwait(false);
-
-                if (result.Value is WorkflowJob && previousPending is Guid previous && previous != uploadId)
-                {
-                    await _artifacts.DeleteAsync(ownerId, previous, CancellationToken.None).ConfigureAwait(false);
-                }
-            }
-
-            if (result.Value is OperationError error)
-            {
-                return error;
-            }
-
-            WorkflowJobSummary summary = WorkflowPayload.Summarize((WorkflowJob)result.Value);
-
-            try
-            {
-                await _publisher.PublishAsync(
-                    ownerId,
-                    summary,
-                    token).ConfigureAwait(false);
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                // Уведомление не отменяет сохранённое задание.
-            }
-
-            return summary;
+            await _publisher.PublishAsync(ownerId, summary, token).ConfigureAwait(false);
         }
-        finally
+        catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            _completionLock.Release();
+            // Отказ доставки не отменяет сохранённое задание.
         }
+
+        return summary;
+    }
+
+    /// <summary>
+    /// Подтверждает содержимое артефакта и привязывает его к заданию под блокировкой владельца.
+    /// </summary>
+    private async Task<Result<Completion, OperationError>> CompleteCoreAsync(
+        Guid ownerId,
+        Guid uploadId,
+        CancellationToken token)
+    {
+        // При повторном запросе используем уже существующее задание.
+        WorkflowArtifact? artifact = await _artifacts.GetAsync(
+            ownerId,
+            uploadId,
+            token).ConfigureAwait(false);
+
+        WorkflowUploadStartRequest? request = ReadRequest(artifact);
+
+        if (artifact is null || request is null)
+        {
+            return WorkflowErrors.NotFound();
+        }
+
+        WorkflowJob? existing = await GetLinkedJobAsync(
+            ownerId,
+            artifact,
+            request,
+            token).ConfigureAwait(false);
+
+        if (existing is not null)
+        {
+            return new Completion(WorkflowPayload.Summarize(existing), false);
+        }
+
+        if (Expired(artifact))
+        {
+            return WorkflowErrors.NotFound();
+        }
+
+        Result<WorkflowArtifact, OperationError> finalized = await _artifacts.CompleteAsync(
+            ownerId,
+            uploadId,
+            token).ConfigureAwait(false);
+
+        return finalized switch
+        {
+            OperationError error => error,
+            WorkflowArtifact => await LinkJobAsync(ownerId, uploadId, request, token).ConfigureAwait(false)
+        };
+    }
+
+    /// <summary>
+    /// Создаёт задание анализа или ставит в очередь восстановление подтверждённой версии.
+    /// </summary>
+    private async Task<Result<Completion, OperationError>> LinkJobAsync(
+        Guid ownerId,
+        Guid uploadId,
+        WorkflowUploadStartRequest request,
+        CancellationToken token)
+    {
+        // Удалять прежний файл восстановления можно только после сохранения новой ссылки.
+        Guid? previousPending = null;
+        Result<WorkflowJob, OperationError> result;
+
+        if (request.Kind == "analysis")
+        {
+            var manifest = new LargeWorkflowManifest
+            {
+                SourceId = uploadId,
+                AnalysisOptions = request.GetAnalysisOptions(),
+                FileName = request.FileName,
+                Extension = Path.GetExtension(request.FileName).ToLowerInvariant()
+            };
+
+            result = await _jobs.CreateAsync(
+                ownerId,
+                uploadId,
+                manifest.Serialize(),
+                token).ConfigureAwait(false);
+        }
+        else
+        {
+            WorkflowJob? job = await _jobs.GetAsync(
+                ownerId,
+                request.JobId!.Value,
+                token).ConfigureAwait(false);
+
+            if (job is null || !LargeWorkflowManifest.IsLarge(job.Payload))
+            {
+                return WorkflowErrors.NotFound();
+            }
+
+            var manifest = LargeWorkflowManifest.Read(job.Payload);
+
+            if (job.Version != request.Version ||
+                job.Stage is not (WorkflowStage.Exported or WorkflowStage.Restored or WorkflowStage.Failed or WorkflowStage.Cancelled) ||
+                manifest.ExportId is null || manifest.SelectedCount == 0 || manifest.RestoreIds.Count >= 3)
+            {
+                return WorkflowErrors.Conflict("anonymization.version_conflict");
+            }
+
+            previousPending = manifest.PendingRestoreId;
+            manifest.PendingRestoreId = uploadId;
+            manifest.PendingRestoreExtension = Path.GetExtension(request.FileName).ToLowerInvariant();
+            manifest.LastRestoreUploadId = uploadId;
+
+            result = await _jobs.TryUpdateAsync(
+                job,
+                WorkflowStage.RestoreQueued,
+                0,
+                manifest.Serialize(),
+                null,
+                token).ConfigureAwait(false);
+        }
+
+        if (previousPending is Guid previous && previous != uploadId && result is WorkflowJob)
+        {
+            await _artifacts.DeleteAsync(ownerId, previous, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        return result switch
+        {
+            WorkflowJob job => new Completion(WorkflowPayload.Summarize(job), true),
+            OperationError error => error
+        };
     }
 
     /// <summary>
@@ -489,35 +527,30 @@ public sealed class WorkflowTransferService : IWorkflowTransferService
         Guid uploadId,
         CancellationToken token)
     {
-        await _completionLock.WaitAsync(token).ConfigureAwait(false);
+        // Завершение не может привязать артефакт между проверкой и удалением.
+        using IDisposable lease = await _coordinator.AcquireAsync(
+            ownerId, null, token).ConfigureAwait(false);
 
-        try
+        WorkflowArtifact? artifact = await _artifacts.GetAsync(
+            ownerId,
+            uploadId,
+            token).ConfigureAwait(false);
+
+        WorkflowUploadStartRequest? request = ReadRequest(artifact);
+
+        if (artifact is null || request is null)
         {
-            WorkflowArtifact? artifact = await _artifacts.GetAsync(
-                ownerId,
-                uploadId,
-                token).ConfigureAwait(false);
-
-            WorkflowUploadStartRequest? request = ReadRequest(artifact);
-
-            if (artifact is null || request is null)
-            {
-                return WorkflowErrors.NotFound();
-            }
-
-            if (await GetLinkedJobAsync(ownerId, artifact, request, token).ConfigureAwait(false) is not null)
-            {
-                return WorkflowErrors.Conflict("anonymization.upload_completed");
-            }
-
-            await _artifacts.DeleteAsync(ownerId, uploadId, token).ConfigureAwait(false);
-
-            return true;
+            return WorkflowErrors.NotFound();
         }
-        finally
+
+        if (await GetLinkedJobAsync(ownerId, artifact, request, token).ConfigureAwait(false) is not null)
         {
-            _completionLock.Release();
+            return WorkflowErrors.Conflict("anonymization.upload_completed");
         }
+
+        await _artifacts.DeleteAsync(ownerId, uploadId, token).ConfigureAwait(false);
+
+        return true;
     }
 
     /// <summary>
@@ -598,7 +631,13 @@ public sealed class WorkflowTransferService : IWorkflowTransferService
         WorkflowUploadStartRequest request,
         CancellationToken token)
     {
-        WorkflowJob? job = await GetLinkedJobAsync(ownerId, artifact, request, token).ConfigureAwait(false);
+        // Задание связывается только после завершения файла. До этого достаточно манифеста блока.
+        WorkflowJob? job = null;
+
+        if (artifact.IsComplete)
+        {
+            job = await GetLinkedJobAsync(ownerId, artifact, request, token).ConfigureAwait(false);
+        }
 
         WorkflowUploadChunk[] chunks = artifact.ChunkHashes.Select((hash, index) =>
         {

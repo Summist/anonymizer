@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 
+using Anonymizer.Anonymization.Application.Features.ScanText;
 using Anonymizer.Anonymization.Domain.Categories;
 using Anonymizer.Anonymization.Domain.Findings;
 using Anonymizer.Anonymization.Domain.Text;
@@ -9,7 +10,7 @@ namespace Anonymizer.Anonymization.Infrastructure.Detection;
 /// <summary>
 /// Находит российские идентификаторы граждан и организаций, проверяя контрольные цифры.
 /// </summary>
-internal sealed class IdentifierDetector : RegexEntityDetector
+internal sealed class IdentifierDetector : RegexEntityDetector, TextScanner.ICategorized
 {
     /// <summary>
     /// Цифровые кандидаты для проверки контрольных разрядов.
@@ -375,5 +376,18 @@ internal sealed class IdentifierDetector : RegexEntityDetector
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Определяет, может ли детектор вернуть находку выбранной категории.
+    /// </summary>
+    bool TextScanner.ICategorized.Supports(EntityCategory category)
+    {
+        // Пропускаем весь поиск, если пользователь исключил все категории детектора.
+        return category is EntityCategory.Inn or
+            EntityCategory.Snils or
+            EntityCategory.Ogrn or
+            EntityCategory.Ogrnip or
+            EntityCategory.OrgCode;
     }
 }

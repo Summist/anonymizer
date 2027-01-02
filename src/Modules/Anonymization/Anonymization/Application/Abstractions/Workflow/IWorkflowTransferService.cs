@@ -1,9 +1,10 @@
+using Anonymizer.Anonymization.Domain.Categories;
 using Anonymizer.BuildingBlocks.Results;
 
 namespace Anonymizer.Anonymization.Application.Abstractions.Workflow;
 
 /// <summary>
-/// Загружает приватные документы последовательно, небольшими возобновляемыми частями.
+/// Передаёт разные файлы параллельно, сохраняя порядок блоков каждого документа.
 /// </summary>
 public interface IWorkflowTransferService
 {
@@ -97,13 +98,31 @@ public interface IWorkflowTransferService
 /// <param name="Kind">Назначение загрузки: analysis или restore.</param>
 /// <param name="JobId">Идентификатор задания либо null.</param>
 /// <param name="Version">Ожидаемая версия восстанавливаемого задания либо null.</param>
+/// <param name="AnalyzeCategories">Категории для поиска в исходном документе.</param>
+/// <param name="HideCategories">Начальный выбор скрываемых категорий.</param>
 public sealed record WorkflowUploadStartRequest(
     string FileName,
     long TotalBytes,
     string Kind,
     Guid? JobId = null,
-    long? Version = null)
+    long? Version = null,
+    EntityCategory[]? AnalyzeCategories = null,
+    EntityCategory[]? HideCategories = null)
 {
+    /// <summary>
+    /// Возвращает настройки анализа, сохраняя отсутствие настроек в прежних запросах.
+    /// </summary>
+    public WorkflowAnalysisOptions? GetAnalysisOptions()
+    {
+        // Запрос восстановления не должен создавать собственную область поиска.
+        if (AnalyzeCategories is null && HideCategories is null)
+        {
+            return null;
+        }
+
+        return new WorkflowAnalysisOptions(AnalyzeCategories, HideCategories);
+    }
+
     /// <summary>
     /// Возвращает безопасное диагностическое представление без чувствительного содержимого.
     /// </summary>

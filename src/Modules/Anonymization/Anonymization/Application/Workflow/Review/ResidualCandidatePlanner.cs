@@ -12,7 +12,7 @@ namespace Anonymizer.Anonymization.Application.Workflow;
 /// Повторное сканирование выполняется по тексту той же длины с замаскированными выбранными диапазонами. Поэтому
 /// новые кандидаты доступны для последующего пользовательского ревью в исходных координатах.
 /// </remarks>
-public static class ResidualCandidatePlanner
+public sealed class ResidualCandidatePlanner
 {
     /// <summary>
     /// Ограничивает повторные поиски, поскольку удаление контекста меняет результаты NER.
@@ -24,27 +24,38 @@ public static class ResidualCandidatePlanner
     /// </summary>
     public const int MaximumCandidatesPerSegment = 1_000_000;
 
+    private readonly WorkflowScanResultCache _cache;
+
+    /// <summary>
+    /// Связывает повторный поиск с выбором категорий конкретного этапа задания.
+    /// </summary>
+    /// <param name="cache">Кеш результатов анализа исходного и замаскированного текста.</param>
+    public ResidualCandidatePlanner(WorkflowScanResultCache cache)
+    {
+        // Один и тот же текст может иметь разные результаты в разных заданиях.
+        ArgumentNullException.ThrowIfNull(cache);
+
+        _cache = cache;
+    }
+
     /// <summary>
     /// Расширяет исходный набор кандидатов до устойчивого непересекающегося выбора перед ревью.
     /// </summary>
     /// <param name="original">Исходный текст сегмента.</param>
     /// <param name="findings">Первичный набор кандидатов.</param>
-    /// <param name="cache">Кэш результатов сканирования текста.</param>
     /// <param name="token">Токен отмены операции.</param>
     /// <returns>Упорядоченный устойчивый набор кандидатов либо безопасная ошибка конфликта или превышения лимита.</returns>
     /// <remarks>
     /// На каждом раунде новые кандидаты не должны отменять прежний выбранный диапазон. Число раундов и число
     /// кандидатов ограничены; последний проход подтверждает сходимость.
     /// </remarks>
-    public static async Task<Result<IReadOnlyList<FindingDto>, OperationError>> CloseDefaultAsync(
+    public async Task<Result<IReadOnlyList<FindingDto>, OperationError>> CloseDefaultAsync(
         string original,
         IReadOnlyList<FindingDto> findings,
-        WorkflowScanResultCache cache,
         CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(original);
         ArgumentNullException.ThrowIfNull(findings);
-        ArgumentNullException.ThrowIfNull(cache);
 
         token.ThrowIfCancellationRequested();
 
@@ -69,17 +80,22 @@ public static class ResidualCandidatePlanner
                 original,
                 selected,
                 [],
-                cache,
                 token).ConfigureAwait(false);
 
-            if (result.Value is OperationError error)
+            IReadOnlyList<FindingDto> unexpected;
+
+            switch (result)
             {
-                return error;
+                case OperationError error:
+                    return error;
+                case IReadOnlyList<FindingDto> candidates:
+                    unexpected = candidates;
+                    break;
+                default:
+                    throw new InvalidOperationException("Отсутствует результат повторного поиска.");
             }
 
-            var unexpected = (IReadOnlyList<FindingDto>)result.Value;
-
-            if (unexpected.Count == 0)
+            if (!unexpected.Any(_cache.IsInitiallyHidden))
             {
                 return ordered;
             }
@@ -89,6 +105,11 @@ public static class ResidualCandidatePlanner
             foreach (FindingDto candidate in unexpected)
             {
                 token.ThrowIfCancellationRequested();
+
+                if (!_cache.IsInitiallyHidden(candidate))
+                {
+                    continue;
+                }
 
                 if (known.Add(candidate))
                 {
@@ -128,20 +149,14 @@ public static class ResidualCandidatePlanner
             original,
             selected,
             [],
-            cache,
             token).ConfigureAwait(false);
 
-        if (lastCheck.Value is OperationError lastError)
+        return lastCheck switch
         {
-            return lastError;
-        }
-
-        if (((IReadOnlyList<FindingDto>)lastCheck.Value).Count != 0)
-        {
-            return LimitError();
-        }
-
-        return ordered;
+            OperationError error => error,
+            IReadOnlyList<FindingDto> remaining when remaining.Any(_cache.IsInitiallyHidden) => LimitError(),
+            IReadOnlyList<FindingDto> => ordered
+        };
     }
 
     /// <summary>
@@ -150,24 +165,21 @@ public static class ResidualCandidatePlanner
     /// <param name="original">Исходный текст сегмента.</param>
     /// <param name="selected">Подтверждённые непересекающиеся диапазоны для маскирования.</param>
     /// <param name="rejected">Кандидаты, которые должны остаться открытыми по явному решению пользователя.</param>
-    /// <param name="cache">Кэш результатов сканирования маскированного текста.</param>
     /// <param name="token">Токен отмены операции.</param>
     /// <returns>Новые видимые кандидаты в исходных координатах либо безопасная ошибка операции.</returns>
     /// <remarks>
     /// Выбранные диапазоны заменяются пробелами без изменения длины текста. Точное совпадение диапазона и
     /// категории с отклонённым кандидатом не предлагается повторно.
     /// </remarks>
-    public static async Task<Result<IReadOnlyList<FindingDto>, OperationError>> FindUnexpectedAsync(
+    public async Task<Result<IReadOnlyList<FindingDto>, OperationError>> FindUnexpectedAsync(
         string original,
         IReadOnlyList<FindingDto> selected,
         IReadOnlyList<FindingDto> rejected,
-        WorkflowScanResultCache cache,
         CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(original);
         ArgumentNullException.ThrowIfNull(selected);
         ArgumentNullException.ThrowIfNull(rejected);
-        ArgumentNullException.ThrowIfNull(cache);
 
         token.ThrowIfCancellationRequested();
 
@@ -213,7 +225,7 @@ public static class ResidualCandidatePlanner
 
         // Маска имеет ровно ту же длину, что оригинал. Она не включает текст
         // маркеров и одинаково воспроизводится до ревью и после точной проверки файла.
-        IReadOnlyList<FindingDto> residual = await cache.GetAsync(
+        IReadOnlyList<FindingDto> residual = await _cache.GetAsync(
             masked,
             token).ConfigureAwait(false);
 
@@ -389,14 +401,14 @@ public static class ResidualCandidatePlanner
     /// Алгоритм жадный: при одинаковом начале сначала рассматривается более длинный диапазон. Оптимальность по
     /// общему числу или длине находок не требуется.
     /// </remarks>
-    private static FindingDto[] SelectDefaults(FindingDto[] ordered)
+    private FindingDto[] SelectDefaults(FindingDto[] ordered)
     {
         var selected = new List<FindingDto>();
         long selectedEnd = 0;
 
         foreach (FindingDto candidate in ordered)
         {
-            if (candidate.Start >= selectedEnd)
+            if (candidate.Start >= selectedEnd && _cache.IsInitiallyHidden(candidate))
             {
                 selected.Add(candidate);
 

@@ -1,15 +1,15 @@
-using Microsoft.Extensions.Logging;
-using Microsoft.AspNetCore.Http;
-using Anonymizer.Anonymization.Presentation.Endpoints;
-using Anonymizer.Anonymization.Presentation.DependencyInjection;
 using System.Globalization;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 
+using Anonymizer.Anonymization.Presentation.DependencyInjection;
+using Anonymizer.Anonymization.Presentation.Endpoints;
 using Anonymizer.Identity.Contracts.Authentication;
 
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Primitives;
 
 namespace Anonymizer.Anonymization.Presentation.Filters;
@@ -173,16 +173,17 @@ internal sealed partial class AnonymizationRequestProtection
 
             bool heavy = context.GetEndpoint()?.Metadata.GetMetadata<WorkflowHeavyEndpointMetadata>() is not null;
 
-            using RateLimitLease? ownerSlot = heavy ? _limiter.AcquireHeavyOwner(ownerId) : null;
-            using RateLimitLease? globalSlot = heavy && ownerSlot?.IsAcquired == true
+            // Блоки имеют собственный лимит владельца, но входят в общий бюджет памяти хоста.
+            using RateLimitLease? ownerSlot = heavy && !chunk ? _limiter.AcquireHeavyOwner(ownerId) : null;
+            using RateLimitLease? globalSlot = heavy && (chunk || ownerSlot?.IsAcquired == true)
                 ? _limiter.AcquireHeavySlot()
                 : null;
 
-            if (heavy && (ownerSlot?.IsAcquired != true || globalSlot?.IsAcquired != true))
+            if (heavy && globalSlot?.IsAcquired != true)
             {
                 await RejectThrottledAsync(
                     context,
-                    ownerSlot?.IsAcquired != true ? ownerSlot : globalSlot).ConfigureAwait(false);
+                    ownerSlot?.IsAcquired == false ? ownerSlot : globalSlot).ConfigureAwait(false);
                 return;
             }
 

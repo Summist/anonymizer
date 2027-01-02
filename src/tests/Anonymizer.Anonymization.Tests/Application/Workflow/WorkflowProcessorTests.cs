@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -6,12 +7,15 @@ using Anonymizer.Anonymization.Application.Abstractions.Workflow;
 using Anonymizer.Anonymization.Application.Workflow;
 using Anonymizer.Anonymization.Domain.Categories;
 using Anonymizer.Anonymization.Domain.Findings;
-using Anonymizer.Anonymization.Domain.Text;
 using Anonymizer.Anonymization.Domain.Markers;
+using Anonymizer.Anonymization.Domain.Text;
 using Anonymizer.Anonymization.Infrastructure.Detection;
 using Anonymizer.Anonymization.Infrastructure.Documents;
+using Anonymizer.Anonymization.Infrastructure.Workflow;
 using Anonymizer.Anonymization.Infrastructure.Workflow.Services;
 using Anonymizer.BuildingBlocks.Results;
+
+using Microsoft.AspNetCore.DataProtection;
 
 using Xunit;
 
@@ -23,6 +27,92 @@ namespace Anonymizer.Anonymization.Tests.Application.Workflow;
 public sealed class WorkflowProcessorTests
 {
     private static readonly Guid _ownerId = Guid.NewGuid();
+
+    /// <summary>
+    /// Проверяет получение настроек из сохранённого сеанса без повторной передачи и лишних чтений задания.
+    /// </summary>
+    [Fact]
+    public async Task Upload_ResumeAndComplete_PreservesOptionsWithoutReadingJobForEachChunk()
+    {
+        // Используем настоящее хранилище блоков и независимые экземпляры сервиса для двух запросов.
+        string directory = Directory.CreateTempSubdirectory().FullName;
+        var jobs = new TestJobStore();
+        var publisher = new RecordingPublisher();
+        using var coordinator = new WorkflowUploadCoordinator();
+        using var artifacts = new FileWorkflowArtifactStore(
+            directory, new EphemeralDataProtectionProvider(), TimeProvider.System);
+
+        try
+        {
+            var transfer = new WorkflowTransferService(artifacts, jobs, publisher, TimeProvider.System, coordinator);
+            var request = new WorkflowUploadStartRequest(
+                "test.csv", 4, "analysis", AnalyzeCategories: [EntityCategory.Email], HideCategories: []);
+            WorkflowUploadStatus started = Assert.IsType<WorkflowUploadStatus>((await transfer.BeginAsync(
+                _ownerId, request, CancellationToken.None)).Value);
+
+            byte[] content = [1, 2, 3, 4];
+            using var stream = new MemoryStream(content);
+            string hash = Convert.ToHexString(SHA256.HashData(content));
+
+            Assert.IsType<WorkflowUploadStatus>((await transfer.PutChunkAsync(
+                _ownerId, started.Id, 0, content.Length, hash, stream, CancellationToken.None)).Value);
+            Assert.Equal(0, jobs.ReadCount);
+
+            // Повторное завершение не создаёт второе задание и не публикует событие дважды.
+            var resumed = new WorkflowTransferService(artifacts, jobs, publisher, TimeProvider.System, coordinator);
+            WorkflowJobSummary first = Assert.IsType<WorkflowJobSummary>((await resumed.CompleteAsync(
+                _ownerId, started.Id, CancellationToken.None)).Value);
+            WorkflowJobSummary second = Assert.IsType<WorkflowJobSummary>((await transfer.CompleteAsync(
+                _ownerId, started.Id, CancellationToken.None)).Value);
+
+            Assert.Equal(first, second);
+            Assert.Single(publisher.Updates);
+            WorkflowJob job = Assert.IsType<WorkflowJob>(await jobs.GetAsync(_ownerId, first.Id, CancellationToken.None));
+            var manifest = LargeWorkflowManifest.Read(job.Payload);
+
+            Assert.Equal(EntityCategory.Email, Assert.Single(manifest.AnalysisOptions!.AnalyzeCategories!));
+            Assert.Empty(manifest.AnalysisOptions.HideCategories!);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// Проверяет, что исключённая категория отсутствует при анализе и повторной проверке экспорта.
+    /// </summary>
+    [Fact]
+    public async Task PrivateWorkflow_ExcludedEmail_IsPreservedDuringExport()
+    {
+        // Оставляем электронную почту открытой по явному выбору пользователя.
+        byte[] source = Encoding.UTF8.GetBytes("sample@example.test");
+        var store = new TestJobStore();
+        var publisher = new RecordingPublisher();
+        var service = new AnonymizationWorkflowService(store, publisher);
+        WorkflowProcessor processor = CreateProcessor(store, publisher, new TestMalwareScanner());
+
+        WorkflowJobSummary created = Assert.IsType<WorkflowJobSummary>((await service.CreateAsync(
+            _ownerId,
+            "source.txt",
+            source,
+            new WorkflowAnalysisOptions([EntityCategory.Phone], []),
+            CancellationToken.None)).Value);
+
+        Assert.True(await processor.ProcessNextAsync(CancellationToken.None));
+        WorkflowJobDetail detail = await ReadDetailAsync(service, created.Id);
+        Assert.Empty(detail.Findings);
+        Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<WorkflowSelection>>(detail.Selections));
+
+        // Контроль результата также соблюдает область исходного анализа.
+        Assert.IsType<WorkflowJobSummary>((await service.QueueExportAsync(
+            _ownerId, created.Id, detail.Summary.Version, [], CancellationToken.None)).Value);
+        Assert.True(await processor.ProcessNextAsync(CancellationToken.None));
+
+        WorkflowDownload exported = Assert.IsType<WorkflowDownload>((await service.DownloadAsync(
+            _ownerId, created.Id, "export", CancellationToken.None)).Value);
+        Assert.Equal(source, exported.Content);
+    }
 
     /// <summary>
     /// Проверяет анализ, ревью, экспорт и восстановление исходного текста.
@@ -664,6 +754,8 @@ public sealed class WorkflowProcessorTests
 
     private sealed class TestJobStore : IWorkflowJobStore
     {
+        public int ReadCount { get; private set; }
+
         private WorkflowJob? _job;
 
         public Task<Result<WorkflowJob, OperationError>> CreateAsync(
@@ -701,6 +793,8 @@ public sealed class WorkflowProcessorTests
             Guid id,
             CancellationToken token)
         {
+            ReadCount++;
+
             if (_job?.OwnerId == ownerId && _job.Id == id)
             {
                 return Task.FromResult<WorkflowJob?>(_job);

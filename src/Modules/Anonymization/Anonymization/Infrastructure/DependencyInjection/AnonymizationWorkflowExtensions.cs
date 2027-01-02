@@ -1,7 +1,7 @@
 using Anonymizer.Anonymization.Application.Abstractions;
 using Anonymizer.Anonymization.Application.Abstractions.Documents;
-using Anonymizer.Anonymization.Application.Features.ScanText;
 using Anonymizer.Anonymization.Application.Abstractions.Workflow;
+using Anonymizer.Anonymization.Application.Features.ScanText;
 using Anonymizer.Anonymization.Application.Workflow;
 using Anonymizer.Anonymization.Domain.Markers;
 using Anonymizer.Anonymization.Infrastructure.Documents;
@@ -80,7 +80,7 @@ public static class AnonymizationWorkflowExtensions
                 provider.GetRequiredService<IStreamingDocumentAdapter>(),
                 provider.GetRequiredService<IWorkflowBatchStore>(),
                 provider.GetRequiredService<IWorkflowMalwareScanner>(),
-                new ScanTextQueryHandler(provider.GetServices<IEntityDetector>())));
+                new TextScanner(provider.GetServices<IEntityDetector>())));
 
             services.AddScoped<LargeWorkflowWriter>(provider => new LargeWorkflowWriter(
                 provider.GetRequiredService<IWorkflowArtifactStore>(),
@@ -90,11 +90,13 @@ public static class AnonymizationWorkflowExtensions
                 provider.GetRequiredService<IWorkflowMarkerCatalog>(),
                 provider.GetServices<IEntityDetector>()));
 
+            services.AddSingleton<WorkflowUploadCoordinator>();
             services.AddScoped<IWorkflowTransferService>(provider => new WorkflowTransferService(
                 provider.GetRequiredService<IWorkflowArtifactStore>(),
                 provider.GetRequiredService<IWorkflowJobStore>(),
                 provider.GetRequiredService<IWorkflowProgressPublisher>(),
-                provider.GetRequiredService<TimeProvider>()));
+                provider.GetRequiredService<TimeProvider>(),
+                provider.GetRequiredService<WorkflowUploadCoordinator>()));
 
             services.AddScoped<IWorkflowReviewService>(provider => new LargeWorkflowReviewService(
                 provider.GetRequiredService<IWorkflowJobStore>(),

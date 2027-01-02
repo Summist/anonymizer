@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 
+using Anonymizer.Anonymization.Application.Features.ScanText;
 using Anonymizer.Anonymization.Domain.Categories;
 using Anonymizer.Anonymization.Domain.Findings;
 using Anonymizer.Anonymization.Domain.Text;
@@ -9,7 +10,7 @@ namespace Anonymizer.Anonymization.Infrastructure.Detection;
 /// <summary>
 /// Находит банковские счета, идентификаторы банков и номера платёжных карт.
 /// </summary>
-internal sealed class BankDetector : RegexEntityDetector
+internal sealed class BankDetector : RegexEntityDetector, TextScanner.ICategorized
 {
     // Без подписи девять и двадцать цифр не позволяют надёжно отличить реквизиты от обычного числа.
     /// <summary>
@@ -209,5 +210,16 @@ internal sealed class BankDetector : RegexEntityDetector
         }
 
         return hasDifferentDigits && sum % 10 == 0;
+    }
+
+    /// <summary>
+    /// Определяет, может ли детектор вернуть находку выбранной категории.
+    /// </summary>
+    bool TextScanner.ICategorized.Supports(EntityCategory category)
+    {
+        // Пропускаем весь поиск, если пользователь исключил все категории детектора.
+        return category is EntityCategory.Bik or
+            EntityCategory.BankAccount or
+            EntityCategory.BankCard;
     }
 }

@@ -1,12 +1,14 @@
-using Microsoft.AspNetCore.Http;
 using System.Buffers;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
+using Anonymizer.Anonymization.Application.Abstractions.Workflow;
+using Anonymizer.Anonymization.Domain.Categories;
 using Anonymizer.BuildingBlocks.Results;
 
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Net.Http.Headers;
 
@@ -91,6 +93,8 @@ internal static class WorkflowRequestReader
         string? fileName = null;
         byte[]? content = null;
         long? version = null;
+        EntityCategory[]? analyze = null;
+        EntityCategory[]? hide = null;
 
         while (await reader.ReadNextSectionAsync(cancellationToken).ConfigureAwait(false) is MultipartSection section)
         {
@@ -134,6 +138,45 @@ internal static class WorkflowRequestReader
                 continue;
             }
 
+            // Параметры передаются ограниченными массивами без повторов полей.
+            if (!requiresVersion && !hasFileName &&
+                ((name == "analyzeCategories" && analyze is null) || (name == "hideCategories" && hide is null)))
+            {
+                byte[]? bytes = await ReadBytesAsync(section.Body, 1024, cancellationToken).ConfigureAwait(false);
+
+                if (bytes is null)
+                {
+                    return TooLarge();
+                }
+
+                EntityCategory[]? categories;
+
+                try
+                {
+                    categories = JsonSerializer.Deserialize<EntityCategory[]>(bytes, _strictJsonOptions);
+                }
+                catch (JsonException)
+                {
+                    return Invalid();
+                }
+
+                if (categories is null)
+                {
+                    return Invalid();
+                }
+
+                if (name == "analyzeCategories")
+                {
+                    analyze = categories;
+                }
+                else
+                {
+                    hide = categories;
+                }
+
+                continue;
+            }
+
             if (requiresVersion && name == "version" && !hasFileName && version is null)
             {
                 byte[]? bytes = await ReadBytesAsync(
@@ -161,10 +204,23 @@ internal static class WorkflowRequestReader
             return Invalid();
         }
 
+        WorkflowAnalysisOptions? options = null;
+
+        if (analyze is not null || hide is not null)
+        {
+            options = new WorkflowAnalysisOptions(analyze, hide);
+
+            if (!options.IsValid())
+            {
+                return Invalid();
+            }
+        }
+
         return new WorkflowUploadRequest(
             fileName,
             content,
-            version);
+            version,
+            options);
     }
 
     /// <summary>
@@ -349,7 +405,8 @@ internal static class WorkflowRequestReader
 internal sealed record WorkflowUploadRequest(
     string FileName,
     byte[] Content,
-    long? Version)
+    long? Version,
+    WorkflowAnalysisOptions? Options)
 {
     public override string ToString()
     {

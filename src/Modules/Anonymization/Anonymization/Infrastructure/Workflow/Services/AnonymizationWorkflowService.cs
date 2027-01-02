@@ -47,11 +47,25 @@ public sealed class AnonymizationWorkflowService : IAnonymizationWorkflowService
     }
 
     /// <summary>
+    /// Создаёт задание с полным набором категорий для прежних клиентов.
+    /// </summary>
+    public Task<Result<WorkflowJobSummary, OperationError>> CreateAsync(
+        Guid ownerId,
+        string fileName,
+        byte[] content,
+        CancellationToken token)
+    {
+        // Отсутствие параметров сохраняет прежний выбор по умолчанию.
+        return CreateAsync(ownerId, fileName, content, null, token);
+    }
+
+    /// <summary>
     /// Создаёт задание анализа без обработки файла в HTTP-запросе.
     /// </summary>
     /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
     /// <param name="fileName">Исходное имя загружаемого файла.</param>
     /// <param name="content">Байты исходного файла.</param>
+    /// <param name="options">Настройки анализа и начального выбора.</param>
     /// <param name="token">Токен отмены операции.</param>
     /// <returns>Сводка нового задания или безопасная ошибка проверки либо хранения.</returns>
     /// <remarks>
@@ -62,9 +76,16 @@ public sealed class AnonymizationWorkflowService : IAnonymizationWorkflowService
         Guid ownerId,
         string fileName,
         byte[] content,
+        WorkflowAnalysisOptions? options,
         CancellationToken token)
     {
         EnsureOwner(ownerId);
+
+        // Настройки проверяются также при прямом вызове прикладного сервиса.
+        if (options?.IsValid() == false)
+        {
+            return WorkflowErrors.Input("anonymization.invalid_selection");
+        }
 
         token.ThrowIfCancellationRequested();
 
@@ -72,26 +93,35 @@ public sealed class AnonymizationWorkflowService : IAnonymizationWorkflowService
             fileName,
             content);
 
-        if (documentResult.Value is OperationError inputError)
+        return documentResult switch
         {
-            return inputError;
-        }
+            OperationError error => error,
+            WorkflowDocument document => await SaveDocumentAsync(ownerId, document, options, token).ConfigureAwait(false)
+        };
+    }
 
-        var payload = new WorkflowPayload { Source = (WorkflowDocument)documentResult.Value };
+    /// <summary>
+    /// Сохраняет исходник с настройками и публикует только подтверждённое задание.
+    /// </summary>
+    private async Task<Result<WorkflowJobSummary, OperationError>> SaveDocumentAsync(
+        Guid ownerId,
+        WorkflowDocument document,
+        WorkflowAnalysisOptions? options,
+        CancellationToken token)
+    {
+        // Настройки записываются вместе с исходником, чтобы обработчик видел один снимок.
+        var payload = new WorkflowPayload { Source = document, AnalysisOptions = options };
 
         Result<WorkflowJob, OperationError> creationResult = await _store.CreateAsync(
             ownerId,
             payload.Serialize(),
             token).ConfigureAwait(false);
 
-        if (creationResult.Value is OperationError storageError)
+        return creationResult switch
         {
-            return storageError;
-        }
-
-        return await PublishAsync(
-            (WorkflowJob)creationResult.Value,
-            token).ConfigureAwait(false);
+            OperationError error => error,
+            WorkflowJob job => await PublishAsync(job, token).ConfigureAwait(false)
+        };
     }
 
     /// <summary>

@@ -10,10 +10,10 @@ import {
 import { ApiProblem, type UserProfile } from "./identity-api"
 import { anonymizationApi } from "./anonymization-api"
 import { batchApi, residualReviewRange, type BatchMetadata, type ReviewState } from "./anonymization-batch-api"
-import type { UploadSession } from "./upload-stream"
+import type { AnalysisOptions, UploadSession } from "./upload-stream"
 import ChunkUpload from "./ChunkUpload"
 import BatchReview from "./BatchReview"
-import CategoryChoices from "./CategoryChoices"
+import CategoryChoices, { AnalysisChoices, initialAnalysis } from "./CategoryChoices"
 import { legacyCategoryChoices, selectLegacyCategory } from "./anonymization-category-review"
 import { watchProgress, type ProgressConnection } from "./anonymization-progress"
 import {
@@ -118,7 +118,7 @@ function UploadForm({
 }: {
     kind: "original" | "restore"
     pending: boolean
-    onUpload: (file: File) => Promise<boolean>
+    onUpload: (file: File, options?: AnalysisOptions) => Promise<boolean>
 }) {
     const inputId = useId()
     const issueId = useId()
@@ -126,15 +126,17 @@ function UploadForm({
     const [issue, setIssue] = useState<string | null>(null)
     const input = useRef<HTMLInputElement>(null)
     const restore = kind === "restore"
+    const [options, setOptions] = useState(initialAnalysis)
+    const empty = !restore && !options.analyzeCategories.length
 
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
 
-        if (!file || issue || pending) {
+        if (!file || issue || pending || empty) {
             return
         }
 
-        if (!await onUpload(file)) {
+        if (!await onUpload(file, restore ? undefined : options)) {
             return
         }
 
@@ -150,6 +152,8 @@ function UploadForm({
         <p>{restore
             ? "Загрузите файл с маркерами из этого задания. Результат появится здесь после восстановления."
             : "TXT, MD, CSV, DOCX, XLSX. До 4 МиБ."}</p>
+        {!restore && <AnalysisChoices value={options} disabled={pending} onChange={setOptions}/>}
+        {empty && <p className="anon-field-error" role="alert">Выберите хотя бы одну категорию для поиска.</p>}
         <div className="anon-file-control">
             <input
                 ref={input}
@@ -173,7 +177,7 @@ function UploadForm({
             </label>
         </div>
         {issue && <p className="anon-field-error" id={issueId} role="alert">{issue}</p>}
-        <button className="anon-primary" type="submit" disabled={pending || !file || Boolean(issue)}>
+        <button className="anon-primary" type="submit" disabled={pending || !file || Boolean(issue) || empty}>
             {restore ? "Начать восстановление" : "Начать анализ"}
             <Icon name="arrow"/>
         </button>
@@ -943,9 +947,9 @@ function Workspace({ onSessionExpired }: { onSessionExpired: () => void }) {
         upsert(value)
     }
 
-    function upload(file: File) {
+    function upload(file: File, options?: AnalysisOptions) {
         return run(async () => {
-            const summary = await anonymizationApi.create(file)
+            const summary = await anonymizationApi.create(file, options)
 
             if (alive.current) {
                 acceptSummary(summary)

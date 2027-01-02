@@ -48,7 +48,7 @@ public sealed class WorkflowProcessor
     /// <summary>
     /// Штатный прикладной обработчик поиска кандидатов.
     /// </summary>
-    private readonly ScanTextQueryHandler _scanHandler;
+    private readonly TextScanner _textScanner;
 
     /// <summary>
     /// Потоковый анализ сегментов большого документа, если настроен пакетный сценарий.
@@ -102,7 +102,7 @@ public sealed class WorkflowProcessor
         _documentAdapter = documentAdapter;
         _malwareScanner = malwareScanner;
         _markerEngine = markerEngine;
-        _scanHandler = new ScanTextQueryHandler(detectors);
+        _textScanner = new TextScanner(detectors);
         _largeScanner = largeScanner;
         _largeWriter = largeWriter;
         _artifactStore = artifactStore;
@@ -397,6 +397,7 @@ public sealed class WorkflowProcessor
                 segment.Index,
                 segment.Text,
                 scanResults,
+                payload.AnalysisOptions,
                 cancellationToken).ConfigureAwait(false);
 
             payload.Findings.AddRange(candidates);
@@ -414,6 +415,13 @@ public sealed class WorkflowProcessor
             {
                 return LostLease();
             }
+        }
+
+        // Явная пустая выборка должна отличаться от автоматического выбора старых заданий.
+        if (payload.AnalysisOptions is not null)
+        {
+            payload.Selections = payload.AnalysisOptions.SelectInitial(payload.Findings);
+            payload.HasReviewed = true;
         }
 
         return new WorkflowOutcome(
@@ -797,6 +805,7 @@ public sealed class WorkflowProcessor
                 segment.Index,
                 text,
                 scanResults,
+                payload.AnalysisOptions,
                 cancellationToken).ConfigureAwait(false);
 
             candidateCount += candidates.Count;
@@ -977,6 +986,7 @@ public sealed class WorkflowProcessor
     /// <param name="segmentIndex">Индекс анализируемого сегмента.</param>
     /// <param name="text">Исходный текст сегмента.</param>
     /// <param name="scanResults">Ограниченный кэш результатов анализа в рамках этапа.</param>
+    /// <param name="options">Область исходного анализа, общая с проверкой остатков.</param>
     /// <param name="cancellationToken">Токен отмены операции.</param>
     /// <returns>Кандидаты в локальных координатах сегмента.</returns>
     /// <remarks>
@@ -987,6 +997,7 @@ public sealed class WorkflowProcessor
         int segmentIndex,
         string text,
         Dictionary<string, ScannedTextDto> scanResults,
+        WorkflowAnalysisOptions? options,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(text))
@@ -1001,8 +1012,9 @@ public sealed class WorkflowProcessor
                 text,
                 out ScannedTextDto? result))
         {
-            result = await _scanHandler.HandleAsync(
-                new ScanTextQuery(text),
+            result = await _textScanner.ScanAsync(
+                text,
+                options,
                 cancellationToken).ConfigureAwait(false);
 
             if (scanResults.Count < WorkflowInput.MaxCachedScanResults)

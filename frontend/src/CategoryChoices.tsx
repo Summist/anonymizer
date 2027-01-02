@@ -1,6 +1,61 @@
 import { useId } from "react"
 import { categoryLabels, type EntityCategory } from "./anonymization-model"
 import type { ReviewCategoryChoice } from "./anonymization-category-review"
+import type { AnalysisOptions } from "./upload-stream"
+
+const categories = Object.keys(categoryLabels).map(Number) as EntityCategory[]
+
+export function initialAnalysis(): AnalysisOptions {
+    return { analyzeCategories: categories, hideCategories: categories }
+}
+
+export function AnalysisChoices({ value, disabled, onChange }: {
+    value: AnalysisOptions
+    disabled: boolean
+    onChange: (value: AnalysisOptions) => void
+}) {
+    const { analyzeCategories, hideCategories } = value
+
+    function toggle(category: EntityCategory, search: boolean, enabled: boolean) {
+        const updated = (list: EntityCategory[]) => enabled ? [...list, category] : list.filter(item => item !== category)
+
+        onChange({
+            analyzeCategories: search ? updated(analyzeCategories) : analyzeCategories,
+            hideCategories: search && enabled ? hideCategories : updated(hideCategories),
+        })
+    }
+
+    return <>
+        <details className="anon-analysis">
+            <summary>Настроить анализ</summary>
+            <p>Поиск определяет список находок. Скрытие можно изменить после анализа.</p>
+            <fieldset disabled={disabled}>
+                <div className="anon-analysis-actions">
+                    <button type="button" className="anon-text-button" onClick={() => onChange(initialAnalysis())}>Выбрать всё</button>
+                    <button type="button" className="anon-text-button" onClick={() => onChange({ analyzeCategories: [], hideCategories: [] })}>Снять всё</button>
+                </div>
+                <div className="anon-analysis-list">
+                    <div className="anon-analysis-row"><span>Категория</span><span>Искать</span><span>Скрыть</span></div>
+                    {categories.map(category => {
+                        const label = categoryLabels[category]
+                        const included = analyzeCategories.includes(category)
+
+                        return <div key={category} className="anon-analysis-row">
+                            <span>{label}</span>
+                            <label><input type="checkbox" checked={included} aria-label={"Искать — " + label}
+                                onChange={event => toggle(category, true, event.target.checked)} /></label>
+                            <label><input type="checkbox" checked={hideCategories.includes(category)} disabled={!included}
+                                aria-label={"Скрыть — " + label} onChange={event => toggle(category, false, event.target.checked)} /></label>
+                        </div>
+                    })}
+                </div>
+            </fieldset>
+        </details>
+        <p className="anon-analysis-summary">Искать {analyzeCategories.length} из {categories.length} · Скрыть {hideCategories.length}</p>
+        {hideCategories.length < categories.length &&
+            <p className="anon-inline-notice">Данные без отметки «Скрыть» могут остаться открытыми.</p>}
+    </>
+}
 
 function count(value: number): string {
     return value.toLocaleString("ru-RU")

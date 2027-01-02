@@ -5,15 +5,15 @@ using System.Text.Json;
 using System.Threading.RateLimiting;
 
 using Anonymizer.Anonymization.Application.Abstractions.Workflow;
+using Anonymizer.Anonymization.Presentation.DependencyInjection;
+using Anonymizer.Anonymization.Presentation.Filters;
+using Anonymizer.Anonymization.Presentation.Hubs;
 using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Abstractions.Authentication;
+using Anonymizer.Identity.Contracts.Authentication;
 using Anonymizer.Identity.Domain.Roles;
 using Anonymizer.Identity.Infrastructure.DependencyInjection;
 using Anonymizer.Identity.Presentation.DependencyInjection;
-using Anonymizer.Anonymization.Presentation.DependencyInjection;
-using Anonymizer.Anonymization.Presentation.Hubs;
-using Anonymizer.Anonymization.Presentation.Filters;
-using Anonymizer.Identity.Contracts.Authentication;
 
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Builder;
@@ -149,7 +149,45 @@ public sealed partial class HttpWorkflowTests
     }
 
     /// <summary>
-    /// Отклоняет имена с путём, лишние части multipart и превышение лимита до сервиса.
+    /// Проверяет передачу категорий из формы и отказ при неоднозначном выборе.
+    /// </summary>
+    [Fact]
+    public async Task CreateJob_ValidatesAndForwardsCategories()
+    {
+        // Форма обычного документа должна сохранить явный отказ от начального скрытия.
+        var workflow = new WorkflowFake();
+        await using WebApplication host = await CreateHostAsync(workflow);
+        using HttpClient client = host.GetTestClient();
+        client.BaseAddress = new Uri("https://example.test");
+        client.DefaultRequestHeaders.Add("Cookie", $"{SessionCookie}=owner");
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", await AddCsrfAsync(client));
+
+        using MultipartFormDataContent form = CreateForm("document.txt", [65]);
+        form.Add(new StringContent("[1,2]"), "analyzeCategories");
+        form.Add(new StringContent("[]"), "hideCategories");
+        using HttpResponseMessage response = await client.PostAsync(JobsPath, form);
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal(2, workflow.LastOptions!.AnalyzeCategories!.Length);
+        Assert.Empty(workflow.LastOptions.HideCategories!);
+
+        // Повтор поля и выбор категории вне поиска отклоняются до вызова сервиса.
+        using MultipartFormDataContent invalid = CreateForm("document.txt", [65]);
+        invalid.Add(new StringContent("[1]"), "analyzeCategories");
+        invalid.Add(new StringContent("[2]"), "hideCategories");
+        using HttpResponseMessage mismatch = await client.PostAsync(JobsPath, invalid);
+
+        Assert.Equal(HttpStatusCode.BadRequest, mismatch.StatusCode);
+
+        form.Add(new StringContent("[1]"), "hideCategories");
+        using HttpResponseMessage duplicate = await client.PostAsync(JobsPath, form);
+
+        Assert.Equal(HttpStatusCode.BadRequest, duplicate.StatusCode);
+        Assert.Equal(1, workflow.CreateCalls);
+    }
+
+    /// <summary>
+    /// Проверяет границы размера и структуру формы загрузки.
     /// </summary>
     [Fact]
     public async Task CreateJob_BoundsAndValidatesMultipart()
@@ -557,6 +595,27 @@ public sealed partial class HttpWorkflowTests
     }
 
     /// <summary>
+    /// Допускает три параллельные передачи и ограничивает следующую в пределах владельца.
+    /// </summary>
+    [Fact]
+    public void Uploads_ThreeConcurrentFiles_AreIsolatedByOwner()
+    {
+        // Жизненный цикл разрешения ограничен запросом одной порции.
+        using var limiter = new WorkflowRequestLimiter();
+        using RateLimitLease first = limiter.AcquireChunkSlot(_owner);
+        using RateLimitLease second = limiter.AcquireChunkSlot(_owner);
+        using RateLimitLease third = limiter.AcquireChunkSlot(_owner);
+        using RateLimitLease excess = limiter.AcquireChunkSlot(_owner);
+        using RateLimitLease independent = limiter.AcquireChunkSlot(_other);
+
+        Assert.True(first.IsAcquired);
+        Assert.True(second.IsAcquired);
+        Assert.True(third.IsAcquired);
+        Assert.False(excess.IsAcquired);
+        Assert.True(independent.IsAcquired);
+    }
+
+    /// <summary>
     /// Ограничивает число одновременно расшифровываемых снимков для владельца и всего хоста.
     /// </summary>
     [Fact]
@@ -794,6 +853,7 @@ public sealed partial class HttpWorkflowTests
         public TaskCompletionSource? DetailGate { get; init; }
         public TaskCompletionSource TwoDetailsEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        public WorkflowAnalysisOptions? LastOptions { get; private set; }
         public int CreateCalls { get; private set; }
         public OperationError? CreateError { get; init; }
         public int ExportCalls { get; private set; }
@@ -804,9 +864,11 @@ public sealed partial class HttpWorkflowTests
             Guid ownerId,
             string fileName,
             byte[] content,
+            WorkflowAnalysisOptions? options,
             CancellationToken token)
         {
             LastOwner = ownerId;
+            LastOptions = options;
             LastName = fileName;
             LastLength = content.Length;
             CreateCalls++;

@@ -1,6 +1,5 @@
-using Anonymizer.BuildingBlocks.Results;
-
 using Anonymizer.Anonymization.Application.Abstractions.Workflow;
+using Anonymizer.BuildingBlocks.Results;
 
 namespace Anonymizer.Anonymization.Application.Workflow;
 

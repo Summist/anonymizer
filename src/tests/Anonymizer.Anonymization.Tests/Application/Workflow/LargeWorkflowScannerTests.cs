@@ -18,6 +18,68 @@ namespace Anonymizer.Anonymization.Tests.Application.Workflow;
 public sealed class LargeWorkflowScannerTests
 {
     /// <summary>
+    /// Сохраняет только запрошенные категории и отдельно учитывает предварительный выбор.
+    /// </summary>
+    [Fact]
+    public async Task ScanAsync_AnalysisOptions_FilterBeforeResolvingOverlaps()
+    {
+        // Телефон перекрывает первый адрес, но исключён ещё до вычисления пересечений.
+        using var scenario = new TestScenario(segmentCount: 2);
+        scenario.Manifest.AnalysisOptions = new WorkflowAnalysisOptions(
+            [EntityCategory.Email, EntityCategory.Inn],
+            [EntityCategory.Email]);
+
+        Result<LargeWorkflowOutcome, OperationError> result = await scenario.ScanAsync();
+        LargeWorkflowOutcome outcome = Assert.IsType<LargeWorkflowOutcome>(result.Value);
+        var manifest = LargeWorkflowManifest.Read(outcome.Payload);
+
+        Assert.Equal(6, manifest.CandidateCount);
+        Assert.Equal(4, manifest.SelectedCount);
+        Assert.False(manifest.CandidateCountsByCategory.ContainsKey(EntityCategory.Phone));
+        Assert.False(manifest.IsCategorySelected(EntityCategory.Inn));
+        Assert.True(manifest.IsCategorySelected(EntityCategory.Email));
+        Assert.False(manifest.AnalysisOptions!.Analyzes(EntityCategory.Phone));
+    }
+
+    /// <summary>
+    /// Скрываемая находка имеет приоритет перед пересекающейся находкой только для просмотра.
+    /// </summary>
+    [Fact]
+    public async Task ScanAsync_HiddenEmail_WinsOverLongerVisiblePhone()
+    {
+        // Более длинная находка остаётся в списке, но не мешает начальному выбору.
+        using var scenario = new TestScenario(segmentCount: 1);
+        scenario.Manifest.AnalysisOptions = new WorkflowAnalysisOptions(
+            [EntityCategory.Phone, EntityCategory.Email],
+            [EntityCategory.Email]);
+
+        Result<LargeWorkflowOutcome, OperationError> result = await scenario.ScanAsync();
+        var manifest = LargeWorkflowManifest.Read(Assert.IsType<LargeWorkflowOutcome>(result.Value).Payload);
+
+        Assert.Equal(3, manifest.CandidateCount);
+        Assert.Equal(2, manifest.SelectedCount);
+        Assert.Equal(2, manifest.CategoryCounts[EntityCategory.Email]);
+    }
+
+    /// <summary>
+    /// Проверяет отказ от автоматического скрытия при сохранении находок для ревью.
+    /// </summary>
+    [Fact]
+    public async Task ScanAsync_EmptyHideList_LeavesFindingsForReview()
+    {
+        // Пустой список скрытия отличается от отсутствующего параметра.
+        using var scenario = new TestScenario(segmentCount: 1);
+        scenario.Manifest.AnalysisOptions = new WorkflowAnalysisOptions([EntityCategory.Email], []);
+
+        Result<LargeWorkflowOutcome, OperationError> result = await scenario.ScanAsync();
+        var manifest = LargeWorkflowManifest.Read(Assert.IsType<LargeWorkflowOutcome>(result.Value).Payload);
+
+        Assert.Equal(2, manifest.CandidateCount);
+        Assert.Equal(0, manifest.SelectedCount);
+        Assert.Equal(2, manifest.CategoryCounts[EntityCategory.Email]);
+    }
+
+    /// <summary>
     /// Проверяет, что повторяющиеся фрагменты анализируются один раз, а каждый кандидат сохраняется.
     /// </summary>
     [Fact]
@@ -419,7 +481,7 @@ public sealed class LargeWorkflowScannerTests
                 Adapter,
                 Batches,
                 MalwareScanner,
-                new ScanTextQueryHandler([Detector]));
+                new TextScanner([Detector]));
         }
 
         internal Task<Result<LargeWorkflowOutcome, OperationError>> ScanAsync()

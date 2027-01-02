@@ -1,4 +1,5 @@
 using Anonymizer.Anonymization.Application.Abstractions;
+using Anonymizer.Anonymization.Application.Abstractions.Workflow;
 using Anonymizer.Anonymization.Application.Features.ScanText;
 using Anonymizer.Anonymization.Application.Workflow;
 using Anonymizer.Anonymization.Domain.Categories;
@@ -16,6 +17,27 @@ namespace Anonymizer.Anonymization.Tests.Application.Workflow;
 public sealed class ResidualCandidatePlannerTests
 {
     /// <summary>
+    /// Новая находка открытой категории не расширяет скрытие при повторном поиске.
+    /// </summary>
+    [Fact]
+    public async Task CloseDefault_VisibleCategory_DoesNotExpandInitialSelection()
+    {
+        // После скрытия секрета детектор видит имя на месте окружающих слов.
+        var cache = new WorkflowScanResultCache(
+            new TextScanner([new ContextChangingDetector()]),
+            new WorkflowAnalysisOptions(null, [EntityCategory.Secret]));
+
+        var planner = new ResidualCandidatePlanner(cache);
+        var secret = new FindingDto(4, 2, EntityCategory.Secret);
+        Result<IReadOnlyList<FindingDto>, OperationError> result = await planner.CloseDefaultAsync(
+            "ABC XX DEF",
+            [secret],
+            CancellationToken.None);
+
+        Assert.Equal(secret, Assert.Single(Assert.IsAssignableFrom<IReadOnlyList<FindingDto>>(result.Value)));
+    }
+
+    /// <summary>
     /// NER-кандидат, пересекающий маску, разбивается на видимые исходные диапазоны.
     /// </summary>
     [Fact]
@@ -23,8 +45,9 @@ public sealed class ResidualCandidatePlannerTests
     {
         const string original = "ABC XX DEF";
 
-        var cache = new WorkflowScanResultCache(new ScanTextQueryHandler(
+        var cache = new WorkflowScanResultCache(new TextScanner(
             [new ContextChangingDetector()]));
+        var planner = new ResidualCandidatePlanner(cache);
 
         FindingDto[] initial =
         [
@@ -32,10 +55,9 @@ public sealed class ResidualCandidatePlannerTests
         ];
 
         IReadOnlyList<FindingDto> result = Assert.IsAssignableFrom<IReadOnlyList<FindingDto>>(
-            (await ResidualCandidatePlanner.CloseDefaultAsync(
+            (await planner.CloseDefaultAsync(
                 original,
                 initial,
-                cache,
                 CancellationToken.None)).Value);
 
         Assert.Equal(
@@ -47,11 +69,10 @@ public sealed class ResidualCandidatePlannerTests
             result);
 
         IReadOnlyList<FindingDto> remaining = Assert.IsAssignableFrom<IReadOnlyList<FindingDto>>(
-            (await ResidualCandidatePlanner.FindUnexpectedAsync(
+            (await planner.FindUnexpectedAsync(
                 original,
                 result,
                 [],
-                cache,
                 CancellationToken.None)).Value);
 
         Assert.Empty(remaining);
@@ -65,15 +86,15 @@ public sealed class ResidualCandidatePlannerTests
     {
         const string original = "ABC XX DEF";
 
-        var cache = new WorkflowScanResultCache(new ScanTextQueryHandler(
+        var cache = new WorkflowScanResultCache(new TextScanner(
             [new ContextChangingDetector()]));
+        var planner = new ResidualCandidatePlanner(cache);
 
         IReadOnlyList<FindingDto> result = Assert.IsAssignableFrom<IReadOnlyList<FindingDto>>(
-            (await ResidualCandidatePlanner.FindUnexpectedAsync(
+            (await planner.FindUnexpectedAsync(
                 original,
                 [new FindingDto(4, 2, EntityCategory.Secret)],
                 [new FindingDto(0, 3, EntityCategory.Person)],
-                cache,
                 CancellationToken.None)).Value);
 
         Assert.Equal(
@@ -89,18 +110,18 @@ public sealed class ResidualCandidatePlannerTests
     {
         const string original = "aaa bbb ccc";
 
-        var cache = new WorkflowScanResultCache(new ScanTextQueryHandler(
+        var cache = new WorkflowScanResultCache(new TextScanner(
             [new FirstVisibleDetector()]));
+        var planner = new ResidualCandidatePlanner(cache);
 
         IReadOnlyList<FindingDto> initial = await cache.GetAsync(
             original,
             CancellationToken.None);
 
         IReadOnlyList<FindingDto> result = Assert.IsAssignableFrom<IReadOnlyList<FindingDto>>(
-            (await ResidualCandidatePlanner.CloseDefaultAsync(
+            (await planner.CloseDefaultAsync(
                 original,
                 initial,
-                cache,
                 CancellationToken.None)).Value);
 
         Assert.Equal(
@@ -124,18 +145,18 @@ public sealed class ResidualCandidatePlannerTests
                 "abc",
                 40));
 
-        var cache = new WorkflowScanResultCache(new ScanTextQueryHandler(
+        var cache = new WorkflowScanResultCache(new TextScanner(
             [new FirstVisibleDetector()]));
+        var planner = new ResidualCandidatePlanner(cache);
 
         IReadOnlyList<FindingDto> initial = await cache.GetAsync(
             original,
             CancellationToken.None);
 
         OperationError error = Assert.IsType<OperationError>(
-            (await ResidualCandidatePlanner.CloseDefaultAsync(
+            (await planner.CloseDefaultAsync(
                 original,
                 initial,
-                cache,
                 CancellationToken.None)).Value);
 
         Assert.Equal("anonymization.residual_limit", error.Code);

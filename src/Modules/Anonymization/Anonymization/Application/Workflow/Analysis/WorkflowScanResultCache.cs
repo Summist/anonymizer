@@ -1,3 +1,4 @@
+using Anonymizer.Anonymization.Application.Abstractions.Workflow;
 using Anonymizer.Anonymization.Application.Features.ScanText;
 
 namespace Anonymizer.Anonymization.Application.Workflow;
@@ -33,9 +34,10 @@ public sealed class WorkflowScanResultCache
     private const int MaximumFindings = 100_000;
 
     /// <summary>
-    /// Обработчик полного сканирования сегмента без изменения набора детекторов.
+    /// Сканер текста одного сегмента без изменения набора детекторов.
     /// </summary>
-    private readonly ScanTextQueryHandler _handler;
+    private readonly TextScanner _textScanner;
+    private readonly WorkflowAnalysisOptions? _options;
 
     /// <summary>
     /// Результаты по точному исходному тексту с учётом регистра и пробелов.
@@ -60,12 +62,25 @@ public sealed class WorkflowScanResultCache
     /// <summary>
     /// Создаёт кэш для текущего задания, не разделяемый владельцами и рабочими поколениями.
     /// </summary>
-    /// <param name="handler">Обработчик полного сканирования сегмента.</param>
-    public WorkflowScanResultCache(ScanTextQueryHandler handler)
+    /// <param name="textScanner">Сканер текста одного сегмента.</param>
+    /// <param name="options">Область анализа, единая для первичного поиска и проверки остатков.</param>
+    public WorkflowScanResultCache(
+        TextScanner textScanner,
+        WorkflowAnalysisOptions? options = null)
     {
-        ArgumentNullException.ThrowIfNull(handler);
+        ArgumentNullException.ThrowIfNull(textScanner);
 
-        _handler = handler;
+        _textScanner = textScanner;
+        _options = options;
+    }
+
+    /// <summary>
+    /// Проверяет, участвует ли кандидат в предварительном скрытии и поиске новых остатков.
+    /// </summary>
+    internal bool IsInitiallyHidden(FindingDto finding)
+    {
+        // После ручных изменений экспорт проверяет уже фактический выбор.
+        return _options?.Hides(finding.Category) != false;
     }
 
     /// <summary>
@@ -97,12 +112,12 @@ public sealed class WorkflowScanResultCache
             return cached.Value.Findings;
         }
 
-        ScannedTextDto result = await _handler.HandleAsync(
-            new ScanTextQuery(text),
+        ScannedTextDto result = await _textScanner.ScanAsync(
+            text,
+            _options,
             cancellationToken).ConfigureAwait(false);
 
-        // Один и тот же непересекающийся выбор соответствует исходному UI:
-        // при равном начале сначала рассматривается более длинная находка.
+        // При совпадении начала более длинная находка получает приоритет.
         FindingDto[] ordered = result.Findings
             .OrderBy(finding => finding.Start)
             .ThenByDescending(finding => finding.Length)

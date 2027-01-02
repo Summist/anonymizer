@@ -1,13 +1,13 @@
-using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.AspNetCore.Routing;
-using Microsoft.AspNetCore.Builder;
 using Anonymizer.Anonymization.Application.Abstractions.Workflow;
+using Anonymizer.Anonymization.Presentation.Endpoints;
 using Anonymizer.Anonymization.Presentation.Filters;
 using Anonymizer.Anonymization.Presentation.Hubs;
-using Anonymizer.Anonymization.Presentation.Endpoints;
 
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Connections;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Anonymizer.Anonymization.Presentation.DependencyInjection;
 

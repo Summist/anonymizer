@@ -1,5 +1,7 @@
 using System.Threading.RateLimiting;
 
+using Anonymizer.Anonymization.Application.Abstractions.Workflow;
+
 namespace Anonymizer.Anonymization.Presentation.Filters;
 
 /// <summary>
@@ -39,19 +41,20 @@ internal sealed class WorkflowRequestLimiter : IDisposable
             ownerId,
             _ => new FixedWindowRateLimiterOptions
             {
-                PermitLimit = 300,
+                // Три файла по 256 блоков укладываются в минутный бюджет.
+                PermitLimit = 300 * WorkflowUploadLimits.ParallelUploads,
                 Window = TimeSpan.FromMinutes(1)
             }));
 
     /// <summary>
-    /// Не позволяет владельцу одновременно присылать несколько частей одной или разных загрузок.
+    /// Ограничивает число одновременных передач блоков одного владельца.
     /// </summary>
     private readonly PartitionedRateLimiter<Guid> _chunkConcurrency = PartitionedRateLimiter.Create<Guid, Guid>(ownerId =>
         RateLimitPartition.GetConcurrencyLimiter(
             ownerId,
             _ => new ConcurrencyLimiterOptions
             {
-                PermitLimit = 1,
+                PermitLimit = WorkflowUploadLimits.ParallelUploads,
                 QueueLimit = 0
             }));
 

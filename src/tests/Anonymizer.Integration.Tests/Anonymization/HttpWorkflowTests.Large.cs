@@ -21,6 +21,113 @@ public sealed partial class HttpWorkflowTests
     private const string UploadsPath = "/api/anonymization/uploads";
 
     /// <summary>
+    /// Возвращает ограничения передачи только в рамках текущей сессии.
+    /// </summary>
+    [Fact]
+    public async Task UploadLimits_AuthenticatedOwner_ReceivesEffectiveValues()
+    {
+        // Клиенту нужны ограничения до выбора файлов.
+        await using WebApplication host = await CreateHostAsync(
+            new WorkflowFake(),
+            large: new LargeWorkflowFake());
+        using HttpClient client = CreateOwnerClient(host);
+
+        using HttpResponseMessage response = await client.GetAsync(UploadsPath + "/limits");
+        response.EnsureSuccessStatusCode();
+
+        JsonElement limits = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(3, limits.GetProperty("maxParallelUploads").GetInt32());
+        Assert.Equal(1L << 30, limits.GetProperty("maxUploadBytes").GetInt64());
+        Assert.Equal(16L << 30, limits.GetProperty("maxStorageBytes").GetInt64());
+        Assert.True(response.Headers.CacheControl?.NoStore);
+    }
+
+    /// <summary>
+    /// Исключает пустую область анализа, дубликаты и неопределённые категории.
+    /// </summary>
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("[1,1]")]
+    [InlineData("[0]")]
+    [InlineData("[24]")]
+    public async Task BeginLargeUpload_InvalidAnalysis_ReturnsBadRequest(string categories)
+    {
+        // Отправляем исходный массив без клиентской нормализации.
+        var large = new LargeWorkflowFake();
+        await using WebApplication host = await CreateHostAsync(new WorkflowFake(), large: large);
+        using HttpClient client = CreateOwnerClient(host);
+        await AuthorizeChangesAsync(client);
+        using var body = new StringContent(
+            $$"""{"fileName":"table.csv","totalBytes":10,"kind":"analysis","analyzeCategories":{{categories}}}""",
+            System.Text.Encoding.UTF8,
+            "application/json");
+
+        using HttpResponseMessage response = await client.PostAsync(UploadsPath, body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(0, large.BeginCalls);
+    }
+
+    /// <summary>
+    /// Принимает явную выборку категорий до загрузки первого блока.
+    /// </summary>
+    [Fact]
+    public async Task BeginLargeUpload_ValidAnalysisOptions_CreatesSession()
+    {
+        // Одна категория попадёт в ревью без предварительного выбора.
+        var large = new LargeWorkflowFake();
+        await using WebApplication host = await CreateHostAsync(
+            new WorkflowFake(),
+            large: large);
+        using HttpClient client = CreateOwnerClient(host);
+        await AuthorizeChangesAsync(client);
+
+        using HttpResponseMessage response = await client.PostAsJsonAsync(
+            UploadsPath,
+            new
+            {
+                fileName = "table.csv",
+                totalBytes = 10,
+                kind = "analysis",
+                analyzeCategories = new List<int> { 1, 2 },
+                hideCategories = new List<int> { 2 }
+            });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal(1, large.BeginCalls);
+    }
+
+    /// <summary>
+    /// Запрещает скрывать категорию, исключённую из анализа, до резервирования места.
+    /// </summary>
+    [Fact]
+    public async Task BeginLargeUpload_HiddenCategoryOutsideAnalysis_RejectsRequest()
+    {
+        // Запрос проходит проверку сессии и защиты от подделки.
+        var large = new LargeWorkflowFake();
+        await using WebApplication host = await CreateHostAsync(
+            new WorkflowFake(),
+            large: large);
+        using HttpClient client = CreateOwnerClient(host);
+        await AuthorizeChangesAsync(client);
+
+        // Несогласованный выбор не должен создавать сеанс загрузки.
+        using HttpResponseMessage response = await client.PostAsJsonAsync(
+            UploadsPath,
+            new
+            {
+                fileName = "table.csv",
+                totalBytes = 10,
+                kind = "analysis",
+                analyzeCategories = new List<int> { 1 },
+                hideCategories = new List<int> { 2 }
+            });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(0, large.BeginCalls);
+    }
+
+    /// <summary>
     /// Защищает создание большой загрузки, проверяет общий размер и назначение без чтения файла.
     /// </summary>
     [Fact]

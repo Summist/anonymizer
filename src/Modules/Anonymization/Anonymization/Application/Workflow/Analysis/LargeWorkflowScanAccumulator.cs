@@ -28,6 +28,8 @@ public sealed class LargeWorkflowScanAccumulator : IDisposable
     /// Кеш результатов детектирования повторяющихся текстовых фрагментов.
     /// </summary>
     private readonly WorkflowScanResultCache _cache;
+    private readonly ResidualCandidatePlanner _planner;
+    private readonly WorkflowAnalysisOptions? _options;
 
     /// <summary>
     /// Счётчики базового непересекающегося выбора по категориям.
@@ -45,12 +47,14 @@ public sealed class LargeWorkflowScanAccumulator : IDisposable
     /// <param name="store">Хранилище рабочих порций.</param>
     /// <param name="job">Снимок задания владельца.</param>
     /// <param name="leaseId">Идентификатор активной рабочей аренды.</param>
-    /// <param name="handler">Обработчик запроса детектирования текста.</param>
+    /// <param name="textScanner">Сканер текста одного сегмента.</param>
+    /// <param name="options">Пользовательские настройки исходного анализа.</param>
     public LargeWorkflowScanAccumulator(
         IWorkflowBatchStore store,
         WorkflowJob job,
         Guid leaseId,
-        ScanTextQueryHandler handler)
+        TextScanner textScanner,
+        WorkflowAnalysisOptions? options = null)
     {
         _segments = new WorkflowStagedBatchWriter<WorkflowSegment>(
             store,
@@ -66,7 +70,10 @@ public sealed class LargeWorkflowScanAccumulator : IDisposable
             leaseId,
             WorkflowBatchKind.Findings);
 
-        _cache = new WorkflowScanResultCache(handler);
+        // Один и тот же выбор действует на каждый сегмент документа.
+        _options = options;
+        _cache = new WorkflowScanResultCache(textScanner, options);
+        _planner = new ResidualCandidatePlanner(_cache);
     }
 
     /// <summary>
@@ -122,18 +129,19 @@ public sealed class LargeWorkflowScanAccumulator : IDisposable
             segment.Text,
             cancellationToken).ConfigureAwait(false);
 
-        Result<IReadOnlyList<FindingDto>, OperationError> closure = await ResidualCandidatePlanner.CloseDefaultAsync(
+        Result<IReadOnlyList<FindingDto>, OperationError> closure = await _planner.CloseDefaultAsync(
             segment.Text,
             findings,
-            _cache,
             cancellationToken).ConfigureAwait(false);
 
-        if (closure.Value is OperationError closureError)
+        switch (closure)
         {
-            return closureError;
+            case OperationError closureError:
+                return closureError;
+            case IReadOnlyList<FindingDto> candidates:
+                findings = candidates;
+                break;
         }
-
-        findings = (IReadOnlyList<FindingDto>)closure.Value;
 
         if (findings.Count == 1)
         {
@@ -184,6 +192,7 @@ public sealed class LargeWorkflowScanAccumulator : IDisposable
         CancellationToken cancellationToken)
     {
         long selectedEnd = 0;
+        int nextHidden = 0;
 
         foreach (FindingDto finding in findings)
         {
@@ -197,7 +206,20 @@ public sealed class LargeWorkflowScanAccumulator : IDisposable
                 throw new InvalidDataException("Координаты находки выходят за фрагмент документа.");
             }
 
+            // Пропускаем видимый диапазон, если он закрыл бы следующую скрываемую находку.
+            // Указатель движется только вперёд, независимо от количества пересечений.
             bool selected = finding.Start >= selectedEnd;
+
+            if (selected && _options?.HideCategories is not null && !_options.Hides(finding.Category))
+            {
+                while (nextHidden < findings.Count &&
+                    (findings[nextHidden].Start < selectedEnd || !_options.Hides(findings[nextHidden].Category)))
+                {
+                    nextHidden++;
+                }
+
+                selected = nextHidden == findings.Count || findings[nextHidden].Start >= finding.Start + finding.Length;
+            }
 
             _candidateCounts[finding.Category] =
                 _candidateCounts.GetValueOrDefault(finding.Category) + 1;
@@ -275,6 +297,21 @@ public sealed class LargeWorkflowScanAccumulator : IDisposable
         manifest.CategorySelection.Clear();
         manifest.CategoryEpoch.Clear();
         manifest.OverrideDeltas.Clear();
+
+        // Храним базовые счётчики и для отключённых категорий, чтобы ревью могло их вернуть.
+        if (_options is not null)
+        {
+            foreach (EntityCategory category in Enum.GetValues<EntityCategory>())
+            {
+                if (!_options.Hides(category))
+                {
+                    manifest.CategorySelection[category] = false;
+                }
+            }
+
+            manifest.Recount();
+        }
+
         manifest.ManualFindings.Clear();
         manifest.ManualOverrides.Clear();
     }

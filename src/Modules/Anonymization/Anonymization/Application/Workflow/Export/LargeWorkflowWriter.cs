@@ -62,7 +62,7 @@ public sealed class LargeWorkflowWriter
     /// <summary>
     /// Обработчик повторного поиска чувствительных данных в видимых областях экспортируемого текста.
     /// </summary>
-    private readonly ScanTextQueryHandler _scanHandler;
+    private readonly TextScanner _textScanner;
 
     /// <summary>
     /// Создаёт координатор потокового экспорта и восстановления документов.
@@ -97,7 +97,7 @@ public sealed class LargeWorkflowWriter
         _documents = documents;
         _scanner = scanner;
         _markerCatalog = markerCatalog;
-        _scanHandler = new ScanTextQueryHandler(detectors);
+        _textScanner = new TextScanner(detectors);
     }
 
     /// <summary>
@@ -850,7 +850,8 @@ public sealed class LargeWorkflowWriter
 
         bool hasReplacement = await expected.MoveNextAsync().ConfigureAwait(false);
 
-        var cache = new WorkflowScanResultCache(_scanHandler);
+        var cache = new WorkflowScanResultCache(_textScanner, manifest.AnalysisOptions);
+        var planner = new ResidualCandidatePlanner(cache);
 
         OperationError? verificationError = null;
         long processed = 0;
@@ -951,7 +952,7 @@ public sealed class LargeWorkflowWriter
                 Result<IReadOnlyList<FindingDto>, OperationError> residual = await CheckResidualAsync(
                     original,
                     matches,
-                    cache,
+                    planner,
                     cancellationToken).ConfigureAwait(false);
 
                 if (residual.Value is OperationError residualError)
@@ -1134,7 +1135,7 @@ public sealed class LargeWorkflowWriter
     /// </summary>
     /// <param name="original">Исходный сегмент документа и его зафиксированный выбор.</param>
     /// <param name="markers">Фактически проверенные замены выбранных находок.</param>
-    /// <param name="cache">Кеш повторного поиска чувствительных данных.</param>
+    /// <param name="planner">Повторный поиск с настройками текущего задания.</param>
     /// <param name="token">Токен отмены текущей операции.</param>
     /// <returns>Список неожиданных остаточных находок либо ошибка несовпадения координат или повторного поиска.</returns>
     /// <remarks>
@@ -1144,7 +1145,7 @@ public sealed class LargeWorkflowWriter
     private static Task<Result<IReadOnlyList<FindingDto>, OperationError>> CheckResidualAsync(
         ReviewedWorkflowSegment original,
         List<MarkerExportMatch> markers,
-        WorkflowScanResultCache cache,
+        ResidualCandidatePlanner planner,
         CancellationToken token)
     {
         FindingDto[] selected = original.Findings
@@ -1181,11 +1182,10 @@ public sealed class LargeWorkflowWriter
         // Фактический результат уже проверен посегментно: подлинные маркеры
         // восстановили ровно оригинал. Поэтому сканируем неизменившиеся видимые
         // части в канонической маске и не передаём детекторам символы маркеров.
-        return ResidualCandidatePlanner.FindUnexpectedAsync(
+        return planner.FindUnexpectedAsync(
             original.Segment.Text,
             selected,
             rejected,
-            cache,
             token);
     }
 

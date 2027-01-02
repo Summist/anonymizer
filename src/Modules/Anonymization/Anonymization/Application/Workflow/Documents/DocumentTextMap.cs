@@ -1,7 +1,7 @@
 using System.Text;
 
-using Anonymizer.Anonymization.Application.Abstractions.Workflow;
 using Anonymizer.Anonymization.Application.Abstractions.Documents;
+using Anonymizer.Anonymization.Application.Abstractions.Workflow;
 
 namespace Anonymizer.Anonymization.Application.Workflow;
 

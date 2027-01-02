@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text.RegularExpressions;
 
+using Anonymizer.Anonymization.Application.Features.ScanText;
 using Anonymizer.Anonymization.Domain.Categories;
 using Anonymizer.Anonymization.Domain.Findings;
 using Anonymizer.Anonymization.Domain.Text;
@@ -15,7 +16,7 @@ namespace Anonymizer.Anonymization.Infrastructure.Detection;
 /// Логины и произвольные секреты требуют явной подписи, а ссылки ограничены известными
 /// файловыми сервисами. Детектор возвращает кандидатов, а не гарантированно полную выдачу.
 /// </remarks>
-internal sealed class ContactDetector : RegexEntityDetector
+internal sealed class ContactDetector : RegexEntityDetector, TextScanner.ICategorized
 {
     /// <summary>
     /// Правило поиска адресов электронной почты.
@@ -329,5 +330,19 @@ internal sealed class ContactDetector : RegexEntityDetector
             value.Equals(
                 "нет".AsSpan(),
                 StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Определяет, может ли детектор вернуть находку выбранной категории.
+    /// </summary>
+    bool TextScanner.ICategorized.Supports(EntityCategory category)
+    {
+        // Пропускаем весь поиск, если пользователь исключил все категории детектора.
+        return category is EntityCategory.Email or
+            EntityCategory.Phone or
+            EntityCategory.IpAddress or
+            EntityCategory.CloudLink or
+            EntityCategory.Login or
+            EntityCategory.Secret;
     }
 }

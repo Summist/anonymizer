@@ -12,6 +12,11 @@ namespace Anonymizer.Anonymization.Application.Workflow;
 public sealed class LargeWorkflowManifest
 {
     /// <summary>
+    /// Настройки исходного анализа. Отсутствие поля сохраняет поведение старых снимков.
+    /// </summary>
+    public WorkflowAnalysisOptions? AnalysisOptions { get; set; }
+
+    /// <summary>
     /// Версионный префикс пакетного снимка.
     /// </summary>
     private static ReadOnlySpan<byte> Prefix => "ANONBATCH2\n"u8;

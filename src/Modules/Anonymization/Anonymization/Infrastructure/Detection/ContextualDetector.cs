@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 
+using Anonymizer.Anonymization.Application.Features.ScanText;
 using Anonymizer.Anonymization.Domain.Categories;
 using Anonymizer.Anonymization.Domain.Findings;
 using Anonymizer.Anonymization.Domain.Text;
@@ -10,7 +11,7 @@ namespace Anonymizer.Anonymization.Infrastructure.Detection;
 /// Находит кандидатов ФИО, организаций и адресов по явным текстовым признакам.
 /// Свободное распознавание именованных сущностей (NER) требует отдельного детектора.
 /// </summary>
-internal sealed class ContextualDetector : RegexEntityDetector
+internal sealed class ContextualDetector : RegexEntityDetector, TextScanner.ICategorized
 {
     /// <summary>
     /// Граница, отделяющая подпись поля от соседнего слова.
@@ -422,5 +423,16 @@ internal sealed class ContextualDetector : RegexEntityDetector
         return value.Equals("нет", StringComparison.OrdinalIgnoreCase)
             || value.Equals("не указано", StringComparison.OrdinalIgnoreCase)
             || value.Equals("неизвестно", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Определяет, может ли детектор вернуть находку выбранной категории.
+    /// </summary>
+    bool TextScanner.ICategorized.Supports(EntityCategory category)
+    {
+        // Пропускаем весь поиск, если пользователь исключил все категории детектора.
+        return category is EntityCategory.Person or
+            EntityCategory.Organization or
+            EntityCategory.Address;
     }
 }

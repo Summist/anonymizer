@@ -14,6 +14,11 @@ namespace Anonymizer.Anonymization.Application.Workflow;
 public sealed class WorkflowPayload
 {
     /// <summary>
+    /// Настройки исходного анализа. Отсутствие поля сохраняет поведение старых снимков.
+    /// </summary>
+    public WorkflowAnalysisOptions? AnalysisOptions { get; set; }
+
+    /// <summary>
     /// Сохраняет Unicode без избыточного экранирования в закрытом зашифрованном снимке.
     /// </summary>
     private static readonly JsonSerializerOptions _serializerOptions = new()
