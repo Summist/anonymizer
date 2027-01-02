@@ -9,14 +9,38 @@ namespace Anonymizer.Anonymization.Application.Workflow;
 /// <summary>
 /// Последовательно объединяет опубликованные сегменты, кандидатов и индивидуальный выбор.
 /// </summary>
-internal sealed class LargeWorkflowSelectionReader
+/// <remarks>
+/// Читает данные опубликованного анализа ограниченными порциями; проверяет порядок, валидность диапазонов и
+/// счётчики манифеста. Не загружает весь документ и набор находок в память.
+/// </remarks>
+public sealed class LargeWorkflowSelectionReader
 {
+    /// <summary>
+    /// Хранилище опубликованных порций сегментов и находок, а также индивидуального выбора.
+    /// </summary>
     private readonly IWorkflowBatchStore _store;
+    /// <summary>
+    /// Контекст владельца и задания, которому принадлежат проверяемые данные.
+    /// </summary>
     private readonly WorkflowMarkerScope _scope;
+    /// <summary>
+    /// Манифест с зафиксированными правилами выбора и ожидаемыми счётчиками.
+    /// </summary>
     private readonly LargeWorkflowManifest _manifest;
+    /// <summary>
+    /// Идентификатор опубликованного поколения анализа, из которого читаются порции.
+    /// </summary>
     private readonly Guid _analysisSetId;
 
-    internal LargeWorkflowSelectionReader(
+    /// <summary>
+    /// Создаёт читатель зафиксированных результатов анализа и выбора задания.
+    /// </summary>
+    /// <param name="store">Хранилище порций рабочего задания.</param>
+    /// <param name="scope">Контекст владельца и задания.</param>
+    /// <param name="manifest">Манифест задания, содержащий ссылки на поколения данных и параметры документа.</param>
+    /// <param name="analysisSetId">Идентификатор опубликованного поколения анализа.</param>
+    /// <exception cref="ArgumentNullException">Не передано хранилище, контекст или манифест.</exception>
+    public LargeWorkflowSelectionReader(
         IWorkflowBatchStore store,
         WorkflowMarkerScope scope,
         LargeWorkflowManifest manifest,
@@ -35,7 +59,14 @@ internal sealed class LargeWorkflowSelectionReader
     /// <summary>
     /// Возвращает один сегмент со всеми его кандидатами, не удерживая остальные сегменты.
     /// </summary>
-    internal async IAsyncEnumerable<ReviewedWorkflowSegment> ReadAsync(
+    /// <param name="token">Токен отмены текущей операции.</param>
+    /// <returns>Асинхронная последовательность исходных сегментов с зафиксированным выбором.</returns>
+    /// <exception cref="InvalidDataException">Обнаружены несогласованные сегменты, кандидаты, координаты, порции или счётчики ревью.</exception>
+    /// <remarks>
+    /// Объединяет автоматические и ручные находки, проверяет их локальные диапазоны и сверяет общий объём с
+    /// манифестом только после полного перечисления.
+    /// </remarks>
+    public async IAsyncEnumerable<ReviewedWorkflowSegment> ReadAsync(
         [EnumeratorCancellation] CancellationToken token)
     {
         if (_manifest.ManualFindings.Count > 256 ||
@@ -137,6 +168,13 @@ internal sealed class LargeWorkflowSelectionReader
     /// <summary>
     /// Обходит автоматические кандидаты по непрерывному курсору и применяет выбор их порции.
     /// </summary>
+    /// <param name="token">Токен отмены текущей операции.</param>
+    /// <returns>Асинхронная последовательность автоматических находок с состоянием выбора.</returns>
+    /// <exception cref="InvalidDataException">Нарушена последовательность порций, позиций или итогового счётчика кандидатов.</exception>
+    /// <remarks>
+    /// Сверяет глобальный номер кандидата и неубывающий индекс сегмента. Изменения выбора читаются отдельно
+    /// для каждой порции.
+    /// </remarks>
     private async IAsyncEnumerable<ReviewedWorkflowFinding> ReadFindingsAsync(
         [EnumeratorCancellation] CancellationToken token)
     {
@@ -200,6 +238,13 @@ internal sealed class LargeWorkflowSelectionReader
     /// <summary>
     /// Проверяет локальные границы кандидата перед использованием в текущем сегменте.
     /// </summary>
+    /// <param name="segment">Исходный текстовый сегмент документа.</param>
+    /// <param name="reviewed">Список проверенных кандидатов текущего сегмента.</param>
+    /// <param name="finding">Новый кандидат с зафиксированным состоянием выбора.</param>
+    /// <exception cref="InvalidDataException">Кандидат нарушает ограничение числа находок либо выходит за границы допустимого сегмента.</exception>
+    /// <remarks>
+    /// Проверяет ограничение числа кандидатов, допустимость диапазона внутри текста и категорию находки.
+    /// </remarks>
     private static void AddFinding(
         WorkflowSegment segment,
         List<ReviewedWorkflowFinding> reviewed,
@@ -231,13 +276,17 @@ internal sealed class LargeWorkflowSelectionReader
 /// <summary>
 /// Содержит кандидата текущего сегмента с зафиксированным состоянием выбора.
 /// </summary>
-internal sealed record ReviewedWorkflowFinding(
+/// <param name="Finding">Кандидат чувствительных данных из анализа или ручного выбора.</param>
+/// <param name="Selected">Признак того, что кандидат выбран для обезличивания.</param>
+public sealed record ReviewedWorkflowFinding(
     BatchFinding Finding,
     bool Selected);
 
 /// <summary>
 /// Содержит исходный сегмент и его ограниченный набор кандидатов.
 /// </summary>
-internal sealed record ReviewedWorkflowSegment(
+/// <param name="Segment">Исходный текстовый сегмент.</param>
+/// <param name="Findings">Проверенные кандидаты данного сегмента и их выбор.</param>
+public sealed record ReviewedWorkflowSegment(
     WorkflowSegment Segment,
     IReadOnlyList<ReviewedWorkflowFinding> Findings);

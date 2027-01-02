@@ -1,12 +1,17 @@
 using Anonymizer.Anonymization.Application.Abstractions.Workflow;
+using Anonymizer.Anonymization.Application.Workflow;
 using Anonymizer.BuildingBlocks.Results;
 
-namespace Anonymizer.Anonymization.Application.Workflow;
+namespace Anonymizer.Anonymization.Infrastructure.Workflow.Services;
 
 /// <summary>
 /// Управляет приватным жизненным циклом задания с проверкой владельца и версии.
 /// </summary>
-internal sealed class AnonymizationWorkflowService : IAnonymizationWorkflowService
+/// <remarks>
+/// Проверяет принадлежность задания владельцу, допустимость перехода состояния и оптимистичную версию. Канал
+/// уведомлений не является источником истины: сохранённое состояние можно получить отдельным запросом.
+/// </remarks>
+public sealed class AnonymizationWorkflowService : IAnonymizationWorkflowService
 {
     /// <summary>
     /// Хранилище приватных заданий и их версий.
@@ -17,11 +22,17 @@ internal sealed class AnonymizationWorkflowService : IAnonymizationWorkflowServi
     /// Канал публикации сохранённого состояния.
     /// </summary>
     private readonly IWorkflowProgressPublisher _progressPublisher;
+    /// <summary>
+    /// Необязательное хранилище больших файлов для удаления артефактов задания.
+    /// </summary>
     private readonly IWorkflowArtifactStore? _artifacts;
 
     /// <summary>
     /// Создаёт координатор приватных пользовательских операций.
     /// </summary>
+    /// <param name="store">Хранилище приватных заданий и их версий.</param>
+    /// <param name="progressPublisher">Канал публикации сохранённых состояний владельцу.</param>
+    /// <param name="artifacts">Хранилище файловых артефактов или null для сценария без потоковой загрузки.</param>
     public AnonymizationWorkflowService(
         IWorkflowJobStore store,
         IWorkflowProgressPublisher progressPublisher,
@@ -38,6 +49,15 @@ internal sealed class AnonymizationWorkflowService : IAnonymizationWorkflowServi
     /// <summary>
     /// Создаёт задание анализа без обработки файла в HTTP-запросе.
     /// </summary>
+    /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
+    /// <param name="fileName">Исходное имя загружаемого файла.</param>
+    /// <param name="content">Байты исходного файла.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Сводка нового задания или безопасная ошибка проверки либо хранения.</returns>
+    /// <remarks>
+    /// Создаёт снимок только после проверки имени и содержимого поддерживаемого файла; обработку выполняет
+    /// фоновый исполнитель.
+    /// </remarks>
     public async Task<Result<WorkflowJobSummary, OperationError>> CreateAsync(
         Guid ownerId,
         string fileName,
@@ -77,6 +97,9 @@ internal sealed class AnonymizationWorkflowService : IAnonymizationWorkflowServi
     /// <summary>
     /// Возвращает только безопасные состояния заданий владельца.
     /// </summary>
+    /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Сводки принадлежащих владельцу заданий без содержимого.</returns>
     public Task<IReadOnlyList<WorkflowJobSummary>> ListAsync(
         Guid ownerId,
         CancellationToken token)
@@ -91,6 +114,14 @@ internal sealed class AnonymizationWorkflowService : IAnonymizationWorkflowServi
     /// <summary>
     /// Читает приватный снимок и возвращает информацию для ревью.
     /// </summary>
+    /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
+    /// <param name="id">Идентификатор задания.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Данные задания для ревью либо безопасная ошибка отсутствия.</returns>
+    /// <remarks>
+    /// Для больших документов выдаёт безопасные метаданные и признаки доступности результатов без загрузки всех
+    /// сегментов и находок.
+    /// </remarks>
     public async Task<Result<WorkflowJobDetail, OperationError>> GetAsync(
         Guid ownerId,
         Guid id,
@@ -139,6 +170,16 @@ internal sealed class AnonymizationWorkflowService : IAnonymizationWorkflowServi
     /// <summary>
     /// Проверяет версию и выбор пользователя перед постановкой экспорта в очередь.
     /// </summary>
+    /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
+    /// <param name="id">Идентификатор задания.</param>
+    /// <param name="version">Ожидаемая версия задания.</param>
+    /// <param name="selections">Выбранные диапазоны исходных сегментов.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Сводка поставленного в очередь экспорта либо безопасная ошибка.</returns>
+    /// <remarks>
+    /// Разрешён только после ревью или повторного ревью; пакетные задания требуют отдельного сценария. Версия и
+    /// корректность непересекающихся диапазонов проверяются до сохранения.
+    /// </remarks>
     public async Task<Result<WorkflowJobSummary, OperationError>> QueueExportAsync(
         Guid ownerId,
         Guid id,
@@ -196,6 +237,17 @@ internal sealed class AnonymizationWorkflowService : IAnonymizationWorkflowServi
     /// <summary>
     /// Проверяет наличие каталога и добавляет файл ответа для восстановления.
     /// </summary>
+    /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
+    /// <param name="id">Идентификатор задания.</param>
+    /// <param name="version">Ожидаемая версия задания.</param>
+    /// <param name="fileName">Исходное имя загружаемого файла.</param>
+    /// <param name="content">Байты исходного файла.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Сводка поставленного в очередь восстановления либо безопасная ошибка.</returns>
+    /// <remarks>
+    /// Требуется завершённый экспорт с каталогом маркеров. Сохраняет предыдущие ревизии и ограничивает их число
+    /// тремя; большие задания идут через потоковый сценарий.
+    /// </remarks>
     public async Task<Result<WorkflowJobSummary, OperationError>> QueueRestoreAsync(
         Guid ownerId,
         Guid id,
@@ -261,6 +313,15 @@ internal sealed class AnonymizationWorkflowService : IAnonymizationWorkflowServi
     /// <summary>
     /// Возвращает только ранее завершённый артефакт принадлежащего пользователю задания.
     /// </summary>
+    /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
+    /// <param name="id">Идентификатор задания.</param>
+    /// <param name="kind">Вид результата: export или restored.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Имя и содержимое ранее опубликованного результата либо безопасная ошибка.</returns>
+    /// <remarks>
+    /// Для restored возвращает последнюю сохранённую ревизию. Большие задания используют потоковую загрузку
+    /// результата.
+    /// </remarks>
     public async Task<Result<WorkflowDownload, OperationError>> DownloadAsync(
         Guid ownerId,
         Guid id,
@@ -304,6 +365,15 @@ internal sealed class AnonymizationWorkflowService : IAnonymizationWorkflowServi
     /// <summary>
     /// Отменяет ожидающее или выполняемое задание с проверкой версии.
     /// </summary>
+    /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
+    /// <param name="id">Идентификатор задания.</param>
+    /// <param name="version">Ожидаемая версия задания.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Сводка отменённого задания либо безопасная ошибка.</returns>
+    /// <remarks>
+    /// Допускает отмену ожидающих и выполняемых этапов; проверка версии предотвращает отмену устаревшего
+    /// состояния.
+    /// </remarks>
     public async Task<Result<WorkflowJobSummary, OperationError>> CancelAsync(
         Guid ownerId,
         Guid id,
@@ -343,6 +413,14 @@ internal sealed class AnonymizationWorkflowService : IAnonymizationWorkflowServi
     /// <summary>
     /// Удаляет принадлежащее пользователю неактивное задание.
     /// </summary>
+    /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
+    /// <param name="id">Идентификатор задания.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>true при успешном удалении либо безопасная ошибка отсутствия.</returns>
+    /// <remarks>
+    /// Для больших заданий после удаления записи удаляет связанные исходные, экспортированные и восстановленные
+    /// артефакты, если настроено хранилище.
+    /// </remarks>
     public async Task<Result<bool, OperationError>> DeleteAsync(
         Guid ownerId,
         Guid id,
@@ -392,6 +470,10 @@ internal sealed class AnonymizationWorkflowService : IAnonymizationWorkflowServi
     /// <summary>
     /// Делегирует чтение с обязательным ограничением по владельцу.
     /// </summary>
+    /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
+    /// <param name="id">Идентификатор задания.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Снимок принадлежащего владельцу задания или null.</returns>
     private Task<WorkflowJob?> GetOwnedAsync(
         Guid ownerId,
         Guid id,
@@ -408,6 +490,15 @@ internal sealed class AnonymizationWorkflowService : IAnonymizationWorkflowServi
     /// <summary>
     /// Атомарно фиксирует переход состояния и возвращает новое состояние задания.
     /// </summary>
+    /// <param name="job">Текущий снимок задания.</param>
+    /// <param name="stage">Следующий этап задания.</param>
+    /// <param name="progress">Процент выполнения следующего этапа.</param>
+    /// <param name="payload">Сериализованный снимок для сохранения.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Сохранённая сводка задания либо безопасная ошибка.</returns>
+    /// <remarks>
+    /// Оповещение производится только после подтверждения сохранения перехода.
+    /// </remarks>
     private async Task<Result<WorkflowJobSummary, OperationError>> TransitionAsync(
         WorkflowJob job,
         WorkflowStage stage,
@@ -436,6 +527,12 @@ internal sealed class AnonymizationWorkflowService : IAnonymizationWorkflowServi
     /// <summary>
     /// Оповещает пользователя о сохранённом состоянии без передачи содержимого.
     /// </summary>
+    /// <param name="job">Текущий снимок задания.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Сводка сохранённого состояния без содержимого.</returns>
+    /// <remarks>
+    /// Технический сбой уведомления не отменяет изменение состояния; отмена операции не подавляется.
+    /// </remarks>
     private async Task<WorkflowJobSummary> PublishAsync(
         WorkflowJob job,
         CancellationToken token)
@@ -462,6 +559,8 @@ internal sealed class AnonymizationWorkflowService : IAnonymizationWorkflowServi
     /// <summary>
     /// Отклоняет программный вызов без проверенного идентификатора владельца.
     /// </summary>
+    /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
+    /// <exception cref="ArgumentException">Передан пустой идентификатор владельца.</exception>
     private static void EnsureOwner(Guid ownerId)
     {
         if (ownerId == Guid.Empty)

@@ -5,7 +5,6 @@ using System.Text.Json;
 using System.Threading.RateLimiting;
 
 using Anonymizer.Anonymization.Application.Abstractions.Workflow;
-using Anonymizer.Anonymization.Application.Workflow;
 using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Application.Abstractions.Authentication;
 using Anonymizer.Identity.Domain.Roles;

@@ -72,9 +72,10 @@ Production-детекторы перечислены в [DETECTION.md](DETECTION
 
 ## Приватный workflow
 
-- `Application/Workflow` — `AnonymizationWorkflowService`,
-  `WorkflowProcessor`, детерминированное сопоставление сегментов,
-  проверка входа и сохранение состояния.
+- `Application/Abstractions/Workflow` — контракты пользовательских сценариев,
+  загрузки, ревью, прогресса, хранения и сеанса потоковой записи.
+- `Application/Workflow` — `WorkflowProcessor`, прикладные сценарии сканирования,
+  построение замен, проверка результата и координация рабочих поколений.
 - `Domain/Markers` — движок обратимой замены (`MarkerEngine`);
   `Catalog/` — каталог и запись, `Codecs/` — формат и аутентификация,
   `Results/` — результаты и координаты замен. Коды отказов находятся в `Domain/Errors`.
@@ -82,6 +83,8 @@ Production-детекторы перечислены в [DETECTION.md](DETECTION
   и локальная модель.
 - `Infrastructure/Persistence` — `AnonymizationDbContext`,
   конфигурации, `PostgresWorkflowJobStore`, EF Core-миграции.
-- `Infrastructure/Workflow` — фоновый исполнитель и ClamAV.
+- `Infrastructure/Workflow` — фоновый исполнитель, ClamAV, защищённое
+  файловое хранилище, поток записи артефакта; `Services/` — реализации
+  портов жизненного цикла задания, загрузки и ревью.
 - `Presentation` — маршруты, защитные middleware, SignalR,
   повторная проверка сессии через `Identity.Contracts`.

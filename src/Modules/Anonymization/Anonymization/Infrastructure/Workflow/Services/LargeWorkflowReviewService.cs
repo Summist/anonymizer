@@ -1,23 +1,54 @@
 using System.Security.Cryptography;
 
 using Anonymizer.Anonymization.Application.Abstractions.Workflow;
+using Anonymizer.Anonymization.Application.Workflow;
 using Anonymizer.Anonymization.Domain.Categories;
 using Anonymizer.BuildingBlocks.Results;
 
-namespace Anonymizer.Anonymization.Application.Workflow;
+namespace Anonymizer.Anonymization.Infrastructure.Workflow.Services;
 
 /// <summary>
-/// Предоставляет страницы ревью и хранит выбор на сервере независимо от размера документа.
+/// Предоставляет постраничное ревью больших заданий, управление выбором и доступ к завершённым артефактам.
 /// </summary>
-internal sealed class LargeWorkflowReviewService : IWorkflowReviewService
+/// <remarks>
+/// Для небольших заданий поддерживается чтение метаданных через прежний сценарий. Изменения большого ревью сохраняются по ожидаемой версии и не переписывают опубликованные автоматические находки.
+/// </remarks>
+public sealed class LargeWorkflowReviewService : IWorkflowReviewService
 {
+    /// <summary>
+    /// Максимальное число ручных находок, хранящихся в манифесте одного задания.
+    /// </summary>
     private const int MaximumManualFindings = 256;
+
+    /// <summary>
+    /// Хранилище заданий для чтения метаданных, сохранения манифеста и постановки экспорта в очередь.
+    /// </summary>
     private readonly IWorkflowJobStore _jobs;
+
+    /// <summary>
+    /// Хранилище порций сегментов, автоматических находок и индивидуальных изменений выбора.
+    /// </summary>
     private readonly IWorkflowBatchStore _batches;
+
+    /// <summary>
+    /// Хранилище завершённых приватных артефактов для скачивания владельцем.
+    /// </summary>
     private readonly IWorkflowArtifactStore _artifacts;
+
+    /// <summary>
+    /// Сервис прежнего формата заданий для получения совместимых метаданных и состояния ревью.
+    /// </summary>
     private readonly IAnonymizationWorkflowService _legacy;
 
-    internal LargeWorkflowReviewService(
+    /// <summary>
+    /// Создаёт сервис ревью с хранилищами заданий, порций, артефактов и прежним сценарием.
+    /// </summary>
+    /// <param name="jobs">Хранилище заданий.</param>
+    /// <param name="batches">Хранилище порций и выбора.</param>
+    /// <param name="artifacts">Хранилище файловых артефактов.</param>
+    /// <param name="legacy">Сервис прежнего формата задания.</param>
+    /// <exception cref="ArgumentNullException">Не задана одна из обязательных зависимостей.</exception>
+    public LargeWorkflowReviewService(
         IWorkflowJobStore jobs,
         IWorkflowBatchStore batches,
         IWorkflowArtifactStore artifacts,
@@ -35,8 +66,15 @@ internal sealed class LargeWorkflowReviewService : IWorkflowReviewService
     }
 
     /// <summary>
-    /// Возвращает статус без чтения порций документа.
+    /// Возвращает метаданные задания владельца без чтения порций большого документа.
     /// </summary>
+    /// <param name="ownerId">Идентификатор владельца задания.</param>
+    /// <param name="jobId">Идентификатор задания.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Метаданные задания либо ожидаемый отказ при его отсутствии или ошибке прежнего сценария.</returns>
+    /// <remarks>
+    /// Для малого задания состояние ревью вычисляется по сохранённому списку находок, для большого — по манифесту.
+    /// </remarks>
     public async Task<Result<WorkflowJobMetadata, OperationError>> GetMetadataAsync(
         Guid ownerId,
         Guid jobId,
@@ -88,8 +126,13 @@ internal sealed class LargeWorkflowReviewService : IWorkflowReviewService
     }
 
     /// <summary>
-    /// Извлекает счётчики старого ревью, в том числе сохранённый индивидуальный выбор.
+    /// Вычисляет состояние ревью прежнего формата для отображения в общем интерфейсе.
     /// </summary>
+    /// <param name="detail">Полное состояние задания прежнего формата.</param>
+    /// <returns>Состояние ревью либо null, если сегментов ещё нет.</returns>
+    /// <remarks>
+    /// При отсутствии сохранённого выбора строится непересекающийся набор: предпочтение получают более ранние и длинные совпадения. Точные дубликаты объединяются при подсчёте кандидатов.
+    /// </remarks>
     private static WorkflowReviewState? BuildLegacyReview(WorkflowJobDetail detail)
     {
         if (detail.Segments.Count == 0)
@@ -149,8 +192,16 @@ internal sealed class LargeWorkflowReviewService : IWorkflowReviewService
     }
 
     /// <summary>
-    /// Выбирает ограниченную страницу кандидатов, декодируя порции по мере необходимости.
+    /// Возвращает ограниченную страницу кандидатов с состоянием выбора и контекстом текста.
     /// </summary>
+    /// <param name="ownerId">Идентификатор владельца задания.</param>
+    /// <param name="jobId">Идентификатор задания.</param>
+    /// <param name="filter">Фильтры категории, сегмента и выбора, курсор, ревизия и размер страницы.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Страница находок и состояние ревью либо ожидаемый отказ.</returns>
+    /// <remarks>
+    /// За один вызов просматривается не более 16 384 кандидатов; курсор может продолжать поиск даже после пустой страницы. Перед возвратом прочитанной страницы сверяется версия задания.
+    /// </remarks>
     public async Task<Result<WorkflowReviewPage, OperationError>> GetFindingsAsync(
         Guid ownerId,
         Guid jobId,
@@ -236,8 +287,13 @@ internal sealed class LargeWorkflowReviewService : IWorkflowReviewService
     }
 
     /// <summary>
-    /// Возвращает индексы и длины сегментов в исходной последовательности.
+    /// Возвращает страницу индексов и длин сегментов в исходной последовательности.
     /// </summary>
+    /// <param name="ownerId">Идентификатор владельца задания.</param>
+    /// <param name="jobId">Идентификатор задания.</param>
+    /// <param name="query">Ревизия, курсор и максимальный размер страницы.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Страница метаданных сегментов либо ожидаемый отказ.</returns>
     public async Task<Result<WorkflowReviewSegmentPage, OperationError>> GetSegmentsAsync(
         Guid ownerId,
         Guid jobId,
@@ -290,8 +346,16 @@ internal sealed class LargeWorkflowReviewService : IWorkflowReviewService
     }
 
     /// <summary>
-    /// Возвращает ограниченное окно текста без разрезания суррогатной пары.
+    /// Возвращает запрошенное окно текста сегмента без разрезания суррогатных пар.
     /// </summary>
+    /// <param name="ownerId">Идентификатор владельца задания.</param>
+    /// <param name="jobId">Идентификатор задания.</param>
+    /// <param name="query">Ревизия, индекс сегмента, смещение и длина окна.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Текстовое окно с фактическим началом и полной длиной сегмента либо ожидаемый отказ.</returns>
+    /// <remarks>
+    /// При попадании границы окна внутрь суррогатной пары соответствующая граница сдвигается на одну позицию влево.
+    /// </remarks>
     public async Task<Result<WorkflowReviewText, OperationError>> GetTextAsync(
         Guid ownerId,
         Guid jobId,
@@ -330,8 +394,16 @@ internal sealed class LargeWorkflowReviewService : IWorkflowReviewService
     }
 
     /// <summary>
-    /// Применяет режим, категорию или изменения одной порции по актуальной версии.
+    /// Применяет режим, выбор категории или изменение одного кандидата по актуальной версии.
     /// </summary>
+    /// <param name="ownerId">Идентификатор владельца задания.</param>
+    /// <param name="jobId">Идентификатор задания.</param>
+    /// <param name="command">Команда изменения выбора с идентификатором запроса, ревизией и версией.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Обновлённое состояние ревью либо ожидаемый отказ.</returns>
+    /// <remarks>
+    /// Повтор последнего идентичного запроса возвращает сохранённое состояние. Смена режима сбрасывает индивидуальные изменения, а выбранные диапазоны не должны пересекаться.
+    /// </remarks>
     public async Task<Result<WorkflowReviewState, OperationError>> ApplySelectionAsync(
         Guid ownerId,
         Guid jobId,
@@ -477,8 +549,16 @@ internal sealed class LargeWorkflowReviewService : IWorkflowReviewService
     }
 
     /// <summary>
-    /// Добавляет вручную выбранный диапазон без изменения опубликованных автоматических батчей.
+    /// Добавляет вручную отмеченный диапазон без изменения опубликованных автоматических порций.
     /// </summary>
+    /// <param name="ownerId">Идентификатор владельца задания.</param>
+    /// <param name="jobId">Идентификатор задания.</param>
+    /// <param name="command">Команда ручной находки с координатами, категорией, идентификатором запроса и версией.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Обновлённое состояние ревью и ручная находка либо ожидаемый отказ.</returns>
+    /// <remarks>
+    /// Проверяются границы UTF-16, версия и отсутствие пересечения с выбранными диапазонами. Ручные находки добавляются в манифест после автоматических и ограничены установленной квотой.
+    /// </remarks>
     public async Task<Result<WorkflowManualReviewResult, OperationError>> AddManualAsync(
         Guid ownerId,
         Guid jobId,
@@ -553,8 +633,13 @@ internal sealed class LargeWorkflowReviewService : IWorkflowReviewService
     }
 
     /// <summary>
-    /// Ставит экспорт выбранных диапазонов в очередь по сохранённой версии.
+    /// Ставит экспорт выбранных диапазонов в очередь по сохранённой версии ревью.
     /// </summary>
+    /// <param name="ownerId">Идентификатор владельца задания.</param>
+    /// <param name="jobId">Идентификатор задания.</param>
+    /// <param name="request">Запрос с ревизией ревью, версией задания и версией выбора.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Сводка задания в очереди экспорта либо ожидаемый отказ.</returns>
     public async Task<Result<WorkflowJobSummary, OperationError>> QueueExportAsync(
         Guid ownerId,
         Guid jobId,
@@ -587,8 +672,16 @@ internal sealed class LargeWorkflowReviewService : IWorkflowReviewService
     }
 
     /// <summary>
-    /// Открывает только завершённый артефакт, доступный владельцу.
+    /// Открывает завершённый артефакт экспорта или последнего восстановления владельца.
     /// </summary>
+    /// <param name="ownerId">Идентификатор владельца задания.</param>
+    /// <param name="jobId">Идентификатор задания.</param>
+    /// <param name="kind">Вид скачивания: export или restored.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Имя файла, открытый поток, длина и идентификатор артефакта либо ожидаемый отказ.</returns>
+    /// <remarks>
+    /// При успешном открытии за освобождение переданного потока отвечает вызывающая сторона.
+    /// </remarks>
     public async Task<Result<WorkflowArtifactDownload, OperationError>> OpenDownloadAsync(
         Guid ownerId,
         Guid jobId,
@@ -631,6 +724,14 @@ internal sealed class LargeWorkflowReviewService : IWorkflowReviewService
         return new WorkflowArtifactDownload(fileName, stream, stream.Length, artifactId.ToString("N"));
     }
 
+    /// <summary>
+    /// Загружает контекст опубликованного поколения ревью большого задания.
+    /// </summary>
+    /// <param name="ownerId">Идентификатор владельца задания.</param>
+    /// <param name="jobId">Идентификатор задания.</param>
+    /// <param name="revision">Ожидаемая ревизия анализа либо null для любой актуальной ревизии.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Контекст задания, манифеста и поколения либо ожидаемый отказ.</returns>
     private async Task<Result<ReviewContext, OperationError>> GetReviewAsync(
         Guid ownerId,
         Guid jobId,
@@ -654,6 +755,13 @@ internal sealed class LargeWorkflowReviewService : IWorkflowReviewService
         return new ReviewContext(job, manifest, setId);
     }
 
+    /// <summary>
+    /// Читает сегмент по индексу с повторным использованием последней загруженной порции.
+    /// </summary>
+    /// <param name="context">Контекст текущего поколения анализа.</param>
+    /// <param name="segmentIndex">Индекс искомого сегмента.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Сегмент либо null для отсутствующего индекса или недоступной порции.</returns>
     private async Task<WorkflowSegment?> ReadSegmentAsync(
         ReviewContext context,
         long segmentIndex,
@@ -677,6 +785,13 @@ internal sealed class LargeWorkflowReviewService : IWorkflowReviewService
         return context.SegmentItems.FirstOrDefault(segment => segment.Index == segmentIndex);
     }
 
+    /// <summary>
+    /// Читает автоматическую или ручную находку и связанные данные индивидуального выбора.
+    /// </summary>
+    /// <param name="context">Контекст текущего поколения анализа.</param>
+    /// <param name="id">Стабильный идентификатор кандидата.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Кандидат с порцией и изменениями выбора либо null, если кандидат отсутствует.</returns>
     private async Task<Candidate?> ReadCandidateAsync(
         ReviewContext context,
         long id,
@@ -715,6 +830,18 @@ internal sealed class LargeWorkflowReviewService : IWorkflowReviewService
         return new Candidate(finding, batch, overrides);
     }
 
+    /// <summary>
+    /// Перечисляет кандидатов от заданного идентификатора порциями, после чего проходит ручные находки.
+    /// </summary>
+    /// <param name="context">Контекст текущего поколения анализа.</param>
+    /// <param name="start">Наименьший включаемый идентификатор кандидата.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <param name="maximumSegmentIndex">Необязательная верхняя граница сегмента при обходе автоматических находок.</param>
+    /// <returns>Асинхронная последовательность кандидатов с их порциями и изменениями выбора.</returns>
+    /// <remarks>
+    /// Верхняя граница сегмента применяется только к автоматическим находкам; вызывающий код отдельно фильтрует ручные находки.
+    /// </remarks>
+    /// <exception cref="InvalidDataException">Не удалось прочитать порцию автоматических находок.</exception>
     private async IAsyncEnumerable<Candidate> EnumerateAsync(
         ReviewContext context,
         long start,
@@ -783,6 +910,17 @@ internal sealed class LargeWorkflowReviewService : IWorkflowReviewService
         }
     }
 
+    /// <summary>
+    /// Находит двоичным поиском первый автоматический идентификатор нужного или следующего сегмента.
+    /// </summary>
+    /// <param name="context">Контекст текущего поколения анализа.</param>
+    /// <param name="segmentIndex">Индекс сегмента, с которого требуется начать поиск.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Начальный идентификатор автоматической находки либо количество всех автоматических кандидатов.</returns>
+    /// <remarks>
+    /// Опирается на упорядоченность автоматических находок по сегментам.
+    /// </remarks>
+    /// <exception cref="InvalidDataException">Нарушена последовательность автоматических идентификаторов.</exception>
     private async Task<long> FindSegmentStartAsync(ReviewContext context, long segmentIndex, CancellationToken token)
     {
         long low = 0;
@@ -812,6 +950,14 @@ internal sealed class LargeWorkflowReviewService : IWorkflowReviewService
         return low;
     }
 
+    /// <summary>
+    /// Подсчитывает кандидатов одного сегмента с учётом категории и актуального выбора.
+    /// </summary>
+    /// <param name="context">Контекст текущего поколения анализа.</param>
+    /// <param name="filter">Фильтр категории и состояния выбора.</param>
+    /// <param name="segmentIndex">Индекс сегмента для подсчёта.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Количество подходящих автоматических и ручных кандидатов.</returns>
     private async Task<long> CountSegmentAsync(
         ReviewContext context,
         WorkflowReviewFilter filter,
@@ -842,6 +988,16 @@ internal sealed class LargeWorkflowReviewService : IWorkflowReviewService
         return count;
     }
 
+    /// <summary>
+    /// Определяет пересечение кандидата с выбранными диапазонами по порции и ручным находкам.
+    /// </summary>
+    /// <param name="context">Контекст текущего поколения анализа.</param>
+    /// <param name="candidate">Кандидат с данными загруженной порции.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>True, если найден пересекающийся выбранный диапазон.</returns>
+    /// <remarks>
+    /// Используется быстрый поиск в текущей порции. Если сегмент продолжается в соседней порции или данные порции отсутствуют, выполняется полный поиск пересечений.
+    /// </remarks>
     private async Task<bool> OverlapsInPageAsync(
         ReviewContext context,
         Candidate candidate,
@@ -891,6 +1047,18 @@ internal sealed class LargeWorkflowReviewService : IWorkflowReviewService
             BatchWorkflowRecords.IsSelected(context.Manifest, other, null));
     }
 
+    /// <summary>
+    /// Проверяет пересечение находки с выбранными диапазонами того же сегмента.
+    /// </summary>
+    /// <param name="context">Контекст текущего поколения анализа.</param>
+    /// <param name="finding">Находка, координаты и категорию которой необходимо проверить.</param>
+    /// <param name="changedBatch">Порция, для которой имеются ещё не сохранённые изменения, либо null.</param>
+    /// <param name="changedOverrides">Актуальные несохранённые изменения этой порции либо null.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>True, если другой выбранный диапазон пересекает находку.</returns>
+    /// <remarks>
+    /// Для изменяемой порции используется переданный выбор, а для остальных — сохранённый. Ручные находки проверяются отдельно.
+    /// </remarks>
     private async Task<bool> HasOverlapAsync(
         ReviewContext context,
         BatchFinding finding,
@@ -929,6 +1097,12 @@ internal sealed class LargeWorkflowReviewService : IWorkflowReviewService
             BatchWorkflowRecords.IsSelected(context.Manifest, other, null));
     }
 
+    /// <summary>
+    /// Сохраняет манифест по ожидаемой версии задания, не меняя этап и прогресс.
+    /// </summary>
+    /// <param name="context">Контекст текущего поколения анализа.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Состояние ревью с новой версией либо ожидаемый отказ.</returns>
     private async Task<Result<WorkflowReviewState, OperationError>> SaveManifestAsync(ReviewContext context, CancellationToken token)
     {
         Result<WorkflowJob, OperationError> result = await _jobs.TryUpdateAsync(
@@ -942,9 +1116,22 @@ internal sealed class LargeWorkflowReviewService : IWorkflowReviewService
         return result.Value is OperationError error ? error : context.Manifest.Review(((WorkflowJob)result.Value).Version);
     }
 
+    /// <summary>
+    /// Вычисляет отпечаток сериализованной команды для проверки повтора запроса.
+    /// </summary>
+    /// <typeparam name="T">Тип команды.</typeparam>
+    /// <param name="command">Команда, содержимое которой необходимо сопоставить.</param>
+    /// <returns>Шестнадцатеричное представление SHA-256 сериализованной команды.</returns>
     private static string HashCommand<T>(T command) =>
         Convert.ToHexString(SHA256.HashData(BatchWorkflowRecords.Serialize(command)));
 
+    /// <summary>
+    /// Начинает новую эпоху выбора и пересчитывает счётчики согласованного базового набора.
+    /// </summary>
+    /// <param name="manifest">Манифест большого задания.</param>
+    /// <remarks>
+    /// Сброс эпох категорий и накопленных изменений делает прежние индивидуальные изменения неактуальными; ручные находки как кандидаты сохраняются.
+    /// </remarks>
     private static void ResetOverrides(LargeWorkflowManifest manifest)
     {
         manifest.PolicyEpoch++;
@@ -954,12 +1141,35 @@ internal sealed class LargeWorkflowReviewService : IWorkflowReviewService
         manifest.Recount();
     }
 
+    /// <summary>
+    /// Проверяет совпадение версии задания и возможность изменения выбора на текущем этапе.
+    /// </summary>
+    /// <param name="context">Контекст текущего поколения анализа.</param>
+    /// <param name="version">Ожидаемая версия задания.</param>
+    /// <returns>True для актуальной версии на этапе Review или NeedsReview.</returns>
     private static bool CanEdit(ReviewContext context, long version) =>
         context.Job.Version == version && context.Job.Stage is WorkflowStage.Review or WorkflowStage.NeedsReview;
 
+    /// <summary>
+    /// Проверяет, что позиция не проходит между половинами суррогатной пары UTF-16.
+    /// </summary>
+    /// <param name="text">Исходный текст сегмента.</param>
+    /// <param name="position">Проверяемая позиция в замкнутом диапазоне от нуля до длины текста.</param>
+    /// <returns>True, если позиция является допустимой границей.</returns>
     private static bool IsBoundary(string text, int position) =>
         position == 0 || position == text.Length || !char.IsSurrogatePair(text[position - 1], text[position]);
 
+    /// <summary>
+    /// Преобразует находку в элемент ревью с ограниченным текстовым контекстом.
+    /// </summary>
+    /// <param name="manifest">Манифест большого задания.</param>
+    /// <param name="finding">Находка, координаты и категорию которой необходимо проверить.</param>
+    /// <param name="overrides">Индивидуальные изменения выбранных кандидатов порции либо null.</param>
+    /// <param name="text">Полный текст сегмента находки.</param>
+    /// <returns>Элемент ревью с состоянием выбора, координатами и началом контекстного окна.</returns>
+    /// <remarks>
+    /// Окно охватывает до первых 192 единиц UTF-16 находки и по 32 единицы контекста с обеих сторон этого фрагмента; границы корректируются для сохранения суррогатных пар.
+    /// </remarks>
     private static WorkflowReviewItem ToItem(
         LargeWorkflowManifest manifest,
         BatchFinding finding,
@@ -991,6 +1201,12 @@ internal sealed class LargeWorkflowReviewService : IWorkflowReviewService
             start);
     }
 
+    /// <summary>
+    /// Возвращает общее число кандидатов по фильтру категории и состояния выбора.
+    /// </summary>
+    /// <param name="manifest">Манифест большого задания.</param>
+    /// <param name="filter">Фильтр категории и выбора без ограничения сегмента.</param>
+    /// <returns>Количество подходящих кандидатов по счётчикам манифеста.</returns>
     private static long FilterCount(LargeWorkflowManifest manifest, WorkflowReviewFilter filter)
     {
         long total = manifest.CandidateCount + manifest.ManualFindings.Count;
@@ -1019,11 +1235,31 @@ internal sealed class LargeWorkflowReviewService : IWorkflowReviewService
         };
     }
 
+    /// <summary>
+    /// Содержит снимок задания и опубликованного поколения ревью, а также кеш прочитанной порции.
+    /// </summary>
+    /// <param name="Job">Снимок задания с текущей версией.</param>
+    /// <param name="Manifest">Манифест задания.</param>
+    /// <param name="SetId">Идентификатор набора порций анализа.</param>
     private sealed record ReviewContext(WorkflowJob Job, LargeWorkflowManifest Manifest, Guid SetId)
     {
-        internal WorkflowBatch? SegmentBatch { get; set; }
-        internal WorkflowSegment[] SegmentItems { get; set; } = [];
+        /// <summary>
+        /// Последняя загруженная порция сегментов текущего поколения.
+        /// </summary>
+        public WorkflowBatch? SegmentBatch { get; set; }
+
+        /// <summary>
+        /// Декодированные сегменты последней загруженной порции.
+        /// </summary>
+        public WorkflowSegment[] SegmentItems { get; set; } = [];
     }
 
+    /// <summary>
+    /// Связывает находку с порцией, индивидуальным выбором и необязательным кешем элементов.
+    /// </summary>
+    /// <param name="Finding">Автоматическая или ручная находка.</param>
+    /// <param name="Batch">Порция автоматических находок либо null для ручной находки.</param>
+    /// <param name="Overrides">Индивидуальные изменения выбора порции либо null.</param>
+    /// <param name="BatchItems">Уже декодированные элементы порции для проверки пересечений либо null.</param>
     private sealed record Candidate(BatchFinding Finding, WorkflowBatch? Batch, BatchReviewOverrides? Overrides, BatchFinding[]? BatchItems = null);
 }

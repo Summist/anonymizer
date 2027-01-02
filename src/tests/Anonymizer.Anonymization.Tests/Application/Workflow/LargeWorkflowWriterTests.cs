@@ -8,6 +8,7 @@ using Anonymizer.Anonymization.Domain.Categories;
 using Anonymizer.Anonymization.Domain.Findings;
 using Anonymizer.Anonymization.Domain.Markers;
 using Anonymizer.Anonymization.Domain.Text;
+using Anonymizer.Anonymization.Infrastructure.Workflow;
 using Anonymizer.BuildingBlocks.Results;
 
 using Xunit;
@@ -233,6 +234,17 @@ public sealed class LargeWorkflowWriterTests
                 Manifest,
                 progress,
                 CancellationToken.None);
+        }
+
+        /// <summary>
+        /// Создаёт сеанс выходной записи для тестового хранилища.
+        /// </summary>
+        /// <param name="ownerId">Идентификатор владельца.</param>
+        /// <param name="artifactId">Идентификатор артефакта.</param>
+        /// <returns>Сеанс последовательной записи.</returns>
+        public IWorkflowArtifactWriteSession OpenWrite(Guid ownerId, Guid artifactId)
+        {
+            return new WorkflowArtifactWriteStream(this, ownerId, artifactId);
         }
 
         public Task<Result<WorkflowArtifact, OperationError>> CreateAsync(

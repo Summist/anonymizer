@@ -21,7 +21,13 @@ namespace Anonymizer.Anonymization.Application.Features.ScanText;
 /// </remarks>
 public sealed class ScanTextQueryHandler : IQueryHandler<ScanTextQuery, ScannedTextDto>
 {
+    /// <summary>
+    /// Материализованный при создании обработчика непустой набор детекторов.
+    /// </summary>
     private readonly IEntityDetector[] _detectors;
+    /// <summary>
+    /// Сканировщик с ограниченным контекстом, доступный при поддержке оконного контракта всеми детекторами.
+    /// </summary>
     private readonly WindowScanner? _scanner;
 
     /// <summary>

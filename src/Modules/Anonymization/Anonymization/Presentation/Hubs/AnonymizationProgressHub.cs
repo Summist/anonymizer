@@ -1,5 +1,4 @@
 using Anonymizer.Anonymization.Application.Abstractions.Workflow;
-using Anonymizer.Anonymization.Application.Workflow;
 using Anonymizer.Identity.Contracts.Authentication;
 
 using Microsoft.AspNetCore.SignalR;

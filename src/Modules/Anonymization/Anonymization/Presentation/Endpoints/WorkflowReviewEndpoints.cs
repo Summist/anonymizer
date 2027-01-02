@@ -1,5 +1,4 @@
 using Anonymizer.Anonymization.Application.Abstractions.Workflow;
-using Anonymizer.Anonymization.Application.Workflow;
 using Anonymizer.Anonymization.Presentation.DependencyInjection;
 using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Contracts.Authentication;

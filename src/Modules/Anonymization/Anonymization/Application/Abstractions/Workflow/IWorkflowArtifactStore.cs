@@ -51,6 +51,17 @@ public interface IWorkflowArtifactStore
         CancellationToken cancellationToken);
 
     /// <summary>
+    /// Создаёт поток последовательной записи для уже созданного пустого артефакта.
+    /// </summary>
+    /// <param name="ownerId">Идентификатор владельца.</param>
+    /// <param name="artifactId">Идентификатор созданного незавершённого артефакта.</param>
+    /// <returns>Сеанс записи с потоком и явным завершением артефакта.</returns>
+    /// <remarks>
+    /// Открытие сеанса не публикует результат. При отказе вызывающий сценарий удаляет незавершённый артефакт.
+    /// </remarks>
+    IWorkflowArtifactWriteSession OpenWrite(Guid ownerId, Guid artifactId);
+
+    /// <summary>
     /// Помечает полностью записанный артефакт готовым к чтению.
     /// </summary>
     /// <param name="ownerId">Идентификатор владельца, от имени которого выполняется операция.</param>
@@ -124,6 +135,27 @@ public interface IWorkflowArtifactStore
         Guid ownerId,
         Guid artifactId,
         CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Представляет последовательную запись артефакта с отдельной операцией завершения.
+/// </summary>
+/// <remarks>
+/// Поток и сеанс принадлежат вызывающему сценарию; освобождение без завершения не публикует результат.
+/// </remarks>
+public interface IWorkflowArtifactWriteSession : IAsyncDisposable
+{
+    /// <summary>
+    /// Возвращает поток, в который адаптер документа записывает результат.
+    /// </summary>
+    Stream Stream { get; }
+
+    /// <summary>
+    /// Сохраняет последний блок и завершает артефакт после успешной записи документа.
+    /// </summary>
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>Завершённый артефакт или безопасный отказ хранилища.</returns>
+    Task<Result<WorkflowArtifact, OperationError>> CompleteAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>

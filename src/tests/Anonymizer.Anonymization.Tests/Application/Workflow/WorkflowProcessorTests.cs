@@ -10,6 +10,7 @@ using Anonymizer.Anonymization.Domain.Text;
 using Anonymizer.Anonymization.Domain.Markers;
 using Anonymizer.Anonymization.Infrastructure.Detection;
 using Anonymizer.Anonymization.Infrastructure.Documents;
+using Anonymizer.Anonymization.Infrastructure.Workflow.Services;
 using Anonymizer.BuildingBlocks.Results;
 
 using Xunit;

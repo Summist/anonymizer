@@ -13,22 +13,27 @@ namespace Anonymizer.Anonymization.Application.Workflow;
 /// <summary>
 /// Обрабатывает независимые ограниченные фрагменты с единым защищённым каталогом задания.
 /// </summary>
-internal sealed class BatchedMarkerEngine
+/// <remarks>
+/// Экземпляр принадлежит одному рабочему этапу и одной области каталога; используется последовательно. Кэш
+/// ограничен количеством записей и суммарной длиной, а доступ к рабочему и опубликованному поколениям не
+/// смешивается.
+/// </remarks>
+public sealed class BatchedMarkerEngine
 {
     /// <summary>
     /// Максимальная длина входного и выходного текста одного фрагмента.
     /// </summary>
-    internal const int MaximumBatchTextLength = 8_000_000;
+    public const int MaximumBatchTextLength = 8_000_000;
 
     /// <summary>
     /// Максимальное число записей в кэше одного этапа задания.
     /// </summary>
-    internal const int MaximumCachedEntries = 16_384;
+    public const int MaximumCachedEntries = 16_384;
 
     /// <summary>
-    /// Максимальный суммарный объём чувствительного текста в кэше.
+    /// Максимальная суммарная длина оригиналов и маркеров в кэше в единицах UTF-16.
     /// </summary>
-    internal const int MaximumCachedCharacters = 4_000_000;
+    public const int MaximumCachedCharacters = 4_000_000;
 
     /// <summary>
     /// Защищённое хранилище записей общего каталога.
@@ -78,7 +83,14 @@ internal sealed class BatchedMarkerEngine
     /// <summary>
     /// Создаёт локальный обработчик одного рабочего этапа и его поколения каталога.
     /// </summary>
-    internal BatchedMarkerEngine(
+    /// <param name="catalog">Защищённое хранилище записей маркеров.</param>
+    /// <param name="scope">Область владельца, задания, поколения и рабочей аренды.</param>
+    /// <param name="key">Секретный ключ аутентификации не короче 32 байт.</param>
+    /// <remarks>
+    /// Все идентификаторы области должны быть непустыми. Содержимое ключа должно оставаться неизменным в
+    /// течение работы экземпляра.
+    /// </remarks>
+    public BatchedMarkerEngine(
         IWorkflowMarkerCatalog catalog,
         WorkflowMarkerScope scope,
         byte[] key)
@@ -112,7 +124,14 @@ internal sealed class BatchedMarkerEngine
     /// <summary>
     /// Загружает отсутствующие исходные значения ограниченными пакетами, сохраняя порядок выделения номеров.
     /// </summary>
-    internal async Task<OperationError?> PrefetchExportAsync(
+    /// <param name="values">Исходные значения с категориями в порядке выделения идентификаторов.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Ошибка хранилища или проверки каталога либо null при успехе.</returns>
+    /// <remarks>
+    /// Повторы уже проверенных значений обновляют приоритет кэша. Пакеты ограничены числом записей и общей
+    /// длиной; особо длинное значение обрабатывается отдельно.
+    /// </remarks>
+    public async Task<OperationError?> PrefetchExportAsync(
         IEnumerable<WorkflowMarkerValue> values,
         CancellationToken token)
     {
@@ -189,7 +208,15 @@ internal sealed class BatchedMarkerEngine
     /// <summary>
     /// Проверяет формат маркеров и предварительно читает отсутствующие записи ограниченными пакетами.
     /// </summary>
-    internal async Task<OperationError?> PrefetchRestoreAsync(
+    /// <param name="sources">Фрагменты с маркерами в порядке обработки.</param>
+    /// <param name="publishedOnly">Признак обращения только к опубликованному поколению каталога; иначе разрешено рабочее поколение.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Ошибка формата, области, хранилища или целостности либо null при успехе.</returns>
+    /// <remarks>
+    /// Предзагрузка проверяет синтаксис и тег задания, но не подменяет проверку категории и подписи каждого
+    /// конкретного вхождения в RestoreAsync или VerifyAsync.
+    /// </remarks>
+    public async Task<OperationError?> PrefetchRestoreAsync(
         IEnumerable<string> sources,
         bool publishedOnly,
         CancellationToken token)
@@ -287,6 +314,13 @@ internal sealed class BatchedMarkerEngine
     /// <summary>
     /// Подтверждает подлинность всех записей и точное соответствие исходным значениям пакета.
     /// </summary>
+    /// <param name="values">Ограниченный пакет исходных значений с категориями.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Ошибка пакетного запроса или несогласованности каталога либо null при успехе.</returns>
+    /// <remarks>
+    /// Число записей и порядок результатов запроса должны совпасть с запросом. В кэш помещаются только
+    /// аутентифицированные записи.
+    /// </remarks>
     private async Task<OperationError?> LoadOriginalsAsync(
         List<WorkflowMarkerValue> values,
         CancellationToken token)
@@ -347,6 +381,14 @@ internal sealed class BatchedMarkerEngine
     /// <summary>
     /// Читает пакет записей и отдельно подтверждает права на черновой или опубликованный каталог.
     /// </summary>
+    /// <param name="ids">Список числовых идентификаторов маркеров.</param>
+    /// <param name="publishedOnly">Признак обращения только к опубликованному поколению каталога; иначе разрешено рабочее поколение.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Ошибка загрузки или проверки каталога либо null при успехе.</returns>
+    /// <remarks>
+    /// Если ответ превышает допустимый объём, запрос рекурсивно разбивается на меньшие части; право
+    /// опубликованного доступа проверяется отдельно.
+    /// </remarks>
     private async Task<OperationError?> LoadIdsAsync(
         List<long> ids,
         bool publishedOnly,
@@ -442,7 +484,15 @@ internal sealed class BatchedMarkerEngine
     /// <summary>
     /// Заменяет непересекающиеся находки фрагмента маркерами с повторным использованием записей.
     /// </summary>
-    internal async Task<Result<MarkerBatchExportResult, OperationError>> ExportAsync(
+    /// <param name="source">Исходный текст одного фрагмента.</param>
+    /// <param name="acceptedFindings">Подтверждённые находки в локальных координатах данного фрагмента.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Преобразованный текст и описание замен либо безопасная ошибка операции.</returns>
+    /// <remarks>
+    /// Координаты должны лежать в исходном фрагменте и не пересекаться. Вход и выход проверяются на лимит
+    /// длины; зарезервированный синтаксис маркеров во входе недопустим.
+    /// </remarks>
+    public async Task<Result<MarkerBatchExportResult, OperationError>> ExportAsync(
         string source,
         IReadOnlyList<Finding> acceptedFindings,
         CancellationToken token)
@@ -581,7 +631,15 @@ internal sealed class BatchedMarkerEngine
     /// <summary>
     /// Проверяет все маркеры фрагмента и заменяет их подлинными оригиналами.
     /// </summary>
-    internal async Task<Result<MarkerBatchRestoreResult, OperationError>> RestoreAsync(
+    /// <param name="source">Текст фрагмента, содержащий маркеры.</param>
+    /// <param name="publishedOnly">Признак обращения только к опубликованному поколению каталога; иначе разрешено рабочее поколение.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Восстановленный текст и проверенные вхождения либо безопасная ошибка операции.</returns>
+    /// <remarks>
+    /// Каждый маркер должен принадлежать текущему заданию и пройти проверку категории и подписи. При ошибке
+    /// частичный восстановленный текст не возвращается.
+    /// </remarks>
+    public async Task<Result<MarkerBatchRestoreResult, OperationError>> RestoreAsync(
         string source,
         bool publishedOnly,
         CancellationToken token)
@@ -712,7 +770,15 @@ internal sealed class BatchedMarkerEngine
     /// <summary>
     /// Проверяет число, идентичность и расположение ожидаемых маркеров выгруженного фрагмента.
     /// </summary>
-    internal async Task<Result<MarkerBatchRestoreResult, OperationError>> VerifyAsync(
+    /// <param name="outputText">Выгруженный фрагмент для контрольного восстановления.</param>
+    /// <param name="expected">Ожидаемые вхождения маркеров с координатами исходного фрагмента.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Восстановленный фрагмент с проверенными заменами либо ошибка несоответствия.</returns>
+    /// <remarks>
+    /// Операция читает рабочее поколение каталога и учитывает сдвиг позиций после каждой замены. Количество,
+    /// точная строка маркера, его длина и длина оригинала должны соответствовать ожидаемым данным.
+    /// </remarks>
+    public async Task<Result<MarkerBatchRestoreResult, OperationError>> VerifyAsync(
         string outputText,
         IReadOnlyList<MarkerExportMatch> expected,
         CancellationToken token)
@@ -772,6 +838,10 @@ internal sealed class BatchedMarkerEngine
     /// <summary>
     /// Получает и проверяет запись по точному оригиналу либо использует проверенный кэш.
     /// </summary>
+    /// <param name="category">Категория значения.</param>
+    /// <param name="original">Точное исходное значение.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Проверенная запись каталога либо безопасная ошибка операции.</returns>
     private async Task<Result<MarkerEntry, OperationError>> ResolveOriginalAsync(
         EntityCategory category,
         string original,
@@ -829,6 +899,10 @@ internal sealed class BatchedMarkerEngine
     /// <summary>
     /// Получает проверенную запись каталога в разрешённом рабочем или опубликованном поколении.
     /// </summary>
+    /// <param name="id">Числовой идентификатор маркера.</param>
+    /// <param name="publishedOnly">Признак обращения только к опубликованному поколению каталога; иначе разрешено рабочее поколение.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Проверенная запись нужного поколения либо безопасная ошибка операции.</returns>
     private async Task<Result<MarkerEntry, OperationError>> ResolveMarkerAsync(
         long id,
         bool publishedOnly,
@@ -889,6 +963,14 @@ internal sealed class BatchedMarkerEngine
     /// <summary>
     /// Добавляет подлинную запись или расширяет уже подтверждённую область её видимости.
     /// </summary>
+    /// <param name="id">Числовой идентификатор записи.</param>
+    /// <param name="entry">Предварительно аутентифицированная запись каталога.</param>
+    /// <param name="access">Подтверждённая область использования записи.</param>
+    /// <returns>true, если запись согласована с кэшем; false при конфликте идентификатора или значения.</returns>
+    /// <remarks>
+    /// Крупная допустимая запись, превышающая лимит кэша, успешно обрабатывается без помещения в кэш. В
+    /// остальных случаях лимиты соблюдаются вытеснением устаревших записей.
+    /// </remarks>
     private bool Remember(
         long id,
         MarkerEntry entry,
@@ -957,6 +1039,12 @@ internal sealed class BatchedMarkerEngine
     /// <summary>
     /// Запоминает только ту область видимости, которую подтвердило хранилище.
     /// </summary>
+    /// <param name="node">Узел проверенной записи в кэше.</param>
+    /// <param name="access">Область доступа, подтверждённая хранилищем.</param>
+    /// <remarks>
+    /// Выделение маркера подтверждает рабочий доступ; рабочий доступ не подтверждает публикацию. Индекс по
+    /// исходному значению создаётся только для записей, используемых при экспорте.
+    /// </remarks>
     private void GrantAccess(
         LinkedListNode<MarkerCacheEntry> node,
         MarkerCacheAccess access)
@@ -991,6 +1079,7 @@ internal sealed class BatchedMarkerEngine
     /// <summary>
     /// Отмечает запись недавно использованной без повторной проверки каталога.
     /// </summary>
+    /// <param name="node">Узел записи в списке недавно использованных.</param>
     private void Touch(LinkedListNode<MarkerCacheEntry> node)
     {
         _recent.Remove(node);
@@ -1000,6 +1089,10 @@ internal sealed class BatchedMarkerEngine
     /// <summary>
     /// Вытесняет одну самую давнюю запись сразу из всех индексов.
     /// </summary>
+    /// <remarks>
+    /// Вместе с узлом удаляются индекс по идентификатору и, если подтверждён экспорт, индекс по исходному
+    /// значению; счётчик длины обновляется согласованно.
+    /// </remarks>
     private void EvictOldest()
     {
         LinkedListNode<MarkerCacheEntry> oldest = _recent.Last
@@ -1022,6 +1115,9 @@ internal sealed class BatchedMarkerEngine
     /// <summary>
     /// Проверяет локальные диапазоны исходного фрагмента до любых обращений к каталогу.
     /// </summary>
+    /// <param name="source">Исходный текст фрагмента.</param>
+    /// <param name="orderedFindings">Находки, упорядоченные по начальной позиции.</param>
+    /// <returns>Ошибка выбора при недопустимой категории, диапазоне или пересечении либо null при успехе.</returns>
     private static OperationError? ValidateSelection(
         string source,
         Finding[] orderedFindings)
@@ -1051,6 +1147,7 @@ internal sealed class BatchedMarkerEngine
     /// <summary>
     /// Формирует безопасный отказ превышения объёма одного фрагмента.
     /// </summary>
+    /// <returns>Ошибка с кодом превышения допустимой длины фрагмента.</returns>
     private static OperationError OutputLimit()
     {
         return new OperationError(
@@ -1061,6 +1158,7 @@ internal sealed class BatchedMarkerEngine
     /// <summary>
     /// Формирует безопасный отказ недействительной записи каталога.
     /// </summary>
+    /// <returns>Ошибка с кодом недействительной записи каталога.</returns>
     private static OperationError InvalidCatalog()
     {
         return new OperationError(
@@ -1071,6 +1169,7 @@ internal sealed class BatchedMarkerEngine
     /// <summary>
     /// Формирует безопасный отказ несоответствия выгруженных маркеров выбранным находкам.
     /// </summary>
+    /// <returns>Ошибка с кодом несоответствия выгрузки подтверждённым находкам.</returns>
     private static OperationError IncompleteExport()
     {
         return new OperationError(
@@ -1081,19 +1180,42 @@ internal sealed class BatchedMarkerEngine
     /// <summary>
     /// Определяет разрешение каталога, подтверждённое конкретной операцией хранилища.
     /// </summary>
+    /// <remarks>
+    /// Значения не являются флагами: каждое подтверждает конкретное действие, а комбинация доступов хранится в
+    /// MarkerCacheEntry.
+    /// </remarks>
     private enum MarkerCacheAccess
     {
+        /// <summary>
+        /// Разрешение на выделение маркера для исходного значения в рабочем поколении.
+        /// </summary>
         Export,
+        /// <summary>
+        /// Разрешение на чтение записи рабочего поколения по идентификатору.
+        /// </summary>
         Staged,
+        /// <summary>
+        /// Разрешение на чтение записи опубликованного поколения.
+        /// </summary>
         Published
     }
 
     /// <summary>
     /// Хранит уникальную подлинную запись и подтверждённые области её видимости.
     /// </summary>
+    /// <remarks>
+    /// Признаки доступа устанавливаются только после проверки операции хранилища; одна запись учитывается в
+    /// лимите кэша один раз.
+    /// </remarks>
     private sealed class MarkerCacheEntry
     {
-        internal MarkerCacheEntry(
+        /// <summary>
+        /// Создаёт узел данных для проверенной записи без подтверждённых признаков доступа.
+        /// </summary>
+        /// <param name="id">Числовой идентификатор записи.</param>
+        /// <param name="entry">Проверенная запись каталога.</param>
+        /// <param name="characters">Суммарная длина оригинала и маркера в единицах UTF-16.</param>
+        public MarkerCacheEntry(
             long id,
             MarkerEntry entry,
             int characters)
@@ -1103,30 +1225,54 @@ internal sealed class BatchedMarkerEngine
             Characters = characters;
         }
 
-        internal long Id { get; }
+        /// <summary>
+        /// Хранит числовой идентификатор записи каталога.
+        /// </summary>
+        public long Id { get; }
 
-        internal MarkerEntry Entry { get; }
+        /// <summary>
+        /// Хранит аутентифицированную запись каталога.
+        /// </summary>
+        public MarkerEntry Entry { get; }
 
-        internal int Characters { get; }
+        /// <summary>
+        /// Хранит суммарную длину оригинала и маркера для учёта лимита кэша.
+        /// </summary>
+        public int Characters { get; }
 
-        internal bool Exported { get; set; }
+        /// <summary>
+        /// Показывает, что хранилище подтвердило выделение маркера по исходному значению.
+        /// </summary>
+        public bool Exported { get; set; }
 
-        internal bool Staged { get; set; }
+        /// <summary>
+        /// Показывает, что запись доступна в текущем рабочем поколении.
+        /// </summary>
+        public bool Staged { get; set; }
 
-        internal bool Published { get; set; }
+        /// <summary>
+        /// Показывает, что хранилище подтвердило доступ к опубликованному поколению.
+        /// </summary>
+        public bool Published { get; set; }
     }
 }
 
 /// <summary>
 /// Содержит результат замены одного фрагмента без копирования каталога задания.
 /// </summary>
-internal sealed record MarkerBatchExportResult(
+/// <param name="Text">Преобразованный текст фрагмента.</param>
+/// <param name="Matches">Упорядоченные замены в координатах исходного фрагмента.</param>
+/// <remarks>
+/// Не содержит копию общего каталога; связывание идентификаторов с оригиналами остаётся в защищённом хранилище.
+/// </remarks>
+public sealed record MarkerBatchExportResult(
     string Text,
     IReadOnlyList<MarkerExportMatch> Matches)
 {
     /// <summary>
     /// Возвращает безопасное описание результата без чувствительного текста.
     /// </summary>
+    /// <returns>Имя типа результата без содержимого.</returns>
     public override string ToString()
     {
         return nameof(MarkerBatchExportResult);
@@ -1136,7 +1282,13 @@ internal sealed record MarkerBatchExportResult(
 /// <summary>
 /// Содержит результат проверки всех маркеров и восстановления одного фрагмента.
 /// </summary>
-internal sealed record MarkerBatchRestoreResult(
+/// <param name="Text">Восстановленный текст фрагмента.</param>
+/// <param name="Matches">Проверенные вхождения маркеров в координатах текста до восстановления.</param>
+/// <remarks>
+/// Текст и оригиналы внутри вхождений могут содержать чувствительные данные. Они не предназначены для
+/// диагностических сообщений.
+/// </remarks>
+public sealed record MarkerBatchRestoreResult(
     string Text,
     IReadOnlyList<MarkerRestoreMatch> Matches)
 {
@@ -1148,6 +1300,7 @@ internal sealed record MarkerBatchRestoreResult(
     /// <summary>
     /// Возвращает безопасное описание результата без чувствительного текста.
     /// </summary>
+    /// <returns>Имя типа результата без содержимого.</returns>
     public override string ToString()
     {
         return nameof(MarkerBatchRestoreResult);

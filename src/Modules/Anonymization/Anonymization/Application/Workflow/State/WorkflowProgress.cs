@@ -8,7 +8,7 @@ namespace Anonymizer.Anonymization.Application.Workflow;
 /// <summary>
 /// Сериализует сохранение прогресса и продление аренды одного задания.
 /// </summary>
-internal sealed class WorkflowProgress : IDisposable
+public sealed class WorkflowProgress : IDisposable
 {
     /// <summary>
     /// Хранилище приватных заданий и их версий.
@@ -29,11 +29,24 @@ internal sealed class WorkflowProgress : IDisposable
     /// Последние реальные счётчики текущей фазы и монотонная отметка отправки.
     /// </summary>
     private WorkflowProgressMetrics? _metrics;
+
+    /// <summary>
+    /// Монотонная отметка времени последней отправки метрик.
+    /// </summary>
     private long _lastTelemetryTimestamp;
 
-    internal WorkflowJob Job { get; private set; }
+    /// <summary>
+    /// Текущий сохранённый снимок задания с актуальной версией.
+    /// </summary>
+    public WorkflowJob Job { get; private set; }
 
-    internal WorkflowProgress(
+    /// <summary>
+    /// Создаёт координатор прогресса и сохранения аренды одного задания.
+    /// </summary>
+    /// <param name="store">Хранилище снимков задания.</param>
+    /// <param name="publisher">Канал публикации прогресса.</param>
+    /// <param name="job">Начальный снимок задания.</param>
+    public WorkflowProgress(
         IWorkflowJobStore store,
         IWorkflowProgressPublisher publisher,
         WorkflowJob job)
@@ -46,7 +59,10 @@ internal sealed class WorkflowProgress : IDisposable
     /// <summary>
     /// Сохраняет изменение процентов, не создавая запись на каждое совпадение.
     /// </summary>
-    internal async Task<bool> ReportAsync(
+    /// <param name="progress">Новый процент выполнения.</param>
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>true при сохранении или отсутствии необходимости обновления; иначе false.</returns>
+    public async Task<bool> ReportAsync(
         int progress,
         CancellationToken cancellationToken)
     {
@@ -75,7 +91,13 @@ internal sealed class WorkflowProgress : IDisposable
     /// <summary>
     /// Отправляет измеренные счётчики не чаще двух секунд, а смену фазы сразу.
     /// </summary>
-    internal async Task<bool> ReportDetailedAsync(
+    /// <param name="progress">Новый процент выполнения.</param>
+    /// <param name="phase">Текущая измеряемая фаза обработки.</param>
+    /// <param name="processed">Число обработанных единиц.</param>
+    /// <param name="total">Общий объём единиц либо null, если неизвестен.</param>
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>true при успешном обновлении или ограничении частоты; иначе false.</returns>
+    public async Task<bool> ReportDetailedAsync(
         int progress,
         string phase,
         long processed,
@@ -133,6 +155,11 @@ internal sealed class WorkflowProgress : IDisposable
     /// <summary>
     /// Не задерживает смену фазы, появление общего объёма или завершение измеренной работы.
     /// </summary>
+    /// <param name="progress">Новый процент выполнения.</param>
+    /// <param name="phase">Текущая измеряемая фаза обработки.</param>
+    /// <param name="processed">Число обработанных единиц.</param>
+    /// <param name="total">Общий объём единиц либо null, если неизвестен.</param>
+    /// <returns>Признак необходимости немедленной публикации.</returns>
     private bool ShouldPublishImmediately(int progress, string phase, long processed, long? total)
     {
         WorkflowProgressMetrics? metrics = _metrics;
@@ -144,7 +171,14 @@ internal sealed class WorkflowProgress : IDisposable
     /// <summary>
     /// Продлевает аренду независимо от процентов во время длительной операции.
     /// </summary>
-    internal async Task KeepAliveAsync(
+    /// <param name="processingCancellation">Источник отмены основной операции при потере аренды.</param>
+    /// <param name="heartbeatCancellation">Токен завершения фонового продления.</param>
+    /// <param name="interval">Интервал продления либо null для стандартных тридцати секунд.</param>
+    /// <returns>Задача фонового продления аренды.</returns>
+    /// <remarks>
+    /// При отказе хранилища отменяет основную операцию.
+    /// </remarks>
+    public async Task KeepAliveAsync(
         CancellationTokenSource processingCancellation,
         CancellationToken heartbeatCancellation,
         TimeSpan? interval = null)
@@ -193,7 +227,13 @@ internal sealed class WorkflowProgress : IDisposable
     /// <summary>
     /// Сохраняет итог этапа с проверкой версии аренды.
     /// </summary>
-    internal async Task<OperationError?> SaveAsync(
+    /// <param name="stage">Следующий этап задания.</param>
+    /// <param name="progress">Новый процент выполнения.</param>
+    /// <param name="payload">Сериализованный снимок задания.</param>
+    /// <param name="errorCode">Безопасный код ошибки либо null.</param>
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>Ошибка сохранения либо null при успехе.</returns>
+    public async Task<OperationError?> SaveAsync(
         WorkflowStage stage,
         int progress,
         byte[] payload,
@@ -220,7 +260,12 @@ internal sealed class WorkflowProgress : IDisposable
     /// <summary>
     /// Публикует только ранее сохранённое состояние.
     /// </summary>
-    internal async Task PublishAsync(CancellationToken cancellationToken)
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>Задача публикации сохранённого состояния.</returns>
+    /// <remarks>
+    /// Отказ доставки уведомления не отменяет сохранённое состояние.
+    /// </remarks>
+    public async Task PublishAsync(CancellationToken cancellationToken)
     {
         try
         {
@@ -238,6 +283,15 @@ internal sealed class WorkflowProgress : IDisposable
     /// <summary>
     /// Обновляет актуальный снимок по версии рабочей аренды.
     /// </summary>
+    /// <param name="stage">Следующий этап задания.</param>
+    /// <param name="progress">Новый процент выполнения.</param>
+    /// <param name="payload">Сериализованный снимок задания.</param>
+    /// <param name="errorCode">Безопасный код ошибки либо null.</param>
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>Ошибка сохранения либо null при успехе.</returns>
+    /// <remarks>
+    /// Вызывается под локальной блокировкой обновления.
+    /// </remarks>
     private async Task<OperationError?> SaveCoreAsync(
         WorkflowStage stage,
         int progress,

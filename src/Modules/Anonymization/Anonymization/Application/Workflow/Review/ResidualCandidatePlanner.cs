@@ -8,7 +8,11 @@ namespace Anonymizer.Anonymization.Application.Workflow;
 /// <summary>
 /// Находит видимые остаточные данные в исходных координатах до и после пользовательского ревью.
 /// </summary>
-internal static class ResidualCandidatePlanner
+/// <remarks>
+/// Повторное сканирование выполняется по тексту той же длины с замаскированными выбранными диапазонами. Поэтому
+/// новые кандидаты доступны для последующего пользовательского ревью в исходных координатах.
+/// </remarks>
+public static class ResidualCandidatePlanner
 {
     /// <summary>
     /// Ограничивает повторные поиски, поскольку удаление контекста меняет результаты NER.
@@ -18,12 +22,21 @@ internal static class ResidualCandidatePlanner
     /// <summary>
     /// Ограничивает количество кандидатов одного сегмента.
     /// </summary>
-    internal const int MaximumCandidatesPerSegment = 1_000_000;
+    public const int MaximumCandidatesPerSegment = 1_000_000;
 
     /// <summary>
     /// Расширяет исходный набор кандидатов до устойчивого непересекающегося выбора перед ревью.
     /// </summary>
-    internal static async Task<Result<IReadOnlyList<FindingDto>, OperationError>> CloseDefaultAsync(
+    /// <param name="original">Исходный текст сегмента.</param>
+    /// <param name="findings">Первичный набор кандидатов.</param>
+    /// <param name="cache">Кэш результатов сканирования текста.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Упорядоченный устойчивый набор кандидатов либо безопасная ошибка конфликта или превышения лимита.</returns>
+    /// <remarks>
+    /// На каждом раунде новые кандидаты не должны отменять прежний выбранный диапазон. Число раундов и число
+    /// кандидатов ограничены; последний проход подтверждает сходимость.
+    /// </remarks>
+    public static async Task<Result<IReadOnlyList<FindingDto>, OperationError>> CloseDefaultAsync(
         string original,
         IReadOnlyList<FindingDto> findings,
         WorkflowScanResultCache cache,
@@ -134,7 +147,17 @@ internal static class ResidualCandidatePlanner
     /// <summary>
     /// Возвращает новые остаточные диапазоны, исключая точные явно оставленные кандидаты.
     /// </summary>
-    internal static async Task<Result<IReadOnlyList<FindingDto>, OperationError>> FindUnexpectedAsync(
+    /// <param name="original">Исходный текст сегмента.</param>
+    /// <param name="selected">Подтверждённые непересекающиеся диапазоны для маскирования.</param>
+    /// <param name="rejected">Кандидаты, которые должны остаться открытыми по явному решению пользователя.</param>
+    /// <param name="cache">Кэш результатов сканирования маскированного текста.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Новые видимые кандидаты в исходных координатах либо безопасная ошибка операции.</returns>
+    /// <remarks>
+    /// Выбранные диапазоны заменяются пробелами без изменения длины текста. Точное совпадение диапазона и
+    /// категории с отклонённым кандидатом не предлагается повторно.
+    /// </remarks>
+    public static async Task<Result<IReadOnlyList<FindingDto>, OperationError>> FindUnexpectedAsync(
         string original,
         IReadOnlyList<FindingDto> selected,
         IReadOnlyList<FindingDto> rejected,
@@ -205,6 +228,16 @@ internal static class ResidualCandidatePlanner
     /// <summary>
     /// Переносит найденные диапазоны на видимые части исходного сегмента, включая разрывы маски.
     /// </summary>
+    /// <param name="original">Исходный текст сегмента.</param>
+    /// <param name="selected">Упорядоченные непересекающиеся замаскированные диапазоны.</param>
+    /// <param name="residual">Кандидаты в координатах текста после маскирования.</param>
+    /// <param name="rejected">Точные кандидаты, отвергнутые при ревью.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Упорядоченные новые видимые диапазоны либо безопасная ошибка операции.</returns>
+    /// <remarks>
+    /// Находка может пересекать несколько частей маски. Она разбивается на видимые участки; количество
+    /// кандидатов контролируется до и после проекции.
+    /// </remarks>
     private static Result<IReadOnlyList<FindingDto>, OperationError> ProjectVisible(
         string original,
         FindingDto[] selected,
@@ -295,6 +328,17 @@ internal static class ResidualCandidatePlanner
     /// <summary>
     /// Добавляет непустую видимую часть, не включая в новую находку уже закрытый диапазон.
     /// </summary>
+    /// <param name="original">Исходный текст сегмента.</param>
+    /// <param name="start">Начальная позиция видимой части.</param>
+    /// <param name="end">Исключающая конечная позиция видимой части.</param>
+    /// <param name="category">Категория остаточного кандидата.</param>
+    /// <param name="trim">Признак удаления пробельных краёв полученного диапазона.</param>
+    /// <param name="retained">Множество явно оставленных кандидатов.</param>
+    /// <param name="projected">Множество новых предложений, пополняемое методом.</param>
+    /// <remarks>
+    /// Пустой или полностью пробельный участок не становится находкой. Точные дубликаты и ранее отклонённые
+    /// кандидаты не добавляются.
+    /// </remarks>
     private static void AddPiece(
         string original,
         int start,
@@ -337,8 +381,14 @@ internal static class ResidualCandidatePlanner
     }
 
     /// <summary>
-    /// Выбирает тот же максимальный исходный непересекающийся набор, что и пакетный анализ.
+    /// Последовательно выбирает непересекающиеся кандидаты по стандартному порядку анализа.
     /// </summary>
+    /// <param name="ordered">Кандидаты после детерминированной сортировки.</param>
+    /// <returns>Непересекающийся набор для выбора по умолчанию.</returns>
+    /// <remarks>
+    /// Алгоритм жадный: при одинаковом начале сначала рассматривается более длинный диапазон. Оптимальность по
+    /// общему числу или длине находок не требуется.
+    /// </remarks>
     private static FindingDto[] SelectDefaults(FindingDto[] ordered)
     {
         var selected = new List<FindingDto>();
@@ -360,6 +410,8 @@ internal static class ResidualCandidatePlanner
     /// <summary>
     /// Сохраняет единый детерминированный порядок выбора кандидатов для анализа и ревью.
     /// </summary>
+    /// <param name="values">Набор кандидатов для сортировки.</param>
+    /// <returns>Массив по возрастанию начала, затем убыванию длины, затем по категории.</returns>
     private static FindingDto[] Order(IEnumerable<FindingDto> values)
     {
         return values
@@ -372,6 +424,9 @@ internal static class ResidualCandidatePlanner
     /// <summary>
     /// Проверяет диапазон в исходных координатах и границы суррогатных пар.
     /// </summary>
+    /// <param name="original">Исходный текст сегмента.</param>
+    /// <param name="candidate">Кандидат с локальными координатами и категорией.</param>
+    /// <returns>true для известной категории и корректного диапазона, иначе false.</returns>
     private static bool IsValidRange(
         string original,
         FindingDto candidate)
@@ -391,6 +446,7 @@ internal static class ResidualCandidatePlanner
     /// <summary>
     /// Формирует безопасный отказ при невозможности завершить ограниченное остаточное сканирование.
     /// </summary>
+    /// <returns>Безопасная ошибка превышения лимита остаточного анализа.</returns>
     private static OperationError LimitError()
     {
         return WorkflowErrors.Input("anonymization.residual_limit");
@@ -400,7 +456,14 @@ internal static class ResidualCandidatePlanner
 /// <summary>
 /// Описывает новый видимый кандидат исходного сегмента для повторного ревью без исходного текста.
 /// </summary>
-internal sealed record ResidualIssue(
+/// <param name="SegmentIndex">Индекс исходного сегмента.</param>
+/// <param name="Start">Начальная локальная позиция видимого диапазона.</param>
+/// <param name="Length">Длина видимого диапазона.</param>
+/// <param name="Category">Категория предлагаемой находки.</param>
+/// <remarks>
+/// Предложение не содержит исходного текста и относится к координатам до замены.
+/// </remarks>
+public sealed record ResidualIssue(
     int SegmentIndex,
     int Start,
     int Length,

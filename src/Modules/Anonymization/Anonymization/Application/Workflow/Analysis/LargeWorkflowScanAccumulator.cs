@@ -9,19 +9,44 @@ namespace Anonymizer.Anonymization.Application.Workflow;
 /// <summary>
 /// Записывает сегменты и кандидатов одного рабочего поколения, не удерживая весь документ.
 /// </summary>
-internal sealed class LargeWorkflowScanAccumulator : IDisposable
+/// <remarks>
+/// Порции сохраняются только для заданной аренды. Публикация поколения выполняется отдельно, после успешного чтения и сброса всех буферов.
+/// </remarks>
+public sealed class LargeWorkflowScanAccumulator : IDisposable
 {
+    /// <summary>
+    /// Приёмник последовательных порций исходных сегментов текущей аренды.
+    /// </summary>
     private readonly WorkflowStagedBatchWriter<WorkflowSegment> _segments;
+
+    /// <summary>
+    /// Приёмник порций кандидатов с устойчивыми идентификаторами.
+    /// </summary>
     private readonly WorkflowStagedBatchWriter<BatchFinding> _findings;
+
+    /// <summary>
+    /// Кеш результатов детектирования повторяющихся текстовых фрагментов.
+    /// </summary>
     private readonly WorkflowScanResultCache _cache;
 
+    /// <summary>
+    /// Счётчики базового непересекающегося выбора по категориям.
+    /// </summary>
     private readonly Dictionary<EntityCategory, long> _defaultCounts = [];
+
+    /// <summary>
+    /// Счётчики всех обнаруженных кандидатов по категориям.
+    /// </summary>
     private readonly Dictionary<EntityCategory, long> _candidateCounts = [];
 
     /// <summary>
     /// Создаёт независимые приёмники пакетов сегментов и находок, относящиеся к одной аренде.
     /// </summary>
-    internal LargeWorkflowScanAccumulator(
+    /// <param name="store">Хранилище рабочих порций.</param>
+    /// <param name="job">Снимок задания владельца.</param>
+    /// <param name="leaseId">Идентификатор активной рабочей аренды.</param>
+    /// <param name="handler">Обработчик запроса детектирования текста.</param>
+    public LargeWorkflowScanAccumulator(
         IWorkflowBatchStore store,
         WorkflowJob job,
         Guid leaseId,
@@ -47,27 +72,33 @@ internal sealed class LargeWorkflowScanAccumulator : IDisposable
     /// <summary>
     /// Количество полностью принятых фрагментов документа.
     /// </summary>
-    internal long SegmentCount { get; private set; }
+    public long SegmentCount { get; private set; }
 
     /// <summary>
     /// Суммарная длина обработанного текста в единицах UTF-16.
     /// </summary>
-    internal long TextLength { get; private set; }
+    public long TextLength { get; private set; }
 
     /// <summary>
-    /// Количество всех найденных кандидатов, включая пересечения.
+    /// Количество пронумерованных кандидатов, включая пересечения.
     /// </summary>
-    internal long CandidateCount { get; private set; }
+    public long CandidateCount { get; private set; }
 
     /// <summary>
     /// Количество исходно выбранных непересекающихся кандидатов.
     /// </summary>
-    internal long SelectedCount { get; private set; }
+    public long SelectedCount { get; private set; }
 
     /// <summary>
-    /// Проверяет последовательность сегмента, добавляет текст и его локальные кандидаты.
+    /// Проверяет последовательность сегмента, сохраняет его текст и обнаруженные кандидаты.
     /// </summary>
-    internal async Task<OperationError?> AppendSegmentAsync(
+    /// <param name="segment">Входной текстовый сегмент с очередным индексом.</param>
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>Null при успехе либо ожидаемый отказ при нарушении входного контракта, детектировании или сохранении.</returns>
+    /// <remarks>
+    /// При отказе уже сохранённые рабочие порции не публикуются, а счётчики могут отражать промежуточную обработку; продолжать эту обработку нельзя.
+    /// </remarks>
+    public async Task<OperationError?> AppendSegmentAsync(
         DocumentTextSegment segment,
         CancellationToken cancellationToken)
     {
@@ -139,6 +170,14 @@ internal sealed class LargeWorkflowScanAccumulator : IDisposable
     /// <summary>
     /// Назначает стабильные номера кандидатов и отмечает исходный непересекающийся набор.
     /// </summary>
+    /// <param name="segment">Сегмент, в котором находятся совпадения.</param>
+    /// <param name="findings">Упорядоченные локальные совпадения.</param>
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>Последовательность кандидатов с координатами, категорией и признаком начального выбора.</returns>
+    /// <remarks>
+    /// При перечислении обновляются счётчики всех кандидатов и исходного выбора.
+    /// </remarks>
+    /// <exception cref="InvalidDataException">Координаты находки выходят за фрагмент документа.</exception>
     private IEnumerable<BatchFinding> CreateFindings(
         DocumentTextSegment segment,
         IReadOnlyList<FindingDto> findings,
@@ -183,9 +222,12 @@ internal sealed class LargeWorkflowScanAccumulator : IDisposable
     }
 
     /// <summary>
-    /// Завершает только запись порций, не изменяя состояние задания и видимость поколения.
+    /// Завершает запись порций без изменения этапа задания и видимости поколения.
     /// </summary>
-    internal async Task<OperationError?> FlushAsync(CancellationToken cancellationToken)
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>Null при успешном сбросе буферов либо ожидаемый отказ хранилища.</returns>
+    /// <exception cref="InvalidDataException">Количество записанных сегментов или кандидатов не соответствует накопленным счётчикам.</exception>
+    public async Task<OperationError?> FlushAsync(CancellationToken cancellationToken)
     {
         OperationError? error = await _segments.FlushAsync(cancellationToken).ConfigureAwait(false);
 
@@ -210,9 +252,14 @@ internal sealed class LargeWorkflowScanAccumulator : IDisposable
     }
 
     /// <summary>
-    /// Переносит проверенные счётчики в манифест после сохранения полного поколения.
+    /// Переносит проверенные счётчики и исходную политику выбора в манифест.
     /// </summary>
-    internal void CompleteManifest(
+    /// <param name="manifest">Манифест большого задания.</param>
+    /// <param name="analysisSetId">Идентификатор завершённого поколения анализа.</param>
+    /// <remarks>
+    /// Вызывается после успешного сохранения всех порций. Сам метод не публикует поколение и не обновляет состояние задания в хранилище.
+    /// </remarks>
+    public void CompleteManifest(
         LargeWorkflowManifest manifest,
         Guid analysisSetId)
     {
@@ -233,7 +280,7 @@ internal sealed class LargeWorkflowScanAccumulator : IDisposable
     }
 
     /// <summary>
-    /// Убирает локальные буферы; незавершённое поколение остаётся неопубликованным.
+    /// Освобождает локальные буферы приёмников, не публикуя незавершённое поколение.
     /// </summary>
     public void Dispose()
     {

@@ -1,6 +1,6 @@
 using System.Globalization;
 
-using Anonymizer.Anonymization.Application.Workflow;
+using Anonymizer.Anonymization.Application.Abstractions.Workflow;
 using Anonymizer.Anonymization.Domain.Categories;
 
 using Microsoft.AspNetCore.Http;

@@ -1,17 +1,21 @@
-using Anonymizer.Anonymization.Application.Abstractions.Workflow;
 using Anonymizer.Anonymization.Domain.Categories;
 using Anonymizer.BuildingBlocks.Results;
 
-namespace Anonymizer.Anonymization.Application.Workflow;
+namespace Anonymizer.Anonymization.Application.Abstractions.Workflow;
 
 /// <summary>
-/// Публичный контракт приватного сценария анализа, ревью, экспорта и восстановления.
+/// Прикладной контракт приватного сценария анализа, ревью, экспорта и восстановления.
 /// </summary>
 public interface IAnonymizationWorkflowService
 {
     /// <summary>
     /// Создаёт задание анализа принадлежащего пользователю файла.
     /// </summary>
+    /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
+    /// <param name="fileName">Имя исходного файла.</param>
+    /// <param name="content">Полные байты исходного файла.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Сводка созданного задания либо ожидаемый отказ.</returns>
     Task<Result<WorkflowJobSummary, OperationError>> CreateAsync(
         Guid ownerId,
         string fileName,
@@ -21,6 +25,9 @@ public interface IAnonymizationWorkflowService
     /// <summary>
     /// Возвращает только задания пользователя.
     /// </summary>
+    /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Список заданий владельца.</returns>
     Task<IReadOnlyList<WorkflowJobSummary>> ListAsync(
         Guid ownerId,
         CancellationToken token);
@@ -28,6 +35,10 @@ public interface IAnonymizationWorkflowService
     /// <summary>
     /// Возвращает состояние и проверенный текст для ревью.
     /// </summary>
+    /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
+    /// <param name="id">Идентификатор задания.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Детали задания либо ожидаемый отказ.</returns>
     Task<Result<WorkflowJobDetail, OperationError>> GetAsync(
         Guid ownerId,
         Guid id,
@@ -36,6 +47,12 @@ public interface IAnonymizationWorkflowService
     /// <summary>
     /// Фиксирует выбранные диапазоны и ставит экспорт в очередь.
     /// </summary>
+    /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
+    /// <param name="id">Идентификатор задания.</param>
+    /// <param name="version">Ожидаемая версия задания.</param>
+    /// <param name="selections">Выбранные диапазоны исходных сегментов.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Сводка поставленного в очередь задания либо ожидаемый отказ.</returns>
     Task<Result<WorkflowJobSummary, OperationError>> QueueExportAsync(
         Guid ownerId,
         Guid id,
@@ -46,6 +63,13 @@ public interface IAnonymizationWorkflowService
     /// <summary>
     /// Ставит в очередь восстановление файла с маркерами данного задания.
     /// </summary>
+    /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
+    /// <param name="id">Идентификатор задания.</param>
+    /// <param name="version">Ожидаемая версия задания.</param>
+    /// <param name="fileName">Имя файла с маркерами.</param>
+    /// <param name="content">Полное содержимое файла с маркерами.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Сводка поставленного в очередь задания либо ожидаемый отказ.</returns>
     Task<Result<WorkflowJobSummary, OperationError>> QueueRestoreAsync(
         Guid ownerId,
         Guid id,
@@ -57,6 +81,11 @@ public interface IAnonymizationWorkflowService
     /// <summary>
     /// Возвращает доступный пользователю завершённый артефакт.
     /// </summary>
+    /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
+    /// <param name="id">Идентификатор задания.</param>
+    /// <param name="kind">Назначение скачиваемого результата.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Файл с содержимым либо ожидаемый отказ.</returns>
     Task<Result<WorkflowDownload, OperationError>> DownloadAsync(
         Guid ownerId,
         Guid id,
@@ -66,6 +95,11 @@ public interface IAnonymizationWorkflowService
     /// <summary>
     /// Отменяет незавершённое задание с проверкой версии.
     /// </summary>
+    /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
+    /// <param name="id">Идентификатор задания.</param>
+    /// <param name="version">Ожидаемая версия задания.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Сохранённое состояние отменённого задания либо ожидаемый отказ.</returns>
     Task<Result<WorkflowJobSummary, OperationError>> CancelAsync(
         Guid ownerId,
         Guid id,
@@ -75,6 +109,10 @@ public interface IAnonymizationWorkflowService
     /// <summary>
     /// Удаляет завершённое задание, его каталог и артефакты.
     /// </summary>
+    /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
+    /// <param name="id">Идентификатор задания.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Подтверждение удаления либо ожидаемый отказ.</returns>
     Task<Result<bool, OperationError>> DeleteAsync(
         Guid ownerId,
         Guid id,
@@ -103,7 +141,10 @@ public sealed record WorkflowSegment(
     int Index,
     string Text)
 {
-    /// <inheritdoc />
+    /// <summary>
+    /// Возвращает безопасное диагностическое представление без чувствительного содержимого.
+    /// </summary>
+    /// <returns>Безопасное диагностическое представление.</returns>
     public override string ToString() => $"WorkflowSegment {{ Index = {Index} }}";
 }
 
@@ -130,7 +171,10 @@ public sealed record WorkflowJobDetail(
     bool CanRestore = false,
     int RestoreCount = 0)
 {
-    /// <inheritdoc />
+    /// <summary>
+    /// Возвращает безопасное диагностическое представление без чувствительного содержимого.
+    /// </summary>
+    /// <returns>Безопасное диагностическое представление.</returns>
     public override string ToString() => $"WorkflowJobDetail {{ Id = {Summary.Id} }}";
 }
 
@@ -143,17 +187,9 @@ public sealed record WorkflowDownload(
     string FileName,
     byte[] Content)
 {
-    /// <inheritdoc />
-    public override string ToString() => "WorkflowDownload";
-}
-
-/// <summary>
-/// Оповещает владельца о сохранённом состоянии.
-/// </summary>
-public interface IWorkflowProgressPublisher
-{
     /// <summary>
-    /// Публикует только безопасные метаданные.
+    /// Возвращает безопасное диагностическое представление без чувствительного содержимого.
     /// </summary>
-    Task PublishAsync(Guid ownerId, WorkflowJobSummary summary, CancellationToken token);
+    /// <returns>Безопасное диагностическое представление.</returns>
+    public override string ToString() => "WorkflowDownload";
 }

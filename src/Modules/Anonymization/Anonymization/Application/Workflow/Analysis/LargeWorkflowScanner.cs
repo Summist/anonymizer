@@ -6,20 +6,48 @@ using Anonymizer.BuildingBlocks.Results;
 namespace Anonymizer.Anonymization.Application.Workflow;
 
 /// <summary>
-/// Анализирует приватный артефакт потоково и публикует только завершённое рабочее поколение.
+/// Анализирует приватный артефакт потоково и подготавливает завершённое рабочее поколение.
 /// </summary>
-internal sealed class LargeWorkflowScanner
+/// <remarks>
+/// Исходный файл проверяется антивирусом целиком до анализа. Результат становится видимым только при отдельном успешном переводе задания в этап Review по текущей аренде.
+/// </remarks>
+public sealed class LargeWorkflowScanner
 {
+    /// <summary>
+    /// Хранилище приватных артефактов, из которого открывается исходный документ.
+    /// </summary>
     private readonly IWorkflowArtifactStore _artifacts;
+
+    /// <summary>
+    /// Потоковый адаптер поддерживаемых форматов для чтения текстовых сегментов.
+    /// </summary>
     private readonly IStreamingDocumentAdapter _documentAdapter;
+
+    /// <summary>
+    /// Хранилище рабочих порций сегментов и кандидатов текущей аренды.
+    /// </summary>
     private readonly IWorkflowBatchStore _batches;
+
+    /// <summary>
+    /// Антивирусный порт проверки содержимого исходного файла.
+    /// </summary>
     private readonly IWorkflowMalwareScanner _malwareScanner;
+
+    /// <summary>
+    /// Обработчик прикладного запроса детектирования чувствительных данных.
+    /// </summary>
     private readonly ScanTextQueryHandler _scanHandler;
 
     /// <summary>
     /// Создаёт исполнитель анализа с прикладными портами хранения и проверки.
     /// </summary>
-    internal LargeWorkflowScanner(
+    /// <param name="artifacts">Хранилище исходных артефактов.</param>
+    /// <param name="documentAdapter">Потоковый адаптер документов.</param>
+    /// <param name="batches">Хранилище рабочих порций.</param>
+    /// <param name="malwareScanner">Порт антивирусной проверки.</param>
+    /// <param name="scanHandler">Обработчик запроса анализа текста.</param>
+    /// <exception cref="ArgumentNullException">Не задана одна из обязательных зависимостей.</exception>
+    public LargeWorkflowScanner(
         IWorkflowArtifactStore artifacts,
         IStreamingDocumentAdapter documentAdapter,
         IWorkflowBatchStore batches,
@@ -42,7 +70,14 @@ internal sealed class LargeWorkflowScanner
     /// <summary>
     /// Проверяет весь исходный файл антивирусом, затем сохраняет сегменты и находки по аренде.
     /// </summary>
-    internal async Task<Result<LargeWorkflowOutcome, OperationError>> ScanAsync(
+    /// <param name="manifest">Манифест большого задания.</param>
+    /// <param name="progress">Координатор прогресса текущего арендованного задания.</param>
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>Подготовленный переход в Review с сериализованным манифестом либо ожидаемый отказ.</returns>
+    /// <remarks>
+    /// Для XLSX предварительно измеряется количество фактических текстовых сегментов. При потере аренды или несоответствии итоговых счётчиков рабочее поколение не публикуется.
+    /// </remarks>
+    public async Task<Result<LargeWorkflowOutcome, OperationError>> ScanAsync(
         LargeWorkflowManifest manifest,
         WorkflowProgress progress,
         CancellationToken cancellationToken)
@@ -189,6 +224,14 @@ internal sealed class LargeWorkflowScanner
     /// <summary>
     /// Измеряет полный объём работы XLSX без запуска детекторов и сохранения фрагментов.
     /// </summary>
+    /// <param name="source">Открытый исходный поток в начальной позиции.</param>
+    /// <param name="extension">Расширение исходного файла.</param>
+    /// <param name="progress">Координатор прогресса и проверки рабочей аренды.</param>
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>Проверенные счётчики сегментов и единиц UTF-16 либо ожидаемый отказ.</returns>
+    /// <remarks>
+    /// Разбор сверяет непрерывность индексов и итоговые счётчики адаптера. При отказе обратного вызова отмена прекращает чтение и преобразуется в этот отказ; внешняя отмена распространяется.
+    /// </remarks>
     private async Task<Result<DocumentReadSummary, OperationError>> CountSegmentsAsync(
         Stream source,
         string extension,
@@ -210,6 +253,7 @@ internal sealed class LargeWorkflowScanner
         long segmentCount = 0;
         long textLength = 0;
 
+        // Обратный вызов проверяет непрерывность сегментов, обновляет счётчики и останавливает чтение при потере аренды.
         async ValueTask CountSegmentAsync(
             DocumentTextSegment segment,
             CancellationToken segmentCancellationToken)
@@ -282,6 +326,16 @@ internal sealed class LargeWorkflowScanner
     /// <summary>
     /// Передаёт сегменты в ограниченный приёмник и прекращает чтение при его безопасном отказе.
     /// </summary>
+    /// <param name="source">Открытый исходный поток в начальной позиции.</param>
+    /// <param name="extension">Расширение исходного файла.</param>
+    /// <param name="counted">Результат предварительного подсчёта сегментов XLSX либо null.</param>
+    /// <param name="accumulator">Приёмник сегментов и их кандидатов.</param>
+    /// <param name="progress">Координатор прогресса и проверки рабочей аренды.</param>
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>Null при успешном чтении и анализе всех сегментов либо ожидаемый отказ.</returns>
+    /// <remarks>
+    /// Для XLSX используется измеренный объём работы, для текстовых форматов процент оценивается по прочитанным байтам. Итоги адаптера, приёмника и предварительного подсчёта должны совпадать.
+    /// </remarks>
     private async Task<OperationError?> ReadAndAnalyzeAsync(
         Stream source,
         string extension,
@@ -298,6 +352,7 @@ internal sealed class LargeWorkflowScanner
         bool canEstimateProgress = extension is ".txt" or ".md" or ".csv";
         long sourceLength = source.Length;
 
+        // Обратный вызов сохраняет очередной сегмент, сообщает прогресс и отменяет чтение при отказе.
         async ValueTask ReceiveSegmentAsync(
             DocumentTextSegment segment,
             CancellationToken segmentCancellationToken)
@@ -394,6 +449,7 @@ internal sealed class LargeWorkflowScanner
     /// <summary>
     /// Формирует безопасный отказ при потере рабочей аренды или конкурентном переходе этапа.
     /// </summary>
+    /// <returns>Ошибка конфликта версии задания.</returns>
     private static OperationError LostLease()
     {
         return WorkflowErrors.Conflict("anonymization.version_conflict");

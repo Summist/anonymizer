@@ -234,6 +234,17 @@ internal sealed class FileWorkflowArtifactStore : IWorkflowArtifactStore, IDispo
     }
 
     /// <summary>
+    /// Открывает последовательный поток записи через защищённое хранилище блоков.
+    /// </summary>
+    /// <param name="ownerId">Владелец незавершённого артефакта.</param>
+    /// <param name="artifactId">Идентификатор артефакта.</param>
+    /// <returns>Сеанс записи, который вызывающий сценарий завершает явно.</returns>
+    public IWorkflowArtifactWriteSession OpenWrite(Guid ownerId, Guid artifactId)
+    {
+        return new WorkflowArtifactWriteStream(this, ownerId, artifactId);
+    }
+
+    /// <summary>
     /// Публикует только полный артефакт с подтверждённым числом байтов.
     /// </summary>
     public async Task<Result<WorkflowArtifact, OperationError>> CompleteAsync(

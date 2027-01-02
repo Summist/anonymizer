@@ -463,6 +463,17 @@ public sealed class LargeWorkflowScannerTests
                 new MemoryStream(new byte[8192], writable: false));
         }
 
+        /// <summary>
+        /// Создаёт сеанс выходной записи для тестового хранилища.
+        /// </summary>
+        /// <param name="ownerId">Идентификатор владельца.</param>
+        /// <param name="artifactId">Идентификатор артефакта.</param>
+        /// <returns>Сеанс последовательной записи.</returns>
+        public IWorkflowArtifactWriteSession OpenWrite(Guid ownerId, Guid artifactId)
+        {
+            throw new NotSupportedException();
+        }
+
         public Task<Result<WorkflowArtifact, OperationError>> CreateAsync(
             Guid ownerId,
             long? expectedLength,

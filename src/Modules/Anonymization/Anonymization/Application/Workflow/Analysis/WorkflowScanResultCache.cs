@@ -5,7 +5,7 @@ namespace Anonymizer.Anonymization.Application.Workflow;
 /// <summary>
 /// Переиспользует результаты одинаковых сегментов в ограниченном кэше текущего анализа.
 /// </summary>
-internal sealed class WorkflowScanResultCache
+public sealed class WorkflowScanResultCache
 {
     /// <summary>
     /// Максимальное число разных исходных значений одного рабочего анализа.
@@ -60,7 +60,8 @@ internal sealed class WorkflowScanResultCache
     /// <summary>
     /// Создаёт кэш для текущего задания, не разделяемый владельцами и рабочими поколениями.
     /// </summary>
-    internal WorkflowScanResultCache(ScanTextQueryHandler handler)
+    /// <param name="handler">Обработчик полного сканирования сегмента.</param>
+    public WorkflowScanResultCache(ScanTextQueryHandler handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
 
@@ -70,7 +71,10 @@ internal sealed class WorkflowScanResultCache
     /// <summary>
     /// Возвращает кандидатов в порядке начала, большей длины и категории при совпадении начала.
     /// </summary>
-    internal async Task<IReadOnlyList<FindingDto>> GetAsync(
+    /// <param name="text">Исходный текст сегмента.</param>
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>Упорядоченная последовательность кандидатов.</returns>
+    public async Task<IReadOnlyList<FindingDto>> GetAsync(
         string text,
         CancellationToken cancellationToken)
     {
@@ -118,6 +122,8 @@ internal sealed class WorkflowScanResultCache
     /// <summary>
     /// Добавляет результат, вытесняя только наиболее давно использованные записи до соблюдения лимитов.
     /// </summary>
+    /// <param name="text">Исходный текст сегмента.</param>
+    /// <param name="findings">Упорядоченные кандидаты.</param>
     private void Store(
         string text,
         FindingDto[] findings)
@@ -153,6 +159,8 @@ internal sealed class WorkflowScanResultCache
     /// <summary>
     /// Связывает точный исходный текст с нормализованными координатами находок.
     /// </summary>
+    /// <param name="Text">Исходное текстовое содержимое.</param>
+    /// <param name="Findings">Упорядоченные координаты найденных кандидатов.</param>
     private sealed record ScanCacheEntry(
         string Text,
         FindingDto[] Findings);

@@ -2,23 +2,54 @@ using System.Security.Cryptography;
 using System.Text.Json;
 
 using Anonymizer.Anonymization.Application.Abstractions.Workflow;
+using Anonymizer.Anonymization.Application.Workflow;
 using Anonymizer.BuildingBlocks.Results;
 
-namespace Anonymizer.Anonymization.Application.Workflow;
+namespace Anonymizer.Anonymization.Infrastructure.Workflow.Services;
 
 /// <summary>
 /// Координирует возобновляемые загрузки и создаёт задания без полного массива файла.
 /// </summary>
-internal sealed class WorkflowTransferService : IWorkflowTransferService
+/// <remarks>
+/// Передаёт файлы ограниченными порциями; проверяет смещения, размер и SHA-256 каждой порции. Загрузка
+/// связывается с заданием только после подтверждения длины артефакта.
+/// </remarks>
+public sealed class WorkflowTransferService : IWorkflowTransferService
 {
+    /// <summary>
+    /// Общий процессный семафор координации создания, завершения и отмены загрузок.
+    /// </summary>
+    /// <remarks>
+    /// Сериализует действия в пределах процесса; проверка версии задания защищает изменение сохранённого
+    /// снимка.
+    /// </remarks>
     private static readonly SemaphoreSlim _completionLock = new(1, 1);
 
+    /// <summary>
+    /// Хранилище зашифрованных артефактов и метаданных передачи.
+    /// </summary>
     private readonly IWorkflowArtifactStore _artifacts;
+    /// <summary>
+    /// Хранилище заданий для проверки связей и сохранения переходов.
+    /// </summary>
     private readonly IWorkflowJobStore _jobs;
+    /// <summary>
+    /// Канал оповещения о сохранённом состоянии задания.
+    /// </summary>
     private readonly IWorkflowProgressPublisher _publisher;
+    /// <summary>
+    /// Источник текущего UTC-времени для проверки срока хранения загрузки.
+    /// </summary>
     private readonly TimeProvider _timeProvider;
 
-    internal WorkflowTransferService(
+    /// <summary>
+    /// Создаёт координатор возобновляемой потоковой загрузки.
+    /// </summary>
+    /// <param name="artifacts">Хранилище артефактов.</param>
+    /// <param name="jobs">Хранилище приватных заданий.</param>
+    /// <param name="publisher">Канал публикации сводок заданий.</param>
+    /// <param name="timeProvider">Источник текущего времени.</param>
+    public WorkflowTransferService(
         IWorkflowArtifactStore artifacts,
         IWorkflowJobStore jobs,
         IWorkflowProgressPublisher publisher,
@@ -38,6 +69,14 @@ internal sealed class WorkflowTransferService : IWorkflowTransferService
     /// <summary>
     /// Проверяет назначение загрузки и резервирует зашифрованное хранилище.
     /// </summary>
+    /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
+    /// <param name="request">Назначение загрузки, имя, длина и связь с заданием при восстановлении.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Состояние созданной загрузки или безопасная ошибка.</returns>
+    /// <remarks>
+    /// Проверяет расширение и размер файла, назначение загрузки и допустимость восстановления. Перед
+    /// резервированием удаляет просроченные незакреплённые загрузки владельца.
+    /// </remarks>
     public async Task<Result<WorkflowUploadStatus, OperationError>> BeginAsync(
         Guid ownerId,
         WorkflowUploadStartRequest request,
@@ -131,6 +170,13 @@ internal sealed class WorkflowTransferService : IWorkflowTransferService
     /// <summary>
     /// Возвращает существующие незавершённые загрузки владельца.
     /// </summary>
+    /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Список действующих загрузок владельца, ещё не привязанных к заданию.</returns>
+    /// <remarks>
+    /// Артефакт может быть полностью записан, но оставаться незавершённой загрузкой до установления связи с
+    /// заданием.
+    /// </remarks>
     public async Task<IReadOnlyList<WorkflowUploadStatus>> ListAsync(
         Guid ownerId,
         CancellationToken token)
@@ -162,6 +208,10 @@ internal sealed class WorkflowTransferService : IWorkflowTransferService
     /// <summary>
     /// Возвращает состояние загрузки без передачи её содержимого.
     /// </summary>
+    /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
+    /// <param name="uploadId">Идентификатор загрузки.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Сводка загрузки либо безопасная ошибка отсутствия.</returns>
     public async Task<Result<WorkflowUploadStatus, OperationError>> GetAsync(
         Guid ownerId,
         Guid uploadId,
@@ -189,6 +239,18 @@ internal sealed class WorkflowTransferService : IWorkflowTransferService
     /// <summary>
     /// Читает не более одной порции и проверяет её содержимое до записи.
     /// </summary>
+    /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
+    /// <param name="uploadId">Идентификатор загрузки.</param>
+    /// <param name="offset">Начальное смещение порции в байтах.</param>
+    /// <param name="contentLength">Объявленная длина порции в байтах.</param>
+    /// <param name="sha256">Ожидаемая шестнадцатеричная SHA-256 порции.</param>
+    /// <param name="content">Поток содержимого одной порции.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Состояние загрузки после записи либо безопасная ошибка.</returns>
+    /// <remarks>
+    /// Сверяет выравнивание и отсутствие пропусков, размер тела и хеш. Временный буфер порции очищается после
+    /// операции. Повтор уже записанной порции проверяет хранилище по контрольной сумме.
+    /// </remarks>
     public async Task<Result<WorkflowUploadStatus, OperationError>> PutChunkAsync(
         Guid ownerId,
         Guid uploadId,
@@ -272,6 +334,15 @@ internal sealed class WorkflowTransferService : IWorkflowTransferService
     /// <summary>
     /// Завершает загрузку и атомарно создаёт или обновляет владельческое задание.
     /// </summary>
+    /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
+    /// <param name="uploadId">Идентификатор загрузки.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Сводка созданного или обновлённого задания либо безопасная ошибка.</returns>
+    /// <remarks>
+    /// Повторное завершение связанной загрузки возвращает уже сохранённое состояние. Для восстановления
+    /// повторно проверяется версия задания; предыдущий незакреплённый артефакт удаляется после успешного
+    /// перехода.
+    /// </remarks>
     public async Task<Result<WorkflowJobSummary, OperationError>> CompleteAsync(
         Guid ownerId,
         Guid uploadId,
@@ -406,6 +477,13 @@ internal sealed class WorkflowTransferService : IWorkflowTransferService
     /// <summary>
     /// Удаляет только незавершённую и не привязанную к заданию загрузку.
     /// </summary>
+    /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
+    /// <param name="uploadId">Идентификатор загрузки.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>true при удалении незакреплённой загрузки либо безопасная ошибка.</returns>
+    /// <remarks>
+    /// Связанный с заданием артефакт не удаляется, даже если операция завершения повторяется.
+    /// </remarks>
     public async Task<Result<bool, OperationError>> AbortAsync(
         Guid ownerId,
         Guid uploadId,
@@ -442,6 +520,11 @@ internal sealed class WorkflowTransferService : IWorkflowTransferService
         }
     }
 
+    /// <summary>
+    /// Извлекает параметры исходной заявки из метаданных артефакта.
+    /// </summary>
+    /// <param name="artifact">Снимок артефакта либо null.</param>
+    /// <returns>Заявка на загрузку либо null, если артефакт или метаданные отсутствуют.</returns>
     private static WorkflowUploadStartRequest? ReadRequest(WorkflowArtifact? artifact)
     {
         if (artifact is null || artifact.Metadata.Length == 0)
@@ -452,9 +535,26 @@ internal sealed class WorkflowTransferService : IWorkflowTransferService
         return JsonSerializer.Deserialize<WorkflowUploadStartRequest>(artifact.Metadata);
     }
 
+    /// <summary>
+    /// Проверяет истечение суток с момента создания артефакта.
+    /// </summary>
+    /// <param name="artifact">Снимок проверяемого артефакта.</param>
+    /// <returns>true, если прошло более одних суток; иначе false.</returns>
     private bool Expired(WorkflowArtifact artifact) =>
         _timeProvider.GetUtcNow() - artifact.CreatedAt > TimeSpan.FromDays(1);
 
+    /// <summary>
+    /// Проверяет, закреплён ли артефакт за заданием владельца.
+    /// </summary>
+    /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
+    /// <param name="artifact">Снимок загрузки.</param>
+    /// <param name="request">Исходное назначение загрузки и предполагаемая связь с заданием.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Связанный снимок задания либо null.</returns>
+    /// <remarks>
+    /// Сопоставляет идентификатор исходного файла и идентификаторы загрузок для восстановления с сохранённым
+    /// манифестом.
+    /// </remarks>
     private async Task<WorkflowJob?> GetLinkedJobAsync(
         Guid ownerId,
         WorkflowArtifact artifact,
@@ -481,6 +581,17 @@ internal sealed class WorkflowTransferService : IWorkflowTransferService
         return null;
     }
 
+    /// <summary>
+    /// Формирует состояние возобновляемой загрузки с подтверждёнными порциями.
+    /// </summary>
+    /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
+    /// <param name="artifact">Снимок сохранённых порций артефакта.</param>
+    /// <param name="request">Исходное назначение и параметры загрузки.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Сводка загрузки с текущим смещением, контрольными суммами и признаком связи с заданием.</returns>
+    /// <remarks>
+    /// Содержит только метаданные передачи; исходные байты файла не возвращаются.
+    /// </remarks>
     private async Task<WorkflowUploadStatus> ToStatusAsync(
         Guid ownerId,
         WorkflowArtifact artifact,

@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Builder;
 using Anonymizer.Anonymization.Presentation.DependencyInjection;
 using Anonymizer.Anonymization.Application.Abstractions.Workflow;
-using Anonymizer.Anonymization.Application.Workflow;
 using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Contracts.Authentication;
 

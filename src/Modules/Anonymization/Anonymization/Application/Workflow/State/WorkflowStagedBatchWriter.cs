@@ -8,7 +8,11 @@ namespace Anonymizer.Anonymization.Application.Workflow;
 /// <summary>
 /// Формирует непрерывные ограниченные JSON-пакеты текущего рабочего поколения.
 /// </summary>
-internal sealed class WorkflowStagedBatchWriter<T> : IDisposable
+/// <typeparam name="T">Тип сериализуемого элемента.</typeparam>
+/// <remarks>
+/// Порции не публикуются автоматически; публикацию поколения выполняет вызывающая сторона.
+/// </remarks>
+public sealed class WorkflowStagedBatchWriter<T> : IDisposable
 {
     /// <summary>
     /// Целевой объём пакета; группа одного сегмента может занимать больше до общего предела.
@@ -20,20 +24,58 @@ internal sealed class WorkflowStagedBatchWriter<T> : IDisposable
     /// </summary>
     private const int TargetItems = 2048;
 
+    /// <summary>
+    /// Хранилище ограниченных пакетов задания.
+    /// </summary>
     private readonly IWorkflowBatchStore _store;
+
+    /// <summary>
+    /// Идентификатор владельца задания.
+    /// </summary>
     private readonly Guid _ownerId;
+
+    /// <summary>
+    /// Идентификатор задания.
+    /// </summary>
     private readonly Guid _jobId;
+
+    /// <summary>
+    /// Идентификатор текущей рабочей аренды.
+    /// </summary>
     private readonly Guid _leaseId;
+
+    /// <summary>
+    /// Назначение последовательности пакетов.
+    /// </summary>
     private readonly WorkflowBatchKind _kind;
+
+    /// <summary>
+    /// Буфер сериализованных элементов ещё не записанной порции.
+    /// </summary>
     private readonly MemoryStream _pending = new();
 
+    /// <summary>
+    /// Количество элементов текущей порции.
+    /// </summary>
     private int _pendingCount;
+
+    /// <summary>
+    /// Количество элементов уже записанных порций.
+    /// </summary>
     private long _persistedCount;
 
     /// <summary>
     /// Создаёт приёмник независимой последовательности элементов текущей аренды.
     /// </summary>
-    internal WorkflowStagedBatchWriter(
+    /// <param name="store">Хранилище пакетов задания.</param>
+    /// <param name="ownerId">Идентификатор авторизованного владельца.</param>
+    /// <param name="jobId">Идентификатор задания.</param>
+    /// <param name="leaseId">Идентификатор рабочей аренды.</param>
+    /// <param name="kind">Назначение последовательности пакетов.</param>
+    /// <remarks>
+    /// Порции не публикуются автоматически; публикацию поколения выполняет вызывающая сторона.
+    /// </remarks>
+    public WorkflowStagedBatchWriter(
         IWorkflowBatchStore store,
         Guid ownerId,
         Guid jobId,
@@ -52,12 +94,15 @@ internal sealed class WorkflowStagedBatchWriter<T> : IDisposable
     /// <summary>
     /// Количество элементов, включая ещё не записанную ограниченную порцию.
     /// </summary>
-    internal long Count => _persistedCount + _pendingCount;
+    public long Count => _persistedCount + _pendingCount;
 
     /// <summary>
     /// Добавляет одиночный элемент непосредственно в текущий пакет.
     /// </summary>
-    internal async Task<OperationError?> AppendItemAsync(
+    /// <param name="item">Добавляемый элемент.</param>
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>Ошибка сохранения или превышения лимита либо null при успехе.</returns>
+    public async Task<OperationError?> AppendItemAsync(
         T item,
         CancellationToken cancellationToken)
     {
@@ -106,10 +151,14 @@ internal sealed class WorkflowStagedBatchWriter<T> : IDisposable
             CryptographicOperations.ZeroMemory(serialized);
         }
     }
+
     /// <summary>
     /// Добавляет группу одного сегмента; делит её только при превышении жёстких лимитов.
     /// </summary>
-    internal async Task<OperationError?> AppendGroupAsync(
+    /// <param name="items">Последовательность элементов группы.</param>
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>Ошибка сохранения или превышения лимита либо null при успехе.</returns>
+    public async Task<OperationError?> AppendGroupAsync(
         IEnumerable<T> items,
         CancellationToken cancellationToken)
     {
@@ -178,7 +227,9 @@ internal sealed class WorkflowStagedBatchWriter<T> : IDisposable
     /// <summary>
     /// Записывает открытую порцию под текущей арендой без публикации поколения.
     /// </summary>
-    internal async Task<OperationError?> FlushAsync(CancellationToken cancellationToken)
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>Ошибка записи либо null при успехе.</returns>
+    public async Task<OperationError?> FlushAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -222,6 +273,10 @@ internal sealed class WorkflowStagedBatchWriter<T> : IDisposable
     /// <summary>
     /// Дописывает целую подготовленную группу, освобождая прежний пакет при необходимости.
     /// </summary>
+    /// <param name="prepared">Подготовленный JSON без внешних скобок массива.</param>
+    /// <param name="preparedCount">Число элементов подготовленной группы.</param>
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>Ошибка записи либо null при успехе.</returns>
     private async Task<OperationError?> AppendPreparedAsync(
         MemoryStream prepared,
         int preparedCount,
@@ -267,6 +322,10 @@ internal sealed class WorkflowStagedBatchWriter<T> : IDisposable
     /// <summary>
     /// Вычисляет точный размер JSON-массива с разделителем и внешними скобками.
     /// </summary>
+    /// <param name="body">Буфер уже подготовленного JSON.</param>
+    /// <param name="itemCount">Число элементов буфера.</param>
+    /// <param name="nextLength">Длина добавляемого сериализованного содержимого.</param>
+    /// <returns>Точный размер нового JSON-массива в байтах.</returns>
     private static long SerializedLength(
         MemoryStream body,
         int itemCount,
@@ -278,6 +337,9 @@ internal sealed class WorkflowStagedBatchWriter<T> : IDisposable
     /// <summary>
     /// Добавляет сериализованные элементы без повторной сериализации текста.
     /// </summary>
+    /// <param name="body">Буфер уже подготовленного JSON.</param>
+    /// <param name="itemCount">Число элементов буфера.</param>
+    /// <param name="content">Сериализованное содержимое для добавления.</param>
     private static void AppendBytes(
         MemoryStream body,
         int itemCount,
@@ -294,6 +356,7 @@ internal sealed class WorkflowStagedBatchWriter<T> : IDisposable
     /// <summary>
     /// Освобождает логическое содержимое потока и очищает использованные байты.
     /// </summary>
+    /// <param name="stream">Очищаемый буфер.</param>
     private static void ClearStream(MemoryStream stream)
     {
         CryptographicOperations.ZeroMemory(

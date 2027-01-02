@@ -9,15 +9,41 @@ namespace Anonymizer.Anonymization.Application.Workflow;
 /// <summary>
 /// Сохраняет небольшие порции замен текущей аренды и последовательно читает их при записи документа.
 /// </summary>
-internal sealed class LargeWorkflowReplacementBatches : IDisposable
+/// <remarks>
+/// Порции принадлежат рабочему поколению и до его публикации используются только текущей арендой. Чтение
+/// разрешено после успешного FlushAsync.
+/// </remarks>
+public sealed class LargeWorkflowReplacementBatches : IDisposable
 {
+    /// <summary>
+    /// Хранилище зашифрованных порций замен, доступных по действующей аренде.
+    /// </summary>
     private readonly IWorkflowBatchStore _store;
+    /// <summary>
+    /// Контекст владельца, задания и рабочего поколения для каждой операции.
+    /// </summary>
     private readonly WorkflowMarkerScope _scope;
+    /// <summary>
+    /// Буферизующий писатель ограниченных порций локальных замен.
+    /// </summary>
     private readonly WorkflowStagedBatchWriter<DocumentReplacement> _writer;
 
+    /// <summary>
+    /// Признак успешного завершения записи всех порций замен.
+    /// </summary>
     private bool _completed;
 
-    internal LargeWorkflowReplacementBatches(
+    /// <summary>
+    /// Создаёт писатель порций замен для конкретной рабочей аренды.
+    /// </summary>
+    /// <param name="store">Хранилище порций рабочего задания.</param>
+    /// <param name="scope">Контекст владельца, задания и действующей аренды.</param>
+    /// <exception cref="ArgumentNullException">Не передано хранилище или контекст рабочей аренды.</exception>
+    /// <remarks>
+    /// Порции замен сохраняются как данные вида Selections; они не являются опубликованными результатами сами
+    /// по себе.
+    /// </remarks>
+    public LargeWorkflowReplacementBatches(
         IWorkflowBatchStore store,
         WorkflowMarkerScope scope)
     {
@@ -37,12 +63,17 @@ internal sealed class LargeWorkflowReplacementBatches : IDisposable
     /// <summary>
     /// Количество уже сохранённых и ещё буферизуемых замен.
     /// </summary>
-    internal long Count => _writer.Count;
+    public long Count => _writer.Count;
 
     /// <summary>
     /// Дописывает замену в ограниченную порцию общей записи рабочего поколения.
     /// </summary>
-    internal Task<OperationError?> AppendAsync(
+    /// <param name="replacement">Локальная замена одного текстового диапазона.</param>
+    /// <param name="token">Токен отмены текущей операции.</param>
+    /// <returns>Ошибка записи порции либо null при успешном добавлении.</returns>
+    /// <exception cref="ArgumentNullException">Не передана замена.</exception>
+    /// <exception cref="InvalidOperationException">Запись замен уже завершена.</exception>
+    public Task<OperationError?> AppendAsync(
         DocumentReplacement replacement,
         CancellationToken token)
     {
@@ -61,7 +92,12 @@ internal sealed class LargeWorkflowReplacementBatches : IDisposable
     /// <summary>
     /// Завершает запись порций без публикации поколения.
     /// </summary>
-    internal async Task<OperationError?> FlushAsync(CancellationToken token)
+    /// <param name="token">Токен отмены текущей операции.</param>
+    /// <returns>Ошибка сохранения последней порции либо null после успешно завершённой записи.</returns>
+    /// <remarks>
+    /// Только успешный результат разрешает последующее чтение всех сохранённых замен.
+    /// </remarks>
+    public async Task<OperationError?> FlushAsync(CancellationToken token)
     {
         OperationError? error = await _writer.FlushAsync(token).ConfigureAwait(false);
 
@@ -73,7 +109,15 @@ internal sealed class LargeWorkflowReplacementBatches : IDisposable
     /// <summary>
     /// Возвращает последовательность сохранённых замен только актуальной рабочей аренды.
     /// </summary>
-    internal async IAsyncEnumerable<DocumentReplacement> ReadAsync(
+    /// <param name="token">Токен отмены текущей операции.</param>
+    /// <returns>Асинхронная последовательность замен в первоначальном порядке.</returns>
+    /// <exception cref="InvalidOperationException">Запись замен ещё не завершена.</exception>
+    /// <exception cref="InvalidDataException">Порция, её содержимое, курсор или итоговый счётчик повреждены.</exception>
+    /// <remarks>
+    /// Проверяет непрерывность порций, их допустимый размер, последовательность курсора и итоговый счётчик.
+    /// Запрашивает по одной порции.
+    /// </remarks>
+    public async IAsyncEnumerable<DocumentReplacement> ReadAsync(
         [EnumeratorCancellation] CancellationToken token)
     {
         if (!_completed)

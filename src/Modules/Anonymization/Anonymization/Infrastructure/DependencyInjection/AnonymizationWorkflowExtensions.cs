@@ -7,6 +7,7 @@ using Anonymizer.Anonymization.Domain.Markers;
 using Anonymizer.Anonymization.Infrastructure.Documents;
 using Anonymizer.Anonymization.Infrastructure.Ner;
 using Anonymizer.Anonymization.Infrastructure.Workflow;
+using Anonymizer.Anonymization.Infrastructure.Workflow.Services;
 
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;

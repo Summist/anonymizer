@@ -27,6 +27,44 @@ namespace Anonymizer.Anonymization.Tests.Application.Authorization;
 /// </remarks>
 public sealed class AnonymizationAuthorizationArchitectureTests
 {
+
+    /// <summary>
+    /// Проверяет отсутствие реализаций по умолчанию в интерфейсах прикладного слоя.
+    /// </summary>
+    [Fact]
+    public void ApplicationInterfaces_ContainOnlyDeclarations()
+    {
+        Type[] interfaces = typeof(ScanTextQuery).Assembly.GetTypes()
+            .Where(type => type.IsInterface && type.Namespace?.StartsWith(
+                "Anonymizer.Anonymization.Application",
+                StringComparison.Ordinal) == true)
+            .ToArray();
+
+        Assert.NotEmpty(interfaces);
+
+        foreach (Type contract in interfaces)
+        {
+            Assert.All(contract.GetMethods(BindingFlags.Public | BindingFlags.NonPublic |
+                BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly),
+                method => Assert.True(method.IsAbstract, $"{contract.Name}.{method.Name}"));
+        }
+    }
+
+    /// <summary>
+    /// Проверяет, что верхнеуровневые типы Domain и Application доступны в сборке модуля явно.
+    /// </summary>
+    [Fact]
+    public void DomainAndApplicationTypes_ArePublic()
+    {
+        Type[] types = typeof(ScanTextQuery).Assembly.GetTypes()
+            .Where(type => !type.IsNested && !type.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false))
+            .Where(type => type.Namespace?.StartsWith("Anonymizer.Anonymization.Domain", StringComparison.Ordinal) == true ||
+                type.Namespace?.StartsWith("Anonymizer.Anonymization.Application", StringComparison.Ordinal) == true)
+            .ToArray();
+
+        Assert.NotEmpty(types);
+        Assert.All(types, type => Assert.True(type.IsPublic, type.FullName));
+    }
     /// <summary>
     /// Проверяет, что ScanTextQuery объявляет согласованную политику только подтверждённой личности.
     /// </summary>

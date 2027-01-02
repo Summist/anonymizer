@@ -2,10 +2,10 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Builder;
+using Anonymizer.Anonymization.Application.Abstractions.Workflow;
 using Anonymizer.Anonymization.Presentation.Filters;
 using Anonymizer.Anonymization.Presentation.Hubs;
 using Anonymizer.Anonymization.Presentation.Endpoints;
-using Anonymizer.Anonymization.Application.Workflow;
 
 using Microsoft.AspNetCore.Http.Connections;
 

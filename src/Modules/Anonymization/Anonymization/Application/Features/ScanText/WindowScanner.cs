@@ -5,9 +5,16 @@ namespace Anonymizer.Anonymization.Application.Features.ScanText;
 /// <summary>
 /// Обрабатывает независимые части документа с контекстом, ограниченным правилами детекторов.
 /// </summary>
-internal sealed class WindowScanner
+/// <remarks>
+/// Основные участки документа не пересекаются; каждый сканируется вместе с необходимым левым и правым контекстом.
+/// Отбор находок по началу предотвращает повторную выдачу на стыках. Сканирование не изменяет текст и не материализует общую строку потокового источника.
+/// </remarks>
+public sealed class WindowScanner
 {
-    internal const int Step = 250_000;
+    /// <summary>
+    /// Стандартная длина основного участка при сканировании одной строки в единицах UTF-16.
+    /// </summary>
+    public const int Step = 250_000;
 
     /// <summary>
     /// Максимальный размер окна или контекста в единицах UTF-16.
@@ -32,7 +39,14 @@ internal sealed class WindowScanner
     /// <summary>
     /// Заполняет весь запрошенный участок по глобальному смещению UTF-16 и возвращает число записанных единиц.
     /// </summary>
-    internal delegate int ReadWindow(
+    /// <param name="offset">Глобальное начало требуемого окна в единицах UTF-16.</param>
+    /// <param name="destination">Буфер, который источник должен заполнить запрошенным текстом.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Фактическое число записанных кодовых единиц UTF-16.</returns>
+    /// <remarks>
+    /// Источник предоставляет неизменяемый снимок; неполное заполнение запрошенного участка не считается корректным чтением.
+    /// </remarks>
+    public delegate int ReadWindow(
         long offset,
         Span<char> destination,
         CancellationToken token);
@@ -40,7 +54,12 @@ internal sealed class WindowScanner
     /// <summary>
     /// Вычисляет достаточный контекст для всех детекторов до начала чтения.
     /// </summary>
-    internal WindowScanner(IWindowDetector[] detectors)
+    /// <param name="detectors">Непустой набор детекторов, заявляющих конечные границы контекста.</param>
+    /// <remarks>
+    /// Левое перекрытие учитывает необходимый контекст, правое — максимальную длину находки и её правый контекст.
+    /// Дополнительная единица с каждой стороны позволяет корректно выровнять край по суррогатной паре.
+    /// </remarks>
+    public WindowScanner(IWindowDetector[] detectors)
     {
         // Один дополнительный символ с каждой стороны позволяет выровнять край по суррогатной паре.
         ArgumentOutOfRangeException.ThrowIfZero(detectors.Length);
@@ -67,7 +86,10 @@ internal sealed class WindowScanner
     /// <summary>
     /// Сканирует уже проверенную строку запроса без копирования перекрывающихся подстрок.
     /// </summary>
-    internal ScannedTextDto Scan(
+    /// <param name="text">Полная предварительно проверенная строка исходного текста.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>DTO находок, объединённых в исходном порядке по всем непересекающимся основным участкам.</returns>
+    public ScannedTextDto Scan(
         string text,
         CancellationToken token)
     {
@@ -113,8 +135,17 @@ internal sealed class WindowScanner
     /// <summary>
     /// Читает одну часть большого документа с контекстом и возвращает глобальные координаты.
     /// </summary>
-    /// <remarks>Источник предоставляет неизменяемый снимок. Смещения задаются в символах UTF-16, не в байтах.</remarks>
-    internal ScannedTextDto ScanPart(
+    /// <param name="totalLength">Полная длина неизменяемого источника в кодовых единицах UTF-16.</param>
+    /// <param name="start">Глобальное начало основного участка в единицах UTF-16.</param>
+    /// <param name="step">Максимальная длина основного участка без окружающего контекста.</param>
+    /// <param name="read">Делегат чтения полного окна с контекстом.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>DTO находок с глобальными координатами, начала которых принадлежат запрошенному основному участку.</returns>
+    /// <remarks>
+    /// Источник предоставляет неизменяемый снимок. Смещения задаются в символах UTF-16, не в байтах.
+    /// Рабочий буфер освобождается с очисткой и при успехе, и при отказе. Короткое чтение приводит к EndOfStreamException.
+    /// </remarks>
+    public ScannedTextDto ScanPart(
         long totalLength,
         long start,
         int step,
@@ -191,6 +222,17 @@ internal sealed class WindowScanner
     /// <summary>
     /// Выравнивает внешние границы, запускает детекторы и проверяет результат до возврата памяти.
     /// </summary>
+    /// <param name="window">Окно текста с левым и правым контекстом.</param>
+    /// <param name="offset">Глобальное начало переданного окна.</param>
+    /// <param name="first">Локальное начало основного участка.</param>
+    /// <param name="length">Длина основного участка в единицах UTF-16.</param>
+    /// <param name="final">Признак совпадения правой границы окна с концом документа.</param>
+    /// <param name="token">Токен отмены операции.</param>
+    /// <returns>Дедуплицированные упорядоченные находки основного участка в глобальных координатах.</returns>
+    /// <remarks>
+    /// Внешние границы контекста выравниваются только при разрезе суррогатной пары; основной участок не теряет видимость пары на стыке.
+    /// Выдача каждого детектора проверяется и нормализуется до возврата арендуемого массива.
+    /// </remarks>
     private ScannedTextDto Process(
         ReadOnlySpan<char> window,
         long offset,

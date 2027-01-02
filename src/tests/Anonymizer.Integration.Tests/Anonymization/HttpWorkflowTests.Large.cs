@@ -3,7 +3,6 @@ using System.Security.Cryptography;
 using System.Text.Json;
 
 using Anonymizer.Anonymization.Application.Abstractions.Workflow;
-using Anonymizer.Anonymization.Application.Workflow;
 using Anonymizer.Anonymization.Domain.Categories;
 using Anonymizer.BuildingBlocks.Results;
 
