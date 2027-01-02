@@ -30,9 +30,10 @@ flowchart TD
     Authorization --> Validation["ValidationDecorator"]
     Validation --> Adapter["QueryHandlerAdapter"]
     Adapter --> Handler["ScanTextQueryHandler"]
-    Handler --> Port["IEntityDetector"]
-    Handler --> Domain["Domain: SourceText, TextRange, Finding"]
-    Handler --> Windows["WindowScanner, IWindowDetector, FindingNormalizer"]
+    Handler --> Scanner["TextScanner"]
+    Scanner --> Port["IEntityDetector"]
+    Scanner --> Domain["Domain: SourceText, TextRange, Finding"]
+    Scanner --> Windows["WindowScanner, IWindowDetector, FindingNormalizer"]
     Windows --> Domain
     Port -.->|"реализация Infrastructure или теста"| Impl["Детектор"]
     Validation --> Validator["ScanTextQueryValidator"]
@@ -61,6 +62,26 @@ flowchart TD
 - **Presentation** содержит HTTP-эндпоинты, фильтры, SignalR и регистрацию.
   `Web.Api` только включает и подключает модуль. Проверка актуальности
   сессии доступна через публичный контракт `Identity.Contracts`.
+
+## Границы приватного сценария
+
+`TextScanner` используется и обработчиком запроса, и фоновым обработчиком
+документа. Задание передаёт собственный выбор категорий. Кеш результатов и
+`ResidualCandidatePlanner` создаются на один этап документа. Поиск остатков
+при экспорте использует область анализа того же документа.
+
+`WorkflowTransferService` упорядочивает начало, завершение и отмену передач
+одного владельца. Отдельный экземпляр `WorkflowUploadCoordinator` внутри
+хранилища защищает запись блоков и резервы. Публикация прогресса выполняется
+после освобождения блокировки. Подробности приведены в
+[описании хранения](WORKFLOW-STORAGE.md).
+
+Хаб прогресса относится к Presentation модуля Anonymization. Подписка
+связана с владельцем задания и повторной проверкой сессии. В Notifications
+эти проверки и данные задания не передаются. При появлении потребителя
+в другом модуле его договор взаимодействия следует разместить в
+`Anonymization.Contracts`. Сейчас таких потребителей нет. Прикладные
+порты загрузки и DTO транспорта остаются в границах модуля.
 
 ## Публичный контракт
 
@@ -100,8 +121,9 @@ flowchart TD
    вызывается. Ноль валидаторов для валидируемой регистрации недопустим.
 4. `QueryHandlerAdapter` вызывает keyed `ScanTextQueryHandler.HandleAsync` и
    помещает возвращённый `ScannedTextDto` в успешную ветку внешнего `Result`.
-5. Обработчик проверяет аргумент и отмену, вызывает детекторы, нормализует
-   находки и возвращает безопасный DTO. Технические исключения детекторов,
+5. Обработчик проверяет аргумент и отмену, затем делегирует поиск
+   `TextScanner`. Сканер вызывает детекторы и нормализует находки.
+   Результат возвращается в безопасном DTO. Технические исключения детекторов,
    `null`-коллекция, нарушение диапазона или отсутствие текста в обход
    конвейера не превращаются в бизнес-отказ.
 
@@ -118,7 +140,7 @@ flowchart TD
 - Если длина строки не превышает 250 000 единиц UTF-16, используется
   однопроходное сканирование целой строки.
 - Если строка длиннее и **все** зарегистрированные детекторы реализуют
-  внутренний `IWindowDetector`, создаётся `WindowScanner`. Каждый такой детектор
+  `IWindowDetector`, создаётся `WindowScanner`. Каждый такой детектор
   объявляет `MaxLength`, `LeftContext`, `RightContext`; детекторы обязаны
   выдавать на целом тексте те же совпадения по началу. Иначе остаётся целая
   строка.

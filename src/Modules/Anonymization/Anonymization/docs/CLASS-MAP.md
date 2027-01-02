@@ -1,6 +1,6 @@
 # Карта классов Anonymization
 
-**Состояние:** ветка T-0022, 2027-01-02. Таблица отражает фактические типы
+**Состояние:** ветка T-0023, 2027-01-02. Таблица отражает фактические типы
 production-проекта `Anonymizer.Anonymization`. Пространства имён следуют слоям:
 `Anonymizer.Anonymization.Domain.*`,
 `Anonymizer.Anonymization.Application.*` и
@@ -27,13 +27,14 @@ production-проекта `Anonymizer.Anonymization`. Пространства �
 | `IEntityDetector` | `public interface` | [Application/Abstractions/IEntityDetector.cs](../Application/Abstractions/IEntityDetector.cs) | Порт поиска находок: `DetectAsync(SourceText, CancellationToken)`, глобальные координаты, пустой список допустим, `null` запрещён. Реализации — в `Infrastructure/Detection`; тесты могут подменять порт. |
 | `ScanTextQuery` | `public sealed record` | [Application/Features/ScanText/ScanTextQuery.cs](../Application/Features/ScanText/ScanTextQuery.cs) | `IQuery<ScannedTextDto>`; `[RequireAuthentication]`; `string? Text`; безопасный `ToString()`. |
 | `ScanTextQueryValidator` | `public sealed class` | [Application/Features/ScanText/ScanTextQueryValidator.cs](../Application/Features/ScanText/ScanTextQueryValidator.cs) | `AbstractValidator<ScanTextQuery>`: непустой текст и предел 1 000 000 единиц UTF-16. Запускается общим `ValidationDecorator`, не handler-ом. |
-| `ScanTextQueryHandler` | `public sealed class` | [Application/Features/ScanText/ScanTextQueryHandler.cs](../Application/Features/ScanText/ScanTextQueryHandler.cs) | `IQueryHandler<ScanTextQuery, ScannedTextDto>`; зависит от `IEnumerable<IEntityDetector>`, проверяет набор, выбирает оконный или обычный путь, возвращает DTO. Валидатора, FluentValidation и `Application.Common` не использует. |
+| `ScanTextQueryHandler` | `public sealed class` | [Application/Features/ScanText/ScanTextQueryHandler.cs](../Application/Features/ScanText/ScanTextQueryHandler.cs) | Обработчик `ScanTextQuery`, передаёт проверенный текст сканеру. |
+| `TextScanner` | `public sealed class` | [Application/Features/ScanText/TextScanner.cs](../Application/Features/ScanText/TextScanner.cs) | Выбирает детекторы, выполняет обычный или оконный поиск и фильтрует результат. |
 | `ScannedTextDto` | `public sealed record` | [Application/Features/ScanText/ScannedTextDto.cs](../Application/Features/ScanText/ScannedTextDto.cs) | Успешный результат: только `IReadOnlyList<FindingDto> Findings`. |
 | `FindingDto` | `public sealed record` | [Application/Features/ScanText/FindingDto.cs](../Application/Features/ScanText/FindingDto.cs) | Безопасная находка: `long Start`, `long Length`, `EntityCategory Category`. |
-| `FindingNormalizer` | `internal sealed class` | [Application/Features/ScanText/FindingNormalizer.cs](../Application/Features/ScanText/FindingNormalizer.cs) | Проверяет выдачу через `SourceText.ValidateRangeCore`, удаляет точные повторы, поддерживает монотонный/обратный/смешанный порядок, формирует `ScannedTextDto` с локальными ключами и добавляет `Offset`. |
-| `WindowScanner` | `internal sealed class` | [Application/Features/ScanText/WindowScanner.cs](../Application/Features/ScanText/WindowScanner.cs) | Рассчитывает общий левый/правый контекст, делит строку с шагом 250 000, выравнивает края по суррогатным парам, вызывает `IWindowDetector`, освобождает `WindowFindings`; `ScanPart` читает часть через `ArrayPool<char>`. |
-| `IWindowDetector` | `internal interface : IEntityDetector` | [Application/Features/ScanText/IWindowDetector.cs](../Application/Features/ScanText/IWindowDetector.cs) | Ограниченный контекст: `MaxLength`, `LeftContext`, `RightContext`, `DetectWindow(...)` с локальными координатами. Не публичный контракт. |
-| `WindowFindings` | `internal ref struct` | [Application/Features/ScanText/WindowFindings.cs](../Application/Features/ScanText/WindowFindings.cs) | Приёмник локальных находок с `ArrayPool<Finding>`; принимает только начала основного участка, проверяет длину, очищает буфер в `Dispose`. |
+| `FindingNormalizer` | `public sealed class` | [Application/Features/ScanText/FindingNormalizer.cs](../Application/Features/ScanText/FindingNormalizer.cs) | Проверяет выдачу через `SourceText.ValidateRangeCore`, удаляет точные повторы, поддерживает монотонный/обратный/смешанный порядок, формирует `ScannedTextDto` с локальными ключами и добавляет `Offset`. |
+| `WindowScanner` | `public sealed class` | [Application/Features/ScanText/WindowScanner.cs](../Application/Features/ScanText/WindowScanner.cs) | Рассчитывает общий левый/правый контекст, делит строку с шагом 250 000, выравнивает края по суррогатным парам, вызывает `IWindowDetector`, освобождает `WindowFindings`; `ScanPart` читает часть через `ArrayPool<char>`. |
+| `IWindowDetector` | `public interface : IEntityDetector` | [Application/Features/ScanText/IWindowDetector.cs](../Application/Features/ScanText/IWindowDetector.cs) | Ограниченный контекст: `MaxLength`, `LeftContext`, `RightContext`, `DetectWindow(...)` с локальными координатами. Используется внутри модуля. |
+| `WindowFindings` | `public ref struct` | [Application/Features/ScanText/WindowFindings.cs](../Application/Features/ScanText/WindowFindings.cs) | Приёмник локальных находок с `ArrayPool<Finding>`; принимает только начала основного участка, проверяет длину, очищает буфер в `Dispose`. |
 
 Удалены типы `ScanTextResult`, `Application.Common.ValidationFailed` и
 `Application.Common.FieldError`; их заменяют общий `Result<TResult, PipelineError>`,
@@ -74,8 +75,15 @@ Production-детекторы перечислены в [DETECTION.md](DETECTION
 
 - `Application/Abstractions/Workflow` — контракты пользовательских сценариев,
   загрузки, ревью, прогресса, хранения и сеанса потоковой записи.
+  [WorkflowUploadLimits](../Application/Abstractions/Workflow/WorkflowUploadLimits.cs)
+  описывает общие ограничения,
+  [WorkflowAnalysisOptions](../Application/Abstractions/Workflow/WorkflowAnalysisOptions.cs)
+  проверяет и применяет выбор категорий.
 - `Application/Workflow` — `WorkflowProcessor`, прикладные сценарии сканирования,
   построение замен, проверка результата и координация рабочих поколений.
+- `Application/Workflow/Analysis` — `LargeWorkflowScanAccumulator` и
+  `WorkflowScanResultCache` для порций и повторяющихся фрагментов.
+  `Review/ResidualCandidatePlanner` проверяет остатки с тем же выбором категорий.
 - `Domain/Markers` — движок обратимой замены (`MarkerEngine`);
   `Catalog/` — каталог и запись, `Codecs/` — формат и аутентификация,
   `Results/` — результаты и координаты замен. Коды отказов находятся в `Domain/Errors`.
@@ -86,5 +94,7 @@ Production-детекторы перечислены в [DETECTION.md](DETECTION
 - `Infrastructure/Workflow` — фоновый исполнитель, ClamAV, защищённое
   файловое хранилище, поток записи артефакта; `Services/` — реализации
   портов жизненного цикла задания, загрузки и ревью.
+  [WorkflowUploadCoordinator](../Infrastructure/Workflow/WorkflowUploadCoordinator.cs)
+  синхронизирует операции одного владельца или файла в процессе.
 - `Presentation` — маршруты, защитные middleware, SignalR,
   повторная проверка сессии через `Identity.Contracts`.
