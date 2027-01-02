@@ -75,7 +75,9 @@ Production-детекторы перечислены в [DETECTION.md](DETECTION
 - `Application/Workflow` — `AnonymizationWorkflowService`,
   `WorkflowProcessor`, детерминированное сопоставление сегментов,
   проверка входа и сохранение состояния.
-- `Domain/Markers` — обратимая замена, аутентификация и каталог маркеров.
+- `Domain/Markers` — движок обратимой замены (`MarkerEngine`);
+  `Catalog/` — каталог и запись, `Codecs/` — формат и аутентификация,
+  `Results/` — результаты и координаты замен. Коды отказов находятся в `Domain/Errors`.
 - `Infrastructure/Documents`, `Infrastructure/Ner` — безопасные адаптеры
   и локальная модель.
 - `Infrastructure/Persistence` — `AnonymizationDbContext`,

@@ -47,9 +47,7 @@ public sealed class SourceText
     /// </summary>
     /// <param name="value">Неизменяемая строка окна.</param>
     /// <param name="offset">Проверенное неотрицательное глобальное смещение окна.</param>
-    private SourceText(
-        string value,
-        long offset)
+    private SourceText(string value, long offset)
     {
         // Конструктор закрыт: снаружи окно создаётся только фабричным методом, проверяющим инварианты.
         _value = value;
@@ -71,9 +69,7 @@ public sealed class SourceText
     /// достаточно значения <paramref name="offset"/> по умолчанию. Невалидные аргументы возвращаются ожидаемым<br/>
     /// отказом <see cref="OperationError"/>, а не исключением. Сообщения отказов безопасны и не содержат переданных строк и координат.
     /// </remarks>
-    public static Result<SourceText, OperationError> Create(
-        string? value,
-        long offset = 0)
+    public static Result<SourceText, OperationError> Create(string? value, long offset = 0)
     {
         // Отсутствующий текст нельзя представить окном; возвращаем типизированный отказ до проверки смещения.
         if (value is null)
@@ -100,9 +96,7 @@ public sealed class SourceText
         }
 
         // Строка уже неизменяема, поэтому сохраняем её ссылку без дополнительного копирования.
-        return new SourceText(
-            value,
-            offset);
+        return new SourceText(value, offset);
     }
 
     /// <summary>
@@ -165,9 +159,7 @@ public sealed class SourceText
         int localEnd = checked((int)(range.End - Offset));
 
         // Возвращаем только запрошенный фрагмент: исходная строка окна остаётся неизменной.
-        return _value.Substring(
-            localStart,
-            localEnd - localStart);
+        return _value.Substring(localStart, localEnd - localStart);
     }
 
     /// <summary>
@@ -186,17 +178,11 @@ public sealed class SourceText
     internal OperationError? ValidateRangeCore(TextRange range)
     {
         // Строка гарантирует срок жизни среза на всё время проверки.
-        return ValidateRangeCore(
-            _value,
-            Offset,
-            range);
+        return ValidateRangeCore(_value, Offset, range);
     }
 
     /// <summary>Проверяет диапазон в пределах окна с уже проверенным смещением без сохранения ссылки на текст.</summary>
-    internal static OperationError? ValidateRangeCore(
-        ReadOnlySpan<char> text,
-        long offset,
-        TextRange range)
+    internal static OperationError? ValidateRangeCore(ReadOnlySpan<char> text, long offset, TextRange range)
     {
         // default(TextRange) имеет нулевую длину; отклоняем его до проверки границ, чтобы не вернуть пустую строку.
         if (range.Start < 0 || range.Length <= 0 || range.Length > long.MaxValue - range.Start)
@@ -219,11 +205,7 @@ public sealed class SourceText
         int localEnd = checked((int)(range.End - offset));
 
         // Суррогатная пара неделима: диапазон не может начинаться или заканчиваться между её половинами.
-        if (!IsCodePointBoundary(
-            text,
-            localStart) || !IsCodePointBoundary(
-                text,
-                localEnd))
+        if (!IsCodePointBoundary(text, localStart) || !IsCodePointBoundary(text, localEnd))
         {
             return new OperationError(
                 AnonymizationErrorCodes.InvalidRange,
@@ -243,9 +225,7 @@ public sealed class SourceText
     /// <see langword="true"/>, если граница допустима; <see langword="false"/>, если она находится между<br/>
     /// высоким и низким суррогатами одной пары.
     /// </returns>
-    private static bool IsCodePointBoundary(
-        ReadOnlySpan<char> text,
-        int index)
+    private static bool IsCodePointBoundary(ReadOnlySpan<char> text, int index)
     {
         // Начало и конец строки всегда являются допустимыми границами, даже для пустого текста.
         if (index <= 0 || index >= text.Length)
@@ -254,8 +234,6 @@ public sealed class SourceText
         }
 
         // Граница внутри пары — единственный случай, когда соседние code units образуют один символ Unicode.
-        return !char.IsSurrogatePair(
-            text[index - 1],
-            text[index]);
+        return !char.IsSurrogatePair(text[index - 1], text[index]);
     }
 }

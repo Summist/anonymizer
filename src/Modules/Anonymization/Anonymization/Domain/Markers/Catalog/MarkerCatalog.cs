@@ -66,36 +66,25 @@ internal sealed class MarkerCatalog
                 return false;
             }
 
-            if (!MarkerCodec.CheckSignature(
-                marker,
-                entry.Original,
-                key))
+            if (!MarkerCodec.CheckSignature(marker, entry.Original, key))
             {
                 return false;
             }
 
             var canonical = new MarkerEntry(
-                MarkerCodec.ToUnicodeMarker(
-                    marker.Header,
-                    marker.Signature),
+                MarkerCodec.ToUnicodeMarker(marker.Header, marker.Signature),
                 entry.Original,
                 entry.Category);
 
-            if (!validated._byId.TryAdd(
-                marker.Id,
-                canonical) ||
-                !validated._byOriginal.TryAdd(
-                    (entry.Category, entry.Original),
-                    canonical))
+            if (!validated._byId.TryAdd(marker.Id, canonical) ||
+                !validated._byOriginal.TryAdd((entry.Category, entry.Original), canonical))
             {
                 return false;
             }
 
             validated._entries.Add(canonical);
 
-            validated._lastId = Math.Max(
-                validated._lastId,
-                marker.Id);
+            validated._lastId = Math.Max(validated._lastId, marker.Id);
         }
 
         catalog = validated;
@@ -106,13 +95,9 @@ internal sealed class MarkerCatalog
     /// <summary>
     /// Возвращает запись по стабильному номеру, если она существует.
     /// </summary>
-    internal bool TryGet(
-        long id,
-        [NotNullWhen(true)] out MarkerEntry? entry)
+    internal bool TryGet(long id, [NotNullWhen(true)] out MarkerEntry? entry)
     {
-        return _byId.TryGetValue(
-            id,
-            out entry);
+        return _byId.TryGetValue(id, out entry);
     }
 
     /// <summary>
@@ -124,9 +109,7 @@ internal sealed class MarkerCatalog
         string projectTag,
         byte[] key)
     {
-        if (_byOriginal.TryGetValue(
-            (category, original),
-            out MarkerEntry? existing))
+        if (_byOriginal.TryGetValue((category, original), out MarkerEntry? existing))
         {
             return existing;
         }
@@ -145,18 +128,11 @@ internal sealed class MarkerCatalog
             original,
             key);
 
-        var entry = new MarkerEntry(
-            marker,
-            original,
-            category);
+        var entry = new MarkerEntry(marker, original, category);
 
-        _byId.Add(
-            id,
-            entry);
+        _byId.Add(id, entry);
 
-        _byOriginal.Add(
-            (category, original),
-            entry);
+        _byOriginal.Add((category, original), entry);
 
         _entries.Add(entry);
 

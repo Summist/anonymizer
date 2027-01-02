@@ -1,4 +1,4 @@
-namespace Anonymizer.Anonymization.Domain.Markers;
+namespace Anonymizer.Anonymization.Domain.Errors;
 
 /// <summary>
 /// Перечисляет безопасные коды отказов восстановления.

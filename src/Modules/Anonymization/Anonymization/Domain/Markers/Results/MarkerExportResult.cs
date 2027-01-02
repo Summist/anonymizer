@@ -5,9 +5,7 @@ namespace Anonymizer.Anonymization.Domain.Markers;
 /// </summary>
 /// <param name="Text">Текст с маркерами.</param>
 /// <param name="Entries">Существующие и вновь созданные записи каталога.</param>
-public sealed record MarkerExportResult(
-    string Text,
-    IReadOnlyList<MarkerEntry> Entries)
+public sealed record MarkerExportResult(string Text, IReadOnlyList<MarkerEntry> Entries)
 {
     /// <summary>
     /// Возвращает локальные координаты замены находок в исходном тексте.

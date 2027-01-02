@@ -8,6 +8,7 @@ using Anonymizer.Anonymization.Application.Abstractions;
 using Anonymizer.Anonymization.Application.Abstractions.Documents;
 using Anonymizer.Anonymization.Application.Abstractions.Workflow;
 using Anonymizer.Anonymization.Application.Features.ScanText;
+using Anonymizer.Anonymization.Domain.Errors;
 using Anonymizer.Anonymization.Domain.Findings;
 using Anonymizer.Anonymization.Domain.Markers;
 using Anonymizer.Anonymization.Domain.Text;

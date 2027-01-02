@@ -3,6 +3,7 @@ using System.Text.Json;
 
 using Anonymizer.Anonymization.Application.Abstractions.Workflow;
 using Anonymizer.Anonymization.Domain.Categories;
+using Anonymizer.Anonymization.Domain.Errors;
 using Anonymizer.Anonymization.Domain.Markers;
 using Anonymizer.Anonymization.Infrastructure.DependencyInjection;
 using Anonymizer.Anonymization.Infrastructure.Persistence;

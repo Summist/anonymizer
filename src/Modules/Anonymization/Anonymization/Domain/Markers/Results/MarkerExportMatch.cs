@@ -6,10 +6,7 @@ namespace Anonymizer.Anonymization.Domain.Markers;
 /// <param name="Start">Начало находки в исходном тексте UTF-16.</param>
 /// <param name="Length">Длина находки в исходном тексте UTF-16.</param>
 /// <param name="Marker">Созданный или повторно использованный маркер.</param>
-public sealed record MarkerExportMatch(
-    int Start,
-    int Length,
-    string Marker)
+public sealed record MarkerExportMatch(int Start, int Length, string Marker)
 {
     /// <summary>
     /// Возвращает безопасное описание замены без её содержимого.

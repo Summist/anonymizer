@@ -1,5 +1,6 @@
 using System.Text;
 
+using Anonymizer.Anonymization.Domain.Errors;
 using Anonymizer.Anonymization.Domain.Findings;
 using Anonymizer.Anonymization.Domain.Text;
 using Anonymizer.BuildingBlocks.Results;
@@ -60,9 +61,7 @@ public sealed class MarkerEngine
             .OrderBy(finding => finding.Range.Start)
             .ToArray();
 
-        OperationError? selectionError = ValidateSelection(
-            source,
-            orderedFindings);
+        OperationError? selectionError = ValidateSelection(source, orderedFindings);
 
         if (selectionError is not null)
         {
@@ -91,9 +90,7 @@ public sealed class MarkerEngine
             int start = (int)finding.Range.Start;
             int length = (int)finding.Range.Length;
 
-            string original = source.Substring(
-                start,
-                length);
+            string original = source.Substring(start, length);
 
             MarkerEntry? entry = catalog.GetOrCreate(
                 original,
@@ -115,10 +112,7 @@ public sealed class MarkerEngine
                 return CreateOutputLimitError();
             }
 
-            matches.Add(new MarkerExportMatch(
-                start,
-                length,
-                entry.Marker));
+            matches.Add(new MarkerExportMatch(start, length, entry.Marker));
 
             cursor = start + length;
         }
@@ -136,9 +130,7 @@ public sealed class MarkerEngine
 
         foreach (MarkerExportMatch match in matches)
         {
-            output.Append(source.AsSpan(
-                cursor,
-                match.Start - cursor));
+            output.Append(source.AsSpan(cursor, match.Start - cursor));
 
             output.Append(match.Marker);
 
@@ -172,9 +164,7 @@ public sealed class MarkerEngine
 
         if (source.Length > MaximumTextLength)
         {
-            return Failure(
-                source,
-                MarkerErrorCodes.OutputTooLarge);
+            return Failure(source, MarkerErrorCodes.OutputTooLarge);
         }
 
         if (!MarkerCatalog.TryLoad(
@@ -184,9 +174,7 @@ public sealed class MarkerEngine
             _codec,
             out MarkerCatalog? catalog))
         {
-            return Failure(
-                source,
-                MarkerErrorCodes.InvalidCatalog);
+            return Failure(source, MarkerErrorCodes.InvalidCatalog);
         }
 
         var matches = new List<MarkerRestoreMatch>();
@@ -211,37 +199,22 @@ public sealed class MarkerEngine
                 out int length,
                 out ParsedMarker marker))
             {
-                return Failure(
-                    source,
-                    MarkerErrorCodes.Malformed);
+                return Failure(source, MarkerErrorCodes.Malformed);
             }
 
-            if (!string.Equals(
-                marker.ProjectTag,
-                projectTag,
-                StringComparison.Ordinal))
+            if (!string.Equals(marker.ProjectTag, projectTag, StringComparison.Ordinal))
             {
-                return Failure(
-                    source,
-                    MarkerErrorCodes.ForeignProject);
+                return Failure(source, MarkerErrorCodes.ForeignProject);
             }
 
-            if (!catalog.TryGet(
-                marker.Id,
-                out MarkerEntry? entry))
+            if (!catalog.TryGet(marker.Id, out MarkerEntry? entry))
             {
-                return Failure(
-                    source,
-                    MarkerErrorCodes.Unknown);
+                return Failure(source, MarkerErrorCodes.Unknown);
             }
 
-            if (marker.Category != entry.Category || !MarkerCodec.CheckCatalogSignature(
-                marker,
-                entry))
+            if (marker.Category != entry.Category || !MarkerCodec.CheckCatalogSignature(marker, entry))
             {
-                return Failure(
-                    source,
-                    MarkerErrorCodes.InvalidChecksum);
+                return Failure(source, MarkerErrorCodes.InvalidChecksum);
             }
 
             // Уже сформированный результат может только увеличиваться.
@@ -250,34 +223,24 @@ public sealed class MarkerEngine
 
             if (outputLength > MaximumTextLength)
             {
-                return Failure(
-                    source,
-                    MarkerErrorCodes.OutputTooLarge);
+                return Failure(source, MarkerErrorCodes.OutputTooLarge);
             }
 
-            matches.Add(new MarkerRestoreMatch(
-                start,
-                length,
-                entry.Original));
+            matches.Add(new MarkerRestoreMatch(start, length, entry.Original));
 
             cursor = start + length;
         }
 
         if (matches.Count == 0)
         {
-            return new MarkerRestoreResult(
-                source,
-                0,
-                []);
+            return new MarkerRestoreResult(source, 0, []);
         }
 
         outputLength += source.Length - cursor;
 
         if (outputLength > MaximumTextLength)
         {
-            return Failure(
-                source,
-                MarkerErrorCodes.OutputTooLarge);
+            return Failure(source, MarkerErrorCodes.OutputTooLarge);
         }
 
         // Разбор завершён: заменяем лишь исходные диапазоны, не обрабатываем вставленные значения рекурсивно.
@@ -287,9 +250,7 @@ public sealed class MarkerEngine
 
         foreach (MarkerRestoreMatch match in matches)
         {
-            output.Append(source.AsSpan(
-                cursor,
-                match.Start - cursor));
+            output.Append(source.AsSpan(cursor, match.Start - cursor));
 
             output.Append(match.Original);
 
@@ -339,9 +300,7 @@ public sealed class MarkerEngine
     /// <summary>
     /// Проверяет диапазоны и отсутствие пересечений перед заменой.
     /// </summary>
-    private static OperationError? ValidateSelection(
-        string source,
-        Finding[] orderedFindings)
+    private static OperationError? ValidateSelection(string source, Finding[] orderedFindings)
     {
         long previousEnd = 0;
 
@@ -384,13 +343,8 @@ public sealed class MarkerEngine
     /// <summary>
     /// Возвращает результат восстановления без частичных замен.
     /// </summary>
-    private static MarkerRestoreResult Failure(
-        string source,
-        string code)
+    private static MarkerRestoreResult Failure(string source, string code)
     {
-        return new MarkerRestoreResult(
-            source,
-            0,
-            [code]);
+        return new MarkerRestoreResult(source, 0, [code]);
     }
 }

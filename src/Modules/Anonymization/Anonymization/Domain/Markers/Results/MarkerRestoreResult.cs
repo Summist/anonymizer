@@ -7,10 +7,7 @@ namespace Anonymizer.Anonymization.Domain.Markers;
 /// <param name="Text">Результат восстановления или неизменённый текст при отказе.</param>
 /// <param name="RestoredCount">Количество восстановленных вхождений.</param>
 /// <param name="Errors">Безопасные стабильные коды отказов.</param>
-public sealed record MarkerRestoreResult(
-    string Text,
-    int RestoredCount,
-    IReadOnlyList<string> Errors)
+public sealed record MarkerRestoreResult(string Text, int RestoredCount, IReadOnlyList<string> Errors)
 {
     /// <summary>
     /// Возвращает локальные координаты замен только после полного успеха.

@@ -38,9 +38,7 @@ public readonly record struct Finding
     /// </summary>
     /// <param name="range">Проверенный диапазон текста.</param>
     /// <param name="category">Проверенная поддерживаемая категория сущности.</param>
-    private Finding(
-        TextRange range,
-        EntityCategory category)
+    private Finding(TextRange range, EntityCategory category)
     {
         // Конструктор закрыт: снаружи находка создаётся только фабричным методом, проверяющим инварианты.
         Range = range;
@@ -66,9 +64,7 @@ public readonly record struct Finding
     /// При нескольких нарушениях возвращается код первого проверенного правила. Сообщения отказов безопасны и не содержат<br/>
     /// координат, категорий или исходного текста.
     /// </remarks>
-    public static Result<Finding, OperationError> Create(
-        TextRange range,
-        EntityCategory category)
+    public static Result<Finding, OperationError> Create(TextRange range, EntityCategory category)
     {
         // Обе точки входа используют одни правила. Только публичный метод упаковывает успех.
         if (TryCreate(
@@ -121,9 +117,7 @@ public readonly record struct Finding
         // Оба значения проверены, поэтому создаём неизменяемую находку-значение.
         error = null;
 
-        value = new Finding(
-            range,
-            category);
+        value = new Finding(range, category);
 
         return true;
     }

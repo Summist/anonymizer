@@ -8,10 +8,7 @@ namespace Anonymizer.Anonymization.Domain.Markers;
 /// <param name="Marker">Канонический Unicode-маркер.</param>
 /// <param name="Original">Чувствительное исходное значение.</param>
 /// <param name="Category">Категория значения.</param>
-public sealed record MarkerEntry(
-    string Marker,
-    string Original,
-    EntityCategory Category)
+public sealed record MarkerEntry(string Marker, string Original, EntityCategory Category)
 {
     /// <summary>
     /// Возвращает безопасное описание записи без её содержимого.

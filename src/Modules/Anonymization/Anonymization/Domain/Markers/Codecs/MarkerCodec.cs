@@ -69,9 +69,7 @@ internal sealed class MarkerCodec
             key,
             checksum);
 
-        return ToUnicodeMarker(
-            header,
-            Convert.ToHexString(checksum));
+        return ToUnicodeMarker(header, Convert.ToHexString(checksum));
     }
 
     /// <summary>
@@ -81,16 +79,12 @@ internal sealed class MarkerCodec
     {
         for (int i = 0; i < value.Length; i++)
         {
-            if (value[i] == '⟦' && value[i..].StartsWith(
-                UnicodePrefix,
-                StringComparison.OrdinalIgnoreCase))
+            if (value[i] == '⟦' && value[i..].StartsWith(UnicodePrefix, StringComparison.OrdinalIgnoreCase))
             {
                 return i;
             }
 
-            if (value[i] == '[' && value[i..].StartsWith(
-                AsciiPrefix,
-                StringComparison.OrdinalIgnoreCase))
+            if (value[i] == '[' && value[i..].StartsWith(AsciiPrefix, StringComparison.OrdinalIgnoreCase))
             {
                 return i;
             }
@@ -102,10 +96,7 @@ internal sealed class MarkerCodec
     /// <summary>
     /// Разбирает один ограниченный маркер Unicode или ASCII.
     /// </summary>
-    internal bool TryRead(
-        ReadOnlySpan<char> source,
-        out int length,
-        out ParsedMarker marker)
+    internal bool TryRead(ReadOnlySpan<char> source, out int length, out ParsedMarker marker)
     {
         length = 0;
         marker = default;
@@ -113,16 +104,12 @@ internal sealed class MarkerCodec
         int openingLength;
         string closing;
 
-        if (source.StartsWith(
-            UnicodePrefix,
-            StringComparison.Ordinal))
+        if (source.StartsWith(UnicodePrefix, StringComparison.Ordinal))
         {
             openingLength = 1;
             closing = "⟧";
         }
-        else if (source.StartsWith(
-            AsciiPrefix,
-            StringComparison.Ordinal))
+        else if (source.StartsWith(AsciiPrefix, StringComparison.Ordinal))
         {
             openingLength = 2;
             closing = "]]";
@@ -132,22 +119,16 @@ internal sealed class MarkerCodec
             return false;
         }
 
-        ReadOnlySpan<char> bounded = source[..Math.Min(
-            source.Length,
-            MaximumMarkerLength)];
+        ReadOnlySpan<char> bounded = source[..Math.Min(source.Length, MaximumMarkerLength)];
 
-        int end = bounded[openingLength..].IndexOf(
-            closing,
-            StringComparison.Ordinal);
+        int end = bounded[openingLength..].IndexOf(closing, StringComparison.Ordinal);
 
         if (end < 0)
         {
             return false;
         }
 
-        string body = bounded.Slice(
-            openingLength,
-            end).ToString();
+        string body = bounded.Slice(openingLength, end).ToString();
 
         string[] parts = body.Split('-');
 
@@ -156,9 +137,7 @@ internal sealed class MarkerCodec
             return false;
         }
 
-        if (!_categories.TryGetValue(
-            parts[2],
-            out EntityCategory category))
+        if (!_categories.TryGetValue(parts[2], out EntityCategory category))
         {
             return false;
         }
@@ -234,10 +213,7 @@ internal sealed class MarkerCodec
     /// <summary>
     /// Сравнивает контрольную сумму маркера в постоянное время.
     /// </summary>
-    internal static bool CheckSignature(
-        ParsedMarker marker,
-        string original,
-        byte[] key)
+    internal static bool CheckSignature(ParsedMarker marker, string original, byte[] key)
     {
         Span<byte> expected = stackalloc byte[ChecksumLength];
 
@@ -249,17 +225,13 @@ internal sealed class MarkerCodec
 
         byte[] provided = Convert.FromHexString(marker.Signature);
 
-        return CryptographicOperations.FixedTimeEquals(
-            expected,
-            provided);
+        return CryptographicOperations.FixedTimeEquals(expected, provided);
     }
 
     /// <summary>
     /// Сравнивает подпись вхождения с уже проверенной подписью каталога.
     /// </summary>
-    internal static bool CheckCatalogSignature(
-        ParsedMarker marker,
-        MarkerEntry entry)
+    internal static bool CheckCatalogSignature(ParsedMarker marker, MarkerEntry entry)
     {
         // Каталог предварительно проверил HMAC оригинала, номера, категории и тега.
         // Повторная проверка не должна зависеть от размера подставляемого текста.
@@ -289,9 +261,7 @@ internal sealed class MarkerCodec
 
         try
         {
-            Encoding.ASCII.GetBytes(
-                header,
-                material);
+            Encoding.ASCII.GetBytes(header, material);
 
             int start = header.Length + 1;
 
@@ -302,10 +272,7 @@ internal sealed class MarkerCodec
                     original[index]);
             }
 
-            HMACSHA256.HashData(
-                key,
-                material,
-                hash);
+            HMACSHA256.HashData(key, material, hash);
 
             hash[..ChecksumLength].CopyTo(checksum);
         }
@@ -353,9 +320,7 @@ internal sealed class MarkerCodec
     /// <summary>
     /// Формирует каноническую Unicode-запись маркера.
     /// </summary>
-    internal static string ToUnicodeMarker(
-        string header,
-        string signature)
+    internal static string ToUnicodeMarker(string header, string signature)
     {
         return $"⟦{header}-{signature}⟧";
     }

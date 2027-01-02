@@ -23,10 +23,7 @@ public static class WorkflowMarkerAuthentication
         ArgumentOutOfRangeException.ThrowIfEqual(jobId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(id);
 
-        ValidateArguments(
-            category,
-            original,
-            key);
+        ValidateArguments(category, original, key);
 
         string marker = MarkerCodec.Create(
             jobId.ToString("N"),
@@ -35,41 +32,26 @@ public static class WorkflowMarkerAuthentication
             original,
             key);
 
-        return new MarkerEntry(
-            marker,
-            original,
-            category);
+        return new MarkerEntry(marker, original, category);
     }
 
     /// <summary>
     /// Вычисляет закрытый индекс из категории и точных единиц UTF-16 исходного значения.
     /// </summary>
-    public static byte[] CreateBlindIndex(
-        EntityCategory category,
-        string original,
-        byte[] key)
+    public static byte[] CreateBlindIndex(EntityCategory category, string original, byte[] key)
     {
-        ValidateArguments(
-            category,
-            original,
-            key);
+        ValidateArguments(category, original, key);
 
         // Независимый производный ключ не смешивает индекс поиска с подписями маркеров.
-        byte[] lookupKey = HMACSHA256.HashData(
-            key,
-            "Anonymizer.Workflow.MarkerLookup.v1"u8);
+        byte[] lookupKey = HMACSHA256.HashData(key, "Anonymizer.Workflow.MarkerLookup.v1"u8);
 
         Span<byte> buffer = stackalloc byte[4096];
 
         try
         {
-            using var hash = IncrementalHash.CreateHMAC(
-                HashAlgorithmName.SHA256,
-                lookupKey);
+            using var hash = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, lookupKey);
 
-            BinaryPrimitives.WriteInt32LittleEndian(
-                buffer,
-                (int)category);
+            BinaryPrimitives.WriteInt32LittleEndian(buffer, (int)category);
 
             hash.AppendData(buffer[..sizeof(int)]);
 
@@ -77,9 +59,7 @@ public static class WorkflowMarkerAuthentication
 
             while (position < original.Length)
             {
-                int count = Math.Min(
-                    buffer.Length / sizeof(char),
-                    original.Length - position);
+                int count = Math.Min(buffer.Length / sizeof(char), original.Length - position);
 
                 for (int index = 0; index < count; index++)
                 {
@@ -114,42 +94,47 @@ public static class WorkflowMarkerAuthentication
     {
         marker = default;
 
-        if (entry is null ||
-            string.IsNullOrEmpty(entry.Marker) ||
-            string.IsNullOrEmpty(entry.Original) ||
-            !codec.TryRead(
-                entry.Marker,
-                out int length,
-                out marker) ||
-            length != entry.Marker.Length ||
-            marker.Category != entry.Category ||
-            !string.Equals(
-                marker.ProjectTag,
-                projectTag,
-                StringComparison.Ordinal))
+        if (entry is null)
+        {
+            return false;
+        }
+
+        if (string.IsNullOrEmpty(entry.Marker) || string.IsNullOrEmpty(entry.Original))
+        {
+            return false;
+        }
+
+        if (!codec.TryRead(entry.Marker, out int length, out marker))
+        {
+            return false;
+        }
+
+        if (length != entry.Marker.Length)
+        {
+            return false;
+        }
+
+        if (marker.Category != entry.Category)
+        {
+            return false;
+        }
+
+        if (!string.Equals(marker.ProjectTag, projectTag, StringComparison.Ordinal))
         {
             return false;
         }
 
         return string.Equals(
                 entry.Marker,
-                MarkerCodec.ToUnicodeMarker(
-                    marker.Header,
-                    marker.Signature),
+                MarkerCodec.ToUnicodeMarker(marker.Header, marker.Signature),
                 StringComparison.Ordinal) &&
-            MarkerCodec.CheckSignature(
-                marker,
-                entry.Original,
-                key);
+            MarkerCodec.CheckSignature(marker, entry.Original, key);
     }
 
     /// <summary>
     /// Проверяет обязательные программные аргументы криптографических операций.
     /// </summary>
-    private static void ValidateArguments(
-        EntityCategory category,
-        string original,
-        byte[] key)
+    private static void ValidateArguments(EntityCategory category, string original, byte[] key)
     {
         ArgumentException.ThrowIfNullOrEmpty(original);
         ArgumentNullException.ThrowIfNull(key);
