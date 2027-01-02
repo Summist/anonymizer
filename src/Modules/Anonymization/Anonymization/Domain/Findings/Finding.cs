@@ -82,8 +82,16 @@ public readonly record struct Finding
     /// <summary>
     /// Проверяет вход и возвращает значение без упаковки для массового создания.
     /// </summary>
+    /// <param name="range">Проверяемый диапазон текста.</param>
+    /// <param name="category">Категория предполагаемой находки.</param>
+    /// <param name="value">Созданная находка при успехе; иначе значение по умолчанию.</param>
+    /// <param name="error">Безопасная причина отказа; null при успехе.</param>
     /// <returns>При успехе заполнено значение, иначе возвращается причина отказа.</returns>
-    internal static bool TryCreate(
+    /// <remarks>
+    /// Детекторы и обработчики массово создают находки без упаковки Result. Create возвращает
+    /// union-результат с той же проверкой.
+    /// </remarks>
+    public static bool TryCreate(
         TextRange range,
         EntityCategory category,
         out Finding value,

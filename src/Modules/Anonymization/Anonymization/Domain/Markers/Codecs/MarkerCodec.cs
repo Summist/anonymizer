@@ -12,7 +12,12 @@ namespace Anonymizer.Anonymization.Domain.Markers;
 /// <summary>
 /// Разбирает и формирует маркеры, подписанные ключом проекта.
 /// </summary>
-internal sealed class MarkerCodec
+/// <remarks>
+/// Синтаксис, версия и вычисление HMAC являются деталями формата маркера. MarkerEngine и
+/// WorkflowMarkerAuthentication обеспечивают проверку контекста и аргументов; прямое использование требует
+/// соблюдать те же предпосылки. Тип не является межмодульным контрактом.
+/// </remarks>
+public sealed class MarkerCodec
 {
     /// <summary>
     /// Верхняя граница длины тега задания.
@@ -52,7 +57,17 @@ internal sealed class MarkerCodec
     /// <summary>
     /// Формирует канонический маркер с контрольной суммой оригинала.
     /// </summary>
-    internal static string Create(
+    /// <param name="projectTag">Проверенный тег проекта или задания.</param>
+    /// <param name="category">Категория значения.</param>
+    /// <param name="id">Положительный стабильный номер сущности.</param>
+    /// <param name="original">Точное исходное значение, включённое в HMAC.</param>
+    /// <param name="key">Секретный ключ аутентификации.</param>
+    /// <returns>Канонический Unicode-маркер с аутентификационным тегом.</returns>
+    /// <remarks>
+    /// Получает предварительно проверенные категорию, тег, номер и ключ. При прямом вызове соблюдайте
+    /// инварианты каталога и фасада.
+    /// </remarks>
+    public static string Create(
         string projectTag,
         EntityCategory category,
         long id,
@@ -75,7 +90,13 @@ internal sealed class MarkerCodec
     /// <summary>
     /// Ищет начало зарезервированной последовательности без учёта регистра.
     /// </summary>
-    internal static int FindReservedPrefix(ReadOnlySpan<char> value)
+    /// <param name="value">Текстовое окно для поиска.</param>
+    /// <returns>Индекс начала первого префикса либо -1.</returns>
+    /// <remarks>
+    /// Правила поиска зарезервированного синтаксиса используются при экспорте и восстановлении, чтобы
+    /// обнаруживать вхождения маркеров, в том числе с повреждённым окончанием.
+    /// </remarks>
+    public static int FindReservedPrefix(ReadOnlySpan<char> value)
     {
         for (int i = 0; i < value.Length; i++)
         {
@@ -96,7 +117,15 @@ internal sealed class MarkerCodec
     /// <summary>
     /// Разбирает один ограниченный маркер Unicode или ASCII.
     /// </summary>
-    internal bool TryRead(ReadOnlySpan<char> source, out int length, out ParsedMarker marker)
+    /// <param name="source">Текст, начинающийся с предполагаемого маркера.</param>
+    /// <param name="length">Число UTF-16-единиц разобранного маркера; ноль при отказе.</param>
+    /// <param name="marker">Разобранные поля либо значение по умолчанию.</param>
+    /// <returns>true при корректном синтаксисе; иначе false.</returns>
+    /// <remarks>
+    /// Синтаксический разбор не подтверждает подлинность и принадлежность маркера. Дополнительно проверьте
+    /// контекст и HMAC.
+    /// </remarks>
+    public bool TryRead(ReadOnlySpan<char> source, out int length, out ParsedMarker marker)
     {
         length = 0;
         marker = default;
@@ -171,7 +200,12 @@ internal sealed class MarkerCodec
     /// <summary>
     /// Проверяет допустимые ASCII-символы и длину тега проекта.
     /// </summary>
-    internal static bool IsValidTag(string tag)
+    /// <param name="tag">Тег проекта или задания, подлежащий проверке.</param>
+    /// <returns>true для тега допустимой длины из ASCII-букв и цифр; иначе false.</returns>
+    /// <remarks>
+    /// Проверяется только допустимый синтаксис тега, а не существование проекта или задания.
+    /// </remarks>
+    public static bool IsValidTag(string tag)
     {
         if (tag.Length is 0 or > MaximumTagLength)
         {
@@ -213,7 +247,15 @@ internal sealed class MarkerCodec
     /// <summary>
     /// Сравнивает контрольную сумму маркера в постоянное время.
     /// </summary>
-    internal static bool CheckSignature(ParsedMarker marker, string original, byte[] key)
+    /// <param name="marker">Синтаксически разобранный маркер.</param>
+    /// <param name="original">Точное исходное значение из записи каталога.</param>
+    /// <param name="key">Секретный ключ аутентификации.</param>
+    /// <returns>true, если HMAC совпадает; иначе false.</returns>
+    /// <remarks>
+    /// Принимает ParsedMarker после проверки синтаксиса. Не заменяет сверку тега, категории и записи
+    /// каталога.
+    /// </remarks>
+    public static bool CheckSignature(ParsedMarker marker, string original, byte[] key)
     {
         Span<byte> expected = stackalloc byte[ChecksumLength];
 
@@ -231,7 +273,14 @@ internal sealed class MarkerCodec
     /// <summary>
     /// Сравнивает подпись вхождения с уже проверенной подписью каталога.
     /// </summary>
-    internal static bool CheckCatalogSignature(ParsedMarker marker, MarkerEntry entry)
+    /// <param name="marker">Разобранное вхождение маркера.</param>
+    /// <param name="entry">Предварительно аутентифицированная каноническая запись каталога.</param>
+    /// <returns>true, если подписи совпадают; иначе false.</returns>
+    /// <remarks>
+    /// Оптимизация для предварительно аутентифицированного каталога. Не повторяет HMAC исходного значения;
+    /// произвольная запись каталога не подходит.
+    /// </remarks>
+    public static bool CheckCatalogSignature(ParsedMarker marker, MarkerEntry entry)
     {
         // Каталог предварительно проверил HMAC оригинала, номера, категории и тега.
         // Повторная проверка не должна зависеть от размера подставляемого текста.
@@ -320,7 +369,13 @@ internal sealed class MarkerCodec
     /// <summary>
     /// Формирует каноническую Unicode-запись маркера.
     /// </summary>
-    internal static string ToUnicodeMarker(string header, string signature)
+    /// <param name="header">Заголовок маркера без подписи.</param>
+    /// <param name="signature">Каноническая шестнадцатеричная подпись.</param>
+    /// <returns>Строка, оформленная как канонический Unicode-маркер.</returns>
+    /// <remarks>
+    /// Только форматирует переданные поля; не вычисляет и не проверяет HMAC.
+    /// </remarks>
+    public static string ToUnicodeMarker(string header, string signature)
     {
         return $"⟦{header}-{signature}⟧";
     }

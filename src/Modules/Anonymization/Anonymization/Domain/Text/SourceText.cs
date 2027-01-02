@@ -171,18 +171,28 @@ public sealed class SourceText
     /// <see langword="null"/>, если диапазон прошёл проверку.
     /// </returns>
     /// <remarks>
-    /// Общий помощник используется для публичной проверки, внутреннего потребителя и чтения фрагмента.<br/>
-    /// Сначала отклоняется невалидный диапазон, затем проверяются границы окна и суррогатные пары.<br/>
-    /// Возвращаемый <see langword="null"/> означает успех только внутри модуля и не выходит в публичный API.
+    /// Общий помощник для детекторов, проверки диапазона и чтения фрагментов. Сначала проверяются
+    /// инварианты диапазона, затем границы окна и суррогатные пары. Null означает успех этого
+    /// низкоуровневого метода; ValidateRange возвращает union-результат.
     /// </remarks>
-    internal OperationError? ValidateRangeCore(TextRange range)
+    public OperationError? ValidateRangeCore(TextRange range)
     {
         // Строка гарантирует срок жизни среза на всё время проверки.
         return ValidateRangeCore(_value, Offset, range);
     }
 
-    /// <summary>Проверяет диапазон в пределах окна с уже проверенным смещением без сохранения ссылки на текст.</summary>
-    internal static OperationError? ValidateRangeCore(ReadOnlySpan<char> text, long offset, TextRange range)
+    /// <summary>
+    /// Проверяет диапазон в пределах окна с уже проверенным смещением без сохранения ссылки на текст.
+    /// </summary>
+    /// <param name="text">Непрерывное окно исходного текста.</param>
+    /// <param name="offset">Уже проверенное глобальное смещение окна.</param>
+    /// <param name="range">Диапазон в глобальных UTF-16-координатах.</param>
+    /// <returns>Безопасная ошибка либо null, если диапазон допустим.</returns>
+    /// <remarks>
+    /// Нормализатор и движки маркеров могут работать непосредственно с окном без создания SourceText.
+    /// Вызывающая сторона обязана заранее проверить смещение и переполнение границ окна.
+    /// </remarks>
+    public static OperationError? ValidateRangeCore(ReadOnlySpan<char> text, long offset, TextRange range)
     {
         // default(TextRange) имеет нулевую длину; отклоняем его до проверки границ, чтобы не вернуть пустую строку.
         if (range.Start < 0 || range.Length <= 0 || range.Length > long.MaxValue - range.Start)

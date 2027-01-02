@@ -7,7 +7,12 @@ namespace Anonymizer.Anonymization.Domain.Markers;
 /// <summary>
 /// Хранит проверенный каталог и выделяет стабильные номера новым значениям.
 /// </summary>
-internal sealed class MarkerCatalog
+/// <remarks>
+/// Изменяемый каталог одной операции MarkerEngine, а не хранилище. Тип открыт для использования в слоях
+/// модуля; внешние модули должны использовать отдельный Contracts. Для загрузки существующих записей
+/// используйте TryLoad.
+/// </remarks>
+public sealed class MarkerCatalog
 {
     /// <summary>
     /// Записи проверенного каталога в порядке выделения идентификаторов.
@@ -32,7 +37,17 @@ internal sealed class MarkerCatalog
     /// <summary>
     /// Проверяет подлинность и однозначность каждой записи каталога.
     /// </summary>
-    internal static bool TryLoad(
+    /// <param name="entries">Записи каталога для полной проверки.</param>
+    /// <param name="projectTag">Ожидаемый тег проекта или задания.</param>
+    /// <param name="key">Секретный ключ аутентификации маркеров.</param>
+    /// <param name="codec">Кодек для разбора маркеров.</param>
+    /// <param name="catalog">Проверенный каталог при успехе; null при отказе.</param>
+    /// <returns>true при согласованности всех записей; false при невалидной записи или конфликте.</returns>
+    /// <remarks>
+    /// Движок контролирует создание проверенного каталога и преобразование отказа в результат. При прямом
+    /// использовании передайте корректный ключ и тег проекта.
+    /// </remarks>
+    public static bool TryLoad(
         IReadOnlyList<MarkerEntry> entries,
         string projectTag,
         byte[] key,
@@ -95,7 +110,14 @@ internal sealed class MarkerCatalog
     /// <summary>
     /// Возвращает запись по стабильному номеру, если она существует.
     /// </summary>
-    internal bool TryGet(long id, [NotNullWhen(true)] out MarkerEntry? entry)
+    /// <param name="id">Стабильный числовой идентификатор маркера.</param>
+    /// <param name="entry">Запись каталога либо null, если номер отсутствует.</param>
+    /// <returns>true, если запись найдена; иначе false.</returns>
+    /// <remarks>
+    /// Поиск по номеру не подтверждает подлинность самого вхождения в тексте. Движок отдельно проверяет
+    /// контекст и подпись.
+    /// </remarks>
+    public bool TryGet(long id, [NotNullWhen(true)] out MarkerEntry? entry)
     {
         return _byId.TryGetValue(id, out entry);
     }
@@ -103,7 +125,16 @@ internal sealed class MarkerCatalog
     /// <summary>
     /// Возвращает существующую запись или выделяет новый номер.
     /// </summary>
-    internal MarkerEntry? GetOrCreate(
+    /// <param name="original">Точное исходное значение для замены.</param>
+    /// <param name="category">Категория значения.</param>
+    /// <param name="projectTag">Тег проекта или задания.</param>
+    /// <param name="key">Секретный ключ аутентификации маркера.</param>
+    /// <returns>Существующая или новая запись; null при исчерпании номеров.</returns>
+    /// <remarks>
+    /// Выделение номера изменяет индексы текущего каталога. Вызывайте после проверки категории, тега и
+    /// ключа; одинаковые точные значения в одной категории используют одну запись.
+    /// </remarks>
+    public MarkerEntry? GetOrCreate(
         string original,
         EntityCategory category,
         string projectTag,
@@ -142,7 +173,12 @@ internal sealed class MarkerCatalog
     /// <summary>
     /// Возвращает доступный только для чтения полный каталог.
     /// </summary>
-    internal IReadOnlyList<MarkerEntry> GetEntries()
+    /// <returns>Доступное только для чтения представление записей каталога.</returns>
+    /// <remarks>
+    /// Движок формирует результат экспорта из этих записей. Это представление списка, а не независимая
+    /// копия состояния каталога.
+    /// </remarks>
+    public IReadOnlyList<MarkerEntry> GetEntries()
     {
         return _entries.AsReadOnly();
     }

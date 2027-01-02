@@ -85,7 +85,17 @@ public static class WorkflowMarkerAuthentication
     /// <summary>
     /// Проверяет каноническую форму и подпись полученной из хранилища записи.
     /// </summary>
-    internal static bool TryValidateEntry(
+    /// <param name="codec">Кодек для разбора записи.</param>
+    /// <param name="entry">Запись каталога, которую нужно проверить.</param>
+    /// <param name="projectTag">Ожидаемый тег задания.</param>
+    /// <param name="key">Секретный ключ аутентификации.</param>
+    /// <param name="marker">Результат разбора; доверять ему можно только при true.</param>
+    /// <returns>true при канонической форме, соответствии контексту и действительной подписи; иначе false.</returns>
+    /// <remarks>
+    /// Пакетный движок и хранилище используют ParsedMarker для дальнейших проверок только при успешном
+    /// результате. Сам факт разбора не гарантирует подлинность.
+    /// </remarks>
+    public static bool TryValidateEntry(
         MarkerCodec codec,
         MarkerEntry entry,
         string projectTag,

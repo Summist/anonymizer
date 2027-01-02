@@ -10,9 +10,9 @@ production-проекта `Anonymizer.Anonymization`. Пространства �
 
 | Тип | Файл | Ответственность |
 |---|---|---|
-| `TextRange` | [Domain/Text/TextRange.cs](../Domain/Text/TextRange.cs) | `readonly record struct`; полуоткрытый непустой диапазон, `long Start/Length/End`, `Create`, `Contains`, `Overlaps`, внутренний `TryCreate`. Не хранит текст. |
+| `TextRange` | [Domain/Text/TextRange.cs](../Domain/Text/TextRange.cs) | `readonly record struct`; полуоткрытый непустой диапазон, `long Start/Length/End`, `Create`, `Contains`, `Overlaps`, низкоуровневый `TryCreate`. Не хранит текст. |
 | `SourceText` | [Domain/Text/SourceText.cs](../Domain/Text/SourceText.cs) | Неизменяемое окно над строкой; `Value`, `Offset`, `Length`, `End`, `Create`, `ValidateRange`, `GetText`, внутренние `ValidateRangeCore`. Не `record`. |
-| `Finding` | [Domain/Findings/Finding.cs](../Domain/Findings/Finding.cs) | `readonly record struct` из `TextRange Range` и `EntityCategory Category`; `Create`, внутренний `TryCreate`; не хранит ПДн и метаданные ревью. |
+| `Finding` | [Domain/Findings/Finding.cs](../Domain/Findings/Finding.cs) | `readonly record struct` из `TextRange Range` и `EntityCategory Category`; `Create`, низкоуровневый `TryCreate`; не хранит ПДн и метаданные ревью. |
 | `EntityCategory` | [Domain/Categories/EntityCategory.cs](../Domain/Categories/EntityCategory.cs) | `int`-enum из 23 категорий; исходные значения `Phone=1`, `Email=2`, `Inn=3` сохранены. |
 | `AnonymizationErrorCodes` | [Domain/Errors/AnonymizationErrorCodes.cs](../Domain/Errors/AnonymizationErrorCodes.cs) | Константы кодов доменных отказов. |
 

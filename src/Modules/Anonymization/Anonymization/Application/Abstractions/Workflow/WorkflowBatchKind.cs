@@ -3,6 +3,9 @@ namespace Anonymizer.Anonymization.Application.Abstractions.Workflow;
 /// <summary>
 /// Определяет назначение независимой последовательности пакетов задания.
 /// </summary>
+/// <remarks>
+/// Значения используются при сохранении пакетов: числовые идентификаторы существующих видов нельзя менять без согласования формата хранилища.
+/// </remarks>
 public enum WorkflowBatchKind
 {
     /// <summary>

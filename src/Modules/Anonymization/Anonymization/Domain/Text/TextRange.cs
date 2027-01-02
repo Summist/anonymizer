@@ -79,9 +79,19 @@ public readonly record struct TextRange
         return error;
     }
 
-    /// <summary>Проверяет вход и возвращает значение без упаковки для массового создания.</summary>
+    /// <summary>
+    /// Проверяет вход и возвращает значение без упаковки для массового создания.
+    /// </summary>
+    /// <param name="start">Глобальное начало диапазона в единицах UTF-16.</param>
+    /// <param name="length">Положительная длина диапазона в единицах UTF-16.</param>
+    /// <param name="value">Проверенный диапазон либо значение по умолчанию.</param>
+    /// <param name="error">Безопасная причина отказа; null при успехе.</param>
     /// <returns>При успехе заполнено значение, иначе возвращается причина отказа.</returns>
-    internal static bool TryCreate(
+    /// <remarks>
+    /// Массовое построение диапазонов в детекторах и рабочем процессе не требует упаковки Result. Create
+    /// сохраняет единый union-контракт и вызывает эти же правила.
+    /// </remarks>
+    public static bool TryCreate(
         long start,
         long length,
         out TextRange value,

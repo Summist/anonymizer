@@ -3,6 +3,10 @@ namespace Anonymizer.Anonymization.Application.Abstractions.Workflow;
 /// <summary>
 /// Определяет этапы жизненного цикла задания обезличивания.
 /// </summary>
+/// <remarks>
+/// Числовые значения этапов сохраняются в данных задания и участвуют в проверке допустимых рабочих переходов.
+/// Порядок чисел не означает, что все переходы между соседними этапами допустимы.
+/// </remarks>
 public enum WorkflowStage
 {
     /// <summary>

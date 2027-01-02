@@ -505,6 +505,21 @@ public sealed class LargeWorkflowScannerTests
         internal int CallCount { get; private set; }
 
         public async Task<Result<bool, OperationError>> ScanAsync(
+            byte[] content,
+            CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(content);
+
+            using var stream = new MemoryStream(
+                content,
+                writable: false);
+
+            return await ScanAsync(
+                stream,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        public async Task<Result<bool, OperationError>> ScanAsync(
             Stream content,
             CancellationToken cancellationToken)
         {
@@ -590,6 +605,17 @@ public sealed class LargeWorkflowScannerTests
             Stream destination,
             IAsyncEnumerable<DocumentReplacement> replacements,
             CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<Result<DocumentWriteSummary, OperationError>> RewriteAsync(
+            Stream source,
+            string extension,
+            Stream destination,
+            IAsyncEnumerable<DocumentReplacement> replacements,
+            Func<long, CancellationToken, ValueTask> onProcessedSegment,
+            CancellationToken cancellationToken)
+        {
+            throw new NotSupportedException();
+        }
     }
 
     /// <summary>
