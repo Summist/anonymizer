@@ -38,9 +38,7 @@ public readonly record struct Finding
     /// </summary>
     /// <param name="range">Проверенный диапазон текста.</param>
     /// <param name="category">Проверенная поддерживаемая категория сущности.</param>
-    private Finding(
-        TextRange range,
-        EntityCategory category)
+    private Finding(TextRange range, EntityCategory category)
     {
         // Конструктор закрыт: снаружи находка создаётся только фабричным методом, проверяющим инварианты.
         Range = range;
@@ -66,9 +64,7 @@ public readonly record struct Finding
     /// При нескольких нарушениях возвращается код первого проверенного правила. Сообщения отказов безопасны и не содержат<br/>
     /// координат, категорий или исходного текста.
     /// </remarks>
-    public static Result<Finding, OperationError> Create(
-        TextRange range,
-        EntityCategory category)
+    public static Result<Finding, OperationError> Create(TextRange range, EntityCategory category)
     {
         // Обе точки входа используют одни правила. Только публичный метод упаковывает успех.
         if (TryCreate(
@@ -86,8 +82,16 @@ public readonly record struct Finding
     /// <summary>
     /// Проверяет вход и возвращает значение без упаковки для массового создания.
     /// </summary>
+    /// <param name="range">Проверяемый диапазон текста.</param>
+    /// <param name="category">Категория предполагаемой находки.</param>
+    /// <param name="value">Созданная находка при успехе; иначе значение по умолчанию.</param>
+    /// <param name="error">Безопасная причина отказа; null при успехе.</param>
     /// <returns>При успехе заполнено значение, иначе возвращается причина отказа.</returns>
-    internal static bool TryCreate(
+    /// <remarks>
+    /// Детекторы и обработчики массово создают находки без упаковки Result. Create возвращает
+    /// union-результат с той же проверкой.
+    /// </remarks>
+    public static bool TryCreate(
         TextRange range,
         EntityCategory category,
         out Finding value,
@@ -121,9 +125,7 @@ public readonly record struct Finding
         // Оба значения проверены, поэтому создаём неизменяемую находку-значение.
         error = null;
 
-        value = new Finding(
-            range,
-            category);
+        value = new Finding(range, category);
 
         return true;
     }

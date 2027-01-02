@@ -3,6 +3,7 @@ using System.Globalization;
 using Anonymizer.Anonymization.Application.Abstractions.Workflow;
 using Anonymizer.Anonymization.Application.Workflow;
 using Anonymizer.Anonymization.Domain.Categories;
+using Anonymizer.Anonymization.Domain.Errors;
 using Anonymizer.Anonymization.Domain.Findings;
 using Anonymizer.Anonymization.Domain.Markers;
 using Anonymizer.Anonymization.Domain.Text;

@@ -97,6 +97,23 @@
     line-height: 1.5;
 }
 
+.anon-analysis { margin-top: 14px; border-block: 1px solid #d5d9de; }
+.anon-analysis summary { padding: 11px 0; font-size: 14px; font-weight: 600; cursor: pointer; }
+.anon-analysis summary:hover { color: #983308; }
+.anon-analysis fieldset { margin: 0; padding: 0; min-width: 0; border: 0; }
+.anon-analysis-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; margin: 10px 0; }
+.anon-analysis-list { max-height: min(45vh, 360px); overflow-y: auto; overscroll-behavior: contain; }
+.anon-analysis-row { display: grid; grid-template-columns: minmax(0, 1fr) 47px 49px; align-items: center; font-size: 13px; overflow-wrap: anywhere; border-top: 1px solid #edf0f3; }
+.anon-analysis-row:first-child { position: sticky; top: 0; background: white; font-size: 12px; color: var(--muted); padding-block: 7px; }
+.anon-analysis-row span:not(:first-child) { text-align: center; }
+.anon-analysis-row label { display: grid; min-height: 38px; place-items: center; cursor: pointer; }
+.anon-analysis-row input { width: 17px; height: 17px; margin: 0; accent-color: #a43811; cursor: pointer; }
+.anon-upload .anon-analysis-summary { margin-top: 8px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.anon-transfer-list { list-style: none; margin: 12px 0 0; padding: 0; max-height: 240px; overflow-y: auto; }
+.anon-transfer-list li { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px; padding: 8px 0; border-bottom: 1px solid #d5d9de; font-size: 13px; overflow-wrap: anywhere; }
+.anon-transfer-list li span:last-child { color: var(--muted); font-variant-numeric: tabular-nums; }
+.anon-upload .anon-field-error { overflow-wrap: anywhere; }
+
 .anon-file-control {
     position: relative;
     margin-top: 16px;

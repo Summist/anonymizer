@@ -8,6 +8,7 @@ using Anonymizer.Anonymization.Domain.Categories;
 using Anonymizer.Anonymization.Domain.Findings;
 using Anonymizer.Anonymization.Domain.Markers;
 using Anonymizer.Anonymization.Domain.Text;
+using Anonymizer.Anonymization.Infrastructure.Workflow;
 using Anonymizer.BuildingBlocks.Results;
 
 using Xunit;
@@ -233,6 +234,17 @@ public sealed class LargeWorkflowWriterTests
                 Manifest,
                 progress,
                 CancellationToken.None);
+        }
+
+        /// <summary>
+        /// Создаёт сеанс выходной записи для тестового хранилища.
+        /// </summary>
+        /// <param name="ownerId">Идентификатор владельца.</param>
+        /// <param name="artifactId">Идентификатор артефакта.</param>
+        /// <returns>Сеанс последовательной записи.</returns>
+        public IWorkflowArtifactWriteSession OpenWrite(Guid ownerId, Guid artifactId)
+        {
+            return new WorkflowArtifactWriteStream(this, ownerId, artifactId);
         }
 
         public Task<Result<WorkflowArtifact, OperationError>> CreateAsync(
@@ -478,6 +490,80 @@ public sealed class LargeWorkflowWriterTests
         public Task PublishAsync(Guid ownerId, WorkflowJobSummary summary, CancellationToken token) =>
             Task.CompletedTask;
 
+        public async Task<Result<IReadOnlyList<MarkerEntry>, OperationError>> GetOrCreateBatchAsync(
+            WorkflowMarkerScope scope,
+            IReadOnlyList<WorkflowMarkerValue> values,
+            byte[] key,
+            CancellationToken token)
+        {
+            ArgumentNullException.ThrowIfNull(values);
+
+            var entries = new List<MarkerEntry>(values.Count);
+
+            foreach (WorkflowMarkerValue value in values)
+            {
+                Result<MarkerEntry, OperationError> result = await GetOrCreateAsync(
+                    scope,
+                    value.Category,
+                    value.Original,
+                    key,
+                    token).ConfigureAwait(false);
+
+                if (result.Value is OperationError error)
+                {
+                    return error;
+                }
+
+                entries.Add((MarkerEntry)result.Value);
+            }
+
+            return entries;
+        }
+
+        public async Task<Result<IReadOnlyList<MarkerEntry>, OperationError>> GetByIdsAsync(
+            WorkflowMarkerScope scope,
+            IReadOnlyList<long> ids,
+            bool publishedOnly,
+            CancellationToken token)
+        {
+            ArgumentNullException.ThrowIfNull(ids);
+
+            var entries = new List<MarkerEntry>(ids.Count);
+
+            foreach (long id in ids)
+            {
+                Result<MarkerEntry, OperationError> result = await GetByIdAsync(
+                    scope,
+                    id,
+                    publishedOnly,
+                    token).ConfigureAwait(false);
+
+                if (result.Value is OperationError error)
+                {
+                    return error;
+                }
+
+                entries.Add((MarkerEntry)result.Value);
+            }
+
+            return entries;
+        }
+
+        public async Task<Result<bool, OperationError>> ScanAsync(
+            byte[] content,
+            CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(content);
+
+            using var stream = new MemoryStream(
+                content,
+                writable: false);
+
+            return await ScanAsync(
+                stream,
+                cancellationToken).ConfigureAwait(false);
+        }
+
         public async Task<Result<bool, OperationError>> ScanAsync(
             Stream content,
             CancellationToken cancellationToken)
@@ -595,6 +681,33 @@ public sealed class LargeWorkflowWriterTests
             await writer.FlushAsync(cancellationToken);
 
             return new DocumentWriteSummary(index, count);
+        }
+
+        public async Task<Result<DocumentWriteSummary, OperationError>> RewriteAsync(
+            Stream source,
+            string extension,
+            Stream destination,
+            IAsyncEnumerable<DocumentReplacement> replacements,
+            Func<long, CancellationToken, ValueTask> onProcessedSegment,
+            CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(onProcessedSegment);
+
+            Result<DocumentWriteSummary, OperationError> result = await RewriteAsync(
+                source,
+                extension,
+                destination,
+                replacements,
+                cancellationToken).ConfigureAwait(false);
+
+            if (result.Value is DocumentWriteSummary summary)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                await onProcessedSegment(summary.SegmentCount, cancellationToken).ConfigureAwait(false);
+            }
+
+            return result;
         }
 
         private static Task<Result<T, OperationError>> Success<T>(T value)

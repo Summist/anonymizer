@@ -10,7 +10,12 @@ namespace Anonymizer.Anonymization.Application.Features.ScanText;
 /// <summary>
 /// Проверяет и упорядочивает выдачу детекторов в пределах одного окна с локальными координатами.
 /// </summary>
-internal sealed class FindingNormalizer
+/// <remarks>
+/// Один экземпляр предназначен для накопления находок одного окна и однократного завершения со смещением исходного текста.
+/// Точные повторы исключаются, а пересекающиеся диапазоны с различными координатами или категориями сохраняются для последующего ревью.
+/// До формирования DTO хранятся только числовые ключи, без исходного текста и коллекций детекторов.
+/// </remarks>
+public sealed class FindingNormalizer
 {
     // Координаты относятся к строке с нулевым смещением и не превышают максимальный индекс.
     /// <summary>
@@ -51,7 +56,14 @@ internal sealed class FindingNormalizer
     /// <summary>
     /// Проверяет очередную выдачу сразу, не удерживая окно или коллекцию детектора.
     /// </summary>
-    internal void Append(
+    /// <param name="text">Текст текущего окна с локальным началом, соответствующим нулю.</param>
+    /// <param name="findings">Находки очередного детектора в локальных координатах окна.</param>
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <remarks>
+    /// Диапазоны проверяются относительно переданного текста и границ суррогатных пар. Некорректная выдача означает нарушение контракта детектора.
+    /// Порядок проверяется и на стыках нескольких вызовов; при смене направления накопитель переходит на множество уникальных ключей.
+    /// </remarks>
+    public void Append(
         ReadOnlySpan<char> text,
         IReadOnlyList<Finding> findings,
         CancellationToken cancellationToken)
@@ -145,7 +157,12 @@ internal sealed class FindingNormalizer
     /// <summary>
     /// Завершает нормализацию целого документа без смещения.
     /// </summary>
-    internal ScannedTextDto Finish(CancellationToken cancellationToken)
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>DTO уникальных находок в локальных координатах исходной строки, отсортированных по началу, длине и категории.</returns>
+    /// <remarks>
+    /// Перегрузка соответствует исходному документу с нулевым смещением; завершение выполняется один раз.
+    /// </remarks>
+    public ScannedTextDto Finish(CancellationToken cancellationToken)
     {
         // Полная строка начинается с нуля.
         return Finish(
@@ -156,7 +173,14 @@ internal sealed class FindingNormalizer
     /// <summary>
     /// Завершает обработку и материализует независимую выдачу один раз в конце запроса.
     /// </summary>
-    internal ScannedTextDto Finish(
+    /// <param name="offset">Глобальное начало окна в единицах UTF-16, прибавляемое к локальным координатам.</param>
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>DTO уникальных находок в глобальных координатах, упорядоченных по началу, длине и категории.</returns>
+    /// <remarks>
+    /// Завершает накопление; для убывающего порядка разворачивает рабочий список, а смешанный набор сортирует.
+    /// После вызова накопитель не следует повторно использовать.
+    /// </remarks>
+    public ScannedTextDto Finish(
         long offset,
         CancellationToken cancellationToken)
     {
@@ -188,6 +212,11 @@ internal sealed class FindingNormalizer
     /// <summary>
     /// Формирует упорядоченный ключ уже проверенной находки в пределах одной строки.
     /// </summary>
+    /// <param name="finding">Находка с предварительно проверенными локальными координатами.</param>
+    /// <returns>Числовой ключ, порядок которого совпадает с порядком начала, длины и категории.</returns>
+    /// <remarks>
+    /// Для начала и длины используются по 31 биту, категория занимает 32 бита. Неизвестная категория приводит к техническому исключению.
+    /// </remarks>
     private static UInt128 GetKey(Finding finding)
     {
         // Координаты занимают по 31 биту, категория — 32 бита. Ключ UInt128 сохраняет все значения.
@@ -204,6 +233,10 @@ internal sealed class FindingNormalizer
     /// <summary>
     /// Сортирует точные ключи смешанной выдачи и восстанавливает все три поля результата.
     /// </summary>
+    /// <param name="uniqueKeys">Множество уникальных ключей смешанной выдачи.</param>
+    /// <param name="offset">Глобальное начало окна в единицах UTF-16.</param>
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>DTO глобальных координат находок после сортировки ключей.</returns>
     private static ScannedTextDto CreateMixedResult(
         HashSet<UInt128> uniqueKeys,
         long offset,
@@ -228,6 +261,10 @@ internal sealed class FindingNormalizer
     /// <summary>
     /// Восстанавливает итоговые глобальные координаты из упорядоченных локальных ключей.
     /// </summary>
+    /// <param name="keys">Упорядоченная последовательность уникальных локальных ключей.</param>
+    /// <param name="offset">Глобальное начало окна в единицах UTF-16.</param>
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>Самостоятельный DTO находок, не содержащий ссылки на исходный текст или рабочую коллекцию.</returns>
     private static ScannedTextDto CreateResult(
         ReadOnlySpan<UInt128> keys,
         long offset,

@@ -1,9 +1,5 @@
 using Anonymizer.Anonymization.Application.Abstractions;
-using Anonymizer.Anonymization.Domain.Findings;
-using Anonymizer.Anonymization.Domain.Text;
 using Anonymizer.BuildingBlocks.CQRS;
-
-using OperationError = Anonymizer.BuildingBlocks.Results.OperationError;
 
 namespace Anonymizer.Anonymization.Application.Features.ScanText;
 
@@ -21,46 +17,15 @@ namespace Anonymizer.Anonymization.Application.Features.ScanText;
 /// </remarks>
 public sealed class ScanTextQueryHandler : IQueryHandler<ScanTextQuery, ScannedTextDto>
 {
-    private readonly IEntityDetector[] _detectors;
-    private readonly WindowScanner? _scanner;
+    private readonly TextScanner _scanner;
 
     /// <summary>
-    /// Создаёт обработчик сканирования с заданным набором детекторов.
+    /// Создаёт обработчик для набора зарегистрированных детекторов.
     /// </summary>
-    /// <param name="detectors">Непустой набор детекторов без <see langword="null"/>-элементов.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="detectors"/> равен <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentException">
-    /// Набор пуст или содержит <see langword="null"/> вместо детектора.
-    /// </exception>
     public ScanTextQueryHandler(IEnumerable<IEntityDetector> detectors)
     {
-        // null-коллекция — ошибка вызова, а не пустой набор.
-        ArgumentNullException.ThrowIfNull(detectors);
-
-        // Материализуем набор один раз, чтобы перечисление DI-коллекции не зависело от числа вызовов сценария.
-        _detectors = detectors.ToArray();
-
-        // Пустой набор означал бы успешное сканирование без проверок, поэтому это ошибка конфигурации.
-        if (_detectors.Length == 0)
-        {
-            throw new ArgumentException(
-                "Нужен хотя бы один детектор сущностей.",
-                nameof(detectors));
-        }
-
-        // null-элемент привёл бы к сбою во время сканирования; отклоняем его при создании обработчика.
-        if (_detectors.Any(static detector => detector is null))
-        {
-            throw new ArgumentException(
-                "Набор детекторов не должен содержать null.",
-                nameof(detectors));
-        }
-
-        // При неограниченном контексте хотя бы одного детектора сохраняем исходный сценарий целиком.
-        if (_detectors.All(static detector => detector is IWindowDetector))
-        {
-            _scanner = new WindowScanner(_detectors.OfType<IWindowDetector>().ToArray());
-        }
+        // Общий алгоритм не зависит от того, пришёл текст из запроса или из фонового задания.
+        _scanner = new TextScanner(detectors);
     }
 
     /// <summary>
@@ -104,56 +69,7 @@ public sealed class ScanTextQueryHandler : IQueryHandler<ScanTextQuery, ScannedT
             throw new InvalidOperationException("Обработчик получил запрос без текста после успешной валидации.");
         }
 
-        // Бизнес-код возвращает только DTO; успешную ветку внешнего Result формирует общий адаптер.
-        // Делим только длинную строку. Малые запросы сохраняют полный путь обработки.
-        if (_scanner is not null && text.Length > WindowScanner.Step)
-        {
-            return _scanner.Scan(
-                text,
-                cancellationToken);
-        }
-
-        // Создаём окно над исходной строкой и явно разбираем оба варианта общего результата.
-        SourceText sourceText = SourceText.Create(text) switch
-        {
-            // Валидатор и домен согласованы, поэтому успешный вариант становится рабочим окном сценария.
-            SourceText createdText => createdText,
-            // Отказ домена после успешной валидации означает нарушение внутреннего контракта; код причины безопасен.
-            OperationError sourceError => throw new InvalidOperationException(
-                $"Домен отклонил текст после успешной валидации: {sourceError.Code}.")
-        };
-
-        // Один накопитель отслеживает порядок и удаляет повторы на границах детекторов.
-        var normalizer = new FindingNormalizer();
-
-        foreach (IEntityDetector detector in _detectors)
-        {
-            // Не запускаем следующую проверку после отмены при обходе предыдущего списка.
-            cancellationToken.ThrowIfCancellationRequested();
-
-            // Передаём детектору окно и токен отмены; возвращённый список не должен быть null.
-            IReadOnlyList<Finding>? findings = await detector
-                .DetectAsync(
-                    sourceText,
-                    cancellationToken)
-                .ConfigureAwait(false);
-
-            // Отмена, запрошенная во время работы детектора, важнее обработки его результата.
-            cancellationToken.ThrowIfCancellationRequested();
-
-            // null вместо списка — нарушение контракта порта; не считаем его пустым результатом.
-            if (findings is null)
-            {
-                throw new InvalidOperationException("Детектор вернул отсутствующий список находок.");
-            }
-
-            // Все координаты запроса локальны для исходной строки.
-            normalizer.Append(
-                text,
-                findings,
-                cancellationToken);
-        }
-
-        return normalizer.Finish(cancellationToken);
+        // Внешний запрос всегда сканирует все категории.
+        return await _scanner.ScanAsync(text, null, cancellationToken).ConfigureAwait(false);
     }
 }

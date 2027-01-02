@@ -2,7 +2,11 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react"
 import { ApiProblem } from "./identity-api"
 import { batchApi, chunkTransport } from "./anonymization-batch-api"
 import {
+    maxUploadBytes,
+    runUploadQueue,
     uploadStream,
+    type AnalysisOptions,
+    type UploadLimits,
     isLegacyDocument,
     streamingExtensions,
     validateStreamingDocument,
@@ -10,6 +14,7 @@ import {
     type UploadProgress,
     type UploadSession,
 } from "./upload-stream"
+import { AnalysisChoices, initialAnalysis } from "./CategoryChoices"
 import { documentExtensions, validateDocument, workflowErrorMessage, type WorkflowSummary } from "./anonymization-model"
 
 type Props = {
@@ -21,7 +26,7 @@ type Props = {
     onChanged: () => void
     onComplete: (summary: WorkflowSummary) => void
     onExpired: () => void
-    onLegacyUpload?: (file: File) => Promise<boolean>
+    onLegacyUpload?: (file: File, options?: AnalysisOptions) => Promise<boolean>
 }
 
 function size(value: number): string {
@@ -64,7 +69,11 @@ export default function ChunkUpload({
     const input = useRef<HTMLInputElement>(null)
     const controller = useRef<AbortController | null>(null)
     const mounted = useRef(true)
-    const [file, setFile] = useState<File | null>(null)
+    const [files, setFiles] = useState<File[]>([])
+    const [options, setOptions] = useState(initialAnalysis)
+    const [limits, setLimits] = useState<UploadLimits | null>(null)
+    const [transfers, setTransfers] = useState<string[]>([])
+    const file = files[0]
     const [session, setSession] = useState<UploadSession | null>(null)
     const [issue, setIssue] = useState("")
     const [notice, setNotice] = useState("")
@@ -73,20 +82,33 @@ export default function ChunkUpload({
     const [removing, setRemoving] = useState<string | null>(null)
     const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
     const restore = kind === "restore"
+    const uploadLimit = limits?.maxUploadBytes ?? maxUploadBytes
     const activeUploads = sessions.filter(item =>
         !item.completed && item.kind === kind && (kind === "analysis" || item.jobId === jobId))
 
     useEffect(() => {
         mounted.current = true
+        const request = new AbortController()
+
+        // Старый сервер продолжает принимать один файл без предварительного выбора.
+        void batchApi.limits(request.signal).then(result => {
+            if (!request.signal.aborted) setLimits(result)
+        }).catch(error => {
+            if (!request.signal.aborted && !(error instanceof ApiProblem && error.status === 404)) {
+                setNotice("Не удалось получить лимиты. Доступна загрузка одного файла.")
+            }
+        })
 
         return () => {
+            request.abort()
             mounted.current = false
             controller.current?.abort()
         }
     }, [])
 
     function clearFile() {
-        setFile(null)
+        setFiles([])
+        setTransfers([])
 
         if (input.current) {
             input.current.value = ""
@@ -118,8 +140,13 @@ export default function ChunkUpload({
             return
         }
 
+        if (files.length > 1 && limits) {
+            await submitQueue(limits.maxParallelUploads)
+            return
+        }
+
         if (!session && !restore && onLegacyUpload && isLegacyDocument(file)) {
-            if (await onLegacyUpload(file)) {
+            if (await onLegacyUpload(file, limits ? options : undefined)) {
                 clearFile()
             }
             return
@@ -140,6 +167,7 @@ export default function ChunkUpload({
                     fileName: file.name,
                     totalBytes: file.size,
                     kind,
+                    ...(!restore && limits ? options : {}),
                     jobId,
                     version,
                 }, abort.signal)
@@ -192,6 +220,86 @@ export default function ChunkUpload({
         }
     }
 
+    async function submitQueue(limit: number) {
+        const abort = new AbortController()
+        controller.current = abort
+        setRunning(true)
+        setIssue("")
+        setNotice("")
+        setTransfers(files.map(() => "Ожидает передачи"))
+
+        function update(index: number, label: string) {
+            if (mounted.current) {
+                setTransfers(previous => previous.map((entry, position) => position === index ? label : entry))
+            }
+        }
+
+        // Создание сеанса, чтение состояния и завершение имеют общий бюджет тяжёлых
+        // запросов. Упорядочиваем только их, оставляя передачу блоков параллельной.
+        let pending: Promise<void> = Promise.resolve()
+        function schedule<T>(action: () => Promise<T>): Promise<T> {
+            const next = pending.then(() => {
+                abort.signal.throwIfAborted()
+                return action()
+            })
+            pending = next.then(() => undefined, () => undefined)
+            return next
+        }
+
+        try {
+            const results = await runUploadQueue(files, limit, abort.signal, async (document, index) => {
+                try {
+                    const current = await schedule(() => batchApi.begin({
+                        fileName: document.name,
+                        totalBytes: document.size,
+                        kind: "analysis",
+                        ...options,
+                    }, abort.signal))
+
+                    const summary = await uploadStream(document, current, {
+                        ...chunkTransport,
+                        status: (id, signal) => schedule(() => chunkTransport.status(id, signal)),
+                        complete: (id, signal) => schedule(() => chunkTransport.complete(id, signal)),
+                    }, {
+                        signal: abort.signal,
+                        onProgress: value => update(index, value.phase === "completing"
+                            ? "Создаём задание"
+                            : Math.floor(value.confirmedBytes / value.totalBytes * 100) + "%"),
+                    })
+
+                    update(index, "Загружен")
+                    if (mounted.current) onComplete(summary)
+                } catch (error) {
+                    if (error instanceof ApiProblem && error.status === 401) {
+                        abort.abort()
+                        if (mounted.current) onExpired()
+                    }
+
+                    update(index, abort.signal.aborted ? "Приостановлен" : message(error))
+                    throw error
+                }
+            })
+
+            if (!mounted.current) return
+
+            const completed = results.filter(result => result.status === "fulfilled").length
+            const failures = results.flatMap((result, index) =>
+                result.status === "rejected" && !abort.signal.aborted ? [files[index].name + " — " + message(result.reason)] : [])
+
+            setIssue(failures.join(" · "))
+            setNotice("Загружено " + completed + " из " + files.length + "." + (completed < files.length
+                ? " Возобновите начатые загрузки из списка. Файлы, которые не начали передаваться, выберите заново."
+                : ""))
+            clearFile()
+        } finally {
+            controller.current = null
+            if (mounted.current) {
+                setRunning(false)
+                onChanged()
+            }
+        }
+    }
+
     async function discard(id: string) {
         if (running || removing || disabled) {
             return
@@ -223,11 +331,27 @@ export default function ChunkUpload({
         }
     }
 
-    const selectedIssue = file
-        ? (!session && !restore && onLegacyUpload && isLegacyDocument(file) ? validateDocument(file) : validateStreamingDocument(file)) ??
+    function selectionIssue(): string | null {
+        if (!restore && !session && limits && !options.analyzeCategories.length) {
+            return "Выберите хотя бы одну категорию для поиска."
+        }
+
+        if (files.length > 1) {
+            if (files.some(isLegacyDocument)) return "Загрузите документ DOCX отдельно."
+            for (const document of files) {
+                const problem = validateStreamingDocument(document, uploadLimit)
+                if (problem) return document.name + " — " + problem
+            }
+        }
+
+        return null
+    }
+
+    const selectedIssue = selectionIssue() ?? (file
+        ? (!session && !restore && onLegacyUpload && isLegacyDocument(file) ? validateDocument(file) : validateStreamingDocument(file, uploadLimit)) ??
             (session && (file.name !== session.fileName || file.size !== session.totalBytes)
                 ? "Имя и размер должны совпадать с прерванной загрузкой." : null)
-        : null
+        : null)
 
     const transfer = progress?.phase === "checking"
         ? { value: progress.verifiedBytes, max: progress.confirmedBytes, label: "Проверка сохранённых частей" }
@@ -238,8 +362,12 @@ export default function ChunkUpload({
     return <form className={"anon-upload anon-chunk-upload " + (restore ? "restore-upload" : "")} onSubmit={submit}>
         <h3>{restore ? "Восстановить данные" : "Новый документ"}</h3>
         <p>{restore
-            ? "TXT, MD, CSV или XLSX с маркерами этого задания. До 1 ГиБ."
-            : "TXT, MD, CSV, XLSX — до 1 ГиБ частями. DOCX — до 4 МиБ обычной загрузкой."}</p>
+            ? `TXT, MD, CSV или XLSX с маркерами этого задания. До ${size(uploadLimit)}.`
+            : `TXT, MD, CSV, XLSX — до ${size(uploadLimit)} на файл. DOCX до 4 МиБ загружайте отдельно.`}</p>
+        {!restore && !session && limits && <>
+            <p>Параллельно до {limits.maxParallelUploads} файлов. Общий объём хранилища — {size(limits.maxStorageBytes)}.</p>
+            <AnalysisChoices value={options} disabled={disabled || running} onChange={setOptions}/>
+        </>}
 
         {activeUploads.length > 0 && <div className="anon-resume-list">
             <h4>Незавершённые загрузки</h4>
@@ -277,12 +405,15 @@ export default function ChunkUpload({
                 ref={input}
                 className="anon-file-input"
                 type="file"
+                multiple={!restore && !session && Boolean(limits)}
                 accept={restore || session ? streamingExtensions : documentExtensions}
                 disabled={running || disabled || Boolean(removing)}
                 aria-describedby={issue || selectedIssue ? issueId : undefined}
                 aria-invalid={Boolean(issue || selectedIssue)}
                 onChange={event => {
-                    setFile(event.currentTarget.files?.[0] ?? null)
+                    setFiles(Array.from(event.currentTarget.files ?? []))
+                    setNotice("")
+                    setTransfers([])
                     setIssue("")
                 }}
             />
@@ -290,12 +421,18 @@ export default function ChunkUpload({
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
                     <path d="M5 3h9l5 5v13H5zM14 3v6h6M8 13h8m-8 4h6"/>
                 </svg>
-                <span>{file?.name ?? (session ? "Выберите тот же файл" : "Выберите файл")}</span>
+                <span>{files.length > 1 ? "Выбрано файлов — " + files.length :
+                    file?.name ?? (session ? "Выберите тот же файл" : !restore && limits ? "Выберите файлы" : "Выберите файл")}</span>
                 <span className="anon-file-action">Обзор</span>
             </label>
         </div>
 
-        {file && !selectedIssue && <p className="anon-upload-size">{size(file.size)}</p>}
+        {files.length > 1 ? <ol className="anon-transfer-list">
+            {files.map((document, index) => <li key={index}>
+                <span>{document.name}</span>
+                <span>{transfers[index] ?? size(document.size)}</span>
+            </li>)}
+        </ol> : file && !selectedIssue && <p className="anon-upload-size">{size(file.size)}</p>}
         {(selectedIssue || issue) && <p className="anon-field-error" role="alert" id={issueId}>{selectedIssue || issue}</p>}
         {notice && <p className="anon-inline-notice" role="status">{notice}</p>}
 

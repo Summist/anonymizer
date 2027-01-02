@@ -1,13 +1,12 @@
-using Microsoft.AspNetCore.Routing;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Builder;
-using Anonymizer.Anonymization.Presentation.DependencyInjection;
 using Anonymizer.Anonymization.Application.Abstractions.Workflow;
-using Anonymizer.Anonymization.Application.Workflow;
+using Anonymizer.Anonymization.Presentation.DependencyInjection;
 using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Contracts.Authentication;
 
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Routing;
 
 namespace Anonymizer.Anonymization.Presentation.Endpoints;
 
@@ -132,6 +131,7 @@ internal static class AnonymizationEndpoints
             ownerId,
             upload.FileName,
             upload.Content,
+            upload.Options,
             cancellationToken).ConfigureAwait(false);
 
         return Accepted(result);

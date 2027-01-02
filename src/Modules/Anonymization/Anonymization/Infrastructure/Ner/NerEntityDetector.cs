@@ -1,4 +1,5 @@
 using Anonymizer.Anonymization.Application.Abstractions;
+using Anonymizer.Anonymization.Application.Features.ScanText;
 using Anonymizer.Anonymization.Domain.Categories;
 using Anonymizer.Anonymization.Domain.Findings;
 using Anonymizer.Anonymization.Domain.Text;
@@ -9,7 +10,7 @@ namespace Anonymizer.Anonymization.Infrastructure.Ner;
 /// Локально распознаёт имена, организации и почтовые адреса нейросетевой моделью.
 /// Контекст пересекающихся окон не дублирует находки.
 /// </summary>
-internal sealed class NerEntityDetector : IEntityDetector, IDisposable
+internal sealed class NerEntityDetector : IEntityDetector, IDisposable, TextScanner.ICategorized
 {
     /// <summary>
     /// Предельная длина входного текста в UTF-16.
@@ -281,5 +282,16 @@ internal sealed class NerEntityDetector : IEntityDetector, IDisposable
     {
         _model.Dispose();
         _inferenceLock.Dispose();
+    }
+
+    /// <summary>
+    /// Определяет, может ли детектор вернуть находку выбранной категории.
+    /// </summary>
+    bool TextScanner.ICategorized.Supports(EntityCategory category)
+    {
+        // Пропускаем весь поиск, если пользователь исключил все категории детектора.
+        return category is EntityCategory.Person or
+            EntityCategory.Organization or
+            EntityCategory.Address;
     }
 }

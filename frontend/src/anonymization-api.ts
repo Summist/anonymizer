@@ -1,3 +1,4 @@
+import type { AnalysisOptions } from "./upload-stream.ts"
 import {
     ApiProblem,
     apiTransport,
@@ -29,7 +30,7 @@ function checkVersion(version: number): void {
     }
 }
 
-function fileBody(file: File, version?: number): FormData {
+function fileBody(file: File, version?: number, options?: AnalysisOptions): FormData {
     const issue = validateDocument(file)
 
     if (issue) {
@@ -38,6 +39,11 @@ function fileBody(file: File, version?: number): FormData {
 
     const form = new FormData()
     form.append("file", file)
+
+    if (options) {
+        form.append("analyzeCategories", JSON.stringify(options.analyzeCategories))
+        form.append("hideCategories", JSON.stringify(options.hideCategories))
+    }
 
     if (version !== undefined) {
         checkVersion(version)
@@ -101,8 +107,8 @@ export const anonymizationApi = {
         return detail
     },
 
-    async create(file: File): Promise<WorkflowSummary> {
-        const response = await apiTransport.mutate(base, "POST", fileBody(file))
+    async create(file: File, options?: AnalysisOptions): Promise<WorkflowSummary> {
+        const response = await apiTransport.mutate(base, "POST", fileBody(file, undefined, options))
         return await summary(response)
     },
 

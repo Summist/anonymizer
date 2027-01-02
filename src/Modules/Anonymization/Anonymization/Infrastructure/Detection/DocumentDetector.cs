@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 
+using Anonymizer.Anonymization.Application.Features.ScanText;
 using Anonymizer.Anonymization.Domain.Categories;
 using Anonymizer.Anonymization.Domain.Findings;
 using Anonymizer.Anonymization.Domain.Text;
@@ -10,7 +11,7 @@ namespace Anonymizer.Anonymization.Infrastructure.Detection;
 /// <summary>
 /// Ищет даты и номера документов, транспортных средств и объектов недвижимости.
 /// </summary>
-internal sealed class DocumentDetector : RegexEntityDetector
+internal sealed class DocumentDetector : RegexEntityDetector, TextScanner.ICategorized
 {
     /// <summary>
     /// Максимальный отступ для проверки подписи даты рождения.
@@ -247,5 +248,19 @@ internal sealed class DocumentDetector : RegexEntityDetector
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Определяет, может ли детектор вернуть находку выбранной категории.
+    /// </summary>
+    bool TextScanner.ICategorized.Supports(EntityCategory category)
+    {
+        // Пропускаем весь поиск, если пользователь исключил все категории детектора.
+        return category is EntityCategory.Passport or
+            EntityCategory.DocumentNumber or
+            EntityCategory.Vehicle or
+            EntityCategory.Cadastral or
+            EntityCategory.Date or
+            EntityCategory.DateOfBirth;
     }
 }

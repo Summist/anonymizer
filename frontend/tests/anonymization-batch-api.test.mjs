@@ -36,6 +36,25 @@ test("upload manifest normalizes server hex digests for resume verification", ()
     assert.throws(() => parseUploadStatus({ ...status, offset: 1024, chunks: [{ offset: 0, length: 1024, sha256: "G".repeat(64) }] }))
 })
 
+test("effective upload limits are read before scheduling transfers", async t => {
+    const limits = { maxParallelUploads: 3, maxUploadBytes: 2 ** 30, maxStorageBytes: 16 * 2 ** 30 }
+    const calls = browser(t, () => json(limits))
+
+    assert.deepEqual(await batchApi.limits(), limits)
+    assert.equal(calls[0].path, "/api/anonymization/uploads/limits")
+})
+
+test("begin keeps analysis and hiding independent, including an empty selection", async t => {
+    const calls = browser(t, path => path === "/api/auth/csrf" ? json({ token: "fresh" }) : json(status))
+    await batchApi.begin({
+        fileName: "synthetic.txt", totalBytes: 1024, kind: "analysis",
+        analyzeCategories: [1, 2], hideCategories: [],
+    })
+    const body = JSON.parse(calls[1].init.body)
+    assert.deepEqual(body.analyzeCategories, [1, 2])
+    assert.deepEqual(body.hideCategories, [])
+})
+
 test("begin sends only metadata and chunks are raw Blob with fresh CSRF and SHA-256", async t => {
     const calls = browser(t, path => path === "/api/auth/csrf" ? json({ token: "fresh" }) : json(status))
     await batchApi.begin({ fileName: "synthetic.txt", totalBytes: 1024, kind: "analysis" })

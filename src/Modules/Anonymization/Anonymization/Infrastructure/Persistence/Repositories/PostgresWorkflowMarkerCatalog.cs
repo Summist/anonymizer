@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 
 using Anonymizer.Anonymization.Application.Abstractions.Workflow;
 using Anonymizer.Anonymization.Domain.Categories;
+using Anonymizer.Anonymization.Domain.Errors;
 using Anonymizer.Anonymization.Domain.Markers;
 using Anonymizer.BuildingBlocks.Results;
 

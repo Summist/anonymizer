@@ -1,4 +1,5 @@
 using Anonymizer.Anonymization.Application.Abstractions;
+using Anonymizer.Anonymization.Application.Abstractions.Workflow;
 using Anonymizer.Anonymization.Application.Features.ScanText;
 using Anonymizer.Anonymization.Application.Workflow;
 using Anonymizer.Anonymization.Domain.Categories;
@@ -23,7 +24,7 @@ public sealed class WorkflowScanResultCacheTests
         const int distinctCount = 16_983;
 
         var detector = new CountingDetector();
-        var cache = new WorkflowScanResultCache(new ScanTextQueryHandler([detector]));
+        var cache = new WorkflowScanResultCache(new TextScanner([detector]));
 
         for (int pass = 0; pass < 2; pass++)
         {
@@ -50,7 +51,7 @@ public sealed class WorkflowScanResultCacheTests
         const int maximumEntries = 20_000;
 
         var detector = new CountingDetector();
-        var cache = new WorkflowScanResultCache(new ScanTextQueryHandler([detector]));
+        var cache = new WorkflowScanResultCache(new TextScanner([detector]));
 
         for (int index = 0; index < maximumEntries; index++)
         {
@@ -98,7 +99,7 @@ public sealed class WorkflowScanResultCacheTests
         int fittingEntries = maximumCachedCharacters / (prefix.Length + suffixLength);
 
         var detector = new CountingDetector();
-        var cache = new WorkflowScanResultCache(new ScanTextQueryHandler([detector]));
+        var cache = new WorkflowScanResultCache(new TextScanner([detector]));
 
         for (int index = 0; index < fittingEntries; index++)
         {
@@ -145,7 +146,7 @@ public sealed class WorkflowScanResultCacheTests
         string prefix = new('x', findingsPerCell);
 
         var detector = new CountingDetector(findingsPerCell);
-        var cache = new WorkflowScanResultCache(new ScanTextQueryHandler([detector]));
+        var cache = new WorkflowScanResultCache(new TextScanner([detector]));
 
         for (int index = 0; index < fittingEntries; index++)
         {
@@ -186,7 +187,7 @@ public sealed class WorkflowScanResultCacheTests
     public async Task GetAsync_ExactTextAndIndependentAnalysis_DoesNotReuseDifferentValues()
     {
         var detector = new CountingDetector();
-        var handler = new ScanTextQueryHandler([detector]);
+        var handler = new TextScanner([detector]);
         var firstCache = new WorkflowScanResultCache(handler);
         var secondCache = new WorkflowScanResultCache(handler);
 
@@ -214,10 +215,37 @@ public sealed class WorkflowScanResultCacheTests
     }
 
     /// <summary>
+    /// Не вызывает специализированный детектор для исключённой категории.
+    /// </summary>
+    [Fact]
+    public async Task GetAsync_ExcludedDetector_DoesNotRun()
+    {
+        // Детектор телефонов не нужен при поиске только почты.
+        var detector = new CountingDetector();
+        var cache = new WorkflowScanResultCache(
+            new TextScanner([detector]),
+            new WorkflowAnalysisOptions([EntityCategory.Email], null));
+
+        IReadOnlyList<FindingDto> result = await cache.GetAsync("sample", CancellationToken.None);
+
+        Assert.Empty(result);
+        Assert.Equal(0, detector.CallCount);
+    }
+
+    /// <summary>
     /// Возвращает фиксированные координаты находок без дорогостоящего вывода модели.
     /// </summary>
-    private sealed class CountingDetector : IEntityDetector
+    private sealed class CountingDetector : IEntityDetector, TextScanner.ICategorized
     {
+        /// <summary>
+        /// Объявляет единственную категорию тестового детектора.
+        /// </summary>
+        public bool Supports(EntityCategory category)
+        {
+            // Пропуск детектора проверяется счётчиком обращений.
+            return category == EntityCategory.Phone;
+        }
+
         private readonly int _findingCount;
 
         /// <summary>

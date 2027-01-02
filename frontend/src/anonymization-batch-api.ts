@@ -10,6 +10,8 @@ import {
     minChunkBytes,
     maxChunkBytes,
     maxUploadBytes,
+    type AnalysisOptions,
+    type UploadLimits,
     type ChunkTransport,
     type UploadChunk,
     type UploadKind,
@@ -108,7 +110,7 @@ export type SelectionChange = { id: number; selected: boolean }
 
 type SelectionCommand = { mode: "all" | "none" } | { changes: SelectionChange[] } | { category: EntityCategory; categorySelected: boolean }
 
-type BeginUpload = {
+type BeginUpload = Partial<AnalysisOptions> & {
     fileName: string
     totalBytes: number
     kind: UploadKind
@@ -461,6 +463,23 @@ function sameJob(value: WorkflowSummary, id: string): WorkflowSummary {
 }
 
 export const batchApi = {
+    async limits(signal?: AbortSignal): Promise<UploadLimits> {
+        const response = await apiTransport.send(uploads + "/limits", "GET", undefined, undefined, signal)
+
+        return await parsed(response, value => {
+            const data = object(value)
+            const maxParallelUploads = checkNumber(data.maxParallelUploads)
+            const maxStorageBytes = checkNumber(data.maxStorageBytes)
+            const limit = checkNumber(data.maxUploadBytes)
+
+            if (!maxParallelUploads || maxParallelUploads > 4 || !limit || limit > maxUploadBytes || maxStorageBytes < limit) {
+                return malformed()
+            }
+
+            return { maxParallelUploads, maxStorageBytes, maxUploadBytes: limit }
+        })
+    },
+
     async uploads(signal?: AbortSignal): Promise<UploadSession[]> {
         const response = await apiTransport.send(uploads, "GET", undefined, undefined, signal)
 
@@ -482,6 +501,8 @@ export const batchApi = {
             fileName: input.fileName,
             totalBytes: argumentNumber(input.totalBytes),
             kind: input.kind,
+            analyzeCategories: input.analyzeCategories,
+            hideCategories: input.hideCategories,
             jobId: input.jobId === undefined ? null : pathId(input.jobId),
             version: input.version === undefined ? null : argumentNumber(input.version),
         }, signal)

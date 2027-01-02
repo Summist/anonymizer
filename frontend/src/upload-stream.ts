@@ -1,4 +1,4 @@
-import type { WorkflowSummary } from "./anonymization-model.ts"
+import type { EntityCategory, WorkflowSummary } from "./anonymization-model.ts"
 
 export const maxUploadBytes = 1024 * 1024 * 1024
 export const maxChunkBytes = 16 * 1024 * 1024
@@ -7,6 +7,49 @@ export const streamingExtensions = ".txt,.md,.csv,.xlsx"
 
 export function isLegacyDocument(file: Pick<File, "name">): boolean {
     return /\.docx$/i.test(file.name)
+}
+
+export type AnalysisOptions = {
+    analyzeCategories: EntityCategory[]
+    hideCategories: EntityCategory[]
+}
+
+export type UploadLimits = {
+    maxParallelUploads: number
+    maxUploadBytes: number
+    maxStorageBytes: number
+}
+
+/** Каждый исполнитель обрабатывает один файл целиком, не опережая подтверждения блоков. */
+export async function runUploadQueue<T, R>(
+    files: readonly T[],
+    limit: number,
+    signal: AbortSignal,
+    transfer: (file: T, index: number) => Promise<R>,
+): Promise<PromiseSettledResult<R>[]> {
+    if (!Number.isSafeInteger(limit) || limit < 1) {
+        throw new RangeError("Некорректное число параллельных загрузок.")
+    }
+
+    let next = 0
+    const results: PromiseSettledResult<R>[] = []
+
+    async function worker() {
+        while (!signal.aborted && next < files.length) {
+            const index = next++
+
+            try {
+                const value = await transfer(files[index], index)
+                results[index] = { status: "fulfilled", value }
+            } catch (reason) {
+                // Ошибка одного файла не должна прерывать остальные передачи.
+                results[index] = { status: "rejected", reason }
+            }
+        }
+    }
+
+    await Promise.all(Array.from({ length: Math.min(files.length, limit) }, worker))
+    return results
 }
 
 export type UploadKind = "analysis" | "restore"
@@ -46,7 +89,10 @@ export type ChunkTransport = {
     complete(id: string, signal?: AbortSignal): Promise<WorkflowSummary>
 }
 
-export function validateStreamingDocument(file: Pick<File, "name" | "size">): string | null {
+export function validateStreamingDocument(
+    file: Pick<File, "name" | "size">,
+    uploadLimit = maxUploadBytes,
+): string | null {
     if (file.name.length > 160 || /[\\\/:\p{Cc}]/u.test(file.name)) {
         return "Выберите файл с допустимым именем длиной до 160 символов."
     }
@@ -61,6 +107,10 @@ export function validateStreamingDocument(file: Pick<File, "name" | "size">): st
 
     if (!Number.isSafeInteger(file.size) || file.size <= 0 || file.size > maxUploadBytes) {
         return "Файл должен быть непустым и не больше 1 ГиБ."
+    }
+
+    if (file.size > uploadLimit) {
+        return "Файл превышает доступный лимит загрузки."
     }
 
     return null

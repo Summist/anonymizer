@@ -1,5 +1,4 @@
 using Anonymizer.Anonymization.Application.Abstractions.Workflow;
-using Anonymizer.Anonymization.Application.Workflow;
 using Anonymizer.Anonymization.Presentation.DependencyInjection;
 using Anonymizer.BuildingBlocks.Results;
 using Anonymizer.Identity.Contracts.Authentication;
@@ -18,8 +17,8 @@ namespace Anonymizer.Anonymization.Presentation.Endpoints;
 internal static class WorkflowTransferEndpoints
 {
     internal const string Path = AnonymizationPresentationExtensions.ApiPrefix + "/uploads";
-    internal const long MaxAggregateBytes = 1L << 30;
-    internal const int MaxChunkBytes = 4 * 1024 * 1024;
+    internal const long MaxAggregateBytes = WorkflowArtifact.MaximumLength;
+    internal const int MaxChunkBytes = WorkflowArtifact.ChunkSize;
     internal const int MaxUploadRequestBytes = 16 * 1024;
     internal const string ChunkDigestHeader = "X-Chunk-SHA256";
 
@@ -28,6 +27,14 @@ internal static class WorkflowTransferEndpoints
     /// </summary>
     internal static void Map(RouteGroupBuilder group)
     {
+        // Маршрут наследует защиту группы.
+        group.MapGet(
+            "/limits",
+            () => TypedResults.Ok(new WorkflowUploadLimits()))
+            .WithName("Anonymization.UploadLimits")
+            .WithSummary("Получить ограничения потоковой загрузки")
+            .Produces<WorkflowUploadLimits>();
+
         group.MapPost(
                 "",
                 BeginAsync)
@@ -314,10 +321,12 @@ internal static class WorkflowTransferEndpoints
     {
         if (request.Kind == "analysis")
         {
-            return request.JobId is null && request.Version is null;
+            return request.JobId is null && request.Version is null &&
+                request.GetAnalysisOptions()?.IsValid() != false;
         }
 
         return request.Kind == "restore" &&
+            request.GetAnalysisOptions() is null &&
             request.JobId is Guid jobId &&
             jobId != Guid.Empty &&
             request.Version is > 0;

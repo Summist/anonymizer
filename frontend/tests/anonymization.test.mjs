@@ -160,6 +160,15 @@ test("upload and restore transport fresh csrf and multipart without manual conte
     assert.equal(calls[3].init.body.get("version"), "5")
 })
 
+test("create sends analysis and explicit empty hiding lists in multipart", async t => {
+    const calls = browser(t, (_, __, call) => call === 1 ? json({ token: "fresh" }) : json(summary, 202))
+    const file = new File(["example"], "example.txt", { type: "text/plain" })
+    await anonymizationApi.create(file, { analyzeCategories: [1, 2], hideCategories: [] })
+
+    assert.equal(calls[1].init.body.get("analyzeCategories"), "[1,2]")
+    assert.equal(calls[1].init.body.get("hideCategories"), "[]")
+})
+
 test("export posts exact version and validated selection body", async t => {
     const calls = browser(t, (_, __, call) => call === 1 ? json({ token: "fresh" }) : json(summary, 202))
     await anonymizationApi.export(id, 5, [wide, other])

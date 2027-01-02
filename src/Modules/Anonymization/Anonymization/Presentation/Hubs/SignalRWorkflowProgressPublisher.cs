@@ -1,11 +1,10 @@
 using System.Text.Json.Serialization;
 
-using Microsoft.Extensions.Logging;
-using Anonymizer.Anonymization.Presentation.Endpoints;
 using Anonymizer.Anonymization.Application.Abstractions.Workflow;
-using Anonymizer.Anonymization.Application.Workflow;
+using Anonymizer.Anonymization.Presentation.Endpoints;
 
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Logging;
 
 namespace Anonymizer.Anonymization.Presentation.Hubs;
 

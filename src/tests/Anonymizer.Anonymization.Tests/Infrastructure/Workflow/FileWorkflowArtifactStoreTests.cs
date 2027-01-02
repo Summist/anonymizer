@@ -16,6 +16,106 @@ namespace Anonymizer.Anonymization.Tests.Infrastructure.Workflow;
 public sealed class FileWorkflowArtifactStoreTests
 {
     /// <summary>
+    /// Пустой идентификатор не должен приводить к повторному захвату ключа владельца.
+    /// </summary>
+    [Fact]
+    public async Task Artifact_EmptyId_CannotBlockOwnerQuota()
+    {
+        // Прямой вызов из фонового задания не проходит через проверку маршрута.
+        string directory = Directory.CreateTempSubdirectory().FullName;
+        using var store = new FileWorkflowArtifactStore(
+            directory,
+            new EphemeralDataProtectionProvider(),
+            TimeProvider.System);
+
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            var ownerId = Guid.NewGuid();
+            // Пустой ключ нарушает контракт пути и должен быть отклонён до истечения времени.
+            await Assert.ThrowsAsync<ArgumentException>("artifactId", () =>
+                store.CompleteAsync(ownerId, Guid.Empty, timeout.Token));
+            await Assert.ThrowsAsync<ArgumentException>("artifactId", () =>
+                store.DeleteAsync(ownerId, Guid.Empty, timeout.Token));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// Проверяет резервирование последнего места и конфликт двух записей одного блока.
+    /// </summary>
+    [Fact]
+    public async Task Artifact_ConcurrentRequests_ReserveSlotsAndRejectConflictingWrites()
+    {
+        // Один владелец не может занять больше четырёх мест даже при одновременном старте.
+        string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var ownerId = Guid.NewGuid();
+
+        try
+        {
+            using var store = new FileWorkflowArtifactStore(
+                directory,
+                new EphemeralDataProtectionProvider(),
+                TimeProvider.System);
+
+            Result<WorkflowArtifact, OperationError>[] attempts = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ =>
+                store.CreateAsync(ownerId, 1, [], CancellationToken.None)));
+
+            WorkflowArtifact[] artifacts = attempts.Select(result => result.Value).OfType<WorkflowArtifact>().ToArray();
+            Assert.Equal(4, artifacts.Length);
+            Assert.Equal("anonymization.artifact_quota",
+                Assert.Single(attempts.Select(result => result.Value).OfType<OperationError>()).Code);
+
+            // Чужой резерв не влияет на доступный лимит другого владельца.
+            Assert.IsType<WorkflowArtifact>((await store.CreateAsync(
+                Guid.NewGuid(), null, [], CancellationToken.None)).Value);
+
+            Result<WorkflowArtifact, OperationError>[] writes = await Task.WhenAll(
+                store.AppendAsync(ownerId, artifacts[0].Id, 0, [1], CancellationToken.None),
+                store.AppendAsync(ownerId, artifacts[0].Id, 0, [2], CancellationToken.None));
+
+            Assert.Single(writes.Select(result => result.Value).OfType<WorkflowArtifact>());
+            Assert.Equal("anonymization.chunk_conflict",
+                Assert.Single(writes.Select(result => result.Value).OfType<OperationError>()).Code);
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Проверяет отмену одного ожидания без снятия блокировки действующего писателя.
+    /// </summary>
+    [Fact]
+    public async Task Coordinator_CancelledWaiter_DoesNotReleaseAnotherWriter()
+    {
+        // Блокировка одного файла не задерживает другой.
+        using var coordinator = new WorkflowUploadCoordinator();
+        using var cancellation = new CancellationTokenSource();
+        var owner = Guid.NewGuid();
+        var file = Guid.NewGuid();
+        using IDisposable first = await coordinator.AcquireAsync(owner, file, CancellationToken.None);
+        using IDisposable other = await coordinator.AcquireAsync(owner, Guid.NewGuid(), CancellationToken.None);
+        Task<IDisposable> waiting = coordinator.AcquireAsync(owner, file, cancellation.Token).AsTask();
+
+        await cancellation.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+
+        Task<IDisposable> next = coordinator.AcquireAsync(owner, file, CancellationToken.None).AsTask();
+        Assert.False(next.IsCompleted);
+
+        first.Dispose();
+        using IDisposable acquired = await next.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    /// <summary>
     /// Проверяет повторную загрузку, произвольный доступ и изоляцию владельцев.
     /// </summary>
     [Fact]
@@ -184,6 +284,75 @@ public sealed class FileWorkflowArtifactStoreTests
             }
         }
     }
+    /// <summary>
+    /// Записывает три файла одного владельца параллельно при наличии старых артефактов.
+    /// </summary>
+    [LargeArtifactFact]
+    public async Task Artifact_ThreeConcurrentGiBFiles_PreserveIndependentBlocks()
+    {
+        // Один и тот же стенд до и после изменения позволяет оценить цену обхода каталога.
+        string directory = Directory.CreateTempSubdirectory().FullName;
+        var ownerId = Guid.NewGuid();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        CancellationToken token = timeout.Token;
+
+        try
+        {
+            using var store = new FileWorkflowArtifactStore(
+                directory,
+                new EphemeralDataProtectionProvider(),
+                TimeProvider.System);
+
+            for (int index = 0; index < 32; index++)
+            {
+                WorkflowArtifact existing = Assert.IsType<WorkflowArtifact>((await store.CreateAsync(
+                    ownerId, 1, [], token)).Value);
+
+                Assert.IsType<WorkflowArtifact>((await store.AppendAsync(ownerId, existing.Id, 0, [1], token)).Value);
+                Assert.IsType<WorkflowArtifact>((await store.CompleteAsync(ownerId, existing.Id, token)).Value);
+            }
+
+            // У каждой передачи свой буфер, размер которого не зависит от длины документа.
+            await Task.WhenAll(Enumerable.Range(0, 3).Select(async number =>
+            {
+                WorkflowArtifact created = Assert.IsType<WorkflowArtifact>((await store.CreateAsync(
+                    ownerId, WorkflowArtifact.MaximumLength, [], token)).Value);
+                byte[] chunk = RandomNumberGenerator.GetBytes(WorkflowArtifact.ChunkSize);
+
+                for (int index = 0; index < WorkflowArtifact.MaximumLength / chunk.Length; index++)
+                {
+                    chunk[0] = (byte)number;
+                    chunk[1] = (byte)index;
+
+                    Assert.IsType<WorkflowArtifact>((await store.AppendAsync(
+                        ownerId, created.Id, index, chunk, token)).Value);
+                }
+
+                WorkflowArtifact completed = Assert.IsType<WorkflowArtifact>((await store.CompleteAsync(
+                    ownerId, created.Id, token)).Value);
+
+                Assert.Equal(WorkflowArtifact.MaximumLength, completed.Length);
+                using Stream stream = Assert.IsAssignableFrom<Stream>((await store.OpenReadAsync(
+                    ownerId, created.Id, token)).Value);
+                byte[] buffer = new byte[chunk.Length];
+
+                // Сверяем каждый блок, включая его порядковый номер и принадлежность файлу.
+                for (int index = 0; index < completed.ChunkHashes.Count; index++)
+                {
+                    chunk[1] = (byte)index;
+                    await stream.ReadExactlyAsync(buffer, token);
+                    Assert.True(buffer.AsSpan().SequenceEqual(chunk));
+                }
+
+                Assert.Equal(-1, stream.ReadByte());
+            }));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     /// <summary>
     /// Проверяет ровно 1 ГиБ с повторно используемыми небольшими буферами.
     /// </summary>

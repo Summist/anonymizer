@@ -13,7 +13,12 @@ namespace Anonymizer.Anonymization.Application.Workflow;
 /// <summary>
 /// Выполняет арендованное задание: проверка, анализ, экспорт или восстановление.
 /// </summary>
-internal sealed class WorkflowProcessor
+/// <remarks>
+/// Рабочая аренда продлевается во время выполнения; версия и идентификатор аренды защищают сохранение
+/// результата от устаревшего исполнителя. Поддерживаются прежний сценарий с небольшим файлом и потоковая
+/// обработка больших документов.
+/// </remarks>
+public sealed class WorkflowProcessor
 {
     /// <summary>
     /// Хранилище приватных заданий и их версий.
@@ -43,15 +48,37 @@ internal sealed class WorkflowProcessor
     /// <summary>
     /// Штатный прикладной обработчик поиска кандидатов.
     /// </summary>
-    private readonly ScanTextQueryHandler _scanHandler;
+    private readonly TextScanner _textScanner;
 
+    /// <summary>
+    /// Потоковый анализ сегментов большого документа, если настроен пакетный сценарий.
+    /// </summary>
     private readonly LargeWorkflowScanner? _largeScanner;
+    /// <summary>
+    /// Потоковое обезличивание и восстановление больших документов, если настроен пакетный сценарий.
+    /// </summary>
     private readonly LargeWorkflowWriter? _largeWriter;
+    /// <summary>
+    /// Хранилище артефактов для удаления неопубликованных результатов больших заданий.
+    /// </summary>
     private readonly IWorkflowArtifactStore? _artifactStore;
 
     /// <summary>
     /// Создаёт исполнитель для анализа, экспорта и восстановления файла.
     /// </summary>
+    /// <param name="store">Хранилище версий и рабочих аренд заданий.</param>
+    /// <param name="progressPublisher">Канал уведомлений владельца о сохранённом состоянии.</param>
+    /// <param name="documentAdapter">Адаптер чтения и записи небольших документов.</param>
+    /// <param name="malwareScanner">Антивирусная проверка исходных и выходных файлов.</param>
+    /// <param name="markerEngine">Движок обратимых маркеров и восстановления.</param>
+    /// <param name="detectors">Набор детекторов чувствительных данных.</param>
+    /// <param name="largeScanner">Потоковый анализ больших документов или null.</param>
+    /// <param name="largeWriter">Потоковый экспорт и восстановление больших документов или null.</param>
+    /// <param name="artifactStore">Хранилище артефактов большого сценария или null.</param>
+    /// <remarks>
+    /// Обязательные зависимости проверяются на null. Пакетный сценарий требует сканер и писатель; хранилище
+    /// артефактов также используется при компенсационном удалении неопубликованных файлов.
+    /// </remarks>
     public WorkflowProcessor(
         IWorkflowJobStore store,
         IWorkflowProgressPublisher progressPublisher,
@@ -75,7 +102,7 @@ internal sealed class WorkflowProcessor
         _documentAdapter = documentAdapter;
         _malwareScanner = malwareScanner;
         _markerEngine = markerEngine;
-        _scanHandler = new ScanTextQueryHandler(detectors);
+        _textScanner = new TextScanner(detectors);
         _largeScanner = largeScanner;
         _largeWriter = largeWriter;
         _artifactStore = artifactStore;
@@ -84,7 +111,14 @@ internal sealed class WorkflowProcessor
     /// <summary>
     /// Обрабатывает не более одного задания и не записывает результат устаревшей аренды.
     /// </summary>
-    internal async Task<bool> ProcessNextAsync(CancellationToken cancellationToken)
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>true, если задание было арендовано; false, если подходящего задания нет.</returns>
+    /// <remarks>
+    /// Рабочий этап выполняется с отдельным токеном отмены; потеря аренды прерывает обработку. При отмене
+    /// вызывающей стороны операция пробрасывает отмену. Безопасные отказы сохраняются без исходного содержимого
+    /// в сообщениях.
+    /// </remarks>
+    public async Task<bool> ProcessNextAsync(CancellationToken cancellationToken)
     {
         WorkflowJob? job = await _store.ClaimAsync(cancellationToken).ConfigureAwait(false);
 
@@ -194,6 +228,14 @@ internal sealed class WorkflowProcessor
     /// <summary>
     /// Запускает рабочий этап над неизменяемым артефактом и порциями данных.
     /// </summary>
+    /// <param name="job">Текущий снимок задания.</param>
+    /// <param name="progress">Координатор сохранения прогресса и рабочей аренды.</param>
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>Итог рабочего этапа или безопасная ошибка обработки.</returns>
+    /// <remarks>
+    /// Если повторный анализ выявил дополнительные кандидаты, они включаются в манифест до сохранения этапа
+    /// NeedsReview.
+    /// </remarks>
     private async Task<Result<WorkflowOutcome, OperationError>> ProcessLargeAsync(
         WorkflowJob job,
         WorkflowProgress progress,
@@ -243,6 +285,12 @@ internal sealed class WorkflowProcessor
     /// <summary>
     /// Удаляет новый артефакт только после проверки, что он не опубликован заданием.
     /// </summary>
+    /// <param name="job">Снимок задания до выполнения этапа.</param>
+    /// <param name="outcome">Предложенный результат с обновлённым манифестом.</param>
+    /// <remarks>
+    /// Выполняется компенсационное удаление без отмены операции: при недоступности БД артефакт сохраняется до
+    /// последующей очистки, чтобы не удалить уже опубликованный файл.
+    /// </remarks>
     private async Task CleanupUnpublishedArtifactAsync(
         WorkflowJob job,
         WorkflowOutcome outcome)
@@ -289,6 +337,14 @@ internal sealed class WorkflowProcessor
     /// <summary>
     /// Проверяет исходный файл и формирует кандидатов для ревью.
     /// </summary>
+    /// <param name="payload">Снимок содержимого задания.</param>
+    /// <param name="progress">Координатор сохранения прогресса и рабочей аренды.</param>
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>Снимок задания для ревью или безопасная ошибка.</returns>
+    /// <remarks>
+    /// Сканирование файла обязательно; кандидаты накапливаются только в пределах лимита находок. Повторные
+    /// совпадающие сегменты используют результаты локального кэша.
+    /// </remarks>
     private async Task<Result<WorkflowOutcome, OperationError>> ScanAsync(
         WorkflowPayload payload,
         WorkflowProgress progress,
@@ -341,6 +397,7 @@ internal sealed class WorkflowProcessor
                 segment.Index,
                 segment.Text,
                 scanResults,
+                payload.AnalysisOptions,
                 cancellationToken).ConfigureAwait(false);
 
             payload.Findings.AddRange(candidates);
@@ -360,6 +417,13 @@ internal sealed class WorkflowProcessor
             }
         }
 
+        // Явная пустая выборка должна отличаться от автоматического выбора старых заданий.
+        if (payload.AnalysisOptions is not null)
+        {
+            payload.Selections = payload.AnalysisOptions.SelectInitial(payload.Findings);
+            payload.HasReviewed = true;
+        }
+
         return new WorkflowOutcome(
             WorkflowStage.Review,
             payload.Serialize(),
@@ -369,6 +433,14 @@ internal sealed class WorkflowProcessor
     /// <summary>
     /// Формирует маркеры и проверяет обезличенную копию перед выдачей.
     /// </summary>
+    /// <param name="payload">Снимок содержимого задания.</param>
+    /// <param name="progress">Координатор сохранения прогресса и рабочей аренды.</param>
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>Снимок с экспортом, требование повторного ревью или безопасная ошибка.</returns>
+    /// <remarks>
+    /// Новый результат не публикуется при неожиданных остаточных находках, неверных маркерах либо
+    /// неподтверждённой антивирусной проверке.
+    /// </remarks>
     private async Task<Result<WorkflowOutcome, OperationError>> ExportAsync(
         WorkflowPayload payload,
         WorkflowProgress progress,
@@ -519,6 +591,14 @@ internal sealed class WorkflowProcessor
     /// <summary>
     /// Проверяет подлинность всех маркеров и восстанавливает значения.
     /// </summary>
+    /// <param name="payload">Снимок содержимого задания.</param>
+    /// <param name="progress">Координатор сохранения прогресса и рабочей аренды.</param>
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>Снимок с восстановленным документом или безопасная ошибка.</returns>
+    /// <remarks>
+    /// Проверяет входной и выходной файлы, а также подлинность всех найденных маркеров; файл без маркеров
+    /// отклоняется.
+    /// </remarks>
     private async Task<Result<WorkflowOutcome, OperationError>> RestoreAsync(
         WorkflowPayload payload,
         WorkflowProgress progress,
@@ -647,6 +727,16 @@ internal sealed class WorkflowProcessor
     /// <summary>
     /// Сопоставляет повторный анализ обезличенной копии с явными отклонениями в ревью.
     /// </summary>
+    /// <param name="payload">Снимок содержимого задания.</param>
+    /// <param name="outputSegments">Извлечённые текстовые сегменты сформированной копии.</param>
+    /// <param name="projectTag">Тег задания, по которому проверяются маркеры.</param>
+    /// <param name="progress">Координатор сохранения прогресса и рабочей аренды.</param>
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>Результат проверки с дополнительными кандидатами либо безопасная ошибка.</returns>
+    /// <remarks>
+    /// Учитываются только аутентифицированные маркеры. Явно отклонённые кандидаты сопоставляются по сегменту,
+    /// категории и точному количеству вхождений; новые кандидаты переводят задание к ревью.
+    /// </remarks>
     private async Task<Result<ResidualCheck, OperationError>> CheckResidualsAsync(
         WorkflowPayload payload,
         IReadOnlyList<DocumentTextSegment> outputSegments,
@@ -715,6 +805,7 @@ internal sealed class WorkflowProcessor
                 segment.Index,
                 text,
                 scanResults,
+                payload.AnalysisOptions,
                 cancellationToken).ConfigureAwait(false);
 
             candidateCount += candidates.Count;
@@ -791,6 +882,11 @@ internal sealed class WorkflowProcessor
     /// <summary>
     /// Подсчитывает кандидатов, сознательно оставленных пользователем без замены.
     /// </summary>
+    /// <param name="payload">Снимок содержимого задания.</param>
+    /// <returns>Количество намеренно оставленных вхождений для каждого точного ключа.</returns>
+    /// <remarks>
+    /// Кандидаты, пересекающие выбранную замену, не считаются явным отказом.
+    /// </remarks>
     private static Dictionary<ResidualKey, int> BuildRejectedCandidates(WorkflowPayload payload)
     {
         var segments = payload.Segments
@@ -850,6 +946,13 @@ internal sealed class WorkflowProcessor
     /// <summary>
     /// Извлекает сегменты и проверяет суммарный объём текста.
     /// </summary>
+    /// <param name="document">Документ в поддерживаемом формате.</param>
+    /// <param name="maximumTextLength">Допустимая суммарная длина текста в UTF-16.</param>
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>Извлечённые сегменты или безопасная ошибка.</returns>
+    /// <remarks>
+    /// Отклоняет превышение лимита текста и дублирующиеся индексы сегментов.
+    /// </remarks>
     private Result<IReadOnlyList<DocumentTextSegment>, OperationError> ReadDocument(
         WorkflowDocument document,
         int maximumTextLength,
@@ -880,10 +983,21 @@ internal sealed class WorkflowProcessor
     /// <summary>
     /// Запускает штатный поиск для одного сегмента и возвращает локальные координаты.
     /// </summary>
+    /// <param name="segmentIndex">Индекс анализируемого сегмента.</param>
+    /// <param name="text">Исходный текст сегмента.</param>
+    /// <param name="scanResults">Ограниченный кэш результатов анализа в рамках этапа.</param>
+    /// <param name="options">Область исходного анализа, общая с проверкой остатков.</param>
+    /// <param name="cancellationToken">Токен отмены операции.</param>
+    /// <returns>Кандидаты в локальных координатах сегмента.</returns>
+    /// <remarks>
+    /// Для пустого текста возвращает пустой список; исходные строки в кэше не выходят за пределы рабочей
+    /// операции.
+    /// </remarks>
     private async Task<IReadOnlyList<WorkflowSelection>> DetectAsync(
         int segmentIndex,
         string text,
         Dictionary<string, ScannedTextDto> scanResults,
+        WorkflowAnalysisOptions? options,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(text))
@@ -898,8 +1012,9 @@ internal sealed class WorkflowProcessor
                 text,
                 out ScannedTextDto? result))
         {
-            result = await _scanHandler.HandleAsync(
-                new ScanTextQuery(text),
+            result = await _textScanner.ScanAsync(
+                text,
+                options,
                 cancellationToken).ConfigureAwait(false);
 
             if (scanResults.Count < WorkflowInput.MaxCachedScanResults)
@@ -920,6 +1035,9 @@ internal sealed class WorkflowProcessor
     /// <summary>
     /// Преобразует проверенный выбранный диапазон в доменную находку.
     /// </summary>
+    /// <param name="selection">Выбранный проверенный диапазон с категорией.</param>
+    /// <returns>Доменная находка.</returns>
+    /// <exception cref="InvalidOperationException">Сохранённые координаты или категория недопустимы.</exception>
     private static Finding CreateFinding(WorkflowSelection selection)
     {
         if (TextRange.TryCreate(
@@ -942,6 +1060,7 @@ internal sealed class WorkflowProcessor
     /// <summary>
     /// Формирует типизированный отказ для потерянной рабочей аренды.
     /// </summary>
+    /// <returns>Конфликт версии задания с безопасным машинным кодом.</returns>
     private static OperationError LostLease()
     {
         return WorkflowErrors.Conflict("anonymization.version_conflict");
@@ -950,6 +1069,9 @@ internal sealed class WorkflowProcessor
     /// <summary>
     /// Сохраняет безопасный код отказа без публикации двусмысленного результата.
     /// </summary>
+    /// <param name="progress">Координатор сохранения прогресса и рабочей аренды.</param>
+    /// <param name="code">Безопасный машинный код отказа.</param>
+    /// <param name="cancellationToken">Токен отмены операции.</param>
     private static async Task FailAsync(
         WorkflowProgress progress,
         string code,
@@ -966,15 +1088,27 @@ internal sealed class WorkflowProcessor
     /// <summary>
     /// Содержит итог обработки и снимок для сохранения.
     /// </summary>
+    /// <param name="Stage">Следующий этап задания.</param>
+    /// <param name="Payload">Сериализованный снимок содержимого.</param>
+    /// <param name="ErrorCode">Безопасный код ошибки либо null.</param>
     private sealed record WorkflowOutcome(WorkflowStage Stage, byte[] Payload, string? ErrorCode);
 
     /// <summary>
     /// Содержит результат повторного анализа и новые кандидаты.
     /// </summary>
+    /// <param name="HasUnexpectedCandidates">Признак неожиданных кандидатов после экспорта.</param>
+    /// <param name="AdditionalFindings">Дополнительные находки, сопоставленные с исходными координатами.</param>
     private sealed record ResidualCheck(bool HasUnexpectedCandidates, List<WorkflowSelection> AdditionalFindings);
 
     /// <summary>
     /// Идентифицирует явно оставленный кандидат по сегменту, категории и значению.
     /// </summary>
+    /// <param name="SegmentIndex">Индекс текстового сегмента.</param>
+    /// <param name="Category">Категория намеренно оставленного кандидата.</param>
+    /// <param name="Value">Точное исходное значение кандидата.</param>
+    /// <remarks>
+    /// Ключ содержит чувствительный текст и существует только в пределах проверки; не предназначен для
+    /// журналирования.
+    /// </remarks>
     private sealed record ResidualKey(int SegmentIndex, EntityCategory Category, string Value);
 }

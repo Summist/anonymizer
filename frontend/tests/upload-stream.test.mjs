@@ -17,6 +17,36 @@ function session(value, nextOffset = 0) {
     return { id, fileName: value.name, kind: "analysis", totalBytes: value.size, chunkSize, nextOffset }
 }
 
+test("file queue bounds concurrency and skips waiting files after cancellation", async () => {
+    const { runUploadQueue } = await import("../src/upload-stream.ts")
+    let active = 0
+    let peak = 0
+    const started = []
+    const abort = new AbortController()
+
+    await runUploadQueue([1, 2, 3, 4, 5], 3, abort.signal, async value => {
+        started.push(value)
+        peak = Math.max(peak, ++active)
+        await Promise.resolve()
+        if (value === 2) abort.abort()
+        active--
+    })
+
+    assert.equal(active, 0)
+    assert.equal(peak, 3)
+    assert.deepEqual(started, [1, 2, 3])
+})
+
+test("independent failures do not stop the next file", async () => {
+    const { runUploadQueue } = await import("../src/upload-stream.ts")
+    const results = await runUploadQueue(["a", "b", "c"], 2, new AbortController().signal, async name => {
+        if (name === "b") throw new Error("failed")
+        return name
+    })
+    assert.deepEqual(results.map(item => item.status), ["fulfilled", "rejected", "fulfilled"])
+    assert.equal(results[2].value, "c")
+})
+
 test("upload reads and sends only bounded slices in sequential order", async () => {
     const value = file()
     let state = session(value)
@@ -114,6 +144,8 @@ test("pause aborts before sending remaining chunks", async () => {
 
 test("streaming limit uses 1GiB without allocating a file of that size", () => {
     assert.equal(validateStreamingDocument({ name: "large.txt", size: maxUploadBytes }), null)
+    assert.equal(validateStreamingDocument({ name: "large.txt", size: chunkSize }, chunkSize), null)
+    assert.notEqual(validateStreamingDocument({ name: "large.txt", size: chunkSize + 1 }, chunkSize), null)
     assert.notEqual(validateStreamingDocument({ name: "large.txt", size: maxUploadBytes + 1 }), null)
     assert.notEqual(validateStreamingDocument({ name: "bad.exe", size: 2 }), null)
     assert.match(validateStreamingDocument({ name: "legacy.docx", size: 100 }), /4 МиБ/)

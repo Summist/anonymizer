@@ -18,6 +18,68 @@ namespace Anonymizer.Anonymization.Tests.Application.Workflow;
 public sealed class LargeWorkflowScannerTests
 {
     /// <summary>
+    /// Сохраняет только запрошенные категории и отдельно учитывает предварительный выбор.
+    /// </summary>
+    [Fact]
+    public async Task ScanAsync_AnalysisOptions_FilterBeforeResolvingOverlaps()
+    {
+        // Телефон перекрывает первый адрес, но исключён ещё до вычисления пересечений.
+        using var scenario = new TestScenario(segmentCount: 2);
+        scenario.Manifest.AnalysisOptions = new WorkflowAnalysisOptions(
+            [EntityCategory.Email, EntityCategory.Inn],
+            [EntityCategory.Email]);
+
+        Result<LargeWorkflowOutcome, OperationError> result = await scenario.ScanAsync();
+        LargeWorkflowOutcome outcome = Assert.IsType<LargeWorkflowOutcome>(result.Value);
+        var manifest = LargeWorkflowManifest.Read(outcome.Payload);
+
+        Assert.Equal(6, manifest.CandidateCount);
+        Assert.Equal(4, manifest.SelectedCount);
+        Assert.False(manifest.CandidateCountsByCategory.ContainsKey(EntityCategory.Phone));
+        Assert.False(manifest.IsCategorySelected(EntityCategory.Inn));
+        Assert.True(manifest.IsCategorySelected(EntityCategory.Email));
+        Assert.False(manifest.AnalysisOptions!.Analyzes(EntityCategory.Phone));
+    }
+
+    /// <summary>
+    /// Скрываемая находка имеет приоритет перед пересекающейся находкой только для просмотра.
+    /// </summary>
+    [Fact]
+    public async Task ScanAsync_HiddenEmail_WinsOverLongerVisiblePhone()
+    {
+        // Более длинная находка остаётся в списке, но не мешает начальному выбору.
+        using var scenario = new TestScenario(segmentCount: 1);
+        scenario.Manifest.AnalysisOptions = new WorkflowAnalysisOptions(
+            [EntityCategory.Phone, EntityCategory.Email],
+            [EntityCategory.Email]);
+
+        Result<LargeWorkflowOutcome, OperationError> result = await scenario.ScanAsync();
+        var manifest = LargeWorkflowManifest.Read(Assert.IsType<LargeWorkflowOutcome>(result.Value).Payload);
+
+        Assert.Equal(3, manifest.CandidateCount);
+        Assert.Equal(2, manifest.SelectedCount);
+        Assert.Equal(2, manifest.CategoryCounts[EntityCategory.Email]);
+    }
+
+    /// <summary>
+    /// Проверяет отказ от автоматического скрытия при сохранении находок для ревью.
+    /// </summary>
+    [Fact]
+    public async Task ScanAsync_EmptyHideList_LeavesFindingsForReview()
+    {
+        // Пустой список скрытия отличается от отсутствующего параметра.
+        using var scenario = new TestScenario(segmentCount: 1);
+        scenario.Manifest.AnalysisOptions = new WorkflowAnalysisOptions([EntityCategory.Email], []);
+
+        Result<LargeWorkflowOutcome, OperationError> result = await scenario.ScanAsync();
+        var manifest = LargeWorkflowManifest.Read(Assert.IsType<LargeWorkflowOutcome>(result.Value).Payload);
+
+        Assert.Equal(2, manifest.CandidateCount);
+        Assert.Equal(0, manifest.SelectedCount);
+        Assert.Equal(2, manifest.CategoryCounts[EntityCategory.Email]);
+    }
+
+    /// <summary>
     /// Проверяет, что повторяющиеся фрагменты анализируются один раз, а каждый кандидат сохраняется.
     /// </summary>
     [Fact]
@@ -419,7 +481,7 @@ public sealed class LargeWorkflowScannerTests
                 Adapter,
                 Batches,
                 MalwareScanner,
-                new ScanTextQueryHandler([Detector]));
+                new TextScanner([Detector]));
         }
 
         internal Task<Result<LargeWorkflowOutcome, OperationError>> ScanAsync()
@@ -463,6 +525,17 @@ public sealed class LargeWorkflowScannerTests
                 new MemoryStream(new byte[8192], writable: false));
         }
 
+        /// <summary>
+        /// Создаёт сеанс выходной записи для тестового хранилища.
+        /// </summary>
+        /// <param name="ownerId">Идентификатор владельца.</param>
+        /// <param name="artifactId">Идентификатор артефакта.</param>
+        /// <returns>Сеанс последовательной записи.</returns>
+        public IWorkflowArtifactWriteSession OpenWrite(Guid ownerId, Guid artifactId)
+        {
+            throw new NotSupportedException();
+        }
+
         public Task<Result<WorkflowArtifact, OperationError>> CreateAsync(
             Guid ownerId,
             long? expectedLength,
@@ -503,6 +576,21 @@ public sealed class LargeWorkflowScannerTests
     {
         internal bool Clean { get; set; } = true;
         internal int CallCount { get; private set; }
+
+        public async Task<Result<bool, OperationError>> ScanAsync(
+            byte[] content,
+            CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(content);
+
+            using var stream = new MemoryStream(
+                content,
+                writable: false);
+
+            return await ScanAsync(
+                stream,
+                cancellationToken).ConfigureAwait(false);
+        }
 
         public async Task<Result<bool, OperationError>> ScanAsync(
             Stream content,
@@ -590,6 +678,17 @@ public sealed class LargeWorkflowScannerTests
             Stream destination,
             IAsyncEnumerable<DocumentReplacement> replacements,
             CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<Result<DocumentWriteSummary, OperationError>> RewriteAsync(
+            Stream source,
+            string extension,
+            Stream destination,
+            IAsyncEnumerable<DocumentReplacement> replacements,
+            Func<long, CancellationToken, ValueTask> onProcessedSegment,
+            CancellationToken cancellationToken)
+        {
+            throw new NotSupportedException();
+        }
     }
 
     /// <summary>
